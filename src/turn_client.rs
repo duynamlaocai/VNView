@@ -20,6 +20,7 @@ use crate::rendezvous_messages::{self, ToJson};
 
 lazy_static::lazy_static! {
     static ref PUBLIC_IP: Arc<Mutex<Option<(IpAddr, SocketAddr, Instant)>>> = Default::default();
+	static ref LAST_API_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 }
 
 #[derive(Debug)]
@@ -46,7 +47,6 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
             .with_root_certificates(root_cert_store)
             .with_no_client_auth(),
     );
-
     let map = hbb_common::api::call_api().await.ok()?;
     let mut servers = Vec::new();
     for server in map["turnservers"].as_array()? {
@@ -79,6 +79,7 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     Some(servers)
 }
 
+
 pub async fn connect_over_turn_servers(
     peer_id: &str,
     peer_addr: SocketAddr,
@@ -96,31 +97,28 @@ pub async fn connect_over_turn_servers(
         let peer_id = peer_id.to_owned();
         let tx = tx.clone();
         let handle = tokio::spawn(async move {
-            let turn_server = config.addr.clone();
-            log::info!(
-                "[turn] start establishing over TURN server: {}",
-                turn_server
-            );
+			let turn_server = config.addr.clone();
+			let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
+			log::info!(
+				"[turn] start establishing over TURN server: {}",
+				truncated_ip
+			);
             let conn = match timeout(
-                tokio::time::Duration::from_secs(7),
+                tokio::time::Duration::from_secs(30),
                 create_relay_connection(config, &peer_id, peer_addr, sender.clone()),
             )
             .await
             {
                 Ok(conn) => conn,
-                Err(err) => {
-                    log::warn!(
-                        "[turn] didn't establish over TURN server: {} - {}",
-                        turn_server,
-                        err
-                    );
+                Err(_err) => {
+                    //log::warn!("[turn] didn't establish over TURN server: {} - {}",turn_server,err);
                     None
                 }
             };
             if conn.is_none() {
-                log::warn!("[turn] didn't establish over TURN server: {}", turn_server);
+                //log::warn!("[turn] didn't establish over TURN server: {}", turn_server);
             } else {
-                log::info!("[turn] established over TURN server: {}", turn_server);
+                //log::info!("[turn] established over TURN server: {}", turn_server);
             }
             if tx.send(conn).await.is_err() {
                 log::warn!("failed to send result to channel: {}", turn_server);

@@ -200,12 +200,12 @@ impl ClientInternal {
         let turn_serv_addr = if config.turn_serv_addr.is_empty() {
             String::new()
         } else {
-            log::debug!("resolving {}", config.turn_serv_addr);
+            //log::debug!("resolving {}", config.turn_serv_addr);
             let local_addr = config.conn.local_addr()?;
             let turn_serv = net
                 .resolve_addr(local_addr.is_ipv4(), &config.turn_serv_addr)
                 .await?;
-            log::debug!("turnServ: {}", turn_serv);
+            //log::debug!("turnServ: {}", turn_serv);
             turn_serv.to_string()
         };
 
@@ -266,7 +266,7 @@ impl ClientInternal {
                     }
                 };
 
-                log::debug!("received {} bytes of tcp from {}", n, from);
+                //log::debug!("received {} bytes of tcp from {}", n, from);
 
                 let realm_str = {
                     realm.lock().unwrap().to_string()
@@ -387,7 +387,7 @@ impl ClientInternal {
                 let mut data = Data::default();
                 data.get_from(&msg)?;
 
-                log::debug!("data indication received from {}", from);
+                //log::debug!("data indication received from {}", from);
 
                 let _ = ClientInternal::handle_inbound_relay_conn(read_ch_tx, &data.0, from).await;
             } else if msg.typ.method == METHOD_CONNECTION_ATTEMPT {
@@ -476,7 +476,7 @@ impl ClientInternal {
         let mut tm = tr_map.lock().await;
         if tm.find(&tr_key).is_none() {
             // silently discard
-            log::debug!("no transaction for {}", msg);
+            //log::debug!("no transaction for {}", msg);
             return Ok(());
         }
 
@@ -493,7 +493,7 @@ impl ClientInternal {
                 })
                 .await
             {
-                log::debug!("no listener for msg.raw {:?}", data);
+                //log::debug!("no listener for msg.raw {:?}", data);
             }
         }
 
@@ -533,9 +533,9 @@ impl ClientInternal {
         from: SocketAddr,
     ) -> Result<()> {
         let read_ch_tx_opt = read_ch_tx.lock().await;
-        log::debug!("read_ch_tx_opt = {}", read_ch_tx_opt.is_some());
+        //log::debug!("read_ch_tx_opt = {}", read_ch_tx_opt.is_some());
         if let Some(tx) = &*read_ch_tx_opt {
-            log::debug!("try_send data = {:?}, from = {}", data, from);
+            //log::debug!("try_send data = {:?}, from = {}", data, from);
             if tx
                 .try_send(InboundData {
                     data: data.to_vec(),
@@ -581,7 +581,7 @@ impl ClientInternal {
             msg
         };
 
-        log::debug!("client.SendBindingRequestTo call PerformTransaction 1");
+        //log::debug!("client.SendBindingRequestTo call PerformTransaction 1");
         let tr_res = self.perform_transaction(&msg, to, false).await?;
 
         let mut refl_addr = XorMappedAddress::default();
@@ -630,7 +630,7 @@ impl ClientInternal {
             Box::new(FINGERPRINT),
         ])?;
 
-        log::debug!("client.Allocate call PerformTransaction 1");
+        //log::debug!("client.Allocate call PerformTransaction 1");
         let tr_res = self
             .perform_transaction(&msg, &self.turn_serv_addr.clone(), false)
             .await?;
@@ -662,7 +662,7 @@ impl ClientInternal {
             Box::new(FINGERPRINT),
         ])?;
 
-        log::debug!("client.Allocate call PerformTransaction 2");
+        //log::debug!("client.Allocate call PerformTransaction 2");
         let tr_res = self
             .perform_transaction(&msg, &self.turn_serv_addr.clone(), false)
             .await?;

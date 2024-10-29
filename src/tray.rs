@@ -41,6 +41,10 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let icon = tray_icon::Icon::from_rgba(icon_rgba, icon_width, icon_height)
         .context("Failed to open icon")?;
 
+    #[cfg(windows)]
+    let event_loop = EventLoopBuilder::new().build();
+    
+    #[cfg(not(windows))]
     let mut event_loop = EventLoopBuilder::new().build();
 
     let tray_menu = Menu::new();
@@ -121,9 +125,10 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                     return;
                 }
                 */
-                if !crate::platform::uninstall_service(false, false) {
+                /*if !crate::platform::uninstall_service(false, false) {
                     *control_flow = ControlFlow::Exit;
-                }
+                }*/
+				*control_flow = ControlFlow::Exit;
             } else if event.id == open_i.id() {
 				open_func();
             }

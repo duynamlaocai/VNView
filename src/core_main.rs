@@ -8,7 +8,7 @@ use hbb_common::{config, log};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::fs;
 	
-use std::fs::write;
+//use std::fs::write;
 use hbb_common::{config::{Config},};
 
 #[macro_export]
@@ -21,14 +21,6 @@ macro_rules! my_println{
             &format!("{}", format_args!($($arg)*))
         );
     };
-}
-
-#[inline]
-fn is_empty_uni_link(arg: &str) -> bool {
-    if !arg.starts_with("hoptodesk://") {
-        return false;
-    }
-    arg["hoptodesk://".len()..].chars().all(|c| c == '/')
 }
 
 /// shared by flutter and sciter main function
@@ -45,6 +37,7 @@ pub fn core_main() -> Option<Vec<String>> {
     let mut _is_run_as_system = false;
     let mut _is_quick_support = false;
     let mut _is_flutter_invoke_new_connection = false;
+    let mut no_server = false;
     let mut arg_exe = Default::default();
     for arg in std::env::args() {
         if i == 0 {
@@ -68,6 +61,8 @@ pub fn core_main() -> Option<Vec<String>> {
                 _is_run_as_system = true;
             } else if arg == "--quick_support" {
                 _is_quick_support = true;
+            } else if arg == "--no-server" {
+                no_server = true;
             } else {
                 args.push(arg);
             }
@@ -146,9 +141,8 @@ pub fn core_main() -> Option<Vec<String>> {
     #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     init_plugins(&args);
-    log::info!("main start args:{:?}", args);
-    if args.is_empty() || is_empty_uni_link(&args[0]) {
-        std::thread::spawn(move || crate::start_server(false));
+    if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
+        std::thread::spawn(move || crate::start_server(false, no_server));
     } else {
         #[cfg(windows)]
         {
@@ -224,7 +218,7 @@ pub fn core_main() -> Option<Vec<String>> {
 
 					let config_path = Config::path("TeamID.toml");
 					
-					#[cfg(any(target_os = "windows", target_os = "macos"))]
+					#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 					if let Some(parent_dir) = config_path.parent() {
 						if !parent_dir.exists() {
 							fs::create_dir_all(parent_dir)
@@ -233,12 +227,12 @@ pub fn core_main() -> Option<Vec<String>> {
 					}
 					if let Some(teamid) = parts.next() {
 						if teamid.len() == 16 {
-							write(&Config::path("TeamID.toml"), teamid).expect("Failed to write TeamID to file");
+							fs::write(&Config::path("TeamID.toml"), teamid).expect("Failed to write TeamID to file");
 							//Config::set_option("teamidx".to_owned(), teamid.to_string());
 						}
 					}					
 					if let Some(tokenex) = parts.next() {
-						write(&Config::path("LastToken.toml"), tokenex).expect("Failed to write tokenex to file");
+						fs::write(&Config::path("LastToken.toml"), tokenex).expect("Failed to write tokenex to file");
 					}					
 					
 					args = new_args;  // Assign the modified vector back to args
@@ -297,11 +291,13 @@ pub fn core_main() -> Option<Vec<String>> {
 				}
 			}
         } else if args[0] == "--remoteupdate" {
-			let mut remoteupdate_arg = vec![String::from("--remoteupdate")];
-			log::info!("Run with --remoteupdate");
-			// Pass a mutable slice of the Vec to the start function
-			crate::ui::start(&mut remoteupdate_arg);
-			std::process::exit(0);
+			#[cfg(windows)]
+			{
+				let mut remoteupdate_arg = vec![String::from("--remoteupdate")];
+				log::info!("Run with --remoteupdate");
+				crate::ui::start(&mut remoteupdate_arg);
+				std::process::exit(0);
+			}
         } else if args[0] == "--update" || args[0] == "--updatefromremote" {
 		    log::info!("Updating from --update");
 			let exe_path = std::env::current_exe().expect("Failed to get current executable path");
@@ -384,15 +380,29 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
+            #[cfg(target_os = "linux")]
+            {
+                hbb_common::allow_err!(crate::platform::check_autostart_config());
+                std::process::Command::new("pkill")
+                    .arg("-f")
+                    .arg(&format!("{} --tray", crate::get_app_name().to_lowercase()))
+                    .status()
+                    .ok();
+                hbb_common::allow_err!(crate::platform::run_as_user(
+                    vec!["--tray"],
+                    None,
+                    None::<(&str, &str)>,
+                ));
+            }
             #[cfg(windows)]
             crate::privacy_mode::restore_reg_connectivity(true);
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
-                crate::start_server(true);
+                crate::start_server(true, false);
             }
             #[cfg(target_os = "macos")]
             {
-                let handler = std::thread::spawn(move || crate::start_server(true));
+                let handler = std::thread::spawn(move || crate::start_server(true, false));
                 crate::tray::start_tray();
                 // prevent server exit when encountering errors from tray
                 hbb_common::allow_err!(handler.join());
@@ -438,8 +448,18 @@ pub fn core_main() -> Option<Vec<String>> {
             crate::ui_interface::start_option_status_sync();
         } else if args[0] == "--cm-no-ui" {
             #[cfg(feature = "flutter")]
-            #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "windows")))]
-            crate::flutter::connection_manager::start_cm_no_ui();
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                //crate::ui_interface::start_option_status_sync();
+                crate::flutter::connection_manager::start_cm_no_ui();
+            }
+            return None;
+        } else if args[0] == "-gtk-sudo" {
+            // rustdesk service kill `rustdesk --` processes
+            #[cfg(target_os = "linux")]
+            if args.len() > 2 {
+                crate::platform::gtk_sudo::exec();
+            }
             return None;
         } else {
             #[cfg(all(feature = "flutter", feature = "plugin_framework"))]

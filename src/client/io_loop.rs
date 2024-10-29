@@ -832,10 +832,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handle_job_status(id, -1, err);
                 }
             }
-            Data::RecordScreen(start, display, w, h, id) => {
-                let _ = self
-                    .video_sender
-                    .send(MediaData::RecordScreen(start, display, w, h, id));
+            Data::RecordScreen(start) => {
+                let _ = self.video_sender.send(MediaData::RecordScreen(start));
             }
             Data::ElevateDirect => {
                 let mut request = ElevationRequest::new();
@@ -934,7 +932,7 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     pub async fn sync_jobs_status_to_local(&mut self) -> bool {
-        log::info!("sync transfer job status");
+        //log::info!("sync transfer job status");
         let mut config: PeerConfig = self.handler.load_config();
         let mut transfer_metas = TransferSerde::default();
         for job in self.read_jobs.iter() {
@@ -945,28 +943,12 @@ impl<T: InvokeUiSession> Remote<T> {
             let json_str = serde_json::to_string(&job.gen_meta()).unwrap_or_default();
             transfer_metas.write_jobs.push(json_str);
         }
-        log::info!("meta: {:?}", transfer_metas);
+        //log::info!("meta: {:?}", transfer_metas);
         if config.transfer != transfer_metas {
             config.transfer = transfer_metas;
             self.handler.save_config(config);
         }
         true
-    }
-
-    async fn send_opts_after_login(&self, peer: &mut Stream) {
-        if let Some(opts) = self
-            .handler
-            .lc
-            .read()
-            .unwrap()
-            .get_option_message_after_login()
-        {
-            let mut misc = Misc::new();
-            misc.set_option(opts);
-            let mut msg_out = Message::new();
-            msg_out.set_misc(misc);
-            allow_err!(peer.send(&msg_out).await);
-        }
     }
 
     async fn send_toggle_virtual_display_msg(&self, peer: &mut Stream) {
@@ -1130,7 +1112,6 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.first_frame = true;
                     self.handler.close_success();
                     self.handler.adapt_size();
-                    self.send_opts_after_login(peer).await;
                         self.send_toggle_virtual_display_msg(peer).await;
                     self.send_toggle_privacy_mode_msg(peer).await;
                 }
@@ -1208,6 +1189,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
 
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            if self.handler.lc.read().unwrap().sync_init_clipboard.v {
                             if let Some(msg_out) = crate::clipboard::get_current_clipboard_msg(
                                 &peer_version,
                                 &peer_platform,
@@ -1221,6 +1203,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                 });
                             }
+                            }
 
                         // on connection established client
                         #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
@@ -1228,7 +1211,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         crate::plugin::handle_listen_event(
                             crate::plugin::EVENT_ON_CONN_CLIENT.to_owned(),
                             self.handler.get_id(),
-                        )
+                            );
                     }
 
                     if self.handler.is_file_transfer() {
@@ -1902,7 +1885,7 @@ impl<T: InvokeUiSession> Remote<T> {
             return;
         };
 
-        let is_stopping_allowed = clip.is_stopping_allowed_from_peer();
+        let is_stopping_allowed = clip.is_beginning_message();
         let file_transfer_enabled = self.handler.lc.read().unwrap().enable_file_copy_paste.v;
         let stop = is_stopping_allowed && !file_transfer_enabled;
         log::debug!(

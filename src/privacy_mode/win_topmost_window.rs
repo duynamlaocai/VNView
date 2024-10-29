@@ -206,6 +206,9 @@ impl PrivacyModeImpl {
         if self.handlers.hprocess != 0 {
             return Ok(());
         }
+		
+		//let exe_file = env::current_exe().expect("Failed to get current executable path");
+		//let app_path = exe_file.parent().unwrap().join("privacyhelper.exe");
 
         log::info!("Start privacy mode window broker, check_update_broker_process");
         if let Err(e) = crate::platform::windows::check_update_broker_process() {
@@ -246,15 +249,20 @@ impl PrivacyModeImpl {
 			program_path = exe_path.parent().map(|p| p.join(program_name)).unwrap_or(program_path);
 			if !program_path.exists() {
 				log::info!("Program not found at: {:?}", program_path);
-				return Ok(());
+				//return Ok(());
 			}
 		}
 
 		log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
 
+		//use std::{process::{Command, Stdio}};
+		
+		use std::os::windows::process::CommandExt;
+		//use std::process::{Stdio};
 
 		let output = Command::new(&program_path)
 		.current_dir(&start_in_directory)
+		.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
 		.spawn();
 
 		match output {
@@ -262,7 +270,7 @@ impl PrivacyModeImpl {
 				let exit_status = child.wait().expect("Failed to wait for child process");
 				if exit_status.success() {
 					log::info!("Privacy Helper ran successfully.");
-					return Ok(());
+					//return Ok(());
 				} else {
 					log::info!("Privacy Helper failed with exit code: {:?}", exit_status.code());
 				}
@@ -276,7 +284,8 @@ impl PrivacyModeImpl {
 		let exe_file = env::current_exe().expect("Failed to get current executable path");
 		let app_path = exe_file.parent().unwrap().join("privacyhelper.exe");
 
-		Command::new("schtasks")
+		//Create task
+		/*Command::new("schtasks")
 			.args(&[
 				"/create",
 				"/tn", task_name,
@@ -284,28 +293,31 @@ impl PrivacyModeImpl {
 				"/sc", "once",
 				"/st", "00:05",
 				"/f"
-			])
-			.output()
-			.expect("Failed to execute schtasks command");
-
+			]).output().expect("Failed to execute schtasks command");*/
+			
 		let cmd = format!(
 			r#"/create /tn {} /tr \""{}\"" /sc once /st 00:05 /f"#,
-			task_name,
-			 app_path.to_string_lossy(),
+			task_name, app_path.to_string_lossy(),
 		);
-		
 		let args = vec![cmd.as_str()];
 		let _ = crate::platform::run_task_user(args.clone());
+		log::info!("Created Task cmd {:?}", cmd);
 		
-		Command::new("schtasks")
+		//Run task
+/*		Command::new("schtasks")
 			.args(&["/run", "/tn", task_name])
 			.output()
-			.expect("Failed to run scheduled task");
+			.expect("Failed to run scheduled task");*/
 
-		Command::new("schtasks")
+		let cmdruntask = format!(r#"/run /tn {}"#,task_name);			
+		let argsrun = vec![cmdruntask.as_str()];
+		let _ = crate::platform::run_task_user(argsrun.clone());
+
+
+		/*Command::new("schtasks")
 			.args(&["/delete", "/tn", task_name, "/f"])
 			.output()
-			.expect("Failed to delete scheduled task");
+			.expect("Failed to delete scheduled task");*/
 
         Ok(())
     }

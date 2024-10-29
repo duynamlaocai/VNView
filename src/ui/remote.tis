@@ -355,8 +355,8 @@ function scaleCursorImage(img) {
 
 var useSystemCursor = true;
 function updateCursor(system=false) {
-    stdout.println("Update cursor, system: " + system);
-    useSystemCursor = system;
+    //stdout.println("Update cursor, system: " + system);
+    useSystemCursor = true; //system;
     if (system) {
         handler.style#cursor = undefined;
     } else if (cur_img) {
@@ -366,7 +366,7 @@ function updateCursor(system=false) {
 
 function refreshCursor() {
 	if (display_cursor_embedded) {
-        cursor_img.style#display = "none";
+        cursor_img.style#display = "block";
         return;
     }
     if (cur_id != -1) {

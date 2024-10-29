@@ -18,8 +18,8 @@ var svg_recording_off = <svg t="1663505560063" class="icon" viewBox="0 0 1024 10
 var svg_recording_on = <svg t="1663505598640" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5644" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4z" p-id="5645" fill="#2C8CFF"></path></svg>;
 var svg_security_code = <svg viewBox="0 0 240.000000 240.000000" preserveAspectRatio="xMidYMid meet"><g transform="translate(0.000000,240.000000) scale(0.100000,-0.100000)"fill="#555555" stroke="none"><path d="M1083 2186 c-181 -44 -334 -202 -372 -384 -6 -29 -11 -131 -11 -225 l0 -173 -58 -12 c-111 -23 -197 -101 -228 -208 -12 -44 -14 -113 -12 -406 l3 -353 28 -57 c32 -64 80 -111 146 -142 45 -21 57 -21 621 -21 564 0 576 0 621 21 66 31 114 78 146 142 l28 57 3 353 c2 293 0 362 -12 406 -31 107 -117 185 -228 208 l-58 12 0 173 c0 94 -5 196 -11 225 -19 92 -67 177 -138 249 -126 126 -299 176 -468 135z m251 -220 c62 -31 109 -80 140 -145 19 -41 21 -68 24 -233 l4 -188 -301 0 -301 0 0 168 c0 188 10 242 59 309 84 116 243 154 375 89z m411 -778 c53 -24 55 -40 55 -388 0 -348 -2 -364 -55 -388 -37 -17 -1053 -17 -1090 0 -53 24 -55 39 -55 390 1 345 2 357 51 384 33 18 1054 20 1094 2z"/><path d="M1146 993 c-38 -10 -96 -56 -119 -92 -33 -54 -31 -152 5 -204 45 -66 93 -92 168 -92 78 0 123 23 166 87 24 36 29 53 29 108 0 55 -5 72 -29 108 -16 23 -44 51 -62 63 -34 20 -121 33 -158 22z"/></g></svg>;
 var svg_filetransfer = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 10h-16l5.5 -6" /><path d="M4 14h16l-5.5 6" /></svg>;
-var svg_privacymodeon = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
-var svg_privacymodeoff = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
+var svg_privacymodeoff = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
+var svg_privacymodeon = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
 
 var cur_window_state = view.windowState;
 function check_state_change() {
@@ -42,7 +42,6 @@ function get_id() {
 }
 
 function stateChanged() {
-    stdout.println('state changed from ' + cur_window_state + ' -> ' + view.windowState);
     cur_window_state = view.windowState;
     adjustBorder();
     adaptDisplay();
@@ -97,8 +96,9 @@ function editOSPassword(login=false) {
 }
 
 var recording = false;
-var privacyon = false;
+var privacyon = handler.get_toggle_option("privacy-mode") || false;
 
+	
 class Header: Reactor.Component {
     this var conn_note = "";
     
@@ -138,6 +138,7 @@ class Header: Reactor.Component {
 		self.timer(1ms, updatePrivacyMode);
         self.timer(1ms, toggleMenuState);
 		var code = this.security_numbers;
+		privacyon = handler.get_toggle_option("privacy-mode");
         return <div style={style}>
             {is_osx || is_xfce ? "" : <span #fullscreen>{svg_fullscreen}</span>}
             <div #screens>
@@ -207,7 +208,7 @@ class Header: Reactor.Component {
                 <div .separator />
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span>{svg_checkmark}</span>{translate('Show remote cursor')}</li>}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span>{svg_checkmark}</span>{translate('Mute')}</li> : ""}
-                {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-transfer .toggle-option title={translate("Allow file copy and paste")}><span>{svg_checkmark}</span>{translate('Enable file copy and paste')}</li> : ""}
+                {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span>{svg_checkmark}</span>{translate('Enable file copy and paste')}</li> : ""}
                 {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span>{svg_checkmark}</span>{translate('Disable clipboard')}</li> : ""} 
                 {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span>{svg_checkmark}</span>{translate('Lock after session end')}</li> : ""} 
 				{keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key  .toggle-option title={translate("Swap control-command key")}><span>{svg_checkmark}</span>{translate('Swap control-command key')}</li> : ""}
@@ -308,32 +309,18 @@ class Header: Reactor.Component {
     }
 
     event click $(span#recording) (_, me) {
-        recording = !recording;
         header.update();
-        handler.record_status(recording);
-        // 0 is just a dummy value. It will be ignored by the handler.
-        if (recording) {
-            handler.refresh_video(0);
-			if (handler.version_cmp(pi.version, '1.40.8') >= 0) handler.record_screen(recording, pi.current_display, display_width, display_height);
-        }
-        else {
-            handler.record_screen(recording, pi.current_display, display_width, display_height);
-        }
+        handler.record_screen(!recording)
     }
 
     event click $(span#privacy-mode) (_, me) {
-        privacyon = !privacyon;
-        header.update();
+        privacyon = handler.get_toggle_option("privacy-mode"); //!privacyon;
+		header.update();
 		togglePrivacyMode(me.id);
     }
 
     event click $(#screen) (_, me) {
         if (pi.current_display == me.index) return;
-        if (recording) {
-            recording = false;
-            handler.record_screen(false, pi.current_display, display_width, display_height);
-            handler.record_status(false);
-        }
         handler.switch_display(me.index);
     }
 
@@ -384,7 +371,7 @@ class Header: Reactor.Component {
     event click $(#restart_remote_device) {
         msgbox(
             "restart-confirmation",
-            translate("Restart Remote Device"),
+            translate("Restart remote device"),
             translate("Are you sure you want to restart") + " " + pi.username + "@" + pi.hostname + "(" + get_id() + ") ?",
             "",
             function(res=null) {
@@ -533,6 +520,7 @@ if (!(is_file_transfer || is_port_forward)) {
 
 handler.updatePi = function(v) {
     pi = v;
+    recording = handler.is_recording();
     header.update();
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
@@ -568,7 +556,7 @@ handler.setCurrentDisplay = function(v) {
 }
 
 function updatePrivacyMode() {
-    var el = $(span#privacy-mode);
+	var el = $(span#privacy-mode);
     if (el) {
         var supported = handler.is_privacy_mode_supported();
         if (!supported) {
@@ -692,4 +680,9 @@ handler.setConnectionType = function(secured, direct, security_numbers, avatar_i
        security_numbers: security_numbers,
        avatar_image: avatar_image,
     });
+}
+
+handler.updateRecordStatus = function(status) {
+    recording = status;
+    header.update();
 }

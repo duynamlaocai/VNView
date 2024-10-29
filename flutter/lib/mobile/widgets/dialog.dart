@@ -205,6 +205,7 @@ void showServerSettingsWithValue(
                     )
                   ] +
                   [
+                    if (isAndroid)
                     TextFormField(
                       controller: relayCtrl,
                       decoration: InputDecoration(

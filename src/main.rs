@@ -6,14 +6,16 @@
 use libhoptodesk::*;
 #[cfg(feature = "standalone")]
 use {
-    std::{env, fs, ptr, ffi::CString, process::{Command, Stdio}, thread, time::Duration, os::windows::process::CommandExt},
+    std::{ptr, ffi::CString, process::{Command, Stdio}, thread, time::Duration, os::windows::process::CommandExt},
     winapi::um::{libloaderapi::{GetModuleHandleA, GetModuleFileNameA, FreeLibrary}, winreg::{RegCreateKeyExA, RegSetValueExA, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER}},
     crate::ui::get_dll_bytes,
     winapi::shared::minwindef::HKEY,
     winapi::um::winnt::REG_SZ
 };
-#[cfg(feature = "standalone")]
-use std::fs::write;
+//#[cfg(feature = "standalone")]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+use std::{env, fs};
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{config::{Config},};
 
@@ -127,7 +129,8 @@ fn main() {
 	}
 	
 
-    #[cfg(feature = "standalone")]
+    //#[cfg(feature = "standalone")]
+	#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
     {
 		let exe_path = env::current_exe().expect("Failed to get current executable file name");
 		let exe_file_name = exe_path
@@ -157,7 +160,7 @@ fn main() {
 		                }
 		            }
 		            
-					write(&Config::path("TeamID.toml"), team_id).expect("Failed to write team ID to file");
+					fs::write(&Config::path("TeamID.toml"), team_id).expect("Failed to write team ID to file");
 				}
 			}
 	}

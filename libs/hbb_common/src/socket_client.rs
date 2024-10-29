@@ -123,7 +123,8 @@ pub async fn connect_tcp_local<
         log::info!("Connecting via relay without proxy");
 		if let Some(local) = local {
             if local.is_ipv6() && target.is_ipv4() {
-                let target = query_nip_io(target).await?;
+                log::info!("Connecting via relay without proxy query_nip_io");
+				let target = query_nip_io(target).await?;
                 return FramedStream::new(target, Some(local), ms_timeout).await;
             }
         }

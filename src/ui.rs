@@ -105,9 +105,7 @@ pub fn start(args: &mut [String]) {
         if let Some(parent) = exe.parent() {
             let sciter_dll_path = parent.join("sciter.dll");
             if sciter_dll_path.exists() {
-                // Try to set the sciter dll.
-                let p = sciter_dll_path.to_string_lossy().to_string();
-                log::debug!("Found dll:{}, \n {:?}", p, sciter::set_library(&p));
+                let _ = sciter_dll_path.to_string_lossy().to_string();
             }
         }
     }    
@@ -161,7 +159,7 @@ pub fn start(args: &mut [String]) {
     } else if args[0] == "--remoteupdate" {
 		frame.event_handler(UI {});
         frame.sciter_handler(UIHostHandler {});
-        page = "install.html";
+        //page = "install.html";
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return;
         } else if get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version")) {
@@ -463,6 +461,10 @@ impl UI {
         install_path()
     }
 
+    fn install_options(&self) -> String {
+        install_options()
+    }
+    
     fn get_socks(&self) -> Value {
         Value::from_iter(get_socks())
     }
@@ -729,7 +731,7 @@ impl UI {
 			log::info!("Running update: {:?}", tempexepath.clone());
 			let runuac = tempexepath.clone();
 			//let _ = crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe", "HopToDesk"));
-			let mut update_arg = if env::args().any(|arg| arg == "") {
+			let update_arg = if env::args().any(|arg| arg == "") {
 				"--update"
 			} else {
 				"--updatefromremote"
@@ -758,7 +760,7 @@ impl UI {
 			}
 		
 		}
-		String::from("none")
+		String::from("(none)")
     }
 
 	#[cfg(any(target_os = "android", target_os = "ios"))]
@@ -908,6 +910,7 @@ impl sciter::EventHandler for UI {
         fn set_share_rdp(bool);
         fn is_installed_lower_version();
         fn install_path();
+        fn install_options();
         fn goto_install();
         fn is_process_trusted(bool);
         fn is_can_screen_recording(bool);
@@ -1019,6 +1022,20 @@ use tokio::runtime::Runtime;
 fn copy_text(text: &str) {
 	let mut ctx = ClipboardContext::new().unwrap();
 	ctx.set_contents(text.to_owned()).unwrap();
+
+	#[cfg(target_os = "linux")]    
+	{
+		use std::process::Command;
+		use std::io::Write;
+		let mut command = Command::new("xclip");
+		command.arg("-selection").arg("clipboard");
+		let mut child = command.stdin(std::process::Stdio::piped()).spawn().expect("Failed to start xclip");
+
+		{
+			let stdin = child.stdin.as_mut().expect("Failed to open stdin");
+			stdin.write_all(text.as_bytes()).expect("Failed to write to stdin");
+		}
+	}	
 }
 
 

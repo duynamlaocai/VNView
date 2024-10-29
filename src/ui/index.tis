@@ -3,7 +3,7 @@ if (is_osx) view.windowBlurbehind = #light;
 //stdout.println("is_xfce: ", is_xfce);
 				
 // html min-width, min-height not working on mac, below works for all
-view.windowMinSize = (scaleIt(560), scaleIt(300));
+view.windowMinSize = (scaleIt(560), scaleIt(410));
 
 function setQS() {
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
@@ -406,7 +406,7 @@ class MyIdMenu: Reactor.Component {
         } else {
             var new2fa = handler.generate2fa();
             var src = handler.generate_2fa_img_src(new2fa);
-            msgbox("custom-2fa-setting", translate('enter-2fa-title'),
+            msgbox("custom-2fa-setting", translate('enter-2fa-setup'),
                 <div .form>
                     <div>{translate('enable-2fa-desc')}</div>
                     <center><img title='QR' style='height:160px; width:160px' src={src} /></center>
@@ -700,7 +700,8 @@ class App: Reactor.Component
                         <div .lighter-text>{translate('desk_tip')}</div>
                         <div .your-desktop style="min-height: 70px">
                             {!show_settings_button ? <MyIdMenu>{translate("ID")}<div tabindex="0">{svg_menu}</div></MyIdMenu> : ""}
-                            {key_confirmed ? <input #idbox .idbox type="text" readonly title={translate('ID (Click to Copy)')} value={formatId(get_id())}/> : translate("Generating ...")}
+                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; letter-spacing: 2px; padding-left: 0.5em;border-radius: 15px; padding: 0; border: none; height: 1.5em; background-color: #ECF4FF; user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : translate("Generating ...")}
+							
                         </div>
                         <PasswordArea />
                     </div>
@@ -738,7 +739,7 @@ class App: Reactor.Component
             </div>;
     }
 
-	event focus $(.idbox) {
+	event click $(.idbox) {
 		var el = $(#idbox);
 		handler.copy_text(el.value);
 	}
@@ -762,7 +763,7 @@ class App: Reactor.Component
 
 class InstallMe: Reactor.Component {
     function render() {
-        return <div .install-me style="margin-top: -5px;">
+        return <div .install-me style="margin-top: -4px;">
             <span />
             <div id="installtip">{translate('install_tip')}</div>
             <div><center><button #install-me .button title={translate('Install')}>{translate('Install')}</button></center></div>
@@ -776,7 +777,7 @@ class InstallMe: Reactor.Component {
 
 class EmptyMe: Reactor.Component {
     function render() {
-        return <div .install-me style="min-width: 170px; background-color: #ECF4FF; position: absolute; margin-top: -5px; font-family: 'opensans-semb';height:10%">
+        return <div .install-me style="min-width: 170px; background-color: #ECF4FF; position: absolute; margin-top: -4px; font-family: 'opensans-semb';height:10%">
             <span />
             <div style="font-size: 30px; color: #2D81D4; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; font-weight: 800;"><center>HopToDesk</center></div>
             <div></div>
@@ -837,7 +838,7 @@ class SystemError: Reactor.Component {
 
 class TrustMe: Reactor.Component {
     function render() {
-        return <div .trust-me #trust-me-box style="margin-top: -5px;">
+        return <div .trust-me #trust-me-box style="margin-top: -4px;">
             <div style="margin-top: 10px;">{translate('Permissions')}</div>
             <div style="text-align: center">{translate('config_acc')}</div>
             <div #trust-me .link>{translate('Configure')}</div>
@@ -852,7 +853,7 @@ class TrustMe: Reactor.Component {
 
 class CanScreenRecording: Reactor.Component {
     function render() {
-        return <div .trust-me #screen-recording-box style="margin-top: -5px;">
+        return <div .trust-me #screen-recording-box style="margin-top: -4px;">
             <div>{translate('Permissions')}</div>
             <div>{translate('config_screen')}</div>
             <div #screen-recording .link>{translate('Configure')}</div>
@@ -886,7 +887,7 @@ class InstallDaemon: Reactor.Component {
 
 class FixWayland: Reactor.Component {
     function render() {
-        return <div .trust-me style="margin-top: -5px;">
+        return <div .trust-me style="margin-top: -4px;">
             <div style="margin-top: 10px; padding-top: 5px;">{translate('Change Display')}</div>
             <div>{translate('Login screen using Wayland is not supported.')}</div>
             <div #fix-wayland .link>{translate('Disable Wayland')}</div>
@@ -1305,7 +1306,7 @@ function self.ready() {
             view.move(r[0], r[1], r[2], r[3]);
         }
     } else {
-		centerize(scaleIt(800), scaleIt(600));
+		centerize(scaleIt(800), scaleIt(620));
     }
 
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();

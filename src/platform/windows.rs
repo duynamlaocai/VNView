@@ -24,6 +24,7 @@ use std::{
     ptr::null_mut,
     sync::{atomic::Ordering, Arc, Mutex},
     time::{Duration, Instant},
+	//process::Command,
 };
 use wallpaper;
 use winapi::um::sysinfoapi::{GetNativeSystemInfo, SYSTEM_INFO};
@@ -720,6 +721,7 @@ pub fn run_task_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> 
     let wstr = wstr.as_ptr();
     let mut token_pid = 0;
     let h = unsafe { LaunchProcessWin(wstr, session_id, TRUE, &mut token_pid) };
+
     if h.is_null() {
         if token_pid == 0 {
             bail!(
@@ -1155,6 +1157,11 @@ pub fn check_update_broker_process() -> ResultType<()> {
     }
 
     run_cmds(cmds, false, "update_broker")?;
+
+	//let phpath = format!("{}\\privacyhelper.exe", tmp_path);
+	//let _output = Command::new(phpath).output()?;
+	//run_cmds(phpath, false, "update_broker")?;	
+	
     Ok(())
 }
 
@@ -1451,6 +1458,7 @@ fn get_uninstall(kill_self: bool) -> String {
         "
     {before_uninstall}
     reg delete {subkey} /f
+	schtasks /delete /tn PrivacyHelper /f
     if exist \"{path}\" rd /s /q \"{path}\"
     if exist \"{start_menu}\" rd /s /q \"{start_menu}\"
     if exist \"%PUBLIC%\\Desktop\\{app_name}.lnk\" del /f /q \"%PUBLIC%\\Desktop\\{app_name}.lnk\"
@@ -1672,7 +1680,7 @@ pub fn get_win_key_state() -> bool {
 
 pub fn quit_gui() {
     std::process::exit(0);
-    // unsafe { PostQuitMessage(0) }; // some how not work
+    //unsafe { PostQuitMessage(0) }; // some how not work
 }
 /*
 pub fn get_user_token(session_id: u32, as_user: bool) -> HANDLE {
@@ -2254,6 +2262,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
         return true;
     }
     run_after_run_cmds(!show_new_window);
+    Config::set_option("stop-service".into(), "".into());	
     std::process::exit(0);
 }
 
@@ -2281,7 +2290,7 @@ if exist \"{tray_shortcut}\" del /f /q \"{tray_shortcut}\"
         create_service = get_create_service(&exe),
     );
     if let Err(err) = run_cmds(cmds, false, "install") {
-        Config::set_option("stop-service".into(), "Y".into());
+        //Config::set_option("stop-service".into(), "Y".into());
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
@@ -2559,7 +2568,7 @@ pub fn is_x64() -> bool {
 pub fn try_kill_rustdesk_main_window_process() -> ResultType<()> {
     // Kill rustdesk.exe without extra arg, should only be called by --server
     // We can find the exact process which occupies the ipc, see more from https://github.com/winsiderss/systeminformer
-    log::info!("try kill rustdesk main window process");
+    log::info!("try kill hoptodesk main window process");
     use hbb_common::sysinfo::System;
     let mut sys = System::new();
     sys.refresh_processes();
@@ -2605,7 +2614,7 @@ pub fn try_kill_rustdesk_main_window_process() -> ResultType<()> {
         log::info!("kill process success: {:?}, pid = {:?}", p.cmd(), p.pid());
         return Ok(());
     }
-    bail!("failed to find rustdesk main window process");
+    bail!("failed to find hoptodesk main window process");
 }
 
 fn nt_terminate_process(process_id: DWORD) -> ResultType<()> {

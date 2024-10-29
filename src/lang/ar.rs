@@ -574,9 +574,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		("2FA code", "رمز المصادقة الثنائية"),
 		("More", "المزيد"),
 		("enable-2fa-title", "تمكين المصادقة الثنائية"),
+		("enable-2fa-desc-verify", "أدخل الرمز المكون من 6 أرقام الذي تم إنشاؤه بواسطة تطبيق المصادقة الخاص بك:"),
 		("enable-2fa-desc", "قم بتمكين المصادقة الثنائية لزيادة الأمان"),
 		("wrong-2fa-code", "رمز المصادقة الثنائية غير صحيح"),
 		("enter-2fa-title", "أدخل رمز المصادقة الثنائية"),
+		("enter-2fa-setup", "إعداد المصادقة الثنائية"),
 		("Email verification code must be 6 characters.", "يجب أن يتكون رمز التحقق من البريد الإلكتروني من 6 أحرف."),
 		("2FA code must be 6 digits.", "يجب أن يتكون رمز المصادقة الثنائية من 6 أرقام."),
 		("Multiple Windows sessions found", "تم العثور على عدة جلسات ويندوز"),
@@ -628,6 +630,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		("Your Security Code", "رمز الأمان الخاص بك"),
 		("ID (Click to Copy)", "المعرف (انقر للنسخ)"),		
 		("Password (Click to Copy)", "كلمة المرور (انقر للنسخ)"),
-		("Unattended Access", "الوصول غير المراقب"),        
+		("Unattended Access", "الوصول غير المراقب"),
     ].iter().cloned().collect();
 }
