@@ -42,6 +42,10 @@ pub static EXIT_RECV_CLOSE: AtomicBool = AtomicBool::new(true);
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
 pub enum FS {
+    ReadEmptyDirs {
+        dir: String,
+        include_hidden: bool,
+    },
     ReadDir {
         dir: String,
         include_hidden: bool,
@@ -537,14 +541,10 @@ async fn handle(data: Data, stream: &mut Connection) {
         },
         Data::Options(value) => match value {
             None => {
-                //let v = Config::get_options();
                 let v: HashMap<String, String> = Config::get_options();
                 allow_err!(stream.send(&Data::Options(Some(v))).await);
             }
             Some(value) => {
-                //let _chk = CheckIfRestart::new();
-                
-                //let check_restart: CheckIfRestart = CheckIfRestart::new().await;
                 let _chk = CheckIfRestart::new().await;
                 if let Some(v) = value.get("privacy-mode-impl-key") {
                     crate::privacy_mode::switch(v);
@@ -556,7 +556,6 @@ async fn handle(data: Data, stream: &mut Connection) {
                     crate::audio_service::restart();
                 }
                 allow_err!(stream.send(&Data::Options(None)).await);
-                //check_restart.check().await;
             }
         },
         Data::NatType(_) => {
@@ -902,6 +901,17 @@ async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<Stri
 pub async fn set_config_async(name: &str, value: String) -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send_config(name, value).await?;
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn set_data(data: &Data) -> ResultType<()> {
+    set_data_async(data).await
+}
+
+async fn set_data_async(data: &Data) -> ResultType<()> {
+    let mut c = connect(1000, "").await?;
+    c.send(data).await?;
     Ok(())
 }
 

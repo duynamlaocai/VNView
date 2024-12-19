@@ -139,9 +139,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remote desktop is offline", "Desktopul la distanță este offline"),
         ("Key mismatch", "Nepotrivire cheie"),
         ("Timeout", "Conexiune expirată"),
-        ("Failed to connect to relay server", "Conectare la server de retransmisie eșuată"),
+        ("Unable to connect to the remote partner.", "Nu se poate conecta la partenerul de la distanță."),
         ("Failed to connect to signal server", "Conectare prin intermediul serverului rendezvous eșuată"),
-        ("Failed to connect via relay server", "Conectare prin intermediul serverului de retransmisie eșuată"),
         ("Failed to make direct connection to remote desktop", "Imposibil de stabilit o conexiune directă cu desktopul la distanță"),
         ("Set Password", "Setează parola"),
         ("OS Password", "Parolă sistem"),
@@ -663,6 +662,5 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		("ID (Click to Copy)", "ID (Faceți clic pentru a copia)"),
 		("Password (Click to Copy)", "Parolă (Faceți clic pentru a copia)"),
 		("Unattended Access", "Acces Fără Supraveghere"),
-
     ].iter().cloned().collect();
 }

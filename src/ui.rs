@@ -21,6 +21,7 @@ use hbb_common::{
 use crate::ui_session_interface::Session;
 use crate::{common::get_app_name, ipc, ui_interface::*};
 use hbb_common::get_version_number;
+use tokio::runtime::Runtime;
 
 mod cm;
 #[cfg(feature = "inline")]
@@ -717,7 +718,7 @@ impl UI {
 			tempexepath.push("HopToDesk-update.exe");
 			log::info!("Saving update to: {:?}", tempexepath);
 			let random_value = rand::random::<u64>().to_string();
-			let url = format!("https://www.hoptodesk.com/update-windows-debug2?update={}", random_value);
+			let url = format!("https://www.hoptodesk.com/update-windows?update={}", random_value);
 			let rt = Runtime::new().unwrap();
 			rt.block_on(async {
 				log::info!("Downloading update...");
@@ -1017,25 +1018,29 @@ async fn get_version_(refresh_api: bool) -> String {
     };
 }
 
-use tokio::runtime::Runtime;
-
 fn copy_text(text: &str) {
-	let mut ctx = ClipboardContext::new().unwrap();
-	ctx.set_contents(text.to_owned()).unwrap();
-
-	#[cfg(target_os = "linux")]    
+	#[cfg(not(target_os = "linux"))]
+	{
+		let mut ctx = ClipboardContext::new().unwrap();
+		ctx.set_contents(text.to_owned()).unwrap();
+	}
+	#[cfg(target_os = "linux")]
 	{
 		use std::process::Command;
 		use std::io::Write;
-		let mut command = Command::new("xclip");
-		command.arg("-selection").arg("clipboard");
-		let mut child = command.stdin(std::process::Stdio::piped()).spawn().expect("Failed to start xclip");
 
-		{
-			let stdin = child.stdin.as_mut().expect("Failed to open stdin");
-			stdin.write_all(text.as_bytes()).expect("Failed to write to stdin");
+		unsafe {
+			let mut command = Command::new("xclip");
+			command.arg("-selection").arg("clipboard").stdin(std::process::Stdio::piped());
+
+			if let Ok(mut child) = command.spawn() {
+				if let Some(mut stdin) = child.stdin.take() {
+					let _ = stdin.write_all(text.as_bytes());
+				}
+			}
 		}
-	}	
+	}
+
 }
 
 

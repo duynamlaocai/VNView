@@ -141,7 +141,7 @@ pub fn core_main() -> Option<Vec<String>> {
     #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     init_plugins(&args);
-    if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
+    if args.is_empty() || args[0] == "--qs" || crate::common::is_empty_uni_link(&args[0]) {
         std::thread::spawn(move || crate::start_server(false, no_server));
     } else {
         #[cfg(windows)]
@@ -242,12 +242,14 @@ pub fn core_main() -> Option<Vec<String>> {
 						args[0] = "--file-transfer".to_string();
 					}
 				} else if input.starts_with("hoptodesk://sync/") {
+					log::info!("Staring sync...");
 					if let Some(id) = input.strip_prefix("hoptodesk://sync/").map(str::to_owned) {
 						args[1] = id.to_string();
 						if args[1].is_empty() {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), "".to_owned());
 						} else {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), format!("https://api.hoptodesk.com/?n={}", args[1]));
+							//log::info!("Synced: {:?}", args[1]);
 						}
 						std::process::exit(0);
 					}

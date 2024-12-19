@@ -33,13 +33,16 @@ pub struct TurnConfig {
 
 async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     let mut root_cert_store = rustls::RootCertStore::empty();
-    root_cert_store.add_server_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.0.iter().map(|ta| {
+    root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
+	//root_cert_store.add_server_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.0.iter().map(|ta| {
 	//root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.0.iter().map(|ta| {
-        OwnedTrustAnchor::from_subject_spki_name_constraints(
-            ta.subject,
-            ta.spki,
-            ta.name_constraints,
-        )
+    OwnedTrustAnchor::from_subject_spki_name_constraints(
+        ta.subject.as_ref().to_vec(), // Convert `Der<'_>` to `Vec<u8>`
+        ta.subject_public_key_info.as_ref().to_vec(), // Use `subject_public_key_info` instead of `spki`
+        ta.name_constraints
+            .as_ref() // Borrow the `Option<Der>` as `Option<&Der>`
+            .map(|nc| nc.as_ref().to_vec()), // Convert `&Der` to `Vec<u8>`
+    )
     }));
     let tls_config = Arc::new(
         TlsClientConfig::builder()
@@ -104,7 +107,7 @@ pub async fn connect_over_turn_servers(
 				truncated_ip
 			);
             let conn = match timeout(
-                tokio::time::Duration::from_secs(30),
+                tokio::time::Duration::from_secs(7),
                 create_relay_connection(config, &peer_id, peer_addr, sender.clone()),
             )
             .await

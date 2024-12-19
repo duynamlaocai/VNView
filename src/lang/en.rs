@@ -56,7 +56,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("setup_server_tip", "For faster connection, please set up your own server"),
         ("Enter Remote ID", "Enter remote ID"),
         ("Auto Login", "Auto Login (Only valid if you set \"Lock after session end\")"),
-        ("Enable Direct IP Access", "Enable direct IP access"),
+        ("Enable Direct IP Access", "Enable Direct IP Access"),
         ("Create Desktop Shortcut", "Create desktop shortcut"),
         ("Change Path", "Change path"),
         ("Create Folder", "Create folder"),

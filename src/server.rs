@@ -31,7 +31,7 @@ use crate::ipc::Data;
 
 pub mod audio_service;
 cfg_if::cfg_if! {
-if #[cfg(not(any(target_os = "android", target_os = "ios")))] {
+if #[cfg(not(target_os = "ios"))] {
 mod clipboard_service;
 #[cfg(target_os = "linux")]
 pub(crate) mod wayland;
@@ -41,17 +41,20 @@ pub mod uinput;
 pub mod rdp_input;
 #[cfg(target_os = "linux")]
 pub mod dbus;
+#[cfg(not(target_os = "android"))]
 pub mod input_service;
 } else {
 mod clipboard_service {
 pub const NAME: &'static str = "";
 }
+}
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod input_service {
-pub const NAME_CURSOR: &'static str = "";
-pub const NAME_POS: &'static str = "";
-pub const NAME_WINDOW_FOCUS: &'static str = "";
-}
-}
+    pub const NAME_CURSOR: &'static str = "";
+    pub const NAME_POS: &'static str = "";
+    pub const NAME_WINDOW_FOCUS: &'static str = "";
 }
 
 mod connection;
@@ -98,10 +101,12 @@ pub fn new() -> ServerPtr {
     };
     server.add_service(Box::new(audio_service::new()));
     #[cfg(not(target_os = "ios"))]
-    server.add_service(Box::new(display_service::new()));
+    {
+        server.add_service(Box::new(display_service::new()));
+        server.add_service(Box::new(clipboard_service::new()));
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        server.add_service(Box::new(clipboard_service::new()));
         if !display_service::capture_cursor_embedded() {
             server.add_service(Box::new(input_service::new_cursor()));
             server.add_service(Box::new(input_service::new_pos()));
@@ -110,6 +115,8 @@ pub fn new() -> ServerPtr {
                 // wayland does not support multiple displays currently
                 server.add_service(Box::new(input_service::new_window_focus()));
             }
+            #[cfg(not(target_os = "linux"))]
+            server.add_service(Box::new(input_service::new_window_focus()));
         }
     }
     Arc::new(RwLock::new(server))
@@ -194,7 +201,6 @@ pub async fn create_tcp_connection(
     let (sk, initial_pk) = Config::get_key_pair();
     log::info!("create tcp connection {} - {} - {}",secure,initial_pk.len(),sk.len());
     let mut security_numbers = String::new();
-    let avatar_image = String::new();
     if secure && initial_pk.len() == sign::PUBLICKEYBYTES && sk.len() == sign::SECRETKEYBYTES {
         let mut sk_ = [0u8; sign::SECRETKEYBYTES];
         sk_[..].copy_from_slice(&sk);
@@ -261,7 +267,7 @@ pub async fn create_tcp_connection(
             .ok();
         log::info!("wake up macos");
     }
-    Connection::start(addr,stream,id,Arc::downgrade(&server),security_numbers,avatar_image).await;
+    Connection::start(addr,stream,id,Arc::downgrade(&server),security_numbers).await;
     Ok(())
 }
 
@@ -534,8 +540,8 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             log::info!("DISPLAY={:?}", std::env::var("DISPLAY"));
             log::info!("XAUTHORITY={:?}", std::env::var("XAUTHORITY"));
         }
-        #[cfg(windows)]
-        hbb_common::platform::windows::start_cpu_performance_monitor();
+        //#[cfg(windows)]
+        //hbb_common::platform::windows::start_cpu_performance_monitor();
     });
 
     if is_server {

@@ -136,7 +136,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Key mismatch", "Miskongruo de klavoj"),
         ("Timeout", "Konekta posttempo"),
         ("Unable to connect to the remote partner.", "Ne eblas konektiĝi al la fora partnero."),
-        ("Failed to connect via relay server", "Malsukcesis konekti per relajsa servilo"),
         ("Failed to make direct connection to remote desktop", "Malsukcesis konekti direkte"),
         ("Set Password", "Agordi pasvorton"),
         ("OS Password", "Pasvorto de la operaciumo"),
