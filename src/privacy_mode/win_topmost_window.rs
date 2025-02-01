@@ -125,12 +125,29 @@ impl PrivacyMode for PrivacyModeImpl {
         }
 		log::info!("Privacy Window hwnd: {:?}", hwnd);
 
-		unsafe {
+		/*unsafe {
 			let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as u32;
 			let new_ex_style = ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT;
 			SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style as i32);
 			SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
-		}
+		}*/
+		unsafe {
+			#[cfg(target_arch = "x86")]
+			{
+				let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as u32;
+				let new_ex_style = ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+				SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style as i32);
+				SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
+			}
+
+			#[cfg(target_arch = "x86_64")]
+			{
+				let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as isize;
+				let new_ex_style = ex_style | (WS_EX_LAYERED as isize) | (WS_EX_TRANSPARENT as isize); // Cast constants to isize
+				SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style);
+				SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
+			}
+	}
         super::win_input::hook()?;
 		unsafe {
 			ShowWindow(hwnd as _, SW_SHOW);

@@ -7,8 +7,9 @@ use hbb_common::platform::register_breakdown_handler;
 use hbb_common::{config, log};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::fs;
-	
-//use std::fs::write;
+#[cfg(target_os = "windows")]
+use std::process::{Command, id};
+					
 use hbb_common::{config::{Config},};
 
 #[macro_export]
@@ -342,9 +343,11 @@ pub fn core_main() -> Option<Vec<String>> {
 		            let _ = crate::platform::windows::run_uac_hide("sc", "start HopToDesk");
 		        } else {
 					log::info!("Updating exe... not installed.");
-					if let Err(err) = crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe", "HopToDesk")) {
+					let current_pid = id();
+					if let Err(err) = crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe /FI \"PID ne {:?}\"", "HopToDesk", current_pid)) {
 						log::error!("Failed to kill task: HopToDesk. Error: {}", err);
 					} else {
+						std::thread::sleep(std::time::Duration::from_secs(2));
 						if let Err(err) = fs::remove_file(&lastpath) {
 							log::error!("Failed to remove file: {}. Error: {}", lastpath, err);
 						} else {
