@@ -7,9 +7,13 @@ view.windowMinSize = (scaleIt(560), scaleIt(410));
 
 function setQS() {
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
-	
 	if (isquicksupport) {
-		view.windowMinSize = (scaleIt(250), scaleIt(300));
+		var pixelsPerInch = self.toPixels(1in);
+		if (pixelsPerInch >= 120) {
+			view.windowMinSize = (scaleIt(200), scaleIt(350));
+		} else {
+			view.windowMinSize = (scaleIt(250), scaleIt(300));
+		}
 		view.windowResizable = false;
 		view.windowMaximizable = false;
 	}
@@ -21,7 +25,6 @@ var app;
 var tmp = handler.get_connect_status();
 var connect_status = tmp[0];
 var service_stopped = handler.get_option("stop-service") == "Y";
-var show_settings_button = handler.get_config_option("show-settings-button") == "Y";
 var software_update_url = "";
 var key_confirmed = tmp[1];
 var system_error = "";
@@ -52,7 +55,7 @@ class ConnectStatus: Reactor.Component {
     }
 
     function getConnectStatusStr() {
-        if (service_stopped) {
+		if (service_stopped) {
             return translate("Service is not running");
         } else if (connect_status == -1) {
             return translate('not_ready_status');
@@ -328,7 +331,6 @@ class MyIdMenu: Reactor.Component {
                 <li #stop-service title={translate('Enable Service')} class={service_stopped ? "line-through" : "selected"}><span>{svg_checkmark}</span>{translate("Enable Service")}</li>
                 <li #tfa title={translate('enable-2fa-title')} class={!handler.has_valid_2fa() ? "line-through" : "selected"}><span>{svg_checkmark}</span>{translate('enable-2fa-title')}</li>
                 <DirectServer />
-				<li #show-settings-button style="display:none">{show_settings_button ? translate("Hide Settings Button") : translate("Show Settings Button")}</li>
                 <div .separator />
                 <li #allow-darktheme><span>{svg_checkmark}</span>{translate('Dark Theme')}</li>
                 <Languages />
@@ -540,14 +542,14 @@ class MyIdMenu: Reactor.Component {
 			
             msgbox("custom", translate('Choose Network'), "<div .form> \
             <div> \
-			<div #networkhoptodesk .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkhoptodesk' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
+			<div #networkdefault .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkdefault' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
 			<div #networkcustom .custom-event title='Custom Network Settings' " + selectedcustomnetwork + " network='networkcustom' id='networkcustom' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("Custom Network Settings") + "</div></div><br></br> \
 			<span style=\"margin-top: 5px; margin-bottom: 15px;\">" + translate("Enter your custom network settings URL:") + "</span><br></br><br></br> \
 			<input|text .outline-focus name='url' value='" + old_url + "' placeholder='" + translate('Custom network settings URL') + "' style=\"margin-bottom: 15px; max-width: 100%; font-size: 14px\" #customurl/></div> \
             </div> \
 			", "", function(el) {
 				if (el) {
-					if (el.id !== 'networkcustom' && el.id !== 'networkhoptodesk' ) {
+					if (el.id !== 'networkcustom' && el.id !== 'networkdefault' ) {
 						let resurl = $(#customurl).value;
 						if (!resurl) {handler.set_custom_api_url('');return;};
 								
@@ -583,17 +585,17 @@ class MyIdMenu: Reactor.Component {
 							});
 						}
 					} else {
-						if (el && el.attributes['network'] === 'networkhoptodesk') {
+						if (el && el.attributes['network'] === 'networkdefault') {
 							$(#customurl).value = '';
-							$(#networkhoptodesk).attributes.addClass("checkednetwork");
-							$(#networkhoptodesk).attributes.removeClass("uncheckednetwork");
+							$(#networkdefault).attributes.addClass("checkednetwork");
+							$(#networkdefault).attributes.removeClass("uncheckednetwork");
 							$(#networkcustom).attributes.removeClass("checkednetwork");
 							$(#networkcustom).attributes.addClass("uncheckednetwork");
 						}
 						if (el && el.attributes['network'] === 'networkcustom') {
 							$(#customurl).state.focus = true;
-							$(#networkhoptodesk).attributes.removeClass("checkednetwork");
-							$(#networkhoptodesk).attributes.addClass("uncheckednetwork");
+							$(#networkdefault).attributes.removeClass("checkednetwork");
+							$(#networkdefault).attributes.addClass("uncheckednetwork");
 							$(#networkcustom).attributes.addClass("checkednetwork");
 							$(#networkcustom).attributes.removeClass("uncheckednetwork");
 						}
@@ -604,9 +606,6 @@ class MyIdMenu: Reactor.Component {
 				if (!resurl) return;
 
             }, 240)
-        } else if (me.id == "show-settings-button") {
-            handler.set_config_option("show-settings-button", (show_settings_button = !show_settings_button) ? "Y" : "");
-            app.update(true);
         } else if (me.id == "socks5-server") {
             var socks5 = handler.get_socks() || {};
             var old_proxy = socks5[0] || "";
@@ -699,8 +698,8 @@ class App: Reactor.Component
                         <div .title>{translate('Your Desktop')}</div>
                         <div .lighter-text>{translate('desk_tip')}</div>
                         <div .your-desktop style="min-height: 70px">
-                            {!show_settings_button ? <MyIdMenu>{translate("ID")}<div tabindex="0">{svg_menu}</div></MyIdMenu> : ""}
-                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; letter-spacing: 2px; padding-left: 0.5em;border-radius: 15px; padding: 0; border: none; height: 1.5em; background-color: #ECF4FF; user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : translate("Generating ...")}
+                            <MyIdMenu>{translate("ID")}<div tabindex="0">{svg_menu}</div></MyIdMenu>
+                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; letter-spacing: 2px; padding-left: 0.5em;border-radius: 15px; padding: 0; border: none; height: 1.5em; background-color: color(topbox); user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : translate("Generating ...")}
 							
                         </div>
                         <PasswordArea />
@@ -718,11 +717,10 @@ class App: Reactor.Component
                     {!system_error && handler.current_is_wayland() ? <ModifyDefaultLogin /> : ""}
                     {is_linux && !system_error && !handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe />: ""}
                 </div>
-                <div .right-pane>
+                <div .right-pane id="right-pane" style="">
                     <div .right-content>
                         <div .top-line>
                             <div .title>{translate('Control Remote Desktop')}</div>
-                            {show_settings_button ? <MyIdMenu><div style="margin:top: -20px; position: fixed; top: 10; border-radius: 50px; width: 100px;float:right;padding: 10px;background: #2D81D4 url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAkCAYAAAD7PHgWAAAABGdBTUEAAK/INwWK6QAAABl0RVh0U29mdHdhcmUAQWRvYmUgSW1hZ2VSZWFkeXHJZTwAAASASURBVHjaYvz//z/DYAYAAcTEMMgBQAANegcCBNCgdyBAANHKgcZAvAmIXwPxGyA+BMQe5BgEEEAMoExCZewAxG//Y4LfQBxDqnkAAcRI5VzMBsRngVgHh/w9INYC4p/EGggQQCxkOoQXiB2BWA2If0AddQYqhuy4biB+B8R1QMwJxEpAHAjEa4BYE4itgJgfiB8C8QEgfoluEUAAkROFukB8Dkv0nQXil0hil5H0rEMS/wzEp4D4K5oZ94HYGd0+gAAi1XF8QHzpP3EgDkmfDRD/JELPPSAWQLYTIIBIdaA/moEngPgWmtgnIK7AojcKiF+gqX0ExPuB+C+SWAqyPoAAIjUNqiOxTwKxLTQ9+gGxKhB/BuItQHwFi95lUD0BQCwMxE+AeDMQP4bKRULVmQDxHJgmgAAi1YE/kNggS3igmWABkfrvAnEvlrJYDIn/FVkSIIBILahBIfAbylaB5khcQAMaWiFAbIgnMCyB2AnK/gPEO5ElAQKInFx8Bim9dGGRB+XEXUD8DUndLyA+CcTBWNSnIam7ii4PEECkhCAHELsBsTSS2Ac0NQlAvA2IXaHlHgywArEZEK8C4hI0Pe+Q2GLQUOeHCQAEELGh5gTE54H4H5JvfwCxDloV9wstl96Chso/NPFkJH1C0NyMDO7AqkWAACLGcYZA/B5LmVWOpIYJiPchyYGKkxAg5gJiDiB2hDoUuVDmR9IfgsVzIE/5AwQQMQ5cgaYRFJLxaGo0kSz4iyOtGUBrERjwRZP3BOLDaHbtBQggYhz4FElDNxCzYlETjKTmNg41ILwNSR22whwUE7lISeI5QAAxkdigeINUzOAqrkAtlb9ElKPMWOT/oTUYWAACiJgQ3I7ka1AFvwqI7bGk079IRYotFnNkgfg1klnhaPKgDDcfLRkcBwggYhzoilZXgsB3II5EUsOK1sIBZQgTJHllUHpCkn8DxOJI8tZY6mkQSAUIIGKLmVggvo6mGdRqVkJSEwDEf9BCG5TmNkAdhAxKkPSBcvMVLI0IUBplBAggUmoQbmi0fEAyqBRNTQkRTao+PC2kT9AyUhgmDxBA5FR1JwlUdSlYmmAg8AyLh0A4HUnNRXR5gAAitTWjg9akf4RFDaiptBraFNOC5ta70J7dCyzq7yOx1aBV4imYAEAAkRp6mWjpRIYKvUBOaMMXBtqR5QECiNQQ5Edr24EanYxAbA31/Ucg3o/WAEAGPNCmlSg09EGh+h2ILwKxOVSNCLIGgAAi1beRaB2lpUC8B60YAlX0YVj02kCrSWRwHIhnAfEXJLECZH0AAUSqA8XRqj5cAOR4N7S6+jUR+kDFkTSynQABRE6aATVIb2Ax/BraiMIJJD0L0crHy1h6eU/RCn8wBgggckcWBKHNfSMg/gbEe5DGX9YjqcsH4udAPB+IuaFiqUC8GNoN8IamuetQfY/RLQIIIGoPfYAywTUglsUh/xKamT4RayBAAFF7dOsLEFdAWyXYQD8pjgMBgACidgjCAKhfkQ7EetCC+ia07zuTVIMAAgwABC/z2Wrp3KsAAAAASUVORK5CYII=');" #menu><span style="font-size: 16px; float:right; color: #FFFFFF">{translate('Settings')}</span></div></MyIdMenu> : ""}
                         </div>
 						<div .card-connect>
                             <ID @{this.remote_id} />
@@ -1130,7 +1128,7 @@ class PasswordArea: Reactor.Component {
 		var scanCode = evt.keyCode;
 		for(var (name,code) in Event) {
 		  if( typeof code == #integer && (code == 13 || code == 32)) {
-				stdout.println(code);
+				//stdout.println(code);
 				var approve_mode= handler.get_option('approve-mode');
 				var show_password = approve_mode != 'click';
 				if(show_password && temporaryPasswordLengthMenu) temporaryPasswordLengthMenu.update({show: true });
@@ -1167,10 +1165,10 @@ class PasswordArea: Reactor.Component {
         var v = me.id;
 		if (me.state.checked) {
 			handler.set_option("unattended-access", "true");
-			$(#unattendedlabel).style.set{color: "#222222"};
+			$(#unattendedlabel).style.set{color: color(text)};
 		} else {
 			handler.set_option("unattended-access", "");
-			$(#unattendedlabel).style.set{color: "#666"};
+			$(#unattendedlabel).style.set{color: color(placeholder)};
 		}
     }
     
@@ -1311,7 +1309,15 @@ function self.ready() {
 
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
 	if (isquicksupport) {
-		centerize(scaleIt(200), scaleIt(600));
+		var pixelsPerInch = self.toPixels(1in);
+		if (pixelsPerInch >= 120) {
+			var el = $(#right-pane);
+			el.style.set{display: "none"};
+			centerize(scaleIt(180), scaleIt(650));
+		} else {
+			centerize(scaleIt(200), scaleIt(630));
+		}
+		
 		view.windowResizable = false;
 		view.windowMaximizable = false;
 	}
@@ -1373,12 +1379,13 @@ function checkConnectStatus() {
 
     self.timer(1s, function() {
         var tmp = !!handler.get_option("stop-service");
+		
         if (tmp != service_stopped) {
             service_stopped = tmp;
             app.update();
         }
         tmp = handler.get_connect_status();
-        if (tmp[0] != connect_status) {
+		if (tmp[0] != connect_status) {
             connect_status = tmp[0];
             app.connect_status.update();
         }

@@ -124,13 +124,6 @@ impl PrivacyMode for PrivacyModeImpl {
             bail!("No privacy window created");
         }
 		log::info!("Privacy Window hwnd: {:?}", hwnd);
-
-		/*unsafe {
-			let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as u32;
-			let new_ex_style = ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-			SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style as i32);
-			SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
-		}*/
 		unsafe {
 			#[cfg(target_arch = "x86")]
 			{
@@ -147,7 +140,7 @@ impl PrivacyMode for PrivacyModeImpl {
 				SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style);
 				SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
 			}
-	}
+		}
         super::win_input::hook()?;
 		unsafe {
 			ShowWindow(hwnd as _, SW_SHOW);

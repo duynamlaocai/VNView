@@ -597,7 +597,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Deberá confirmar la 2FA en el dispositivo secundario con usted cuando intente conectarse a este escritorio."),		
 		("Choose Network", "Trieu Xarxa"),
 		("Enter your custom network settings URL:", "Introduïu l'URL de la configuració de xarxa personalitzada:"),
-		("HopToDesk Network (Default)", "Hoptodesk Network (predeterminado)"),
+		("HopToDesk Network (Default)", "HopToDesk Network (predeterminado)"),
 		("Custom Network Settings", "Configuració de xarxa personalitzada"),
 		("Custom Network Error", "Error de xarxa personalitzat"),
 		("The custom network URL provided was not valid, please try again.", "La URL de red personalizada proporcionada no fue válida, intente nuevamente."),								

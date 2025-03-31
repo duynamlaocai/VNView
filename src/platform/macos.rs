@@ -198,7 +198,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
                     let file_name = path.file_name().unwrap().to_str().unwrap();
                     if file_name.starts_with("HopToDesk") && file_name.len() > 26 {
                         let temp_id = file_name.split('-').last().unwrap().to_string();
-                        if temp_id.len() == 16 {
+                        if temp_id.len() == 16 || temp_id.len() == 32 {
                             id = temp_id;
                             break;
                         }

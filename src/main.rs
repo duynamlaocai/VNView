@@ -149,20 +149,19 @@ fn main() {
 					id_end = i + 1;
 				}
 
-				if id_end == 16 {
+				if id_end == 16 || id_end == 32 {
 					let team_id = &id_part[..id_end];
-		
-		            let config_path = Config::path("TeamID.toml");
-		            if let Some(parent_dir) = config_path.parent() {
-		                if !parent_dir.exists() {
-		                    fs::create_dir_all(parent_dir)
-		                        .expect("Failed to create directory for TeamID.toml");
-		                }
-		            }
-		            
+					let config_path = Config::path("TeamID.toml");
+					if let Some(parent_dir) = config_path.parent() {
+						if !parent_dir.exists() {
+							fs::create_dir_all(parent_dir)
+								.expect("Failed to create directory for TeamID.toml");
+						}
+					}
 					fs::write(&Config::path("TeamID.toml"), team_id).expect("Failed to write team ID to file");
 				}
 			}
+
 	}
 	
 	

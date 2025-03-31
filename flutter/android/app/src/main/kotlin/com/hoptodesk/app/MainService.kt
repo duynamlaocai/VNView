@@ -9,14 +9,13 @@ import ffi.FFI
  * Inspired by [droidVNC-NG] https://github.com/bk138/droidVNC-NG
  */
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.*
 import android.app.PendingIntent.FLAG_IMMUTABLE
 import android.app.PendingIntent.FLAG_UPDATE_CURRENT
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.graphics.Color
@@ -34,15 +33,13 @@ import android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
 import android.view.WindowManager
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import java.util.concurrent.Executors
-import kotlin.concurrent.thread
 import org.json.JSONException
 import org.json.JSONObject
-import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
 
@@ -65,8 +62,8 @@ class MainService : Service() {
     @Keep
     @RequiresApi(Build.VERSION_CODES.N)
     fun rustPointerInput(kind: Int, mask: Int, x: Int, y: Int) {
-        // turn on screen with LIFT_DOWN when screen off
-        if (!powerManager.isInteractive && (kind == 0 || mask == LIFT_DOWN)) {
+        // turn on screen with LEFT_DOWN when screen off
+        if (!powerManager.isInteractive && (kind == 0 || mask == LEFT_DOWN)) {
             if (wakeLock.isHeld) {
                 Log.d(logTag, "Turn on Screen, WakeLock release")
                 wakeLock.release()
@@ -330,7 +327,6 @@ class MainService : Service() {
             createForegroundNotification()
 
             if (intent.getBooleanExtra(EXT_INIT_FROM_BOOT, false)) {
-                //startService() hophere
                 FFI.startService()
             }
             Log.d(logTag, "service starting: ${startId}:${Thread.currentThread()}")
@@ -341,7 +337,6 @@ class MainService : Service() {
                 mediaProjection =
                     mediaProjectionManager.getMediaProjection(Activity.RESULT_OK, it)
                 checkMediaPermission()
-                //init(this) hophere
                 _isReady = true
             } ?: let {
                 Log.d(logTag, "getParcelableExtra intent null, invoke requestMediaProjection")
@@ -412,6 +407,23 @@ class MainService : Service() {
             Log.w(logTag, "startCapture fail,mediaProjection is null")
             return false
         }
+        mediaProjection!!.registerCallback(
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    Log.d(logTag, "callback: onStop")
+                    super.onStop()
+                }
+
+                override fun onCapturedContentResize(width: Int, height: Int) {
+                    Log.d(logTag, "callback: onCapturedContentResize " + width + "x" + height)
+                }
+
+                override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                    Log.d(logTag, "callback: onCapturedContentVisibilityChanged $isVisible")
+                }
+            },
+            serviceHandler
+        )
         updateScreenInfo(resources.configuration.orientation)
         Log.d(logTag, "Start Capture")
         surface = createSurface()
@@ -617,7 +629,98 @@ class MainService : Service() {
     }
 
     @SuppressLint("UnspecifiedImmutableFlag")
-    private fun createForegroundNotification() {
+	private fun createForegroundNotification() {
+	    val intent = Intent(this, MainActivity::class.java).apply {
+	        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+	        action = Intent.ACTION_MAIN
+	        addCategory(Intent.CATEGORY_LAUNCHER)
+	        putExtra("type", type)
+	    }
+	    val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
+	    } else {
+	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
+	    }
+	    val notification = notificationBuilder
+	        .setOngoing(true)
+	        .setSmallIcon(R.mipmap.ic_stat_logo)
+	        .setDefaults(Notification.DEFAULT_ALL)
+	        .setAutoCancel(true)
+	        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+	        .setContentTitle(DEFAULT_NOTIFY_TITLE)
+	        .setContentText(translate(DEFAULT_NOTIFY_TEXT))
+	        .setOnlyAlertOnce(true)
+	        .setContentIntent(pendingIntent)
+	        .setColor(ContextCompat.getColor(this, R.color.primary))
+	        .setWhen(System.currentTimeMillis())
+	        .build()
+	
+	    Log.d(logTag, "Attempting to start foreground service, mediaProjection: $mediaProjection")
+	    try {
+	        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
+	            Log.d(logTag, "Starting foreground service with mediaProjection type")
+	            startForeground(
+	                DEFAULT_NOTIFY_ID,
+	                notification,
+	                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+	            )
+	        } else {
+	            Log.d(logTag, "Starting foreground service without specific type")
+	            startForeground(DEFAULT_NOTIFY_ID, notification)
+	        }
+	    } catch (e: SecurityException) {
+	        Log.e(logTag, "SecurityException caught: $e")
+	        // Fallback: Start without type
+	        startForeground(DEFAULT_NOTIFY_ID, notification)
+	    } catch (e: Exception) {
+	        Log.e(logTag, "Unexpected exception: $e")
+	        // Fallback: Start without type
+	        startForeground(DEFAULT_NOTIFY_ID, notification)
+	    }
+	}    
+	/*private fun createForegroundNotification() {
+	    val intent = Intent(this, MainActivity::class.java).apply {
+	        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+	        action = Intent.ACTION_MAIN
+	        addCategory(Intent.CATEGORY_LAUNCHER)
+	        putExtra("type", type)
+	    }
+	    val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
+	    } else {
+	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
+	    }
+	    val notification = notificationBuilder
+	        .setOngoing(true)
+	        .setSmallIcon(R.mipmap.ic_stat_logo)
+	        .setDefaults(Notification.DEFAULT_ALL)
+	        .setAutoCancel(true)
+	        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+	        .setContentTitle(DEFAULT_NOTIFY_TITLE)
+	        .setContentText(translate(DEFAULT_NOTIFY_TEXT))
+	        .setOnlyAlertOnce(true)
+	        .setContentIntent(pendingIntent)
+	        .setColor(ContextCompat.getColor(this, R.color.primary))
+	        .setWhen(System.currentTimeMillis())
+	        .build()
+	
+	    try {
+	        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+	            startForeground(
+	                DEFAULT_NOTIFY_ID,
+	                notification,
+	                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+	            )
+	        } else {
+	            startForeground(DEFAULT_NOTIFY_ID, notification)
+	        }
+	    } catch (e: SecurityException) {
+	        Log.e(logTag, "Failed to start foreground service due to permission issue: $e")
+	        // Fallback: Start without specific type or notify user to grant permission
+	        startForeground(DEFAULT_NOTIFY_ID, notification)
+	    }
+	}*/
+    /*private fun createForegroundNotification() {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             action = Intent.ACTION_MAIN
@@ -643,8 +746,16 @@ class MainService : Service() {
             .setWhen(System.currentTimeMillis())
             .build()
 
-        startForeground(DEFAULT_NOTIFY_ID, notification)
-    }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                DEFAULT_NOTIFY_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(DEFAULT_NOTIFY_ID, notification)    
+        }
+    }*/
 
     private fun loginRequestNotification(
         clientID: Int,

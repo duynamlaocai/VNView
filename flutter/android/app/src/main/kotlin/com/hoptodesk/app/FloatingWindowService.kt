@@ -80,13 +80,35 @@ class FloatingWindowService : Service(), View.OnTouchListener {
         }
     }
 
-    override fun onDestroy() {
+    /*override fun onDestroy() {
         super.onDestroy()
         if (viewCreated) {
             windowManager.removeView(floatingView)
         }
         handler.removeCallbacks(runnable)
-    }
+    }*/
+	
+	override fun onDestroy() {
+		super.onDestroy()
+		handler.removeCallbacks(runnable)
+		if (viewCreated && isViewAttachedToWindow(floatingView)) {
+			try {
+				windowManager.removeView(floatingView)
+			} catch (e: IllegalArgumentException) {
+				Log.d(logTag, "View already removed from window manager: $e")
+			}
+		}
+		viewCreated = false // Reset the flag to avoid stale state
+	}	
+
+	private fun isViewAttachedToWindow(view: View): Boolean {
+		return try {
+			view.windowToken != null
+		} catch (e: Exception) {
+			Log.d(logTag, "Error checking view attachment: $e")
+			false
+		}
+	}
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createView(windowManager: WindowManager) {

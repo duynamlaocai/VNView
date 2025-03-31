@@ -66,6 +66,7 @@ impl SciterHandler {
         }
         displays_value
     }
+
 }
 
 impl InvokeUiSession for SciterHandler {
@@ -278,9 +279,13 @@ impl InvokeUiSession for SciterHandler {
             ConnType::RDP => {}
             ConnType::PORT_FORWARD => {}
             ConnType::FILE_TRANSFER => {}
+            ConnType::VIEW_CAMERA => {}
             ConnType::DEFAULT_CONN => {
                 crate::keyboard::client::start_grab_loop();
             }
+            // Left empty code from compilation.
+            // Please replace the code in the PR.
+            ConnType::VIEW_CAMERA => {}
         }
     }
 
@@ -491,13 +496,14 @@ impl sciter::EventHandler for SciterSession {
         fn is_keyboard_mode_supported(String);
         fn save_keyboard_mode(String);
         fn alternative_codecs();
-        fn change_prefer_codec();
+        fn update_supported_decodings();
         fn restart_remote_device();
         fn request_voice_call();
         fn close_voice_call();
         fn version_cmp(String, String);
         fn set_selected_windows_session_id(String);
         fn is_recording();
+        fn has_file_clipboard();
     }
 }
 
@@ -517,6 +523,8 @@ impl SciterSession {
 
         let conn_type = if cmd.eq("--file-transfer") {
             ConnType::FILE_TRANSFER
+        } else if cmd.eq("--view-camera") {
+            ConnType::VIEW_CAMERA
         } else if cmd.eq("--port-forward") {
             ConnType::PORT_FORWARD
         } else if cmd.eq("--rdp") {
@@ -606,6 +614,10 @@ impl SciterSession {
         self.send_selected_session_id(u_sid);
     }
     
+    fn has_file_clipboard(&self) -> bool {
+        cfg!(any(target_os = "windows", feature = "unix-file-copy-paste"))
+    }
+
     fn get_port_forwards(&mut self) -> Value {
         let port_forwards = self.lc.read().unwrap().port_forwards.clone();
         let mut v = Value::array(0);

@@ -160,7 +160,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("identical_file_tip", "This file is identical with the peer's one."),
         ("show_monitors_tip", "Show monitors in toolbar"),
         ("View Mode", "View mode"),
-        ("enter_rustdesk_passwd_tip", "Enter password"),
         ("login_linux_tip", "You need to login to remote Linux account to enable a X desktop session"),
         ("verify_rustdesk_password_tip", "Verify password"),
         ("remember_account_tip", "Remember this account"),

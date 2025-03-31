@@ -20,6 +20,8 @@ html {
     var(light-green): #D4EAB7;
     var(dark-green): #5CB85C;
     var(blood-red): #F82600;
+	var(topbox): #ECF4FF;
+	var(bottombox): #AFD4FE;
 }
 
 html.darktheme {
@@ -33,6 +35,8 @@ html.darktheme {
     var(light-text): #999;
     var(lighter-text): #777;
     var(placeholder): #555;
+	var(topbox): #2D3033;
+	var(bottombox): #777;
 }
 
 body {
@@ -152,7 +156,7 @@ div.password input {
     font-size: 1.2em;
 	font-weight: 600;
 	color: #2D81D4;
-	background-color: #ECF4FF;
+	background-color: color(topbox);
 }
 
 svg {
@@ -486,4 +490,9 @@ button.button#connect{
     font-size: 1.2em;
     color: white;
 	font-weight: 500;
+}
+
+
+#installtip {
+	color: color(text);	
 }

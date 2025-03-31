@@ -18,7 +18,7 @@ function isEnterKey(evt) {
 
 function getScaleFactor() {
     if (!is_win) return 1;
-    return self.toPixels(10000dip) / 10000.;
+	return self.toPixels(10000dip) / 10000.;
 }
 var scaleFactor = getScaleFactor();
 view << event resolutionchange {

@@ -49,6 +49,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 "--connect",
                 "--play",
                 "--file-transfer",
+                "--view-camera",
                 "--port-forward",
                 "--rdp",
             ]
@@ -139,9 +140,6 @@ pub fn core_main() -> Option<Vec<String>> {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }
-    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    init_plugins(&args);
     if args.is_empty() || args[0] == "--qs" || crate::common::is_empty_uni_link(&args[0]) {
         std::thread::spawn(move || crate::start_server(false, no_server));
     } else {
@@ -227,9 +225,8 @@ pub fn core_main() -> Option<Vec<String>> {
 						}
 					}
 					if let Some(teamid) = parts.next() {
-						if teamid.len() == 16 {
+						if teamid.len() == 16 || teamid.len() == 32 {
 							fs::write(&Config::path("TeamID.toml"), teamid).expect("Failed to write TeamID to file");
-							//Config::set_option("teamidx".to_owned(), teamid.to_string());
 						}
 					}					
 					if let Some(tokenex) = parts.next() {
@@ -467,7 +464,7 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else {
-            #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
+            /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if args[0] == "--plugin-install" {
                 if args.len() == 2 {
@@ -481,7 +478,7 @@ pub fn core_main() -> Option<Vec<String>> {
                     crate::plugin::change_uninstall_plugin(&args[1], true);
                 }
                 return None;
-            }
+            }*/
         }
     }
     //_async_logger_holder.map(|x| x.flush());
@@ -491,7 +488,7 @@ pub fn core_main() -> Option<Vec<String>> {
     return Some(args);
 }
 
-#[inline]
+/*#[inline]
 #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn init_plugins(args: &Vec<String>) {
@@ -506,7 +503,7 @@ fn init_plugins(args: &Vec<String>) {
     } else if "--service" == (&args[0] as &str) {
         hbb_common::allow_err!(crate::plugin::remove_uninstalled());
     }
-}
+}*/
 
 fn import_config(path: &str) {
     use hbb_common::{config::*, get_exe_time, get_modified_time};

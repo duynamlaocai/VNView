@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.42.9"
+version = "1.43.1"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -29,11 +29,12 @@ vram = ["scrap/vram"]
 mediacodec = ["scrap/mediacodec"]
 plugin_framework = []
 linux-pkg-config = ["magnum-opus/linux-pkg-config", "scrap/linux-pkg-config"]
-
+screencapturekit = ["cpal/screencapturekit"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+anyhow = "1.0"
 async-trait = "0.1"
 whoami = "1.5.0"
 scrap = { path = "libs/scrap", features = ["wayland"] }
@@ -41,6 +42,7 @@ hbb_common = { path = "libs/hbb_common" }
 serde_derive = "1.0"
 serde = "1.0"
 serde_json = "1.0"
+serde_repr = "0.1"
 cfg-if = "1.0"
 lazy_static = "1.4"
 sha2 = "0.10"
@@ -95,6 +97,7 @@ arboard = { git = "https://github.com/rustdesk-org/arboard", features = ["waylan
 clipboard-master = { git = "https://github.com/rustdesk-org/clipboard-master" }
 system_shutdown = "4.0"
 qrcode-generator = "4.1"
+base64 = "0.22"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = { version = "0.3", features = ["winuser", "dwmapi",
@@ -167,7 +170,7 @@ members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "lib
 exclude = ["vdi/host", "examples/custom_plugin"]
 
 [package.metadata.winres]
-LegalCopyright = "Copyright © 2024 Begonia Holdings.  Copyright © 2024 Purslane Ltd."
+LegalCopyright = "Copyright © 2025 Begonia Holdings.  Copyright © 2025 Purslane Ltd."
 FileDescription = "HopToDesk"
 ProductName = "HopToDesk"
 CompanyName = "Begonia Holdings"

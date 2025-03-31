@@ -165,7 +165,7 @@ class AddressBook: Reactor.Component
         if (tags.length != this.selectedTags.length) {
             this.selectedTags = tags;
             handler.set_local_option("selected-tags", tags.join(","));
-            stdout.println("updated selected tags");
+            //stdout.println("updated selected tags");
         }
         if (tags.length == 0) return ab.peers;
         var peers = [];
@@ -350,7 +350,7 @@ class SessionList: Reactor.Component {
         var platform = s[3] || s.platform || "";
         var alias = s[4] || s.alias || "";
         if (this.style == "list") {
-            return <div .remote-session-link .remote-session-list id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: #AFD4FE; border-radius: 15px; height: 60px !important;"}>
+            return <div .remote-session-link .remote-session-list id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: color(bottombox); border-radius: 15px; height: 60px !important;"}>
                 <div .platform>
                     {platform && platformSvg(platform, "white")}
                 </div>
@@ -365,7 +365,7 @@ class SessionList: Reactor.Component {
                 </div>
             </div>;
         }
-        return <div .remote-session-link .remote-session id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: #AFD4FE"}>
+        return <div .remote-session-link .remote-session id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: color(bottombox)"}>
             <div .platform style="color: black">
                 {platform && platformSvg(platform, "white")}
                 <div style="color: #393e46; font-weight: 600" .username .ellipsis>{username}@{hostname}</div>
@@ -707,7 +707,7 @@ function updateAbPeer() {
     }
     if (updated) {
         updateAb();
-        stdout.println("Ab peer updated");
+        //stdout.println("Ab peer updated");
     }
 }
 

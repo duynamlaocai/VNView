@@ -1,5 +1,12 @@
 function self.ready() {
     centerize(scaleIt(800), scaleIt(600));
+    var root_element = self;
+    if (handler.get_option("allow-darktheme") == "Y") {
+        root_element.attributes.toggleClass("darktheme", true);
+    } else {
+        root_element.attributes.toggleClass("darktheme", false);
+    }
+	
 }
 
 var install_path = "";
