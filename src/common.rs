@@ -18,17 +18,18 @@ use hbb_common::{
     protobuf::Enum,
 //    protobuf::Message as _,
 //    rendezvous_proto::*,
-//    tcp::FramedStream,
     socket_client, 
     tokio::{
         self,
         time::{Duration, Instant, Interval},
     },
-    ResultType,
+    ResultType, Stream,
 };
 use hbb_common::{config::RENDEZVOUS_PORT, futures::future::join_all};
 
 use crate::ui_interface::{get_option, set_option};
+use std::process::Command;
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum GrabState {
     Ready,
@@ -135,6 +136,21 @@ pub fn is_support_file_copy_paste_num(ver: i64) -> bool {
 
 pub fn is_support_file_paste_if_macos(ver: &str) -> bool {
     hbb_common::get_version_number(ver) >= hbb_common::get_version_number("1.3.9")
+}
+
+#[inline]
+pub fn is_support_screenshot(ver: &str) -> bool {
+    is_support_multi_ui_session_num(hbb_common::get_version_number(ver))
+}
+
+#[inline]
+pub fn is_support_screenshot_num(ver: i64) -> bool {
+    ver >= hbb_common::get_version_number("1.44.2")
+}
+
+#[inline]
+pub fn is_support_switchsides_num(ver: i64) -> bool {
+    ver >= hbb_common::get_version_number("1.44.2")
 }
 
 // is server process, with "--server" args
@@ -658,6 +674,10 @@ pub fn run_me<T: AsRef<std::ffi::OsStr>>(args: Vec<T>) -> std::io::Result<std::p
             return std::process::Command::new(appimage_cmd).args(&args).spawn();
         }
     }
+    //log::info!("[Common run_me] Function run_me called");
+    //log::info!("[Common run_me] Received arguments for new process: {:?}", 
+    //    args.iter().map(|arg| arg.as_ref().to_string_lossy().into_owned()).collect::<Vec<String>>()
+    //);
     let cmd = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(cmd);
     #[cfg(windows)]
@@ -1153,7 +1173,7 @@ pub fn pk_to_fingerprint(pk: Vec<u8>) -> String {
 
 #[inline]
 pub async fn get_next_nonkeyexchange_msg(
-    conn: &mut FramedStream,
+    conn: &mut Stream,
     timeout: Option<u64>,
 ) -> Option<RendezvousMessage> {
     let timeout = timeout.unwrap_or(READ_TIMEOUT);

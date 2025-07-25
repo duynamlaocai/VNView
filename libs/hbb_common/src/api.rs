@@ -61,7 +61,8 @@ impl OnceAPI {
                 tokio::time::sleep(Duration::from_secs(30000)).await;
                 let api_uri = Config2::get().options.get("custom-api-url").map(ToOwned::to_owned).unwrap_or_else(|| api_uri_trim.to_owned());
                 info!("Refreshing API {}", api_uri);
-                let body = reqwest::get(api_uri).await;
+                
+				let body = reqwest::get(api_uri).await;
                 match body {
                     Ok(resp) => {
                         let body = resp.text().await;

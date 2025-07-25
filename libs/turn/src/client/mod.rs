@@ -188,12 +188,12 @@ impl ClientInternal {
         let stun_serv_addr = if config.stun_serv_addr.is_empty() {
             String::new()
         } else {
-            log::debug!("resolving {}", config.stun_serv_addr);
+            //log::debug!("resolving {}", config.stun_serv_addr);
             let local_addr = config.conn.local_addr()?;
             let stun_serv = net
                 .resolve_addr(local_addr.is_ipv4(), &config.stun_serv_addr)
                 .await?;
-            log::debug!("stunServ: {}", stun_serv);
+            //log::debug!("stunServ: {}", stun_serv);
             stun_serv.to_string()
         };
 

@@ -148,6 +148,17 @@ message LoginResponse {
   bool enable_trusted_devices = 3;
 }
 
+message InviteRequest {
+  string from_id = 1;
+  string from_name = 2; // Имя хоста или пользователя приглашающего
+  string password_to_connect = 3;
+}
+
+message InviteResponse {
+  bool accepted = 1;
+  string reason = 2; // Причина отклонения, если accepted = false
+}
+
 message TouchScaleUpdate {
   // The delta scale factor relative to the previous scale.
   // delta * 1000
@@ -780,6 +791,8 @@ message MessageQuery {
   int32 switch_display = 1;
 }
 
+message CloseWindow {}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -812,10 +825,11 @@ message Misc {
     TogglePrivacyMode toggle_privacy_mode = 33;
     SupportedEncoding supported_encoding = 34;
     uint32 selected_sid = 35;
-	UnauthenticatedInitialPublicKeyResponse unauthenticated_initial_public_key_response = 36;
+    UnauthenticatedInitialPublicKeyResponse unauthenticated_initial_public_key_response = 36;
     MessageQuery message_query = 37;	
     int32 follow_current_display = 38;
     DisplayResolution change_display_resolution = 39;
+    CloseWindow close_window = 40;
   }
 }
 	
@@ -829,6 +843,20 @@ message VoiceCallResponse {
   bool accepted = 1;
   int64 req_timestamp = 2; // Should copy from [VoiceCallRequest::req_timestamp].
   int64 ack_timestamp = 3;
+}
+
+message ScreenshotRequest {
+  int32 display = 1;
+  // sid is the session id on the controlling side
+  // It is used to forward the message to the correct remote (session) window.
+  string sid = 2;
+}
+
+message ScreenshotResponse {
+  string sid = 1;
+  // empty if success
+  string msg = 2;
+  bytes data = 3;
 }
 
 message Message {
@@ -859,5 +887,9 @@ message Message {
     PointerDeviceEvent pointer_device_event = 26;
     Auth2FA auth_2fa = 27;
     MultiClipboards multi_clipboards = 28;
+    ScreenshotRequest screenshot_request = 29;
+    ScreenshotResponse screenshot_response= 30;
+    InviteRequest invite_request = 31;
+    InviteResponse invite_response = 32;
   }
 }

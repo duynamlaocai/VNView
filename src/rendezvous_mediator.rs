@@ -20,7 +20,7 @@ use hbb_common::{
         self, select,
         time::{interval, Duration},
     },
-    ResultType,
+    ResultType, Stream,
 };
 
 use crate::{
@@ -33,6 +33,7 @@ use std::fs;
 use std::io::Read;
 
 static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
+static MANUAL_RESTARTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone)]
 pub struct RendezvousMediator {
@@ -42,6 +43,7 @@ pub struct RendezvousMediator {
 impl RendezvousMediator {
     pub fn restart() {
         SHOULD_EXIT.store(true, Ordering::SeqCst);
+        MANUAL_RESTARTED.store(true, Ordering::SeqCst);
         log::info!("server restart");
     }
 
@@ -75,6 +77,7 @@ impl RendezvousMediator {
             crate::platform::linux_desktop_manager::start_xdesktop();
         }
         loop {
+            let conn_start_time = Instant::now();
             Config::reset_online();
             if Config::get_option("stop-service").is_empty() {
                 if !nat_tested {
@@ -84,6 +87,7 @@ impl RendezvousMediator {
                 let mut futs = Vec::new();
                 if let Some(servers) = Config::get_rendezvous_servers().await {
                     SHOULD_EXIT.store(false, Ordering::SeqCst);
+               		MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                     for host in servers.clone() {
                         let server = server.clone();
                         futs.push(tokio::spawn(async move {
@@ -96,6 +100,14 @@ impl RendezvousMediator {
                         }));
                     }
                     join_all(futs).await;
+		            if !MANUAL_RESTARTED.load(Ordering::SeqCst) {
+		                let elapsed = conn_start_time.elapsed().as_millis() as u64;
+		                if elapsed < CONNECT_TIMEOUT {
+		                    sleep(((CONNECT_TIMEOUT - elapsed) / 1000) as _).await;
+		                }
+		            } else {
+		                sleep(0.033).await;
+		            }
                 }
             }
 
@@ -203,7 +215,7 @@ impl RendezvousMediator {
                 Some(data) = socket_packets.next() => {
                     match data {
                     Ok(tokio_tungstenite::tungstenite::Message::Text(msg)) => {
-                        log::info!("signal msg: {msg}");
+                        //log::info!("signal msg: {msg}");
 
                         if let Ok(close_sessions) = serde_json::from_str::<rendezvous_messages::CloseSessions>(&msg) {
                             let data: Vec<&str> = close_sessions.data.split(':').collect();
@@ -250,14 +262,18 @@ impl RendezvousMediator {
                                 Ok(_) => {
                                     let server_clone = server.clone();
                                     tokio::spawn(async move {
-										if let Err(error) = crate::accept(listener, server_clone, true, false).await {
-                                            log::error!("accept() failed: {:?}", error);
+                                        //log::info!("RendezvousMediator: Preparing to accept connection for peer. Listener local addr: {:?}", listener.local_addr().ok());
+                                        if let Err(error) = crate::server::accept(listener, server_clone, true, false).await {
+                                            //log::error!("RendezvousMediator: accept() failed: {:?}", error);
+                                        } else {
+                                            //log::info!("RendezvousMediator: Successfully accepted connection (or timed out) for peer.");
                                         }
                                         });
                                         if listening.require_listen_ipv4() {
                                             let ipv4_listener = hbb_common::tcp::new_listener(listening.lan_ipv4.unwrap(), true).await?;
                                             let server_clone = server.clone();
                                             tokio::spawn(async move {
+                                                log::info!("Starting accept ipv4...");
                                                 if let Err(error) = crate::accept(ipv4_listener, server_clone, true, false).await {
                                                     log::error!("accept() failed: {:?}", error);
                                                 }
@@ -425,15 +441,3 @@ async fn direct_server(server: ServerPtr) {
         }
     }
 }
-/*
-pub fn get_mac() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    if let Ok(Some(mac)) = mac_address::get_mac_address() {
-        mac.to_string()
-    } else {
-        "".to_owned()
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    "".to_owned()
-}
-*/

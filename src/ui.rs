@@ -1,4 +1,7 @@
-use copypasta::{ClipboardContext, ClipboardProvider};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::clipboard::{update_clipboard, ClipboardSide};
+use hbb_common::message_proto::{Clipboard, ClipboardFormat};
+
 use std::{
     collections::HashMap,
     iter::FromIterator,
@@ -146,7 +149,13 @@ pub fn start(args: &mut [String]) {
     }
     let args_string = args.concat().replace("\"", "").replace("[", "").replace("]", "");
 	
-	if args.is_empty() || args_string.is_empty() || args[0] == "--qs" {
+	if args.is_empty()
+		|| args_string.is_empty()
+		|| args[0] == "--qs"
+		|| std::env::current_exe().ok()
+			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
+			.unwrap_or(false) {
+
 		//let children: Children = Default::default();
         //std::thread::spawn(move || check_zombie(children));
         std::thread::spawn(move || check_zombie());
@@ -178,12 +187,37 @@ pub fn start(args: &mut [String]) {
             Box::new(cm::SciterConnectionManager::new())
         });
         page = "cm.html";
+    } else if args[0] == "--invite" && args.len() >= 3 {
+        let peer_id_to_invite = args[1].clone();
+        let self_id = args[2].clone();
+        let invite_password = args[3].clone();
+        log::info!("[UI::start] Received --invite command for peer ID: {}. Self ID: {}, Invite Password (len): {}. Starting background process.", peer_id_to_invite, self_id, invite_password.len());
+        
+        match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => {
+                rt.block_on(async {
+                    if let Err(e) = crate::ui_interface::process_invite_request(peer_id_to_invite.clone(), self_id.clone(), invite_password.clone()).await {
+                        log::error!("[UI::start] --invite process for {} (self: {}) failed: {}", peer_id_to_invite, self_id, e);
+                    } else {
+                        log::info!("[UI::start] --invite process for {} (self: {}) completed successfully.", peer_id_to_invite, self_id);
+                    }
+                });
+            }
+            Err(e) => {
+                log::error!("[UI::start] Failed to create Tokio runtime for --invite process: {}", e);
+            }
+        }
+        return; 
     } else if (args[0] == "--connect"
         || args[0] == "--file-transfer"
         || args[0] == "--port-forward"
         || args[0] == "--rdp")
         && args.len() > 1
     {
+        //log::info!("[UI::start] args: {:?}", args);
         #[cfg(windows)]
         {
             let hw = frame.get_host().get_hwnd();
@@ -191,11 +225,47 @@ pub fn start(args: &mut [String]) {
         }
         let mut iter = args.iter();
         let cmd = iter.next().unwrap().clone();
-        let id = iter.next().unwrap().clone();
-        let pass = iter.next().unwrap_or(&"".to_owned()).clone();
-		let _teamid = iter.next().unwrap_or(&"".to_owned()).clone();
-		let tokenexp = iter.next().unwrap_or(&"".to_owned()).clone();
-        let args: Vec<String> = iter.map(|x| x.clone()).collect();
+        
+        let mut id = "".to_owned();
+        let mut pass = "".to_owned();
+        let mut _teamid = "".to_owned();
+        let mut tokenexp = "".to_owned();
+        let mut remaining_args_vec: Vec<String> = Vec::new();
+
+        // Check for --select-for-print specifically after --file-transfer
+        if cmd == "--file-transfer" && args.get(1).map_or(false, |s| s == "--select-for-print") {
+            // [--file-transfer, --select-for-print, id, password, ...]
+            iter.next(); // Consume --select-for-print
+            id = iter.next().unwrap_or(&"".to_owned()).clone();
+            pass = iter.next().unwrap_or(&"".to_owned()).clone();
+            _teamid = iter.next().unwrap_or(&"".to_owned()).clone();
+            tokenexp = iter.next().unwrap_or(&"".to_owned()).clone();
+            remaining_args_vec = iter.map(|x| x.clone()).collect();
+            // Ensure --select-for-print is also part of the args passed to SciterSession if needed,
+            // or handle its presence in SciterSession::new based on the cmd.
+            // For now, let's add it to remaining_args_vec so SciterSession is aware.
+            remaining_args_vec.insert(0, "--select-for-print".to_string());
+        } else {
+            // Original logic for --connect, --port-forward, --rdp, or --file-transfer without --select-for-print
+            let mut id_found = false;
+            while let Some(arg) = iter.next() {
+                if arg == "--password" {
+                    if let Some(p) = iter.next() {
+                        pass = p.clone();
+                    }
+                } else if arg == "--tokenex" {
+                    if let Some(t) = iter.next() {
+                        tokenexp = t.clone();
+                    }
+                } else if !id_found && !arg.starts_with("--") {
+                    id = arg.clone();
+                    id_found = true;
+                } else {
+                    remaining_args_vec.push(arg.clone());
+                }
+            }
+        }
+
 		if id == "hoptodesk:///" || id.is_empty()  {
 			return;
 		}
@@ -205,7 +275,7 @@ pub fn start(args: &mut [String]) {
         frame.set_title(&id);
         frame.register_behavior("native-remote", move || {
             let handler =
-                remote::SciterSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), args.clone());
+                remote::SciterSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), remaining_args_vec.clone());
             #[cfg(not(any(feature = "flutter", feature = "cli")))]
             {
                 *CUR_SESSION.lock().unwrap() = Some(handler.inner());
@@ -442,13 +512,13 @@ impl UI {
         get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version"))
     }
 
-    fn running_qs(&self) -> bool {
-		if env::args().any(|arg| arg == "--qs") {
-			true
-		} else {
-			false
-		}
-    }
+	fn running_qs(&self) -> bool {
+		env::args().any(|arg| arg == "--qs") ||
+		env::current_exe().ok()
+			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
+			.unwrap_or(false)
+	}
+
 	
 	fn copy_text(&self, text: String) {
 		copy_text(&text)
@@ -592,7 +662,7 @@ impl UI {
     }
 
     fn new_remote(&mut self, id: String, remote_type: String, force_relay: bool) {
-        new_remote(id, remote_type, force_relay)
+        crate::ui::new_remote(id, remote_type, force_relay, None, None);
     }
 
     fn is_process_trusted(&mut self, _prompt: bool) -> bool {
@@ -870,6 +940,13 @@ impl UI {
 		}
 		
     }
+
+    fn send_peer_invite(&mut self, remote_id: String, self_id: String, password: String) {
+        log::info!("[UI_EVENT_HANDLER] send_peer_invite called for remote_id: {}. Redirecting to IPC.", remote_id);
+        if let Ok(s) = crate::ui_interface::SENDER.lock() {
+            hbb_common::allow_err!(s.send(crate::ipc::Data::Invite(remote_id, self_id, password)));
+        }
+    }
 }
 
 impl sciter::EventHandler for UI {
@@ -973,6 +1050,7 @@ impl sciter::EventHandler for UI {
         fn set_config_option(String, String);
         fn get_custom_api_url();
         fn set_custom_api_url(String);
+        fn send_peer_invite(String, String, String);
     }
 }
 
@@ -1018,30 +1096,33 @@ async fn get_version_(refresh_api: bool) -> String {
 }
 
 fn copy_text(text: &str) {
-	#[cfg(not(target_os = "linux"))]
-	{
-		let mut ctx = ClipboardContext::new().unwrap();
-		ctx.set_contents(text.to_owned()).unwrap();
-	}
-	#[cfg(target_os = "linux")]
-	{
-		use std::process::Command;
-		use std::io::Write;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let text_clip = Clipboard {
+            compress: false,
+            content: text.to_owned().into_bytes().into(),
+            format: ClipboardFormat::Text.into(),
+            ..Default::default()
+        };
+        update_clipboard(vec![text_clip], ClipboardSide::Client);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+        use std::io::Write;
 
-		unsafe {
-			let mut command = Command::new("xclip");
-			command.arg("-selection").arg("clipboard").stdin(std::process::Stdio::piped());
+        unsafe {
+            let mut command = Command::new("xclip");
+            command.arg("-selection").arg("clipboard").stdin(std::process::Stdio::piped());
 
-			if let Ok(mut child) = command.spawn() {
-				if let Some(mut stdin) = child.stdin.take() {
-					let _ = stdin.write_all(text.as_bytes());
-				}
-			}
-		}
-	}
-
+            if let Ok(mut child) = command.spawn() {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+            }
+        }
+    }
 }
-
 
 pub fn set_version_sync() {
     let rt = Runtime::new().unwrap();
@@ -1089,11 +1170,27 @@ pub fn value_crash_workaround(values: &[Value]) -> Arc<Vec<Value>> {
 }
 
 #[inline]
-pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
+pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_opt: Option<String>, invite_password_opt: Option<String>) {
     let mut lock = CHILDREN.lock().unwrap();
-    let mut args = vec![format!("--{}", remote_type), id.clone()];
+    let mut args = vec![];
+    if remote_type == "invite" {
+        args.push("--invite".to_string());
+        args.push(id.clone());
+        if let Some(sid) = self_id_opt {
+            args.push(sid);
+        }
+        if let Some(pwd) = invite_password_opt {
+            args.push(pwd);
+        }
+    } else {
+        args.push(format!("--{}", remote_type));
+        args.push(id.clone());
+    }
+
     if force_relay {
-        args.push("".to_string()); // password
+        if remote_type != "invite" {
+            args.push("".to_string());
+        }
         args.push("--relay".to_string());
     }
     let key = (id.clone(), remote_type.clone());
@@ -1111,6 +1208,7 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
             }
         }
     }
+
     match crate::run_me(args) {
         Ok(child) => {
             lock.1.insert(key, child);

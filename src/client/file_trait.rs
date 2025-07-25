@@ -56,6 +56,8 @@ pub trait FileManager: Interface {
     }
 
     fn read_remote_dir(&self, path: String, include_hidden: bool) {
+        log::info!("[FileManager::read_remote_dir] path: {:?}", path);
+        log::info!("[FileManager::read_remote_dir] include_hidden: {:?}", include_hidden);
         let mut msg_out = Message::new();
         let mut file_action = FileAction::new();
         file_action.set_read_dir(ReadDir {

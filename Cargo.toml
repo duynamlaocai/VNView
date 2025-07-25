@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.43.1"
+version = "1.44.2"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -41,7 +41,7 @@ scrap = { path = "libs/scrap", features = ["wayland"] }
 hbb_common = { path = "libs/hbb_common" }
 serde_derive = "1.0"
 serde = "1.0"
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["preserve_order"] }
 serde_repr = "0.1"
 cfg-if = "1.0"
 lazy_static = "1.4"
@@ -62,7 +62,7 @@ wol-rs = "1.0"
 flutter_rust_bridge = { version = "=1.80", features = ["uuid"], optional = true}
 errno = "0.3"
 rdev = { git = "https://github.com/rustdesk-org/rdev" }
-url = { version = "2.3", features = ["serde"] }
+url = { version = "=2.4.0", features = ["serde"] }
 crossbeam-queue = "0.3"
 hex = "0.4"
 chrono = "0.4"
@@ -76,13 +76,15 @@ futures = "0.3"
 fon = "0.6"
 shutdown_hooks = "0.1"
 totp-rs = { version = "5.4", default-features = false, features = ["gen_secret", "otpauth"] }
-cpal = { git = "https://github.com/rustdesk-org/cpal", branch = "osx-screencapturekit" }
 tokio-socks = { git = "https://github.com/rustdesk-org/tokio-socks" }
 ringbuf = "0.3"
+open = "5.0"
+
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = { git = "https://github.com/rustdesk-org/cpal", branch = "osx-screencapturekit" }
 tokio-tungstenite = { version = "^0.21.0", features = ["native-tls"] }
-native-tls = "0.2.10"
+native-tls = "=0.2.11"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mac_address = "1.1"
@@ -100,12 +102,22 @@ qrcode-generator = "4.1"
 base64 = "0.22"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-winapi = { version = "0.3", features = ["winuser", "dwmapi",
+winapi = { version = "0.3", features = [
+	"winuser", 
+	"dwmapi",
+    "wincrypt",
     "devguid",
     "setupapi",
     "cguid",
     "ioapiset",
-    "wincrypt"] }
+    "tlhelp32"] }
+windows = { version = "0.61.1", features = [
+    "Win32",
+    "Win32_System",
+    "Win32_System_Diagnostics",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
 winreg = "0.50"
 windows-service = "0.6"
 virtual_display = { path = "libs/virtual_display" }
@@ -128,7 +140,7 @@ objc_id = "0.1"
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
 tray-icon = { git = "https://github.com/tauri-apps/tray-icon" }
 tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
-image = "0.24"
+image = "=0.24.7"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
@@ -205,6 +217,3 @@ panic = 'abort'
 strip = true
 opt-level = 'z' # only have smaller size after strip
 rpath = true
-
-
-

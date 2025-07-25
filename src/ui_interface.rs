@@ -8,7 +8,12 @@ use hbb_common::{
     //futures::future::join_all,
     log, 
     tokio,
+    ResultType,
+    anyhow::{anyhow, bail, Context},
+    message_proto::{self, InviteRequest, Message, message},
 };
+
+use std::time::Duration;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{
     sleep,
@@ -23,6 +28,8 @@ use std::{
     process::Child,
     sync::{Arc, Mutex},
 };
+
+use hbb_common::protobuf::Message as _;
 
 use crate::{common::SOFTWARE_UPDATE_URL};
 //#[cfg(feature = "flutter")]
@@ -1544,4 +1551,100 @@ pub fn clear_trusted_devices() {
 #[cfg(feature = "flutter")]
 pub fn max_encrypt_len() -> usize {
     hbb_common::config::ENCRYPT_MAX_LEN
+}
+
+
+#[allow(clippy::too_many_arguments)]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub async fn process_invite_request(target_peer_id: String, self_id: String, invite_password: String) -> ResultType<()> {
+            log::info!(
+        "process_invite_request: Target Peer ID: {}, Self ID: {}, Invite Password (len): {}",
+        target_peer_id,
+        self_id,
+        invite_password.len()
+    );
+
+    let (mut secured_stream, _peer_pk) = 
+        match crate::client::Client::establish_secure_stream_for_invite(&target_peer_id).await {
+            Ok((stream, pk)) => {
+                log::info!("Successfully established secure stream to {}", target_peer_id);
+                (stream, pk)
+            }
+            Err(e) => {
+                log::error!("Failed to establish secure stream to {}: {:?}", target_peer_id, e);
+                return Err(e.context(format!("Failed to establish secure stream to {}", target_peer_id)));
+            }
+        };
+
+    match time::timeout(Duration::from_secs(5), secured_stream.next()).await {
+                                Ok(Some(Ok(bytes))) => {
+            match Message::parse_from_bytes(&bytes) {
+                Ok(initial_msg) => {
+                                        }
+                                        Err(e) => {
+                                        }
+                                    }
+                                }
+                                Ok(Some(Err(e))) => {
+
+                                }
+                                Ok(None) => {
+            return Err(anyhow!("Stream closed by peer before InviteRequest could be processed"));
+        }
+        Err(_) => {
+            log::warn!("Timeout waiting for initial message from server");
+            // Continue, hoping the main response path can recover or timeout
+        }
+    }
+
+    let self_name = Config::get_option("name");
+    let final_self_name = if self_name.is_empty() { 
+        log::warn!("Inviter name is not set in config, using 'Unknown User'");
+        "Unknown User".to_string() 
+    } else {
+        self_name 
+    };
+    
+    let mut invite_req_proto = InviteRequest::new();
+    invite_req_proto.from_id = self_id.clone();
+    invite_req_proto.from_name = final_self_name;
+    invite_req_proto.password_to_connect = invite_password.clone();
+
+    let mut msg_out = Message::new();
+    msg_out.union = Some(message::Union::InviteRequest(invite_req_proto));
+
+    log::info!("Sending InviteRequest to {}: {:?}", target_peer_id, msg_out);
+
+    if let Err(e) = secured_stream.send(&msg_out).await { 
+        log::error!("Failed to send InviteRequest to {}: {}", target_peer_id, e);
+        return Err(anyhow!("Failed to send InviteRequest: {}", e));
+    }
+    log::info!("InviteRequest sent successfully to {}", target_peer_id);
+
+    // 4. Ожидать InviteResponse
+    log::info!("Waiting for InviteResponse from {}...", target_peer_id);
+    loop {
+        match secured_stream.next_timeout(15000).await {
+            Some(Ok(bytes)) => {
+            match Message::parse_from_bytes(&bytes) { 
+                    Ok(msg) => {
+                        if let Some(message::Union::InviteResponse(ir)) = msg.union {
+                            return Ok(());
+                        } else {
+                                continue;
+                    }
+                }
+        Err(e) => {
+                        continue;
+                }
+            }
+        }
+            Some(Err(e)) => {
+                return Err(e.into());
+        }
+            None => {
+                return Err(anyhow!("Timed out waiting for response"));
+        }
+        }
+    }
 }

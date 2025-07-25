@@ -33,8 +33,8 @@ import android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
 import android.view.WindowManager
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import java.util.concurrent.Executors
@@ -678,102 +678,40 @@ class MainService : Service() {
 	        startForeground(DEFAULT_NOTIFY_ID, notification)
 	    }
 	}    
-	/*private fun createForegroundNotification() {
-	    val intent = Intent(this, MainActivity::class.java).apply {
-	        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-	        action = Intent.ACTION_MAIN
-	        addCategory(Intent.CATEGORY_LAUNCHER)
-	        putExtra("type", type)
-	    }
-	    val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
-	    } else {
-	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
-	    }
-	    val notification = notificationBuilder
-	        .setOngoing(true)
-	        .setSmallIcon(R.mipmap.ic_stat_logo)
-	        .setDefaults(Notification.DEFAULT_ALL)
-	        .setAutoCancel(true)
-	        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-	        .setContentTitle(DEFAULT_NOTIFY_TITLE)
-	        .setContentText(translate(DEFAULT_NOTIFY_TEXT))
-	        .setOnlyAlertOnce(true)
-	        .setContentIntent(pendingIntent)
-	        .setColor(ContextCompat.getColor(this, R.color.primary))
-	        .setWhen(System.currentTimeMillis())
-	        .build()
+
+
 	
-	    try {
-	        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-	            startForeground(
-	                DEFAULT_NOTIFY_ID,
-	                notification,
-	                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-	            )
-	        } else {
-	            startForeground(DEFAULT_NOTIFY_ID, notification)
-	        }
-	    } catch (e: SecurityException) {
-	        Log.e(logTag, "Failed to start foreground service due to permission issue: $e")
-	        // Fallback: Start without specific type or notify user to grant permission
-	        startForeground(DEFAULT_NOTIFY_ID, notification)
-	    }
-	}*/
-    /*private fun createForegroundNotification() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            putExtra("type", type)
-        }
-        val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
-        } else {
-            PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
-        }
-        val notification = notificationBuilder
-            .setOngoing(true)
-            .setSmallIcon(R.mipmap.ic_stat_logo)
-            .setDefaults(Notification.DEFAULT_ALL)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentTitle(DEFAULT_NOTIFY_TITLE)
-            .setContentText(translate(DEFAULT_NOTIFY_TEXT))
-            .setOnlyAlertOnce(true)
-            .setContentIntent(pendingIntent)
-            .setColor(ContextCompat.getColor(this, R.color.primary))
-            .setWhen(System.currentTimeMillis())
-            .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                DEFAULT_NOTIFY_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            )
-        } else {
-            startForeground(DEFAULT_NOTIFY_ID, notification)    
-        }
-    }*/
-
-    private fun loginRequestNotification(
-        clientID: Int,
-        type: String,
-        username: String,
-        peerId: String
-    ) {
-        val notification = notificationBuilder
-            .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setContentTitle(translate("Do you accept?"))
-            .setContentText("$type:$username-$peerId")
-            // .setStyle(MediaStyle().setShowActionsInCompactView(0, 1))
-            // .addAction(R.drawable.check_blue, "check", genLoginRequestPendingIntent(true))
-            // .addAction(R.drawable.close_red, "close", genLoginRequestPendingIntent(false))
-            .build()
-        notificationManager.notify(getClientNotifyID(clientID), notification)
-    }
+	private fun loginRequestNotification(
+		clientID: Int,
+		type: String,
+		username: String,
+		peerId: String
+	) {
+		// Create a proper intent for the notification
+		val intent = Intent(this, MainActivity::class.java).apply {
+			flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+			action = Intent.ACTION_MAIN
+			addCategory(Intent.CATEGORY_LAUNCHER)
+		}
+		
+		val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
+		} else {
+			PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT)
+		}
+		
+		val notification = notificationBuilder
+			.setOngoing(false)
+			.setSmallIcon(R.mipmap.ic_stat_logo) // Ensure this is set
+			.setPriority(NotificationCompat.PRIORITY_MAX)
+			.setContentTitle(translate("Do you accept?"))
+			.setContentText("$type:$username-$peerId")
+			.setContentIntent(pendingIntent) // This is crucial for Android 14+
+			.build()
+		
+		notificationManager.notify(getClientNotifyID(clientID), notification)
+	}	
 
     private fun onClientAuthorizedNotification(
         clientID: Int,

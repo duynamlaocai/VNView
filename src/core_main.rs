@@ -12,6 +12,10 @@ use std::process::{Command, id};
 					
 use hbb_common::{config::{Config},};
 
+lazy_static::lazy_static! {
+    pub(crate) static ref SWITCH_SIDES_INVOKED_UUID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+}
+
 #[macro_export]
 macro_rules! my_println{
     ($($arg:tt)*) => {
@@ -31,19 +35,53 @@ macro_rules! my_println{
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
-    let mut args = Vec::new();
-    let mut flutter_args = Vec::new();
-    let mut i = 0;
+    let mut args: Vec<String> = Vec::new();
+    let mut flutter_args: Vec<String> = Vec::new();
+
     let mut _is_elevate = false;
     let mut _is_run_as_system = false;
     let mut _is_quick_support = false;
     let mut _is_flutter_invoke_new_connection = false;
     let mut no_server = false;
     let mut arg_exe = Default::default();
-    for arg in std::env::args() {
-        if i == 0 {
-            arg_exe = arg;
-        } else if i > 0 {
+
+    let mut env_args_iter = std::env::args().peekable();
+    let mut arg_idx = 0;
+
+    while let Some(current_arg) = env_args_iter.next() {
+        if arg_idx == 0 {
+            arg_exe = current_arg.clone();
+            arg_idx += 1;
+            continue;
+        }
+
+        let mut arg_handled_as_switch_uuid = false;
+
+        if current_arg == "--switch-uuid" || current_arg == "--switch_uuid" {
+            if let Some(uuid_peek_val) = env_args_iter.peek() {
+                if !uuid_peek_val.starts_with("--") {
+                    let uuid_value = env_args_iter.next().unwrap();
+                    if let Ok(mut global_uuid_lock) = SWITCH_SIDES_INVOKED_UUID.lock() {
+                        *global_uuid_lock = Some(uuid_value);
+                        log::info!("CLI: Parsed --switch-uuid with value: {:?}", *global_uuid_lock);
+                    } else {
+                        log::error!("CLI: Failed to lock SWITCH_SIDES_INVOKED_UUID for writing.");
+                    }
+                    arg_handled_as_switch_uuid = true;
+                } else {
+                    log::warn!("CLI: --switch-uuid found, but the next token ('{}') looks like another flag, not a value.", uuid_peek_val);
+                }
+            } else {
+                log::warn!("CLI: --switch-uuid found as the last argument without a value.");
+            }
+        }
+
+        if arg_handled_as_switch_uuid {
+            // If --switch-uuid (and its value) was processed, it should not be pushed to `args`
+            // and no further processing for this argument in the old logic path.
+        } else {
+            let mut is_special_bool_flag_not_pushed_to_args = false;
+
             #[cfg(feature = "flutter")]
             if [
                 "--connect",
@@ -52,50 +90,34 @@ pub fn core_main() -> Option<Vec<String>> {
                 "--view-camera",
                 "--port-forward",
                 "--rdp",
+                "--select-for-print",
             ]
-            .contains(&arg.as_str())
+            .contains(&current_arg.as_str())
             {
                 _is_flutter_invoke_new_connection = true;
             }
-            if arg == "--elevate" {
+
+            if current_arg == "--elevate" {
                 _is_elevate = true;
-            } else if arg == "--run-as-system" {
+                is_special_bool_flag_not_pushed_to_args = true;
+            } else if current_arg == "--run-as-system" {
                 _is_run_as_system = true;
-            } else if arg == "--quick_support" {
+                is_special_bool_flag_not_pushed_to_args = true;
+            } else if current_arg == "--quick_support" {
                 _is_quick_support = true;
-            } else if arg == "--no-server" {
+                is_special_bool_flag_not_pushed_to_args = true;
+            } else if current_arg == "--no-server" {
                 no_server = true;
-            } else {
-                args.push(arg);
+                is_special_bool_flag_not_pushed_to_args = true;
+            }
+
+            if !is_special_bool_flag_not_pushed_to_args {
+                args.push(current_arg.clone());
             }
         }
-        i += 1;
+        arg_idx += 1;
     }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    if args.is_empty() {
-        if crate::check_process("--server", false) && !crate::check_process("--tray", true) {
-            #[cfg(target_os = "linux")]
-            hbb_common::allow_err!(crate::platform::check_autostart_config());
-            //hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
-        }
-    }
-    #[cfg(not(debug_assertions))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    register_breakdown_handler(breakdown_callback);
-    #[cfg(target_os = "linux")]
-    #[cfg(feature = "flutter")]
-    {
-        let (k, v) = ("LIBGL_ALWAYS_SOFTWARE", "1");
-        if !hbb_common::config::Config::get_option("allow-always-software-render").is_empty() {
-            std::env::set_var(k, v);
-        } else {
-            std::env::remove_var(k);
-        }
-    }
-    #[cfg(feature = "flutter")]
-    if _is_flutter_invoke_new_connection {
-        return core_main_invoke_new_connection(std::env::args());
-    }
+
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
     if click_setup && !config::is_disable_installation() {
         args.push("--install".to_owned());
@@ -118,6 +140,7 @@ pub fn core_main() -> Option<Vec<String>> {
     hbb_common::init_log(false, &log_name);
 
     // linux uni (url) go here.
+
     #[cfg(all(target_os = "linux", feature = "flutter"))]
     if args.len() > 0 && args[0].starts_with("hoptodesk:") {
         return try_send_by_dbus(args[0].clone());
@@ -140,7 +163,10 @@ pub fn core_main() -> Option<Vec<String>> {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }
-    if args.is_empty() || args[0] == "--qs" || crate::common::is_empty_uni_link(&args[0]) {
+    if args.is_empty()
+		|| args[0] == "--qs"
+		|| crate::common::is_empty_uni_link(&args[0])
+		|| std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false) {
         std::thread::spawn(move || crate::start_server(false, no_server));
     } else {
         #[cfg(windows)]
@@ -235,6 +261,7 @@ pub fn core_main() -> Option<Vec<String>> {
 					
 					args = new_args;  // Assign the modified vector back to args
 				} else if input.starts_with("hoptodesk://filetransfer/") {
+                    log::info!("Staring file transfer...");
 					if let Some(id) = input.strip_prefix("hoptodesk://filetransfer/").map(str::to_owned) {
 						args[1] = id.to_string();
 						args[0] = "--file-transfer".to_string();
@@ -397,7 +424,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 ));
             }
             #[cfg(windows)]
-            crate::privacy_mode::restore_reg_connectivity(true);
+            crate::privacy_mode::restore_reg_connectivity(true, false);
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
                 crate::start_server(true, false);
@@ -528,72 +555,6 @@ fn import_config(path: &str) {
         if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");
         }
-    }
-}
-
-/// invoke a new connection
-///
-/// [Note]
-/// this is for invoke new connection from dbus.
-/// If it returns [`None`], then the process will terminate, and flutter gui will not be started.
-/// If it returns [`Some`], then the process will continue, and flutter gui will be started.
-#[cfg(feature = "flutter")]
-fn core_main_invoke_new_connection(mut args: std::env::Args) -> Option<Vec<String>> {
-    args.position(|element| {
-        return element == "--connect" || element == "--play";
-    })?;
-    let mut peer_id = args.next().unwrap_or("".to_string());
-    if peer_id.is_empty() {
-        eprintln!("please provide a valid peer id");
-        return None;
-    }
-    let app_name = crate::get_app_name();
-    let ext = format!(".{}", app_name.to_lowercase());
-    if peer_id.ends_with(&ext) {
-        peer_id = peer_id.replace(&ext, "");
-    }
-    let mut switch_uuid = None;
-    while let Some(item) = args.next() {
-        if item == "--switch_uuid" {
-            switch_uuid = args.next();
-        }
-    }
-    let mut param_array = vec![];
-    if switch_uuid.is_some() {
-        let switch_uuid = switch_uuid.map_or("".to_string(), |p| format!("switch_uuid={}", p));
-        param_array.push(switch_uuid);
-    }
-
-    let params = param_array.join("&");
-    let params_flag = if params.is_empty() { "" } else { "?" };
-    #[allow(unused)]
-    let uni_links = format!(
-        "hoptodesk://connection/new/{}{}{}",
-        peer_id, params_flag, params
-    );
-
-    #[cfg(target_os = "linux")]
-    return try_send_by_dbus(uni_links);
-
-    #[cfg(windows)]
-    {
-        use winapi::um::winuser::WM_USER;
-        let res = crate::platform::send_message_to_hnwd(
-            &crate::platform::FLUTTER_RUNNER_WIN32_WINDOW_CLASS,
-            &crate::get_app_name(),
-            (WM_USER + 2) as _, // referred from unilinks desktop pub
-            uni_links.as_str(),
-            false,
-        );
-        return if res { None } else { Some(Vec::new()) };
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return if let Err(_) = crate::ipc::send_url_scheme(uni_links) {
-            Some(Vec::new())
-        } else {
-            None
-        };
     }
 }
 

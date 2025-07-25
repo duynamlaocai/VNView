@@ -223,7 +223,7 @@ pub fn get_lan_ipv4() -> ResultType<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     socket.connect("1.1.1.1:53")?;
     let addr = socket.local_addr()?;
-    log::info!("Got local addr {:?}", addr.ip());
+    //log::info!("Got local addr {:?}", addr.ip());
     Ok(addr.ip())
 }
 

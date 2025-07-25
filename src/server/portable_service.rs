@@ -11,7 +11,7 @@ use hbb_common::{
 #[cfg(feature = "vram")]
 use scrap::AdapterDevice;
 use scrap::{Capturer, Frame, TraitCapturer, TraitPixelBuffer};
-use shared_memory::*;
+use shared_memory::{Shmem, ShmemConf, ShmemError};
 use std::{
     mem::size_of,
     ops::{Deref, DerefMut},

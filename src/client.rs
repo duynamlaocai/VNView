@@ -66,7 +66,6 @@ use hbb_common::{
     set_direct_initial_public_key_request,
     socket_client,
     sodiumoxide::{base64, crypto::{box_, secretbox, sign}},
-    tcp::FramedStream,
     timeout,
     tokio::{net::TcpStream, time::Duration},
     ResultType, Stream
@@ -94,6 +93,7 @@ pub use super::lang::*;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
+pub mod screenshot;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
 pub const SEC30: Duration = Duration::from_secs(30);
@@ -215,7 +215,6 @@ impl Peer {
                 if let Ok(pa) = peer_sock_addr.parse() {
                     peer_addr = pa
                 } else {
-                    //log::info!("cant connect to {} with addr {}", peer_id, peer_addr);
                     bail!("Unable to connect to the remote partner.");
                 }
             }
@@ -333,83 +332,47 @@ impl Client {
         }
     }
 
-async fn _connect_both(
-    peer_id: &str,
-    peer: &Peer,
-    sender: WsSender,
-    _conn_type: ConnType,
-) -> ResultType<(FramedStream, Option<Arc<impl webrtc_util::Conn>>, bool)> {
-    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
-    let sender = Arc::new(tokio::sync::Mutex::new(sender));
+	async fn _connect_both(
+		peer_id: &str,
+		peer: &Peer,
+		sender: WsSender,
+		_conn_type: ConnType,
+	) -> ResultType<(Stream, Option<Arc<impl webrtc_util::Conn>>, bool)> {
+		let sender = Arc::new(tokio::sync::Mutex::new(sender));
+		let peer_id = peer_id.to_owned();
+		let peer_c = peer.clone(); // Renamed to avoid conflict
 
-    // Spawn task for direct connection
-    {
-        let tx = tx.clone();
-        let peer_id = peer_id.to_owned();
-        let peer = peer.clone();
-        let sender = sender.clone();
-        tokio::spawn(async move {
-            match Self::connect_directly(&peer_id, &peer).await {
-                Ok(stream) => {
-                    {
-                        let mut sender = sender.lock().await;
-                        let _ = sender.close().await; // close to prevent delay
-                    }
-                    tx.send(Ok((stream, None, true))).await.unwrap_or_else(|e| {
-                        log::info!("Error sending direct connection result: {e}");
-                    });
-                }
-                Err(err) => {
-                    log::info!("Direct connection failed: {err}. Trying TURN...");
-                    tx.send(Err(err)).await.unwrap_or_else(|e| {
-                        log::info!("Error sending direct connection failure: {e}");
-                    });
-                }
-            }
-        });
-    }
+		let result = tokio::select! {
+			result = async {
+				Self::connect_directly(&peer_id, &peer_c).await // Use renamed peer_c
+					.map(|stream| {
+                        (stream, None, true)
+                    })
+					.map_err(|e| {
+                        anyhow::anyhow!("Direct connection failed: {e}")
+                    })
+			} => {
+				result
+			},
+			result = async {
+				Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr).await // Use renamed peer_c
+					.map(|(stream, relay)| {
+                        (stream, Some(relay), false)
+                    })
+					.map_err(|e| {
+                        anyhow::anyhow!("Relay connection failed: {e}")
+                    })
+			} => {
+				result
+			},
+		};
 
-    {
-        let tx = tx.clone();
-        let peer_id = peer_id.to_owned();
-        let peer = peer.clone();
-        tokio::spawn(async move {
-            match Self::connect_over_turn(&peer_id, sender.clone(), peer.peer_public_addr).await {
-                Ok((stream, relay)) => {
-                    tx.send(Ok((stream, Some(relay), false)))
-                        .await
-                        .unwrap_or_else(|e| {
-                            log::info!("Error sending TURN connection result: {e}");
-                        });
-                }
-                Err(err) => {
-                    log::info!("TURN connection failed: {err}");
-                    tx.send(Err(err)).await.unwrap_or_else(|e| {
-                        log::info!("Error sending TURN connection failure: {e}");
-                    });
-                }
-            }
-        });
-    }
-
-    // Handle results: prioritize success, wait for both attempts if needed
-    for _ in 0..2 {
-        if let Some(result) = rx.recv().await {
-            match result {
-                Ok(success) => return Ok(success), // Return immediately on success
-                Err(err) => {
-                    log::info!("Connection attempt failed: {err}");
-                    // Continue to check the next result if available
-                }
-            }
-        }
-    }
-    log::info!("Both connection attempts failed.");
-    //log::error!("Both connection attempts failed");
-	//Err(anyhow::anyhow!("Both direct and TURN connections failed"))
-	unreachable!()
-}
-
+		if result.is_ok() && result.as_ref().map(|(_, _, is_direct)| *is_direct).unwrap_or(false) {
+			let mut sender = sender.lock().await;
+			let close_result = sender.close().await;
+		}
+		result
+	}
 
 
 
@@ -487,7 +450,6 @@ async fn _connect_both(
             time_used,
             id_pk.len()
         );
-		
         Ok((
             Peer {
                 local_addr: SocketAddr::new(my_addr, 0),
@@ -507,7 +469,7 @@ async fn _connect_both(
         peer_id: &str,
         sender: Arc<tokio::sync::Mutex<WsSender>>,
         peer_public_addr: SocketAddr,
-    ) -> ResultType<(FramedStream, Arc<impl webrtc_util::Conn>)> {
+    ) -> ResultType<(Stream, Arc<impl webrtc_util::Conn>)> {
         let start = std::time::Instant::now();
         log::info!("start connecting peer via turn servers");
 
@@ -535,7 +497,7 @@ async fn _connect_both(
         Ok((conn, relay))
     }
 
-    async fn connect_directly(peer_id: &str, peer: &Peer) -> ResultType<FramedStream> {
+    async fn connect_directly(peer_id: &str, peer: &Peer) -> ResultType<Stream> {
         let connect_timeout = peer.connect_timeout(peer_id).await;
         let peer_addr = match peer.peer_lan_ipv4 {
             Some(v) => v,
@@ -652,7 +614,6 @@ async fn _connect_both(
                 let bytes = res?;
                 if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
                     if let Some(message::Union::SignedId(si)) = msg_in.union { 
-                        //log::info!("Got SignedId message from server");
                         si
                     }
                     else {
@@ -841,6 +802,55 @@ async fn _connect_both(
         });
 
         None
+    }
+
+    pub async fn establish_secure_stream_for_invite(peer_id_to_invite: &str) -> ResultType<(Stream, Vec<u8>)> {
+        log::info!("[Client] establish_secure_stream_for_invite - START for peer_id: {}", peer_id_to_invite);
+        let (peer_info, ws_sender) = match Self::get_peer_info(peer_id_to_invite).await {
+            Ok(info) => {
+                log::info!("[Client] establish_secure_stream_for_invite - Successfully got peer info for: {}", peer_id_to_invite);
+                info
+            }
+            Err(e) => {
+                log::error!("[Client] establish_secure_stream_for_invite - Failed to get peer info for {}: {}. Attempting direct connection setup.", peer_id_to_invite, e);
+                let synthesized_peer = Peer::from_peer_id(peer_id_to_invite)
+                    .map_err(|synth_err| anyhow!("Failed to synthesize peer info for direct connection after get_peer_info failed for {}: {} (original error: {})", peer_id_to_invite, synth_err, e))?;
+
+                log::info!("[Client] establish_secure_stream_for_invite - Falling back to direct connection for {}", peer_id_to_invite);
+                let mut stream = Self::connect_directly(peer_id_to_invite, &synthesized_peer).await
+                    .map_err(|direct_conn_err| anyhow!("Direct connection failed for {} after get_peer_info failure: {}", peer_id_to_invite, direct_conn_err))?;
+                let id_pk_for_secure = synthesized_peer.id_pk.clone();
+                Self::secure_connection(peer_id_to_invite, id_pk_for_secure.clone(), &mut stream).await
+                    .map_err(|sec_err| anyhow!("Secure connection failed for {} after direct connect: {}", peer_id_to_invite, sec_err))?;
+                log::info!("[Client] establish_secure_stream_for_invite - Successfully established and secured direct stream for {}", peer_id_to_invite);
+                return Ok((stream, id_pk_for_secure));
+            }
+        };
+
+        let peer_id_pk = peer_info.id_pk.clone();
+
+        log::info!("[Client] establish_secure_stream_for_invite - Attempting to connect (direct/relay) to {}", peer_id_to_invite);
+        let (mut stream, _relay_opt, _is_direct) = match Self::_connect_both(peer_id_to_invite, &peer_info, ws_sender, ConnType::DEFAULT_CONN).await {
+            Ok(connection_parts) => {
+                log::info!("[Client] establish_secure_stream_for_invite - Successfully connected (direct/relay) to {}", peer_id_to_invite);
+                connection_parts
+            }
+            Err(e) => {
+                log::error!("[Client] establish_secure_stream_for_invite - Failed to connect (direct/relay) to {}: {}", peer_id_to_invite, e);
+                return Err(anyhow!("Failed to establish connection (direct/relay) to {}: {}", peer_id_to_invite, e));
+            }
+        };
+        log::info!("[Client] establish_secure_stream_for_invite - Securing connection to {}", peer_id_to_invite);
+        match Self::secure_connection(peer_id_to_invite, peer_id_pk.clone(), &mut stream).await {
+            Ok(_) => {
+                log::info!("[Client] establish_secure_stream_for_invite - Successfully secured stream to {}", peer_id_to_invite);
+                Ok((stream, peer_id_pk))
+            }
+            Err(e) => {
+                log::error!("[Client] establish_secure_stream_for_invite - Failed to secure stream to {}: {}", peer_id_to_invite, e);
+                Err(anyhow!("Failed to secure stream to {}: {}", peer_id_to_invite, e))
+            }
+        }
     }
 }
 
@@ -1620,7 +1630,7 @@ impl LoginConfigHandler {
             }
         }
 */        
-        self.id = id;
+        self.id = id.clone();
         self.conn_type = conn_type;
         self.tokenex = tokenex;
         let config = self.load_config();
@@ -1657,7 +1667,10 @@ impl LoginConfigHandler {
         }*/
         self.direct = None;
         self.received = false;
-        self.switch_uuid = switch_uuid;
+
+        self.switch_uuid = switch_uuid.clone();
+        //log::info!("LoginConfigHandler::initialize called for id: {}, conn_type: {:?}, received switch_uuid: {:?}", id, conn_type, switch_uuid);
+        
         self.adapter_luid = adapter_luid;        
         self.selected_windows_session_id = None;
         self.shared_password = shared_password;
@@ -2150,6 +2163,12 @@ impl LoginConfigHandler {
         config.image_quality = value;
         self.save_config(config);
         res
+    }
+
+    pub fn save_trackpad_speed(&mut self, speed: i32) {
+        let mut config = self.load_config();
+        config.trackpad_speed = speed;
+        self.save_config(config);
     }
 
     /// Create a [`Message`] for saving custom fps.
@@ -3085,12 +3104,19 @@ pub async fn handle_hash(
 
     // switch_uuid
     let uuid = lc.write().unwrap().switch_uuid.take();
+    log::info!("switch_uuid.take() result: {:?}", uuid);
     if let Some(uuid) = uuid {
+        log::info!("Found switch_uuid string: {}", uuid);
         if let Ok(uuid) = uuid::Uuid::from_str(&uuid) {
+            log::info!("Successfully parsed switch_uuid: {}. Calling send_switch_login_request.", uuid);
             send_switch_login_request(lc.clone(), peer, uuid).await;
             lc.write().unwrap().password_source = Default::default();
             return;
+        } else {
+            log::error!("Failed to parse switch_uuid: {}. Continuing with default password.", uuid);
         }
+    } else {
+        log::info!("No switch_uuid found. Continuing with default password.");
     }
     // last password
     let mut password = lc.read().unwrap().password.clone();
@@ -3259,7 +3285,9 @@ async fn send_switch_login_request(
     peer: &mut Stream,
     uuid: Uuid,
 ) {
+    
     let mut msg_out = Message::new();
+    log::info!("send_switch_login_request   ");
     msg_out.set_switch_sides_response(SwitchSidesResponse {
         uuid: Bytes::from(uuid.as_bytes().to_vec()),
         lr: hbb_common::protobuf::MessageField::some(
@@ -3373,6 +3401,7 @@ pub enum Data {
     CloseVoiceCall,
     ResetDecoder(Option<usize>),
     RenameFile((i32, String, String, bool)),
+    TakeScreenshot((i32, String)),
 }
 
 /// Keycode for key events.
@@ -3554,6 +3583,7 @@ fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8
     }
 }
 
+
 /*pub async fn hc_connection(
     feedback: i32,
     rendezvous_server: String,
@@ -3625,7 +3655,6 @@ async fn hc_connection_(
     }
     Ok(())
 }
-
 pub mod peer_online {
     use hbb_common::{
         anyhow::bail,
@@ -3658,7 +3687,7 @@ pub mod peer_online {
         }
     }
 
-    async fn create_online_stream() -> ResultType<FramedStream> {
+    async fn create_online_stream() -> ResultType<Stream> {
         let (rendezvous_server, _servers, _contained) =
             crate::get_rendezvous_server(READ_TIMEOUT).await;
         let tmp: Vec<&str> = rendezvous_server.split(":").collect();

@@ -20,7 +20,8 @@ use crate::plugin::ipc::Plugin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use clipboard::ClipboardFile;
 use hbb_common::{
-    allow_err, api, bail, bytes,
+    api,
+    allow_err, bail, bytes,
     bytes_codec::BytesCodec,
     config::{self, Config, Config2},
     futures::StreamExt as _,
@@ -202,6 +203,8 @@ pub enum Data {
         recording: bool,
         block_input: bool,
         from_switch: bool,        
+        is_invite: bool,
+        password_to_connect_to_inviter: String,
         security_numbers: String,
         avatar_image: String,
     },
@@ -218,8 +221,6 @@ pub enum Data {
     MouseMoveTime(i64),
     Authorize,
     Close,
-    #[cfg(target_os = "android")]
-    InputControl(bool),    
     CloseIncoming {
         id: String,
     },
@@ -240,7 +241,7 @@ pub enum Data {
     FS(FS),
     Test,
     SyncConfig(Option<(Config, Config2)>),
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
     #[cfg(target_os = "windows")]
@@ -283,6 +284,22 @@ pub enum Data {
     HwCodecConfig(Option<String>),
     RemoveTrustedDevices(Vec<Bytes>),
     ClearTrustedDevices,
+    IncomingInvite {
+        from_id: String,
+        from_name: String,
+        password_to_connect: String,
+        original_connection_id: i32,
+    },
+    InviteResponse {
+        id: i32,
+        accepted: bool,
+    },
+    Invite(String, String, String),
+    RespondToClientInvite {
+        original_connection_id: i32,
+        accepted: bool,
+        reason: Option<String>,
+    },
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -680,6 +697,16 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::ClearTrustedDevices => {
             Config::clear_trusted_devices();
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+		Data::Invite(remote_id, self_id, password) => {
+            tokio::spawn(async move {
+                if let Err(err) =
+                    crate::ui_interface::process_invite_request(remote_id, self_id, password).await
+                {
+                    log::error!("Failed to process invite request: {}", err);
+                }
+            });
+        }
         _ => {}
     }
 }
@@ -727,7 +754,7 @@ pub async fn start_pa() {
                             let mut buf: Vec<u8> = vec![0; AUDIO_DATA_SIZE_U8];
                             match psimple::Simple::new(
                                 None,                             // Use the default server
-                                &crate::get_app_name(),           // Our application’s name
+                                &crate::get_app_name(),           // Our application's name
                                 pulse::stream::Direction::Record, // We want a record stream
                                 Some(&device),                    // Use the default device
                                 "record",                         // Description of our stream
@@ -917,6 +944,11 @@ async fn set_data_async(data: &Data) -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send(data).await?;
     Ok(())
+}
+
+// New public async function
+pub async fn send_ipc_message(data: &Data) -> ResultType<()> {
+    set_data_async(data).await
 }
 
 #[tokio::main(flavor = "current_thread")]

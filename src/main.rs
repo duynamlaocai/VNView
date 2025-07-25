@@ -12,7 +12,6 @@ use {
     winapi::shared::minwindef::HKEY,
     winapi::um::winnt::REG_SZ
 };
-//#[cfg(feature = "standalone")]
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 use std::{env, fs};
 
@@ -41,7 +40,7 @@ fn main() {
     feature = "flutter"
 )))]
 fn main() {
-	#[cfg(feature = "standalone")]
+    #[cfg(feature = "standalone")]
 	if !crate::platform::is_installed() {
 		let rule_name = "HopToDesk";
 		let exe_path = env::current_exe().expect("Failed to get current executable path");
@@ -128,8 +127,6 @@ fn main() {
 
 	}
 	
-
-    //#[cfg(feature = "standalone")]
 	#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
     {
 		let exe_path = env::current_exe().expect("Failed to get current executable file name");
@@ -206,26 +203,29 @@ fn main() {
 	common::global_clean();
 	#[cfg(feature = "standalone")]
 	{
-		if !crate::platform::is_installed() {
-			let dll_name_cstring = CString::new("sciter.dll").expect("Failed to create CString");
+		let args: Vec<String> = env::args().collect();
+		if !(args.len() > 1 && args[1] == "--import-config") {
+			if !crate::platform::is_installed() {
+				let dll_name_cstring = CString::new("sciter.dll").expect("Failed to create CString");
 
-		
-			unsafe {
-				let h_module = ptr::null_mut();
-				let mut file_name = vec![0u8; 1024];
-				let file_name_len = GetModuleFileNameA(h_module, file_name.as_mut_ptr() as *mut _, file_name.len() as u32);
-				if file_name_len == 0 {
-					panic!("Failed to get module file name");
+			
+				unsafe {
+					let h_module = ptr::null_mut();
+					let mut file_name = vec![0u8; 1024];
+					let file_name_len = GetModuleFileNameA(h_module, file_name.as_mut_ptr() as *mut _, file_name.len() as u32);
+					if file_name_len == 0 {
+						panic!("Failed to get module file name");
+					}
+					let dll_name_cstring = dll_name_cstring.clone().into_bytes_with_nul();
+					let dll_handle = GetModuleHandleA(dll_name_cstring.as_ptr() as *const _);
+					if dll_handle.is_null() {
+						panic!("Failed to get handle for DLL");
+					}
+					FreeLibrary(dll_handle);
+					FreeLibrary(dll_handle);
 				}
-				let dll_name_cstring = dll_name_cstring.clone().into_bytes_with_nul();
-				let dll_handle = GetModuleHandleA(dll_name_cstring.as_ptr() as *const _);
-				if dll_handle.is_null() {
-					panic!("Failed to get handle for DLL");
-				}
-				FreeLibrary(dll_handle);
-				FreeLibrary(dll_handle);
+				let _ = std::fs::remove_file(env::temp_dir().join("sciter.dll")).ok();
 			}
-			let _ = std::fs::remove_file(env::temp_dir().join("sciter.dll")).ok();
 		}
 	}
 }

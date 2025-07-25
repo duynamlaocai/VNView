@@ -149,8 +149,6 @@ async fn connect_and_login(
                     }
                 }
                 Ok(Some(Err(err))) => {
-                    log::error!("Connection closed: {}", err);
-                    //interface.set_force_relay(direct, received, err.to_string());
                     bail!("Connection closed: {}", err);
                 }
                 _ => {

@@ -285,25 +285,38 @@ class FloatingWindowService : Service(), View.OnTouchListener {
         return false
     }
 
-    private fun moveToScreenSide(center: Boolean = false) {
-        val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val wh = getScreenSize(windowManager)
-        val w = wh.first
-        if (layoutParams.x < w / 2) {
-            layoutParams.x = 0
-            floatingView.setImageDrawable(rightHalfDrawable)
-        } else {
-            layoutParams.x = w - viewWidth / 2
-            floatingView.setImageDrawable(leftHalfDrawable)
-        }
-        if (center) {
-            layoutParams.y = (wh.second - viewHeight) / 2
-        }
-        layoutParams.width = viewWidth / 2
-        windowManager.updateViewLayout(floatingView, layoutParams)
-        lastLayoutX = layoutParams.x
-        lastLayoutY = layoutParams.y
-    }
+	private fun moveToScreenSide(center: Boolean = false) {
+		// Safety check: ensure view is still attached to window
+		if (!viewCreated || !isViewAttachedToWindow(floatingView)) {
+			Log.d(logTag, "View not attached to window, skipping moveToScreenSide")
+			return
+		}
+		
+		val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+		val wh = getScreenSize(windowManager)
+		val w = wh.first
+		if (layoutParams.x < w / 2) {
+			layoutParams.x = 0
+			floatingView.setImageDrawable(rightHalfDrawable)
+		} else {
+			layoutParams.x = w - viewWidth / 2
+			floatingView.setImageDrawable(leftHalfDrawable)
+		}
+		if (center) {
+			layoutParams.y = (wh.second - viewHeight) / 2
+		}
+		layoutParams.width = viewWidth / 2
+		
+		try {
+			windowManager.updateViewLayout(floatingView, layoutParams)
+			lastLayoutX = layoutParams.x
+			lastLayoutY = layoutParams.y
+		} catch (e: IllegalArgumentException) {
+			Log.d(logTag, "Failed to update view layout: $e")
+			// Optionally recreate the view if needed
+			// createView(windowManager)
+		}
+	}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

@@ -5,8 +5,10 @@ if (is_osx) view.windowBlurbehind = #light;
 // html min-width, min-height not working on mac, below works for all
 view.windowMinSize = (scaleIt(560), scaleIt(410));
 
+
 function setQS() {
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
+	
 	if (isquicksupport) {
 		var pixelsPerInch = self.toPixels(1in);
 		if (pixelsPerInch >= 120) {
@@ -47,7 +49,7 @@ function get_id() {
 class ConnectStatus: Reactor.Component {
     function render() {
         return
-            <div .connect-status>
+            <div .connect-status #statusfooter>
                 <span class={"connect-status-icon connect-status" + (service_stopped ? 0 : connect_status)} />
                 {this.getConnectStatusStr()}
                 {service_stopped ? <span .link #start-service>{translate('Start Service')}</span> : ""}
@@ -68,6 +70,15 @@ class ConnectStatus: Reactor.Component {
     event click $(#start-service) () {
         handler.set_option("stop-service", "");
     }
+	
+    event click $(#statusfooter) () {
+		tmp = handler.get_connect_status();
+		if (tmp[0] == 0) {
+			handler.set_version_sync();
+			stdout.println("Reloading API");
+
+		}		
+    }	
 }
 
 function createNewConnect(id, type) {
@@ -342,10 +353,6 @@ class MyIdMenu: Reactor.Component {
     event click $(svg#menu) (_, me) {
         this.showSettingMenu();
     }
-
-
-
-    
     
 	event keypress $(svg#menu) (evt)
 	{
@@ -661,7 +668,7 @@ function editDirectAccessPort() {
     var p0 = handler.get_option('direct-access-port');
     var port = p0 ? <input|text name='port' value={p0} /> :
                     <input|text name='port' novalue={21118} />;
-    msgbox("custom-direct-access-port", translate('Direct IP Access Settings'), <div .form .set-password>
+    msgbox("custom-direct-access-port", translate('Direct IP Access'), <div .form .set-password>
             <div><span style="width: 60px; ">{translate('Port')}:</span>{port}</div>
         </div>, "", function(res=null) {
         if (!res) return;
@@ -699,8 +706,14 @@ class App: Reactor.Component
                         <div .lighter-text>{translate('desk_tip')}</div>
                         <div .your-desktop style="min-height: 70px">
                             <MyIdMenu>{translate("ID")}<div tabindex="0">{svg_menu}</div></MyIdMenu>
-                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; letter-spacing: 2px; padding-left: 0.5em;border-radius: 15px; padding: 0; border: none; height: 1.5em; background-color: color(topbox); user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : translate("Generating ...")}
-							
+                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; height: 1.5em; user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 1em; padding-left: 0.5em;  border-radius: 15px; padding: 0; border: none; height: 3em; background-color: color(topbox); user-select: all; white-space: pre-wrap;">{translate("Generating ...")}</div>}
+							<div style="text-align: left; font-size: 13px; width: 100%;">
+							  <div style="display: inline-block; font-size: 13px; margin: 0 auto; margin-top: -10px">
+								<button .button #invite-user title={translate('Invite')}>
+								  {translate('Invite')}
+								</button>
+							  </div>							
+                        </div>
                         </div>
                         <PasswordArea />
                     </div>
@@ -746,10 +759,56 @@ class App: Reactor.Component
         this.newRemote("connect");
     }
 
+    event click $(button#invite-user) {
+        msgbox("custom-invite", translate("Invite A Device"),
+            "<div .form>" +
+            "<div>" + translate("Input an ID to send a connection invitation for this device:") + "</div>" +
+            "<input|text(remote_invite_id) style='width:*; margin-top:0.5em; margin-bottom:1em;' spellcheck='false' placeholder='" + translate("Device ID to invite") + "' />" +
+            "<div class='buttons' style='text-align:right; margin-top:1em;'>" +
+            "</div>" +
+            "</div>",
+            null,
+            function(res) {
+                if (res && typeof res.remote_invite_id !== 'undefined') {
+                    var remote_id = (res.remote_invite_id || "").replace(/\s/g, "");
+                    if (remote_id) {
+                        stdout.println("Attempting to invite remote ID: " + remote_id);
+                        var current_id = get_id();
+                        var current_password = handler.temporary_password();
+                        if (!current_password) {
+                            stdout.println("Temporary password is not available, sending invite with empty password or permanent if configured.");
+                        }
+                        if (remote_id == current_id) {
+                            msgbox("custom-error", translate("Error"), translate("Can not invite yourself."));
+                            return;
+                        }
+						if (remote_id.length > 10) {
+							stdout.println("Remote ID too long: " + remote_id + " (length: " + remote_id.length + ")");
+							msgbox("custom-error", translate("Error"), translate("Device ID must not exceed 10 digits."));
+							return;
+						}						
+						if (!/^[0-9]+$/.test(remote_id)) {
+							stdout.println("Invalid remote ID format: " + remote_id);
+							msgbox("custom-error", translate("Error"), translate("Device ID must contain only numbers (0-9)."));
+							return;
+						}
+                        handler.send_peer_invite(remote_id, current_id, current_password);
+                    } else {
+                        stdout.println("Invite submitted with empty ID.");
+                        msgbox("warning", translate("Can not be empty"), translate("Can not be empty"));
+                    }
+                } else {
+                    //stdout.println("Invite cancelled.");
+                }
+            },
+            240
+        );
+    }
+
     event click $(button#file-transfer) {
         this.newRemote("file-transfer");
     }
-
+    
     function newRemote(type) {
         createNewConnect(this.remote_id.value, type);
     }
@@ -1363,9 +1422,13 @@ function updateCheck() {
 		showUpdatePopup();
 	}
 	
-	//check for update every 12 hours
-	self.timer(43200s, function() {
+	//check for update every 12 hours or 1 hour
+	tmp = handler.get_connect_status();
+	var timeout = (tmp[0] == 1) ? 43200s : 3600s;
+	
+	self.timer(timeout, function() {
 		handler.set_version_sync();
+		stdout.println("Reloading API");
 		if (handler.requires_update()) {
 			showUpdatePopup();
 		}

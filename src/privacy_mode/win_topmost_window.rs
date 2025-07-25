@@ -219,7 +219,7 @@ impl PrivacyModeImpl {
 
         log::info!("Start privacy mode window broker, check_update_broker_process");
         if let Err(e) = crate::platform::windows::check_update_broker_process() {
-            log::warn!("Failed to check update broker process. Privacy mode may not work properly. {}", e);
+            //log::warn!("Failed to check update broker process. Privacy mode may not work properly. {}", e);
         }
 
 		let program_name = "privacyhelper.exe";
@@ -259,7 +259,7 @@ impl PrivacyModeImpl {
 			}
 		}
 
-		log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
+		//log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
 		use std::os::windows::process::CommandExt;
 		let output = Command::new(&program_path)
 		.current_dir(&start_in_directory)

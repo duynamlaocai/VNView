@@ -202,22 +202,14 @@ pub struct Connection {
     network_delay: u32,
     lock_after_session_end: bool,
     show_remote_cursor: bool,
-    // by peer
     ip: String,
-    // by peer
     disable_keyboard: bool,
-    // by peer
     disable_clipboard: bool,
-    // by peer
     disable_audio: bool,
-    // by peer
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     enable_file_transfer: bool,
-    // by peer
     audio_sender: Option<MediaSender>,
-    // audio by the remote peer/client
     tx_input: std_mpsc::Sender<MessageInput>,
-    // handle input messages
     video_ack_required: bool,
     lr: LoginRequest,
     session_last_recv_time: Option<Arc<Mutex<Instant>>>,
@@ -237,7 +229,7 @@ pub struct Connection {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     start_cm_ipc_para: Option<StartCmIpcPara>,
     auto_disconnect_timer: Option<(Instant, u64)>,
-    authed_conn_id: Option<self::raii::AuthedConnID>,    
+    authed_conn_id: Option<self::raii::AuthedConnID>,
     file_remove_log_control: FileRemoveLogControl,
     last_supported_encoding: Option<SupportedEncoding>,
     services_subed: bool,
@@ -246,8 +238,9 @@ pub struct Connection {
     retina: Retina,
     follow_remote_cursor: bool,
     follow_remote_window: bool,
-    multi_ui_session: bool,        
+    multi_ui_session: bool,
     security_numbers: String,
+    pending_invite_password_to_connect_to_inviter: Option<String>,
 }
 
 impl ConnInner {
@@ -348,7 +341,6 @@ impl Connection {
             keyboard: Connection::permission("enable-keyboard"),
             clipboard: Connection::permission("enable-clipboard"),
             audio: Connection::permission("enable-audio"),
-            // to-do: make sure is the option correct here
             file: Connection::permission(keys::OPTION_ENABLE_FILE_TRANSFER),
             restart: Connection::permission("enable-remote-restart"),
             recording: Connection::permission("enable-record-session"),
@@ -400,6 +392,7 @@ impl Connection {
             delayed_read_dir: None,
             #[cfg(target_os = "macos")]
             retina: Retina::default(),
+            pending_invite_password_to_connect_to_inviter: None,
         };
         let addr = hbb_common::try_into_v4(addr);
         if !conn.on_open(addr).await {
@@ -488,25 +481,50 @@ impl Connection {
                             }
                         }
                         ipc::Data::Close => {
-                            conn.chat_unanswered = false; // seen
-                            conn.file_transferred = false; //seen
+                            conn.chat_unanswered = false; 
+                            conn.file_transferred = false; 
                             let mut misc = Misc::new();
                             misc.set_close_reason("The remote partner has closed the session.".into());
                             let mut msg_out = Message::new();
                             msg_out.set_misc(misc);
-                            conn.send(msg_out).await;
+                            if let Err(e) = conn.send(msg_out).await {
+                                log::error!("[Connection] Failed to send Close (IPC Data::Close) message for conn_id {}: {:?}", conn.inner.id(), e);
+                            }
                             conn.on_close("Close requested from connection manager", false).await;
-                            //SESSIONS.lock().unwrap().remove(&conn.lr.my_id);
-							log::info!("Closed: {}", &conn.lr.my_id);
+                            log::info!("Closed: {}", &conn.lr.my_id);
                             break;
-                        }		
-                        ipc::Data::CmErr(e) => {
-                            if e != "expected" {
-                                // cm closed before connection
-                                conn.on_close(&format!("connection manager error: {}", e), false).await;
+                        }
+                        ipc::Data::InviteResponse { id: _, accepted } => {
+                            log::info!("[Connection] Received InviteResponse from CM. accepted: {}", accepted);
+                            let invite_response = hbb_common::message_proto::InviteResponse {
+                                accepted,
+                                ..Default::default()
+                            };
+                            let msg_out = Message {
+                                union: Some(message::Union::InviteResponse(invite_response)),
+                                ..Default::default()
+                            };
+                            if let Err(e) = conn.send(msg_out).await {
+                                log::error!("[Connection] Failed to send InviteResponse message for conn_id {}: {:?}", conn.inner.id(), e);
+                            }
+
+                            // If not accepted, close the connection
+                            if !accepted {
+                                conn.on_close("Invite declined by user", false).await;
                                 break;
                             }
                         }
+                        ipc::Data::CmErr(err_msg) => { 
+                            log::error!("[Connection] Received CmErr from IPC: '{}'. Conn_id: {}", err_msg, conn.inner.id());
+                            if err_msg == "expected" {
+                                log::info!("[Connection] Received 'expected' CmErr for conn_id {}. No action taken.", conn.inner.id());
+                            } else {
+                                log::warn!("[Connection] Unhandled CmErr: '{}' for conn_id {}. Closing connection.", err_msg, conn.inner.id());
+                                conn.on_close(&format!("connection manager error: {}", err_msg), false).await;
+                                break; 
+                            }
+                        }
+                        
                         ipc::Data::ChatMessage{text} => {
 							let mut misc = Misc::new();
                             misc.set_chat_message(ChatMessage {
@@ -640,7 +658,9 @@ impl Connection {
                             conn.close_voice_call().await;
                             // Notify the peer that we closed the voice call.
                             let msg = new_voice_call_request(false);
-                            conn.send(msg).await;
+                            if let Err(e) = conn.send(msg).await {
+                                log::error!("[Connection] Failed to send CloseVoiceCall notification for conn_id {}: {:?}", conn.inner.id(), e);
+                            }
                         }
                         _ => {}
                     }
@@ -775,6 +795,7 @@ impl Connection {
                     conn.portable_check();
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
                         if instant.elapsed().as_secs() > minute * 60 {
+                            // CORRECTED: Call directly as send_close_reason_no_retry handles its own errors and doesn't return Result
                             conn.send_close_reason_no_retry("Connection failed due to inactivity").await;
                             conn.on_close("auto disconnect", true).await;
                             break;
@@ -783,9 +804,18 @@ impl Connection {
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
                     #[cfg(feature = "hwcodec")]
                     conn.update_supported_encoding();
+
+                    // REMOVED: Check for invite UI timeout
+                    // As per simplification request, Connection no longer tracks invite-specific timeouts.
+                    // Inviter must rely on its own timeout for InviteResponse.
                 }
                 _ = test_delay_timer.tick() => {
                     if last_recv_time.elapsed() >= SEC30 {
+                        log::info!(
+                            "#{} Connection closed due to inactivity timeout. Last received: {:?}",
+                            conn.inner.id,
+                            last_recv_time.elapsed()
+                        );
                         conn.on_close("Timeout", true).await;
                         break;
                     }
@@ -798,7 +828,9 @@ impl Connection {
                             target_bitrate: video_service::VIDEO_QOS.lock().unwrap().bitrate(),
                             ..Default::default()
                         });
-                        conn.send(msg_out.into()).await;
+                        if let Err(e) = conn.send(msg_out.into()).await {
+                            log::error!("[Connection] Failed to send TestDelay message for conn_id {}: {:?}", conn.inner.id(), e);
+                        }
                     }
                     if conn.is_authed_remote_conn() || conn.view_camera {
                         if let Some(last_test_delay) = conn.last_test_delay {
@@ -1027,7 +1059,9 @@ impl Connection {
         });
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
-        self.send(msg_out).await;
+        if let Err(e) = self.send(msg_out).await {
+            log::error!("Failed to send permission update for {:?} to {}: {:?}", permission, enabled, e);
+        }
     }
 
     async fn check_privacy_mode_on(&mut self) -> bool {
@@ -1075,6 +1109,8 @@ impl Connection {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if crate::is_server() && Config::get_option("allow-only-conn-window-open") == "Y" {
             if !crate::check_process("", !crate::platform::is_root()) {
+                // Before calling send_login_error, ensure it also handles the Result from send.
+                // For now, let's assume send_login_error will be fixed to handle it.
                 self.send_login_error("The main window is not open").await;
                 return false;
             }
@@ -1082,8 +1118,11 @@ impl Connection {
         self.ip = addr.ip().to_string();
         let mut msg_out = Message::new();
         msg_out.set_hash(self.hash.clone());
-        self.send(msg_out).await;
-        //self.get_api_server();
+        if let Err(e) = self.send(msg_out).await {
+            log::error!("Failed to send hash message on open: {:?}", e);
+            // Depending on policy, we might want to return false here if sending hash is critical
+            // For now, just log and continue.
+        }
         self.post_conn_audit(json!({
             "ip": addr.ip(),
             "action": "new",
@@ -1189,6 +1228,7 @@ impl Connection {
 	}
     
     async fn send_logon_response(&mut self) {
+        log::info!("#{} Entered send_logon_response. Is invite? {}", self.inner.id(), self.pending_invite_password_to_connect_to_inviter.is_some());
         if self.authorized {
             return;
         }
@@ -1332,7 +1372,9 @@ impl Connection {
             let mut msg_out = Message::new();
             res.set_peer_info(pi);
             msg_out.set_login_response(res);
-            self.send(msg_out).await;
+            if let Err(e) = self.send(msg_out).await {
+                log::error!("Failed to send logon response (port forward): {:?}", e);
+            }
             return;
         }
         #[cfg(target_os = "linux")]
@@ -1356,7 +1398,9 @@ impl Connection {
                 res.set_error(msg);
                 let mut msg_out = Message::new();
                 msg_out.set_login_response(res);
-                self.send(msg_out).await;
+                if let Err(e) = self.send(msg_out).await {
+                    log::error!("Failed to send logon response (linux display server error): {:?}", e);
+                }
                 return;
             }
         }
@@ -1422,8 +1466,10 @@ impl Connection {
             self.last_supported_encoding = Some(supported_encoding.clone());
             log::info!("peer info supported_encoding: {:?}", supported_encoding);
             pi.encoding = Some(supported_encoding).into();
-            if let Some(msg_out) = super::display_service::is_inited_msg() {
-                self.send(msg_out).await;
+            if let Some(msg_out_init) = super::display_service::is_inited_msg() {
+                if let Err(e) = self.send(msg_out_init).await {
+                    log::error!("Failed to send display_service is_inited_msg: {:?}", e);
+                }
             }
 
             try_activate_screen();
@@ -1467,12 +1513,17 @@ impl Connection {
             }
             self.on_remote_authorized();
         }
-        let mut msg_out = Message::new();
-        msg_out.set_login_response(res);
-        self.send(msg_out).await;
-        if let Some(o) = self.options_in_login.take() {
-            self.update_options(&o).await;
+
+        let mut msg_out_final = Message::new();
+        msg_out_final.set_login_response(res);
+        if let Err(e) = self.send(msg_out_final).await {
+            log::error!("Failed to send final logon response: {:?}", e);
         }
+
+        if let Some(o) = self.options_in_login.take() {
+            self.update_options(&o).await; // Assuming update_options handles its own send errors if any
+        }
+
         if let Some((dir, show_hidden)) = self.file_transfer.clone() {
             let dir = if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 &dir
@@ -1491,8 +1542,16 @@ impl Connection {
             self.keyboard = false;
             self.send_permission(Permission::Keyboard, false).await;
         } else if sub_service {
+            log::info!("#{} In send_logon_response, about to check if we should subscribe services. Is invite? {}", self.inner.id(), self.pending_invite_password_to_connect_to_inviter.is_some());
+            if self.pending_invite_password_to_connect_to_inviter.is_some() {
+                // This is an invite connection. Do not subscribe to services.
+                // The connection will stay open, waiting for the user to accept/decline via the CM.
+                log::info!("#{} Is an invite connection, suppressing service subscriptions.", self.inner.id());
+            } else {
+                // This is a regular connection.
             if !wait_session_id_confirm {
                 self.try_sub_monitor_services();
+                }
             }
         }
     }
@@ -1507,6 +1566,7 @@ impl Connection {
     }
 
     fn try_sub_monitor_services(&mut self) {
+        log::info!("#{} Entered try_sub_monitor_services. Is invite? {}", self.inner.id(), self.pending_invite_password_to_connect_to_inviter.is_some());
         let is_remote =
             self.file_transfer.is_none() && self.port_forward_socket.is_none() && !self.view_camera;
         if is_remote && !self.services_subed {
@@ -1622,14 +1682,19 @@ impl Connection {
     }
     
     fn try_start_cm(&mut self, peer_id: String, name: String, avatar_image: String, authorized: bool) {
-        self.send_to_cm(ipc::Data::Login {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.try_start_cm_ipc();
+        let is_invite = self.pending_invite_password_to_connect_to_inviter.is_some();
+        let password_to_connect_to_inviter = self.pending_invite_password_to_connect_to_inviter.clone().unwrap_or_default();
+
+        let login_data = ipc::Data::Login {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
             is_view_camera: self.view_camera,
-            port_forward: self.port_forward_address.clone(),
             peer_id,
             name,
             authorized,
+            port_forward: self.port_forward_address.clone(),
             keyboard: self.keyboard,
             clipboard: self.clipboard,
             audio: self.audio,
@@ -1639,14 +1704,22 @@ impl Connection {
             recording: self.recording,
             block_input: self.block_input,
             from_switch: self.from_switch,
+            is_invite,
+            password_to_connect_to_inviter,
             security_numbers: self.security_numbers.clone(),
             avatar_image,
-        });
+        };
+        log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
+        self.send_to_cm(login_data);
+        //#[cfg(any(target_os = "android", target_os = "ios"))]
+        //start_channel(self.tx_to_cm.clone(), self.inner.tx.clone().unwrap());
     }
 
     #[inline]
     fn send_to_cm(&mut self, data: ipc::Data) {
-        self.tx_to_cm.send(data).ok();
+        if let Err(err) = self.tx_to_cm.send(data) {
+            log::error!("Failed to send data to connection manager: {:?}", err);
+        }
     }
 
     #[inline]
@@ -1662,7 +1735,9 @@ impl Connection {
             res.enable_trusted_devices = Self::enable_trusted_devices();
         }
         msg_out.set_login_response(res);
-        self.send(msg_out).await;
+        if let Err(e) = self.send(msg_out).await {
+            log::error!("Failed to send login error '{}': {:?}", err.to_string(), e);
+        }
     }
 
     #[inline]
@@ -1891,6 +1966,7 @@ impl Connection {
 
     async fn on_message(&mut self, msg: Message) -> bool {
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            log::info!("#{} Received LoginRequest. Is invite? {}", self.inner.id(), self.pending_invite_password_to_connect_to_inviter.is_some());
             self.handle_login_request_without_validation(&lr).await;
             if self.authorized {
                 return true;
@@ -1971,7 +2047,23 @@ impl Connection {
                 self.send_login_error(err_msg).await;
                 return true;
             }
-            
+
+            #[cfg(target_os = "windows")]
+            let is_logon = || {
+                crate::platform::is_prelogin() || {
+                    match crate::platform::is_logon_ui() {
+                        Ok(result) => result,
+                        Err(e) => {
+                            log::error!("Failed to detect logon UI: {:?}", e);
+                            false
+                        }
+                    }
+                }
+            };
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let is_logon = || crate::platform::is_prelogin() || crate::platform::is_locked();
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let is_logon = || crate::platform::is_prelogin();
 
             if !hbb_common::is_ip_str(&lr.username)
                 && !hbb_common::is_domain_port_str(&lr.username)
@@ -1982,8 +2074,8 @@ impl Connection {
                     .await;
                 return false;
             } else if (password::approve_mode() == ApproveMode::Click
-                && !(crate::platform::is_prelogin()
-                    && crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"))
+                && !(crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
+                    && is_logon()))
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
@@ -1998,7 +2090,9 @@ impl Connection {
                 if err_msg.is_empty() {
                     #[cfg(target_os = "linux")]
                     self.linux_headless_handle.wait_desktop_cm_ready().await;
+                    log::info!("[on_message] Calling send_logon_response due to recent session success.");
                     self.send_logon_response().await;
+                    log::info!("[on_message] Called send_logon_response due to recent session success.");
                     self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), lr.avatar_image, self.authorized);
                 } else {
                     self.send_login_error(err_msg).await;
@@ -2034,7 +2128,9 @@ impl Connection {
                     if err_msg.is_empty() {
                         #[cfg(target_os = "linux")]
                         self.linux_headless_handle.wait_desktop_cm_ready().await;
+                        log::info!("[on_message] Calling send_logon_response due to password validation success.");
                         self.send_logon_response().await;
+                        log::info!("[on_message] Called send_logon_response due to password validation success.");
                         self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, self.authorized);
                     } else {
                         self.send_login_error(err_msg).await;
@@ -2052,7 +2148,9 @@ impl Connection {
                         self.update_failure(failure, true, 1);
                         self.require_2fa.take();
                         raii::AuthedConnID::set_session_2fa(self.session_key());
+                        log::info!("[on_message] Calling send_logon_response due to 2FA success.");
                         self.send_logon_response().await;
+                        log::info!("[on_message] Called send_logon_response due to 2FA success.");
                         self.try_start_cm(
                             self.lr.my_id.to_owned(),
                             self.lr.my_name.to_owned(),
@@ -2075,6 +2173,23 @@ impl Connection {
                     }
                 }
             }
+        } else if let Some(message::Union::InviteRequest(invite_req)) = msg.union {
+            log::info!("[Connection] Received InviteRequest on server from_id={}, from_name='{}'",
+                invite_req.from_id,
+                invite_req.from_name
+            );
+            log::info!("#{} Set pending_invite_password. The connection is now marked as an invite.", self.inner.id());
+
+            // Instead of sending a custom IncomingInvite, we're going to treat this as a special Login
+            // This will make the remote side show the standard connection dialog (cm.tis)
+            self.pending_invite_password_to_connect_to_inviter = Some(invite_req.password_to_connect.clone());
+            self.try_start_cm(
+                invite_req.from_id.clone(),
+                invite_req.from_name.clone(),
+                "".to_string(), // No avatar for invites
+                false, // Not authorized yet
+            );
+            return true;
         } else if let Some(message::Union::TestDelay(t)) = msg.union {
             if t.from_client {
                 let mut msg_out = Message::new();
@@ -2092,8 +2207,9 @@ impl Connection {
                 }
             }
         } else if let Some(message::Union::SwitchSidesResponse(_s)) = msg.union {
-            #[cfg(feature = "flutter")]
+            log::info!("[Connection.rs] SwitchSidesResponse");
             if let Some(lr) = _s.lr.clone().take() {
+                log::info!("[Connection.rs] lr: {:?}", lr);
                 self.handle_login_request_without_validation(&lr).await;
                 SWITCH_SIDES_UUID
                     .lock()
@@ -2101,15 +2217,19 @@ impl Connection {
                     .retain(|_, v| v.0.elapsed() < Duration::from_secs(10));
                 let uuid_old = SWITCH_SIDES_UUID.lock().unwrap().remove(&lr.my_id);
                 if let Ok(uuid) = uuid::Uuid::from_slice(_s.uuid.to_vec().as_ref()) {
+                    log::info!("[Connection.rs] uuid: {:?}", uuid);
                     if let Some((_instant, uuid_old)) = uuid_old {
+                        log::info!("[Connection.rs] uuid_old: {:?}", uuid_old);
                         if uuid == uuid_old {
                             self.from_switch = true;
+                            log::info!("[on_message] Calling send_logon_response due to SwitchSidesResponse success.");
                             self.send_logon_response().await;
+                            log::info!("[on_message] Called send_logon_response due to SwitchSidesResponse success.");
                             self.try_start_cm(
                                 lr.my_id.clone(),
                                 lr.my_name.clone(),
                                 lr.avatar_image.clone(),
-                                self.authorized,
+                                true, // Authorized because UUID matched
                             );
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             self.try_start_cm_ipc();
@@ -2117,6 +2237,7 @@ impl Connection {
                     }
                 }
             }
+
         } else if self.authorized {
             if self.port_forward_socket.is_some() {
                 return true;
@@ -2384,9 +2505,13 @@ impl Connection {
                     }
                 }
                 Some(message::Union::FileAction(fa)) => {
+                    log::info!("[handle_msg_from_peer] FileAction");
                     if self.file_transfer.is_some() {
+                        log::info!("[handle_msg_from_peer] file_transfer.is_some()");
                         if self.delayed_read_dir.is_some() {
+                            log::info!("[handle_msg_from_peer] delayed_read_dir.is_some()");
                             if let Some(file_action::Union::ReadDir(rd)) = fa.union {
+                                log::info!("[handle_msg_from_peer] ReadDir");
                                 self.delayed_read_dir = Some((rd.path, rd.include_hidden));
                             }
                             return true;
@@ -2422,6 +2547,7 @@ impl Connection {
                                 self.read_empty_dirs(&rd.path, rd.include_hidden);
                             }
                             Some(file_action::Union::ReadDir(rd)) => {
+                                log::info!("[handle_msg_from_peer] ReadDir");
                                 self.read_dir(&rd.path, rd.include_hidden);
                             }
                             Some(file_action::Union::AllFiles(f)) => {
@@ -2437,6 +2563,10 @@ impl Connection {
                             Some(file_action::Union::Send(s)) => {
                                 // server to client
                                 let id = s.id;
+                                log::info!(
+                                    "[Connection::on_message] Received FileAction::Send request. id: {}, path: {}, file_num: {}, include_hidden: {}",
+                                    id, &s.path, s.file_num, s.include_hidden
+                                );
                                 let od = can_enable_overwrite_detection(get_version_number(
                                     &self.lr.version,
                                 ));
@@ -2451,9 +2581,17 @@ impl Connection {
                                     od,
                                 ) {
                                     Err(err) => {
+                                        log::error!(
+                                            "[Connection::on_message] Failed to create TransferJob::new_read for path '{}': {}",
+                                            &path, err
+                                        );
                                         self.send(fs::new_error(id, err, 0)).await;
                                     }
                                     Ok(mut job) => {
+                                        log::info!(
+                                            "[Connection::on_message] Successfully created TransferJob::new_read for path '{}'. Job files: {:?}",
+                                            &path, job.files().iter().map(|f| &f.name).collect::<Vec<_>>()
+                                        );
                                         self.send(fs::new_dir(id, path, job.files().to_vec()))
                                             .await;
                                         let mut _files = job.files().to_owned();
@@ -2702,8 +2840,10 @@ impl Connection {
                                 .map(|a| allow_err!(a.send(MediaData::AudioFormat(format))));
                         }
                     }
-                    #[cfg(feature = "flutter")]
+					// NOTE: commented to be able to send the SwitchSidesRequiest from the rust version
+                    // #[cfg(feature = "flutter")]
                     Some(misc::Union::SwitchSidesRequest(s)) => {
+                        log::info!("[SwitchSides Peer] Received MISC SwitchSidesRequest with UUID: {:?}", s.uuid);
                         if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
                             crate::run_me(vec![
                                 "--connect",
@@ -2712,6 +2852,8 @@ impl Connection {
                                 uuid.to_string().as_ref(),
                             ])
                             .ok();
+                            log::info!("[SwitchSides Peer B] Calling run_me with args: {} - {}", &self.lr.my_id, uuid.to_string());
+                            log::info!("[SwitchSides Peer] run_me called. Old connection will be closed.");
                             self.on_close("switch sides", false).await;
                             return false;
                         }
@@ -2802,6 +2944,16 @@ impl Connection {
                 }
                 Some(message::Union::VoiceCallResponse(_response)) => {
                     // TODO: Maybe we can do a voice call from cm directly.
+                }
+                Some(message::Union::ScreenshotRequest(request)) => {
+                    if let Some(tx) = self.inner.tx.clone() {
+                        crate::video_service::set_take_screenshot(
+                            request.display as _,
+                            request.sid.clone(),
+                            tx,
+                        );
+                        self.refresh_video_display(Some(request.display as usize));
+                    }
                 }
                 _ => {}
             }
@@ -3067,10 +3219,18 @@ impl Connection {
                     if virtual_display_manager::amyuni_idd::is_my_display(&name) {
                         record_changed = false;
                     }
+                    #[cfg(not(target_os = "macos"))]
+                    let scale = 1.0;
+                    #[cfg(target_os = "macos")]
+                    let scale = display.scale();
+                    let original = (
+                        ((display.width() as f64) / scale).round() as _,
+                        (display.height() as f64 / scale).round() as _,
+                    );
                     if record_changed {
                         display_service::set_last_changed_resolution(
                             &name,
-                            (display.width() as _, display.height() as _),
+                            original,
                             (r.width, r.height),
                         );
                     }
@@ -3102,7 +3262,9 @@ impl Connection {
             } else {
                 self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
             }
-            self.send(msg).await;
+            if let Err(e) = self.send(msg).await {
+                log::error!("[Connection] Failed to send VoiceCallResponse (accepted: {}) for conn_id {}: {:?}", accepted, self.inner.id(), e);
+            }
             self.voice_calling = accepted;
             if self.is_authed_view_camera_conn() {
                 if let Some(s) = self.server.upgrade() {
@@ -3483,8 +3645,9 @@ impl Connection {
         }
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
-        self.send(msg_out).await;
-        //SESSIONS.lock().unwrap().remove(&self.lr.my_id);
+        if let Err(e) = self.send(msg_out).await {
+            log::error!("[Connection] Failed to send close reason '{}' for conn_id {}: {:?}", reason, self.inner.id(), e);
+        }
         raii::AuthedConnID::check_remove_session(self.inner.id(), self.session_key());
     }
 
@@ -3505,8 +3668,8 @@ impl Connection {
     }
 
     #[inline]
-    async fn send(&mut self, msg: Message) {
-        allow_err!(self.stream.send(&msg).await);
+    async fn send(&mut self, msg: Message) -> Result<(), hbb_common::anyhow::Error> {
+        self.stream.send(&msg).await
     }
 
     pub fn alive_conns() -> Vec<i32> {
@@ -3706,9 +3869,11 @@ impl Connection {
     fn try_empty_file_clipboard(&mut self) {
         try_empty_clipboard_files(ClipboardSide::Host, self.inner.id());
     }
+
 }
 
 pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid) {
+    log::info!("insert_switch_sides_uuid, uuid: {}", uuid);
     SWITCH_SIDES_UUID
         .lock()
         .unwrap()
@@ -3733,7 +3898,7 @@ async fn start_ipc(
     let mut stream = None;
     if let Ok(s) = crate::ipc::connect(1000, "_cm").await {
         stream = Some(s);
-    } else {
+        } else {
         #[allow(unused_mut)]
         #[allow(unused_assignments)]
         let mut args = vec!["--cm"];
@@ -3772,12 +3937,10 @@ async fn start_ipc(
             for _ in 0..10 {
                 #[cfg(not(any(target_os = "linux")))]
                 {
-                    log::debug!("Start cm");
                     res = crate::platform::run_as_user(args.clone());
                 }
                 #[cfg(target_os = "linux")]
                 {
-                    log::debug!("Start cm");
                     res = crate::platform::run_as_user(
                         args.clone(),
                         user.clone(),
@@ -3797,7 +3960,6 @@ async fn start_ipc(
             run_done = false;
         }
         if !run_done {
-            log::debug!("Start cm");
             super::CHILD_PROCESS
                 .lock()
                 .unwrap()
@@ -4346,7 +4508,7 @@ mod raii {
                     *WALLPAPER_REMOVER.lock().unwrap() = None;
                 }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                display_service::reset_resolutions();
+                display_service::restore_resolutions();
                 #[cfg(windows)]
                 let _ = virtual_display_manager::reset_all();
                 #[cfg(target_os = "linux")]

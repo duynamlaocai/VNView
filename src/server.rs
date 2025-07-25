@@ -137,12 +137,13 @@ async fn accept_connection_(server: ServerPtr, socket: Stream, secure: bool, dir
     drop(socket);
     // even we drop socket, below still may fail if not use reuse_addr,
     // there is TIME_WAIT before socket really released, so sometimes we
-    // see “Only one usage of each socket address is normally permitted” on windows sometimes,
+    // see "Only one usage of each socket address is normally permitted" on windows sometimes,
     accept(new_listener(local_addr, true).await?, server, secure, direct).await?;
     Ok(())
 }
 
 pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, direct: bool) -> ResultType<()> {
+    log::info!("Accepting connection...");
     let local_addr = listener.local_addr()?;
     log::info!("Server listening on: {}", &local_addr);
     if let Ok((stream, _)) = timeout(CONNECT_TIMEOUT, listener.accept()).await? {
@@ -190,9 +191,26 @@ fn process_client_public_key_message(pk_msg: PublicKey, our_sk_b: &box_::SecretK
 }
 
 async fn next_message_for_handshake(stream: &mut Stream) -> ResultType<Message> {
-    if let Some(Ok(bytes)) = timeout(CONNECT_TIMEOUT, stream.next()).await? {
-        if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
-            return Ok(msg_in);
+    log::debug!("SERVER_TRACE: next_message_for_handshake - Waiting for message with timeout: {:?}", CONNECT_TIMEOUT);
+    match timeout(CONNECT_TIMEOUT, stream.next()).await? {
+        Some(Ok(bytes)) => {
+            log::debug!(
+                "SERVER_TRACE: next_message_for_handshake - Received {} bytes: {}",
+                bytes.len(),
+                bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+            );
+            if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
+                log::debug!("SERVER_TRACE: next_message_for_handshake - Successfully parsed message.");
+                return Ok(msg_in);
+            } else {
+                log::error!("SERVER_TRACE: next_message_for_handshake - Failed to parse bytes into Message.");
+            }
+        }
+        Some(Err(e)) => {
+            log::error!("SERVER_TRACE: next_message_for_handshake - stream.next() error: {:?}", e);
+        }
+        None => {
+            log::error!("SERVER_TRACE: next_message_for_handshake - stream.next() returned None (stream closed).");
         }
     }
     
@@ -206,7 +224,9 @@ pub async fn create_tcp_connection(
     secure: bool,
     direct: bool
 ) -> ResultType<()> {
+    log::info!("Creating tcp connection from addr: {:?}", addr);
     let mut stream = stream;
+
     let id = server.write().unwrap().get_new_id();
     let (sk, initial_pk) = Config::get_key_pair();
     log::info!("create tcp connection {} - {} - {}",secure,initial_pk.len(),sk.len());
@@ -610,7 +630,8 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         tokio::spawn(async { sync_and_watch_config_dir().await });
-
+        #[cfg(target_os = "windows")]
+        crate::platform::try_kill_broker();
         #[cfg(feature = "hwcodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         scrap::hwcodec::start_check_process();

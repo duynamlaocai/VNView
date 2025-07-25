@@ -63,8 +63,8 @@ pub(crate) async fn create_websocket_(
 		})?;
 	
 	
-        //.ok_or(anyhow!("Cannot resolve dns for the host"))?;
-    log::info!("Parsed address, connecting: {:?}", &addr);
+    //.ok_or(anyhow!("Cannot resolve dns for the host"))?;
+    //log::info!("Parsed address, connecting: {:?}", &addr);
 
 
 	//let socket = TcpStream::connect(addr).await?;

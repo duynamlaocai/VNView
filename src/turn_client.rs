@@ -52,33 +52,45 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     );
     let map = hbb_common::api::call_api().await.ok()?;
     let mut servers = Vec::new();
-    for server in map["turnservers"].as_array()? {
-        if server["protocol"].as_str()? == "turn" {
-            servers.push(TurnConfig {
-                addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
-                username: server["username"].as_str()?.to_string(),
-                password: server["password"].as_str()?.to_string(),
-                tls_config: None,
-            });
-        } else if server["protocol"].as_str()? == "stun" {
-            servers.push(TurnConfig {
-                addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
-                username: server["username"].as_str()?.to_string(),
-                password: server["password"].as_str()?.to_string(),
-                tls_config: None,
-            });			
-        } else if server["protocol"].as_str()? == "turn-tls" {
-            servers.push(TurnConfig {
-                addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
-                username: server["username"].as_str()?.to_string(),
-                password: server["password"].as_str()?.to_string(),
-                tls_config: Some(TlsConfig {
-                    client_config: tls_config.clone(),
-                    domain: server["host"].as_str()?.try_into().unwrap(),
-                }),
-            });
+    
+    // Check if turnservers exists, if not add a dummy server
+    if let Some(turnservers) = map["turnservers"].as_array() {
+        for server in turnservers {
+            if server["protocol"].as_str()? == "turn" {
+                servers.push(TurnConfig {
+                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    username: server["username"].as_str()?.to_string(),
+                    password: server["password"].as_str()?.to_string(),
+                    tls_config: None,
+                });
+            } else if server["protocol"].as_str()? == "stun" {
+                servers.push(TurnConfig {
+                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    username: server["username"].as_str()?.to_string(),
+                    password: server["password"].as_str()?.to_string(),
+                    tls_config: None,
+                });			
+            } else if server["protocol"].as_str()? == "turn-tls" {
+                servers.push(TurnConfig {
+                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    username: server["username"].as_str()?.to_string(),
+                    password: server["password"].as_str()?.to_string(),
+                    tls_config: Some(TlsConfig {
+                        client_config: tls_config.clone(),
+                        domain: server["host"].as_str()?.try_into().unwrap(),
+                    }),
+                });
+            }
         }
+    } else {
+        servers.push(TurnConfig {
+            addr: "127.0.0.1:3478".to_string(),
+            username: "".to_string(),
+            password: "".to_string(),
+            tls_config: None,
+        });
     }
+    
     Some(servers)
 }
 
@@ -100,12 +112,9 @@ pub async fn connect_over_turn_servers(
         let peer_id = peer_id.to_owned();
         let tx = tx.clone();
         let handle = tokio::spawn(async move {
-			let turn_server = config.addr.clone();
-			let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
-			log::info!(
-				"[turn] start establishing over TURN server: {}",
-				truncated_ip
-			);
+            let turn_server = config.addr.clone();
+            let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
+            log::info!("[turn] start establishing over TURN server: {}",truncated_ip);
             let conn = match timeout(
                 tokio::time::Duration::from_secs(7),
                 create_relay_connection(config, &peer_id, peer_addr, sender.clone()),
@@ -114,14 +123,15 @@ pub async fn connect_over_turn_servers(
             {
                 Ok(conn) => conn,
                 Err(_err) => {
-                    //log::warn!("[turn] didn't establish over TURN server: {} - {}",turn_server,err);
+                    log::warn!("[turn] didn't establish over TURN server: {}",turn_server);
                     None
                 }
             };
             if conn.is_none() {
-                //log::warn!("[turn] didn't establish over TURN server: {}", turn_server);
+                log::warn!("[turn] didn't establish over TURN server: {}", turn_server);
             } else {
-                //log::info!("[turn] established over TURN server: {}", turn_server);
+                let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
+				log::info!("[turn] established over TURN server: {}", truncated_ip);
             }
             if tx.send(conn).await.is_err() {
                 log::warn!("failed to send result to channel: {}", turn_server);
@@ -129,15 +139,32 @@ pub async fn connect_over_turn_servers(
         });
         handles.push(handle);
     }
-    for handle in handles {
-        handle.await?;
-    }
+    
     drop(tx); // drop tx to end the channel
+    
+    // Check for successful connections as they arrive
+    let mut completed_tasks = 0;
     while let Some(ret) = rx.recv().await {
+        completed_tasks += 1;
         if let Some(ret) = ret {
+            // Found a successful connection, cancel remaining tasks
+            for handle in handles {
+                handle.abort();
+            }
+            log::info!("[turn] successfully established connection over a TURN server");
             return Ok(ret);
         }
+        // If all tasks completed and none succeeded, break
+        if completed_tasks >= srv_len {
+            break;
+        }
     }
+    
+    // Wait for any remaining tasks to complete (cleanup)
+    for handle in handles {
+        let _ = handle.await;
+    }
+    
     bail!("Failed to connect via relay server: all candidates are failed!")
 }
 
@@ -152,7 +179,7 @@ async fn create_relay_connection(
             Ok(relay) => {
                 let conn = relay.0;
                 let relay_addr = relay.1;
-                if let Ok(stream) =
+				if let Ok(stream) =
                     establish_over_relay(&peer_id, turn_client, relay_addr, sender).await
                 {
                     return Some((conn, stream));
@@ -195,16 +222,9 @@ pub async fn get_public_ip() -> Option<SocketAddr> {
     {
         let mut cached = PUBLIC_IP.lock().unwrap();
         if let Some((cached_local_ip, public_ip, cached_at)) = *cached {
-
-
             //  Time since cached is in 10 minutes.
             if cached_at.elapsed() < Duration::from_secs(600) {
-				//use hbb_common::{log};
-				//log::info!("get_public_ip {:?}, {:?}", public_ip, cached_at.elapsed());
-
                 let local_ip = socket_client::get_lan_ipv4().ok()?;
-                // The network environment shouldn't be changed,
-                // as the local ip haven't changed.
                 if cached_local_ip == local_ip {
                     log::info!("Got public ip from cache");
                     return Some(public_ip);
@@ -219,7 +239,6 @@ pub async fn get_public_ip() -> Option<SocketAddr> {
     for config in servers {
         let tx = tx.clone();
         tokio::spawn(async move {
-            //log::info!("start retrieve public ip via: {}", config.addr);
             //let turn_addr = config.addr.clone();
             if let Ok(turn_client) = TurnClient::new(config).await {
                 if let Ok(addr) = turn_client.get_public_ip().await {
@@ -229,7 +248,6 @@ pub async fn get_public_ip() -> Option<SocketAddr> {
                         Err(_) => {}
                     }
 
-                    //log::info!("Got public ip via {}", turn_addr);
                     return;
                 }
             }
@@ -294,16 +312,11 @@ impl TurnClient {
         peer_addr: SocketAddr,
     ) -> ResultType<(Arc<impl Conn>, SocketAddr)> {
         let relay_connection = self.client.allocate().await?;
-        
+			
 		relay_connection.send_to(b"init", peer_addr).await?;
         let local_addr = relay_connection.local_addr()?;
 		
         Ok((
-            // Avoid the conn to be dropped, otherwise the timer in it will be
-            // stopped. That will stop to send refresh transaction periodically.
-            // More detail to check:
-            //
-            //   https://datatracker.ietf.org/doc/html/rfc5766#page-31
             Arc::new(relay_connection),
             local_addr,
         ))

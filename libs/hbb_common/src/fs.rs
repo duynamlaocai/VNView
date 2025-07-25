@@ -15,6 +15,7 @@ use crate::{
 };
 
 pub fn read_dir(path: &Path, include_hidden: bool) -> ResultType<FileDirectory> {
+    log::info!("read_dir: {}", path.display());
     let mut dir = FileDirectory {
         path: get_string(path),
         ..Default::default()

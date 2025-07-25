@@ -195,6 +195,22 @@ button#dismiss {
 	font-weight: 500;
 }
 
+button#accept_invite {
+    font-family: 'opensans-semb';
+    background: color(button);
+    font-size: 1.2em;	
+    border: none;
+}
+
+button#decline_invite {
+	font-family: 'opensans-semb';
+    background: color(button);
+	color: white;
+    border: none;
+    font-size: 1.2em;
+	font-weight: 500;
+}
+
 button#disconnect:active {
     opacity: 0.5;
 }

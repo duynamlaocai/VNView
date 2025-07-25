@@ -348,7 +348,7 @@ impl<T: InvokeUiSession> Remote<T> {
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
     async fn handle_local_clipboard_msg(
         &self,
-        peer: &mut crate::client::FramedStream,
+        peer: &mut Stream,
         msg: Option<clipboard::ClipboardFile>,
     ) {
         match msg {
@@ -548,6 +548,7 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             Data::SendFiles((id, path, to, file_num, include_hidden, is_remote)) => {
                 log::info!("send files, is remote {}", is_remote);
+                
                 let od = can_enable_overwrite_detection(self.handler.lc.read().unwrap().version);
                 if is_remote {
                     log::debug!("New job {}, write to {} from remote {}", id, to, path);
@@ -940,6 +941,15 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
             },
+            Data::TakeScreenshot((display, sid)) => {
+                let mut msg = Message::new();
+                msg.set_screenshot_request(ScreenshotRequest {
+                    display,
+                    sid,
+                    ..Default::default()
+                });
+                allow_err!(peer.send(&msg).await);
+            }
             _ => {}
         }
         true
@@ -1303,9 +1313,6 @@ impl<T: InvokeUiSession> Remote<T> {
                                 });
                             }
                             }
-                            // to-do: Android, is `sync_init_clipboard` really needed?
-                            // https://github.com/rustdesk/rustdesk/discussions/9010
-
                             #[cfg(feature = "flutter")]
                             #[cfg(not(target_os = "ios"))]
                             crate::flutter::update_text_clipboard_required();
@@ -1371,11 +1378,13 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handle_cliprdr_msg(clip, peer).await;
                 }
             Some(message::Union::FileResponse(fr)) => {
+                log::info!("[handle_msg_from_peer] FileResponse");
                 match fr.union {
                         Some(file_response::Union::EmptyDirs(res)) => {
                             self.handler.update_empty_dirs(res);
                         }
                     Some(file_response::Union::Dir(fd)) => {
+                        log::info!("[handle_msg_from_peer] Dir");
                         #[cfg(windows)]
                         let entries = fd.entries.to_vec();
                         #[cfg(not(windows))]
@@ -1386,12 +1395,14 @@ impl<T: InvokeUiSession> Remote<T> {
                                 fs::transform_windows_path(&mut entries);
                             }
                         }
+                        log::info!("get_job: {:?} {:?} {:?}", entries, fd.path.clone(), fd.id.clone());
                         self.handler
                             .update_folder_files(fd.id, &entries, fd.path, false, false);
                         if let Some(job) = fs::get_job(fd.id, &mut self.write_jobs) {
-                            log::info!("job set_files: {:?}", entries);
+                            log::info!("get_job");
                             job.set_files(entries);
                         } else if let Some(job) = self.remove_jobs.get_mut(&fd.id) {
+                            log::info!("remove_jobs");
                             job.files = entries;
                         }
                     }
@@ -1785,6 +1796,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 Some(message::Union::PeerInfo(pi)) => {
                     self.handler.set_displays(&pi.displays);
                     self.handler.set_platform_additions(&pi.platform_additions);
+                }
+                Some(message::Union::ScreenshotResponse(response)) => {
+                    crate::client::screenshot::set_screenshot(response.data);
+                    self.handler
+                        .handle_screenshot_resp(response.sid, response.msg);
                 }
                 _ => {}
             }

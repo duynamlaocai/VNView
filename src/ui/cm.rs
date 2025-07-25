@@ -1,11 +1,13 @@
+use crate::ui_cm_interface::{start_ipc, ConnectionManager, InvokeUiCM};
+use hbb_common::allow_err;
+use sciter::{make_args, Element, Value, HELEMENT};
+use std::ops::Deref;
+use std::sync::{Arc, Mutex};
+#[cfg(target_os = "windows")]
+use clipboard::ContextSend;
+use hbb_common::log;
 #[cfg(target_os = "linux")]
 use crate::ipc::start_pa;
-use crate::ui_cm_interface::{start_ipc, ConnectionManager, InvokeUiCM};
-
-use hbb_common::{allow_err, log};
-use sciter::{make_args, Element, Value, HELEMENT};
-use std::sync::Mutex;
-use std::{ops::Deref, sync::Arc};
 
 #[derive(Clone, Default)]
 pub struct SciterHandler {
@@ -32,7 +34,9 @@ impl InvokeUiCM for SciterHandler {
                 client.recording,
                 client.block_input,
                 security_numbers,
-                avatar_image
+                avatar_image,
+                client.from_switch,
+                client.is_invite
             ),
         );
     }
@@ -67,7 +71,17 @@ impl InvokeUiCM for SciterHandler {
         );
     }
 
-    fn file_transfer_log(&self, _action: &str, _log: &str) {}
+    fn file_transfer_log(&self, action: &str, log: &str) {
+        self.call("file_transfer_log", &make_args!(action, log));
+    }
+
+    fn accept_invite(&self, id: i32) {
+        self.call("acceptInvite", &make_args!(id));
+    }
+
+    fn decline_invite(&self, id: i32) {
+        self.call("declineInvite", &make_args!(id));
+    }
 }
 
 impl SciterHandler {
@@ -91,6 +105,16 @@ impl Deref for SciterConnectionManager {
 
 impl SciterConnectionManager {
     pub fn new() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            // Ensure clipboard context is reset at the very beginning of CM creation.
+            // This prevents a race condition where a lingering active context from a 
+            // previous session causes the new CM to immediately send a clipboard-related
+            // message, which breaks the invite flow.
+            log::info!("[CM] Resetting clipboard context state at initialization.");
+            ContextSend::set_is_stopped();
+        }
+
         #[cfg(target_os = "linux")]
         std::thread::spawn(start_pa);
         let cm = ConnectionManager {
@@ -152,6 +176,47 @@ impl SciterConnectionManager {
     fn get_option(&self, key: String) -> String {
         crate::ui_interface::get_option(key)
     }    
+
+    fn accept_invite(&mut self, id: i32) {
+        log::info!("Invite accepted for connection id {}", id);
+        if let Some(client) = crate::ui_cm_interface::get_clients_lock().ok().and_then(|clients| clients.get(&id).cloned()) {
+            // Tell the server process to send an InviteResponse(accepted=true)
+            if let Err(e) = client.get_tx().send(crate::ipc::Data::InviteResponse { id, accepted: true }) {
+                log::error!("Failed to send accept response for invite: {}", e);
+            }
+
+            // Spawn new process to connect back
+            log::info!("Spawning new process to connect to inviter {} with stored password.", client.peer_id);
+            if let Ok(exe) = std::env::current_exe() {
+                let mut cmd = std::process::Command::new(exe);
+                cmd.arg("--connect");
+                cmd.arg(client.peer_id);
+                cmd.arg("--password");
+                cmd.arg(client.password_to_connect_to_inviter);
+                if let Err(e) = cmd.spawn() {
+                    log::error!("Failed to spawn new process for invited connection: {}", e);
+                }
+            }
+        } else {
+            log::error!("Could not find client details for accepted invite id {}", id);
+        }
+        // Close the current invite connection window
+        crate::ui_cm_interface::close(id);
+    }
+
+    fn decline_invite(&mut self, id: i32) {
+        log::info!("Invite declined for connection id {}", id);
+        if let Some(client) = crate::ui_cm_interface::get_clients_lock().ok().and_then(|clients| clients.get(&id).cloned()) {
+            // Tell the server process to send an InviteResponse(accepted=false)
+            if let Err(e) = client.get_tx().send(crate::ipc::Data::InviteResponse { id, accepted: false }) {
+                log::error!("Failed to send decline response for invite: {}", e);
+            }
+        } else {
+            log::error!("Could not find client details for declined invite id {}", id);
+        }
+        // Close the current invite connection window
+        crate::ui_cm_interface::close(id);
+    }    
 }
 
 impl sciter::EventHandler for SciterConnectionManager {
@@ -173,5 +238,11 @@ impl sciter::EventHandler for SciterConnectionManager {
         fn can_elevate();
         fn elevate_portable(i32);
         fn get_option(String);
+        fn accept_invite(i32);
+        fn decline_invite(i32);
+    }
+
+    fn on_script_call(&mut self, root: HELEMENT, name: &str, args: &[Value]) -> Option<Value> {
+        self.dispatch_script_call(root, name, args)
     }
 }

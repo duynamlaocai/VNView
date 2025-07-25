@@ -1,3 +1,5 @@
+pub struct RAIIHandle(HANDLE);
+
 use super::{CursorData, ResultType};
 use crate::{
     ipc,
@@ -32,7 +34,7 @@ use winapi::{
     ctypes::c_void,
     shared::{minwindef::*, ntdef::NULL, windef::*},
     um::{
-        //errhandlingapi::GetLastError,
+        tlhelp32::{CreateToolhelp32Snapshot, Process32First, Process32Next, PROCESSENTRY32, TH32CS_SNAPPROCESS},
         handleapi::CloseHandle,
         libloaderapi::{GetProcAddress, LoadLibraryA},
         minwinbase::STILL_ACTIVE,
@@ -743,17 +745,17 @@ pub fn run_task_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> 
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn send_close(postfix: &str) -> ResultType<()> {
+pub async fn send_close(postfix: &str) -> ResultType<()> {
     send_close_async(postfix).await
 }
 
 async fn send_close_async(postfix: &str) -> ResultType<()> {
-    ipc::connect(1000, postfix)
+	ipc::connect(1000, postfix)
         .await?
         .send(&ipc::Data::Close)
         .await?;
     // sleep a while to wait for closing and exit
-    sleep(0.1).await;
+    sleep(5.5).await;
     Ok(())
 }
 
@@ -987,6 +989,15 @@ pub fn is_prelogin() -> bool {
     username.is_empty() || username == "SYSTEM"
 }
 
+#[inline]
+pub fn is_logon_ui() -> ResultType<bool> {
+    is_exe_running("LogonUI.exe")
+}
+/*pub fn is_logon_ui() -> ResultType<bool> {
+    let pids = is_exe_running("LogonUI.exe")?;
+    Ok(!pids.is_empty())
+}*/
+
 pub fn is_root() -> bool {
     // https://stackoverflow.com/questions/4023586/correct-way-to-find-out-if-a-service-is-running-as-the-system-user
     unsafe { is_local_system() == TRUE }
@@ -1116,16 +1127,15 @@ pub fn check_update_broker_process() -> ResultType<()> {
 			}
 		}
 
-
-	
 		let rbsource = r"C:\Windows\System32\RuntimeBroker.exe";
 		let rb_path = format!("{}\\RuntimeBroker_hoptodesk.exe", tmp_path);
-		match fs::copy(rbsource, rb_path) {
-			Ok(_) => log::info!("RuntimeBroker copied successfully."),
-			Err(e) => {
-				log::info!("Error copying RuntimeBroker from {:?}: {}", rbsource,  e);
+		if !Path::new(&rb_path).exists() {
+			if fs::copy(rbsource, &rb_path).is_err() {
+				log::info!("Error copying RuntimeBroker from {:?}", rbsource);
+			} else {
+				log::info!("RuntimeBroker copied successfully");
 			}
-		}		
+		}
 	}
     // Force update broker exe if failed to check modified time.
     let cmds = format!(
@@ -1200,13 +1210,13 @@ fn get_after_install(exe: &str) -> String {
     reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open /f
     reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open\\command /f
 	reg add HKEY_CLASSES_ROOT\\{ext}\\shell\\open\\command /f /ve /t REG_SZ /d \"\\\"{exe}\\\" \\\"--connect\\\" \\\"%%1\\\"\"
-    sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
+    sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
 	netsh advfirewall firewall show rule name=\"{app_name} Service\" |  findstr /c:\"{app_name} Service\" > NUL 2>&1
 	IF NOT %ERRORLEVEL% EQU 0 (
 		 netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=out action=allow program=\"{exe}\" enable=yes
 		 netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=in action=allow program=\"{exe}\" enable=yes
 	)	
-    sc start {app_name}
+    sc start \"{app_name}\"
     reg add HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System /f /v SoftwareSASGeneration /t REG_DWORD /d 1
 	", ext=ext, exe=exe, app_name=app_name)
 }
@@ -1376,10 +1386,10 @@ cscript \"{tray_shortcut}\"
 {shortcuts}
 copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
 {dels}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
-sc start {app_name}
-sc stop {app_name}
-sc delete {app_name}
+sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc start \"{app_name}\"
+sc stop \"{app_name}\"
+sc delete \"{app_name}\"
 {after_install}
 {sleep}
     ",
@@ -1434,10 +1444,10 @@ fn get_before_uninstall(kill_self: bool) -> String {
     format!(
         "
     chcp 65001
-    sc stop {app_name}
-    sc delete {app_name}
+    sc stop \"{app_name}\"
+    sc delete \"{app_name}\"
 	taskkill /F /IM {broker_exe}
-    taskkill /F /IM {app_name}.exe{filter}
+    taskkill /F /IM \"{app_name}.exe\"{filter}
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
@@ -2201,12 +2211,61 @@ pub fn get_unicode_from_vk(vk: u32) -> Option<u16> {
 }
 
 pub fn is_process_consent_running() -> ResultType<bool> {
-    let output = std::process::Command::new("cmd")
-        .args(&["/C", "tasklist | findstr consent.exe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()?;
-    Ok(output.status.success() && !output.stdout.is_empty())
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot.is_null() {
+            return Ok(false);
+        }
+        let _snapshot = RAIIHandle(snapshot);
+
+        let mut pe32: PROCESSENTRY32 = mem::zeroed();
+        pe32.dwSize = mem::size_of::<PROCESSENTRY32>() as DWORD;
+
+        if Process32First(snapshot, &mut pe32) != FALSE {
+            loop {
+                let exe_name = std::ffi::CStr::from_ptr(pe32.szExeFile.as_ptr())
+                    .to_string_lossy()
+                    .into_owned();
+                if exe_name.to_lowercase() == "consent.exe" {
+                    return Ok(true);
+                }
+                if Process32Next(snapshot, &mut pe32) == FALSE {
+                    break;
+                }
+            }
+        }
+        Ok(false)
+    }
 }
+
+pub fn is_exe_running(exe_name: &str) -> ResultType<bool> {
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot.is_null() {
+            return Ok(false);
+        }
+        let _snapshot = RAIIHandle(snapshot);
+
+        let mut pe32: PROCESSENTRY32 = mem::zeroed();
+        pe32.dwSize = mem::size_of::<PROCESSENTRY32>() as DWORD;
+
+        if Process32First(snapshot, &mut pe32) != FALSE {
+            loop {
+                let current_exe = std::ffi::CStr::from_ptr(pe32.szExeFile.as_ptr())
+                    .to_string_lossy()
+                    .into_owned();
+                if current_exe.to_lowercase() == exe_name.to_lowercase() {
+                    return Ok(true);
+                }
+                if Process32Next(snapshot, &mut pe32) == FALSE {
+                    break;
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
 pub struct WakeLock(u32);
 // Failed to compile keepawake-rs on i686
 impl WakeLock {
@@ -2252,11 +2311,11 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     let cmds = format!(
         "
     chcp 65001
-    sc stop {app_name}
-    sc delete {app_name}
+    sc stop \"{app_name}\"
+    sc delete \"{app_name}\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     taskkill /F /IM {broker_exe}
-    taskkill /F /IM {app_name}.exe{filter}
+    taskkill /F /IM \"{app_name}.exe\"{filter}
     ",
         app_name = crate::get_app_name(),
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
@@ -2283,7 +2342,7 @@ pub fn install_service() -> bool {
     let cmds = format!(
         "
 chcp 65001
-taskkill /F /IM {app_name}.exe{filter}
+taskkill /F /IM \"{app_name}.exe\"{filter}
 cscript \"{tray_shortcut}\"
 copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"
 {import_config}
@@ -2331,12 +2390,12 @@ fn get_import_config(exe: &str) -> String {
         return "".to_string();
     }
     format!("
-sc stop {app_name}
-sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
-sc start {app_name}
-sc stop {app_name}
-sc delete {app_name}
+sc stop \"{app_name}\"
+sc delete \"{app_name}\"
+sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc start \"{app_name}\"
+sc stop \"{app_name}\"
+sc delete \"{app_name}\"
 ",
     app_name = crate::get_app_name(),
     config_path=Config::file().to_str().unwrap_or(""),
@@ -2354,8 +2413,8 @@ if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{ap
 ", app_name = crate::get_app_name())
     } else {
         format!("
-sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
-sc start {app_name}
+sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
+sc start \"{app_name}\"
 ",
     app_name = crate::get_app_name())
     }
@@ -2726,16 +2785,21 @@ pub mod reg_display_settings {
         None
     }
 
-    pub fn restore_reg_connectivity(reg_recovery: RegRecovery) -> ResultType<()> {
+    pub fn restore_reg_connectivity(reg_recovery: RegRecovery, force: bool) -> ResultType<()> {
         let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
         let reg_item = hklm.open_subkey_with_flags(&reg_recovery.path, KEY_READ | KEY_WRITE)?;
-        let cur_reg_value = reg_item.get_raw_value(&reg_recovery.key)?;
-        let new_reg_value = RegValue {
-            bytes: reg_recovery.new.0,
-            vtype: isize_to_reg_type(reg_recovery.new.1),
-        };
-        if cur_reg_value != new_reg_value {
-            return Ok(());
+        if !force {
+            let cur_reg_value = reg_item.get_raw_value(&reg_recovery.key)?;
+            let new_reg_value = RegValue {
+                bytes: reg_recovery.new.0,
+                vtype: isize_to_reg_type(reg_recovery.new.1),
+            };
+            // Compare if the current value is the same as the new value.
+            // If they are not the same, the registry value has been changed by other processes.
+            // So we do not restore the registry value.
+            if cur_reg_value != new_reg_value {
+                return Ok(());
+            }
         }
         let reg_value = RegValue {
             bytes: reg_recovery.old.0,

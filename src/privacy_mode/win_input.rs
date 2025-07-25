@@ -1,4 +1,5 @@
 use hbb_common::{allow_err, bail, lazy_static, log, ResultType};
+use winapi::um::winuser::ShowCursor;
 use std::{
     io::Error,
     sync::{
@@ -92,7 +93,8 @@ fn do_hook(tx: Sender<String>) -> ResultType<(HHOOK, HHOOK)> {
         }
 
         *cur_hook_thread_id = GetCurrentThreadId();
-        tx.send("".to_owned())?;
+        unsafe {while ShowCursor(0) >= 0 {}}
+		tx.send("".to_owned())?;
         return Ok((hook_keyboard, hook_mouse));
     }
 }
@@ -184,6 +186,7 @@ pub fn unhook() -> ResultType<()> {
             }
         }
     }
+	unsafe {while ShowCursor(1) < 0 {}}
     Ok(())
 }
 

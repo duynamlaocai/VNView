@@ -453,6 +453,7 @@ class FolderView : Reactor.Component {
     }
 
     function goto(path, push) {
+      stdout.println("update folder files:");
       if (!path) return;
       if (this.sep() == "\\" && path.length == 2) { // windows drive
         path += "\\";
@@ -651,7 +652,7 @@ function initializeFileTransfer()
 }
 
 handler.updateFolderFiles = function(fd) {
-  // stdout.println("update folder files: " + JSON.stringify(fd));
+  stdout.println("update folder files: " + JSON.stringify(fd));
   fd.entries = fd.entries || [];
   if (fd.id > 0) {
     var jt = file_transfer.job_table;

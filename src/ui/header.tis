@@ -17,7 +17,9 @@ var svg_secure_relay = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615
 var svg_recording_off = <svg t="1663505560063" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5393" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4zM640 725.333333c0 25.6-17.066667 42.666667-42.666667 42.666667H128c-25.6 0-42.666667-17.066667-42.666667-42.666667V298.666667c0-25.6 17.066667-42.666667 42.666667-42.666667h469.333333c25.6 0 42.666667 17.066667 42.666667 42.666667v426.666666z m298.666667-81.066666L755.2 512 938.666667 379.733333v264.533334z" p-id="5394" fill="#8a8a8a"></path></svg>;
 var svg_recording_on = <svg t="1663505598640" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5644" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4z" p-id="5645" fill="#2C8CFF"></path></svg>;
 var svg_security_code = <svg viewBox="0 0 240.000000 240.000000" preserveAspectRatio="xMidYMid meet"><g transform="translate(0.000000,240.000000) scale(0.100000,-0.100000)"fill="#555555" stroke="none"><path d="M1083 2186 c-181 -44 -334 -202 -372 -384 -6 -29 -11 -131 -11 -225 l0 -173 -58 -12 c-111 -23 -197 -101 -228 -208 -12 -44 -14 -113 -12 -406 l3 -353 28 -57 c32 -64 80 -111 146 -142 45 -21 57 -21 621 -21 564 0 576 0 621 21 66 31 114 78 146 142 l28 57 3 353 c2 293 0 362 -12 406 -31 107 -117 185 -228 208 l-58 12 0 173 c0 94 -5 196 -11 225 -19 92 -67 177 -138 249 -126 126 -299 176 -468 135z m251 -220 c62 -31 109 -80 140 -145 19 -41 21 -68 24 -233 l4 -188 -301 0 -301 0 0 168 c0 188 10 242 59 309 84 116 243 154 375 89z m411 -778 c53 -24 55 -40 55 -388 0 -348 -2 -364 -55 -388 -37 -17 -1053 -17 -1090 0 -53 24 -55 39 -55 390 1 345 2 357 51 384 33 18 1054 20 1094 2z"/><path d="M1146 993 c-38 -10 -96 -56 -119 -92 -33 -54 -31 -152 5 -204 45 -66 93 -92 168 -92 78 0 123 23 166 87 24 36 29 53 29 108 0 55 -5 72 -29 108 -16 23 -44 51 -62 63 -34 20 -121 33 -158 22z"/></g></svg>;
+var svg_printer = <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-printer"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>;
 var svg_filetransfer = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 10h-16l5.5 -6" /><path d="M4 14h16l-5.5 6" /></svg>;
+var svg_switchsides =<svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024"><path d="M960 101.84l-896.002.002c-35.344 0-64 28.656-64 64v576c0 35.36 28.656 64 64 64h160c20.496 0 32-26.32 32-31.984v-.016c0-5.824-10.88-32.416-32-32.416h-120.96c-21.376 0-38.72-17.344-38.72-38.72V206.002c0-21.391 17.328-38.72 38.72-38.72l818.272-1.007c21.376 0 38.72 17.328 38.72 38.72V702.69c0 21.376-17.344 38.72-38.72 38.72H518.142l75.984-68.912c9.344-8.944 12.369-23.408 3.025-32.336l-5.472-8.064c-9.376-8.945-24.496-8.945-33.84 0L428.111 750.53c-.192.16-.368.224-.528.368l-8.48 8.096c-4.672 4.431-7.008 10.335-6.976 16.223-.032 5.904 2.288 11.777 6.977 16.288l8.48 8.096c.16.16.368.192.528.336L555.84 915.44c9.344 8.944 24.464 8.944 33.84 0l5.472-8.065c9.344-8.944 6.32-23.44-3.025-32.368l-77.135-69.168H960c35.343 0 64-28.64 64-64v-576c0-35.344-28.657-64-64-64z"/></svg>; 
 var svg_privacymodeoff = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
 var svg_privacymodeon = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
 
@@ -154,6 +156,8 @@ class Header: Reactor.Component {
             {recording_enabled ? <span #recording title={translate("Recording")}>{recording ? svg_recording_on : svg_recording_off}</span> : ""}
             {code ? <span #securitycode title={translate("Security Code")}>{svg_security_code}</span> : ""}
 			<span #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</span>
+            <span #remote-print style="display:none" title={translate('Remote Print')}>{svg_printer}</span>
+			{handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:none" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
 			{keyboard_enabled && pi.platform == "Windows" ? <span #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</span> : ""}
             {this.renderKeyboardPop()}
             {this.renderDisplayPop()}
@@ -226,6 +230,7 @@ class Header: Reactor.Component {
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
+                {handler.is_screenshot_supported() ? <li #take-screenshot>{translate('Take screenshot')}</li> : "" }
                 <li #refresh>{translate('Refresh')}</li>
             </menu>
         </popup>;
@@ -337,6 +342,23 @@ class Header: Reactor.Component {
     event click $(#transfer-file) {
         handler.transfer_file();
     }
+    
+    event click $(#remote-print) {
+        handler.remote_print();
+        
+    }
+    
+    event click $(#switch-sides) {
+        msgbox(
+            "Switch sides confirmation",
+            translate("Switch sides"),
+            translate("Are you sure you want to switch sides") + "?",
+            "",
+            function(res=null) {
+                if (res != null) handler.switch_sides_handler();
+            }
+        );
+    }
 
     event click $(#os-password) (evt) {
         if (is_edit_os_password) {
@@ -382,6 +404,10 @@ class Header: Reactor.Component {
 
     event click $(#lock-screen) {
         handler.lock_screen();
+    }
+    
+    event click $(#take-screenshot) {
+        handler.take_screenshot(pi.current_display, "");
     }
     
     event click $(#refresh) {
@@ -552,6 +578,26 @@ handler.setCurrentDisplay = function(v) {
     header.update();
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
+    }
+}
+
+handler.screenshot = function(msg) {
+    if (msg) {
+        msgbox(
+            "custom-nocancel-nook-hasclose-error",
+            translate("Take screenshot"),
+            msg,
+            "",
+            function() {}
+        );
+    } else {
+        msgbox(
+            "custom-take-screenshot-nocancel-nook",
+            translate("Take screenshot"),
+            translate("screenshot-action-tip"),
+            "",
+            function() {}
+        );
     }
 }
 

@@ -61,11 +61,20 @@ pub struct Client {
     pub recording: bool,
     pub block_input: bool,
     pub from_switch: bool,
+    pub is_invite: bool,
     pub in_voice_call: bool,
     pub incoming_voice_call: bool,
+    pub password_to_connect_to_inviter: String,
     #[serde(skip)]
     #[cfg(not(any(target_os = "ios")))]
-    tx: UnboundedSender<Data>,
+    pub tx: UnboundedSender<Data>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+impl Client {
+    pub fn get_tx(&self) -> &UnboundedSender<Data> {
+        &self.tx
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -84,7 +93,7 @@ struct IpcTaskRunner<T: InvokeUiCM> {
 }
 
 lazy_static::lazy_static! {
-    static ref CLIENTS: RwLock<HashMap<i32, Client>> = Default::default();
+    pub static ref CLIENTS: RwLock<HashMap<i32, Client>> = Default::default();
 }
 
 static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
@@ -93,22 +102,20 @@ pub struct ConnectionManager<T: InvokeUiCM> {
     pub ui_handler: T,
 }
 
+#[cfg(not(any(target_os = "ios")))]
 pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn add_connection(&self, client: &Client, security_numbers: String, avatar_image: String);
-
     fn remove_connection(&self, id: i32, close: bool);
-
     fn new_message(&self, id: i32, text: String);
-
 	fn change_theme(&self, dark: String);
-
     fn change_language(&self);
-	
     fn show_elevation(&self, show: bool);    
-    
     fn update_voice_call_state(&self, client: &Client);
-
     fn file_transfer_log(&self, action: &str, log: &str);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+	fn accept_invite(&self, id: i32);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+	fn decline_invite(&self, id: i32);
 }
 
 impl<T: InvokeUiCM> Deref for ConnectionManager<T> {
@@ -126,56 +133,6 @@ impl<T: InvokeUiCM> DerefMut for ConnectionManager<T> {
 }
 
 impl<T: InvokeUiCM> ConnectionManager<T> {
-    fn add_connection(
-        &self,
-        id: i32,
-        is_file_transfer: bool,
-        is_view_camera: bool,
-        port_forward: String,
-        peer_id: String,
-        name: String,
-        authorized: bool,
-        keyboard: bool,
-        clipboard: bool,
-        audio: bool,
-        file: bool,
-        restart: bool,
-        recording: bool,
-        block_input: bool,
-        from_switch: bool,
-        #[cfg(not(any(target_os = "ios")))] tx: mpsc::UnboundedSender<Data>,
-        security_numbers: String,
-        avatar_image: String
-    ) {
-        let client = Client {
-            id,
-            authorized,
-            disconnected: false,
-            is_file_transfer,
-            is_view_camera,
-            port_forward,
-            name: name.clone(),
-            peer_id: peer_id.clone(),
-            keyboard,
-            clipboard,
-            audio,
-            file,
-            restart,
-            recording,
-            block_input,
-            from_switch,
-        	#[cfg(not(any(target_os = "ios")))]
-            tx,
-            in_voice_call: false,
-            incoming_voice_call: false,
-        };
-        CLIENTS
-            .write()
-            .unwrap()
-            .retain(|_, c| !(c.disconnected && c.peer_id == client.peer_id));
-        CLIENTS.write().unwrap().insert(id, client.clone());
-        self.ui_handler.add_connection(&client, security_numbers, avatar_image);
-    }
 
     #[inline]
     #[cfg(target_os = "windows")]
@@ -392,8 +349,7 @@ pub fn get_clients_state() -> String {
 
 #[inline]
 pub fn get_clients_length() -> usize {
-    let clients = CLIENTS.read().unwrap();
-    clients.len()
+    CLIENTS.read().unwrap().len()
 }
 
 #[inline]
@@ -464,27 +420,52 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
             tokio::select! {
                 res = self.stream.next() => {
                     match res {
-                        Err(err) => {
-                            log::info!("cm ipc connection closed: {}", err);
-                            break;
-                        }
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, security_numbers, avatar_image} => {
-                                    log::debug!("conn_id: {}", id);
-                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, from_switch, self.tx.clone(), security_numbers, avatar_image);
+                                Data::Login{id, is_file_transfer, is_view_camera, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, avatar_image} => {
+                                    // Create the client struct from the login data.
+                                    let client = crate::ui_cm_interface::Client {
+                                        id, authorized, disconnected: false, is_file_transfer, is_view_camera,
+                                        port_forward: port_forward.clone(), name: name.clone(), peer_id: peer_id.clone(),
+                                        keyboard, clipboard, audio, file, restart, recording, block_input,
+                                        from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
+                                        password_to_connect_to_inviter: password_to_connect_to_inviter.clone(),
+                                        tx: self.tx.clone(),
+                                    };
+
+                                    // Add the connection to the UI. TIScript will handle rendering based on the `is_invite` flag.
+                                    self.cm.add_connection(&client, security_numbers, avatar_image);
+                                    
+
+                                    // Update internal state.
+                                    CLIENTS.write().unwrap().insert(id, client.clone());
                                     self.conn_id = id;
+
+                                    // For normal (non-invite) connections, break to the main I/O loop.
+                                    // For invites, the loop continues here, keeping the CM window alive.
+                                    if !is_invite {
                                     #[cfg(target_os = "windows")]
                                     {
                                         self.file_transfer_enabled = _file_transfer_enabled;
+                                            if ContextSend::is_enabled() {
+                                                log::debug!("Clipboard is enabled, sending MonitorReady");
+                                                allow_err!(
+                                                    self.stream
+                                                        .send(&Data::ClipboardFile(clipboard::ClipboardFile::MonitorReady))
+                                                        .await
+                                                );
+                                            }
                                     }
                                     self.running = true;
                                     break;
+                                    }
                                 }
                                 Data::Close => {
+                                    self.close = true;
                                     log::info!("cm ipc connection closed from connection request");
                                     break;
                                 }
+                                // Keep other handlers from the user's code
                                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 								Data::CloseIncoming { id } => {
                                     close_incoming(&id);
@@ -573,6 +554,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 Data::CloseVoiceCall(reason) => {
                                     self.cm.voice_call_closed(self.conn_id, reason.as_str());
                                 }
+                                
                                 #[cfg(target_os = "windows")]
                                 Data::ClipboardNonFile(_) => {
                                     match crate::clipboard::check_clipboard_cm() {
@@ -617,7 +599,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                             }
                         }
-                        _ => {}
+                        _ => {
+                             // Handle error or None cases
+                            break;
+                        }
                     }
                 }
                 Some(data) = self.rx.recv() => {
@@ -751,7 +736,7 @@ pub async fn start_listen<T: InvokeUiCM>(
     let mut write_jobs: Vec<fs::TransferJob> = Vec::new();
     loop {
         match rx.recv().await {
-            Some(Data::Login {
+                        Some(Data::Login {
                 id,
                 is_file_transfer,
                 is_view_camera,
@@ -767,19 +752,22 @@ pub async fn start_listen<T: InvokeUiCM>(
                 recording,
                 block_input,
                 from_switch,                
+                is_invite,
+                password_to_connect_to_inviter,
                 security_numbers,
                 avatar_image,
                 ..
             }) => {
                 current_id = id;
-                cm.add_connection(
+                let client = crate::ui_cm_interface::Client {
                     id,
+                    authorized,
+                    disconnected: false,
                     is_file_transfer,
                     is_view_camera,
-                    port_forward,
-                    peer_id,
-                    name,
-                    authorized,
+                    port_forward: port_forward.clone(),
+                    name: name.clone(),
+                    peer_id: peer_id.clone(),
                     keyboard,
                     clipboard,
                     audio,
@@ -788,10 +776,14 @@ pub async fn start_listen<T: InvokeUiCM>(
                     recording,
                     block_input,
                     from_switch,
-                    tx.clone(),
-                    security_numbers,
-                    avatar_image,
-                );
+                    is_invite,
+                    in_voice_call: false,
+                    incoming_voice_call: false,
+                    password_to_connect_to_inviter: password_to_connect_to_inviter.clone(),
+                    tx: tx.clone(),
+                };
+                cm.add_connection(&client, security_numbers, avatar_image);
+                CLIENTS.write().unwrap().insert(id, client);
             }
             Some(Data::ChatMessage { text }) => {
                 cm.new_message(current_id, text);
@@ -1101,13 +1093,16 @@ async fn remove_dir(path: String, id: i32, recursive: bool, tx: &UnboundedSender
     .await;
 }
 
-#[cfg(not(any(target_os = "ios")))]
-fn send_raw(msg: Message, tx: &UnboundedSender<Data>) {
+pub fn send_raw(msg: hbb_common::message_proto::Message, tx: &hbb_common::tokio::sync::mpsc::UnboundedSender<crate::ipc::Data>) {
     match msg.write_to_bytes() {
         Ok(bytes) => {
-            allow_err!(tx.send(Data::RawMessage(bytes)));
+            if let Err(e) = tx.send(crate::ipc::Data::RawMessage(bytes)) {
+                log::error!("Failed to send message via ipc tx: {}", e);
         }
-        err => allow_err!(err),
+        }
+        Err(e) => {
+            log::error!("Failed to serialize message for sending: {}", e);
+        }
     }
 }
 
@@ -1170,4 +1165,8 @@ pub fn quit_cm() {
     log::info!("quit cm");
     CLIENTS.write().unwrap().clear();
     crate::platform::quit_gui();
+}
+
+pub fn get_clients_lock() -> Result<std::sync::RwLockReadGuard<'static, HashMap<i32, Client>>, String> {
+    CLIENTS.read().map_err(|e| format!("Failed to acquire read lock on CLIENTS: {:?}", e))
 }

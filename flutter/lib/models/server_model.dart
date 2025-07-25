@@ -51,6 +51,8 @@ class ServerModel with ChangeNotifier {
 
   Timer? cmHiddenTimer;
 
+  bool _runApiLoop = false;
+  
   bool get isStart => _isStart;
 
   bool get mediaOk => _mediaOk;
@@ -376,62 +378,72 @@ class ServerModel with ChangeNotifier {
   }
   
   /// Toggle the screen sharing service.
-  toggleService() async {
-    if (_isStart) {
-      final res = true;
-	  /*          .show<bool>((setState, close, context) {
-        submit() => close(true);
-        return CustomAlertDialog(
-          title: Row(children: [
-            const Icon(Icons.warning_amber_sharp,
-                color: Colors.redAccent, size: 28),
-            const SizedBox(width: 10),
-            Text(translate("Warning")),
-          ]),
-          content: Text(translate("android_stop_service_tip")),
-          actions: [
-            TextButton(onPressed: close, child: Text(translate("Cancel"))),
-            TextButton(onPressed: submit, child: Text(translate("OK"))),
-          ],
-          onSubmit: submit,
-          onCancel: close,
-        );
-      });*/
-      if (res == true) {
-        stopService();
+
+
+
+toggleService() async {
+  if (_isStart) {
+    final res = true;
+    if (res == true) {
+      stopService();
+    }
+  } else {
+    final res = true;
+    if (res == true) {
+      startService(); // This starts the service and sets _isStart = true
+      final id = await bind.mainGetMyId();
+      String contents = await rootBundle.loadString('assets/teamid.png');
+      if (contents != "1000000a00000001") {
+        var teamidparam = 'teamid';
+        var url = Uri.parse('https://api.hoptodesk.com?teamid=${Uri.encodeQueryComponent(contents)}&id=$id');
+
+        /*try {
+          var response = await http.get(url);
+          if (response.statusCode == 200) {
+            var jsonResponse = json.decode(response.body);
+            print('Initial API call success: $jsonResponse');
+          } else {
+            print('Initial API request failed with status: ${response.statusCode}.');
+          }
+        } catch (e) {
+           print('Initial API call exception: $e');
+        }*/
+
+
+        _runApiLoop = true;
+        print('Starting API loop for id: $id');
+
+        // Schedule the periodic task
+        Future(() async {
+          while (_runApiLoop) {
+            print('Periodic API call triggered at ${DateTime.now()}');
+            try {
+              var response = await http.get(url);
+              if (response.statusCode == 200) {
+                var jsonResponse = json.decode(response.body);
+                print('Periodic API call success: $jsonResponse');
+              } else {
+                print('Periodic request failed with status: ${response.statusCode}. Body: ${response.body}'); // Include body for more info
+              }
+            } catch (e) {
+              print('Periodic API call exception: $e');
+            }
+
+            if (_runApiLoop) {
+               await Future.delayed(Duration(seconds: 20));
+            }
+          }
+          print('API loop stopped gracefully.'); // This will print when _runApiLoop becomes false
+        });
+      } else {
+         print('Team ID condition not met, API loop not started.');
       }
     } else {
-      /*await checkRequestNotificationPermission();
-      if (bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) != 'Y') {
-        await checkFloatingWindowPermission();
-      }
-      if (!await AndroidPermissionManager.check(kManageExternalStorage)) {
-        await AndroidPermissionManager.request(kManageExternalStorage);
-      }*/
-      final res = true;
-	  /*.show<bool>((setState, close, context) {
-        submit() => close(true);
-        return CustomAlertDialog(
-          title: Row(children: [
-            const Icon(Icons.warning_amber_sharp,
-                color: Colors.redAccent, size: 28),
-            const SizedBox(width: 10),
-            Text(translate("Warning")),
-          ]),
-          content: Text(translate("android_service_will_start_tip")),
-          actions: [
-            dialogButton("Cancel", onPressed: close, isOutline: true),
-            dialogButton("OK", onPressed: submit),
-          ],
-          onSubmit: submit,
-          onCancel: close,
-        );
-      });*/
-      if (res == true) {
-        startService();
-      }
+       print('startService() result is not true (unexpected)');
     }
   }
+}
+
 
   /// Start the screen sharing service.
   Future<void> startService() async {
@@ -447,18 +459,17 @@ class ServerModel with ChangeNotifier {
     }
   }
 
-  /// Stop the screen sharing service.
-  Future<void> stopService() async {
-    _isStart = false;
-    closeAll();
-    await parent.target?.invokeMethod("stop_service");
-    await bind.mainStopService();
-    notifyListeners();
-    if (!isLinux) {
-      // current linux is not supported
-      WakelockPlus.disable();
-    }
+Future<void> stopService() async {
+  _isStart = false;
+  closeAll();
+  await parent.target?.invokeMethod("stop_service");
+  await bind.mainStopService();
+  _runApiLoop = false;
+  notifyListeners();
+  if (!isLinux) {
+    WakelockPlus.disable();
   }
+}
   
   Future<bool> setPermanentPassword(String newPW) async {
     await bind.mainSetPermanentPassword(password: newPW);
@@ -471,27 +482,14 @@ class ServerModel with ChangeNotifier {
     }
   }
 
-  fetchID() async {
-    final id = await bind.mainGetMyId();
-    if (id != _serverId.id) {
-      _serverId.id = id;
+	fetchID() async {
+	  final id = await bind.mainGetMyId();
+	  if (id != _serverId.id) {
+		_serverId.id = id;
 
-	  String contents = await rootBundle.loadString('assets/teamid.png');
-	  if (contents != "1000000a00000001") {
-		var teamidparam = 'teamid';
-		var url = Uri.parse('https://api.hoptodesk.com?' + teamidparam + '=${Uri.encodeQueryComponent(contents)}&id=$id');
-		var response = await http.get(url);
-		if (response.statusCode == 200) {
-		  var jsonResponse = json.decode(response.body);
-		  print(jsonResponse);
-		} else {
-		  print('Request failed with status: ${response.statusCode}.');
-		}
+		notifyListeners();
 	  }
-
-      notifyListeners();
-    }
-  }
+	}
 
   changeStatue(String name, bool value) {
     debugPrint("changeStatue value $value");
@@ -806,6 +804,7 @@ class ServerModel with ChangeNotifier {
 enum ClientType {
   remote,
   file,
+  camera,
   portForward,
 }
 
@@ -813,6 +812,7 @@ class Client {
   int id = 0; // client connections inner count id
   bool authorized = false;
   bool isFileTransfer = false;
+  bool isViewCamera = false;
   String portForward = "";
   String name = "";
   String peerId = ""; // peer user's id,show at app
@@ -830,13 +830,15 @@ class Client {
 
   RxInt unreadChatMessageCount = 0.obs;
 
-  Client(this.id, this.authorized, this.isFileTransfer, this.name, this.peerId,
+  Client(this.id, this.authorized, this.isFileTransfer, this.isViewCamera, this.name, this.peerId,
       this.keyboard, this.clipboard, this.audio);
 
   Client.fromJson(Map<String, dynamic> json) {
     id = json['id'];
     authorized = json['authorized'];
     isFileTransfer = json['is_file_transfer'];
+    // TODO: no entry then default.
+    isViewCamera = json['is_view_camera'];
     portForward = json['port_forward'];
     name = json['name'];
     peerId = json['peer_id'];
@@ -858,6 +860,7 @@ class Client {
     data['id'] = id;
     data['authorized'] = authorized;
     data['is_file_transfer'] = isFileTransfer;
+    data['is_view_camera'] = isViewCamera;
     data['port_forward'] = portForward;
     data['name'] = name;
     data['peer_id'] = peerId;
@@ -878,6 +881,8 @@ class Client {
   ClientType type_() {
     if (isFileTransfer) {
       return ClientType.file;
+    } else if (isViewCamera) {
+      return ClientType.camera;
     } else if (portForward.isNotEmpty) {
       return ClientType.portForward;
     } else {

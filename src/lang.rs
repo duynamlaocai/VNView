@@ -42,7 +42,7 @@ mod th;
 mod tr;
 mod tw;
 mod uk;
-mod vn;
+mod vi;
 
 
 lazy_static::lazy_static! {
@@ -88,7 +88,7 @@ lazy_static::lazy_static! {
             ("ja", "日本語"),
             ("zh-cn", "简体中文"),
             ("zh-tw", "繁體中文"),
-            ("vn", "Tiếng Việt"),
+            ("vi", "Tiếng Việt"),
             ("th", "ไทย"),			
         ]);
 }
@@ -143,7 +143,7 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         "cs" => cs::T.deref(),
         "da" => da::T.deref(),
         "sk" => sk::T.deref(),
-        "vn" => vn::T.deref(),
+        "vi" => vi::T.deref(),
         "pl" => pl::T.deref(),
         "ja" => ja::T.deref(),
         "ko" => ko::T.deref(),

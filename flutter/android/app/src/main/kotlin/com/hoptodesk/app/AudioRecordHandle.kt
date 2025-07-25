@@ -51,12 +51,17 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
             builder.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
         } else {
             mediaProjection?.let {
-                var apcc = AudioPlaybackCaptureConfiguration.Builder(it)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_ALARM)
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
-                builder.setAudioPlaybackCaptureConfig(apcc);
+                try {
+                    var apcc = AudioPlaybackCaptureConfiguration.Builder(it)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_ALARM)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
+                    builder.setAudioPlaybackCaptureConfig(apcc);
+                } catch (e: UnsupportedOperationException) {
+                    Log.w(logTag, "AudioPlaybackCaptureConfiguration failed, falling back to MIC: ${e.message}")
+                    builder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                }
             } ?: let {
                 Log.d(logTag, "createAudioRecorder failed, mediaProjection null")
                 return false
@@ -113,6 +118,10 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
         } else {
             Log.d(logTag, "startAudioRecorder fail")
         }
+    }
+
+    private fun isSupportVoiceCall(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
     }
 
     fun onVoiceCallStarted(mediaProjection: MediaProjection?): Boolean {

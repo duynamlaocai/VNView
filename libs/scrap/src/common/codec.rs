@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    //ffi::c_void,
     ops::{Deref, DerefMut},
     sync::{Arc, Mutex},
     time::Instant,
@@ -488,7 +487,7 @@ impl Decoder {
     }
 
     pub fn new(format: CodecFormat, _luid: Option<i64>) -> Decoder {
-        log::info!("try create new decoder, format: {format:?}, _luid: {_luid:?}");
+        //log::info!("try create new decoder, format: {format:?}, _luid: {_luid:?}");
         let (mut vp8, mut vp9) = (None, None);
         #[cfg(feature = "hwcodec")]
         let (mut h264_ram, mut h265_ram) = (None, None);
@@ -1016,7 +1015,7 @@ pub fn codec_thread_num(limit: usize) -> usize {
         None => true,
     };
     if log {
-        log::info!("cpu num: {max}, {info}, available memory: {memory}G, codec thread: {res}");
+        //log::info!("cpu num: {max}, {info}, available memory: {memory}G, codec thread: {res}");
         *THREAD_LOG_TIME.lock().unwrap() = Some(Instant::now());
     }
     res
