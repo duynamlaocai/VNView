@@ -79,6 +79,7 @@ message LoginRequest {
     FileTransfer file_transfer = 7;
     PortForward port_forward = 8;
     ViewCamera view_camera = 15;
+    Terminal terminal = 18;
   }
   bool video_ack_required = 9;
   uint64 session_id = 10;
@@ -90,6 +91,10 @@ message LoginRequest {
   string tokenex = 16;
 }
 
+message Terminal {
+  string service_id = 1;  // Service ID for reconnecting to existing session
+}
+
 message Auth2FA {
   string code = 1;
   bytes hwid = 2;
@@ -99,6 +104,7 @@ message ChatMessage { string text = 1; }
 
 message Features {
   bool privacy_mode = 1;
+  bool terminal = 2;
 }
 
 message CodecAbility {
@@ -443,6 +449,11 @@ message FileTransferDigest {
   uint64 file_size = 4;
   bool is_upload = 5;
   bool is_identical = 6;
+  uint64 transferred_size = 7; // For resume. Indicates the size of the file already transferred
+  bool is_resume = 8;          // For resume. Indicates if the transfer is a resume.
+                               // `is_resume` can let the controlled side know whether to check the `.digest` file.
+                               // When `is_resume` is false, `.digest` exists, the same file does not exist,
+                               // the controlled side should not check `.digest`, it should confirm with a new transfer request.
 }
 
 message FileTransferBlock {
@@ -464,6 +475,12 @@ message FileTransferSendRequest {
   string path = 2;
   bool include_hidden = 3;
   int32 file_num = 4;
+
+  enum FileType {
+    Generic = 0;
+    Printer = 1;
+  }
+  FileType file_type = 5;
 }
 
 message FileTransferSendConfirmRequest {
@@ -551,6 +568,16 @@ message CliprdrFileContentsResponse {
 message CliprdrTryEmpty {
 }
 
+// Clipobard file message for audit.
+message CliprdrFile {
+  string name = 1;
+  uint64 size = 2;
+}
+
+message CliprdrFiles {
+  repeated CliprdrFile files = 1;
+}
+
 message Cliprdr {
   oneof union {
     CliprdrMonitorReady ready = 1;
@@ -561,6 +588,7 @@ message Cliprdr {
     CliprdrFileContentsRequest file_contents_request = 6;
     CliprdrFileContentsResponse file_contents_response = 7;
     CliprdrTryEmpty try_empty = 8;
+    CliprdrFiles files = 9;
   }
 }
 
@@ -672,6 +700,8 @@ message OptionMessage {
   BoolOption follow_remote_cursor = 15;
   BoolOption follow_remote_window = 16;
   BoolOption disable_camera = 17;
+  BoolOption terminal_persistent = 18;
+  BoolOption show_my_cursor = 19;
 }
 
 message TestDelay {
@@ -859,6 +889,66 @@ message ScreenshotResponse {
   bytes data = 3;
 }
 
+// Terminal messages - standalone feature like FileAction
+message OpenTerminal {
+  int32 terminal_id = 1;  // 0 for default terminal
+  uint32 rows = 2;
+  uint32 cols = 3;
+}
+
+message ResizeTerminal {
+  int32 terminal_id = 1;
+  uint32 rows = 2;
+  uint32 cols = 3;
+}
+
+message TerminalData {
+  int32 terminal_id = 1;
+  bytes data = 2;
+  bool compressed = 3;
+}
+
+message CloseTerminal {
+  int32 terminal_id = 1;
+}
+
+message TerminalAction {
+  oneof union {
+    OpenTerminal open = 1;
+    TerminalData data = 2;
+    ResizeTerminal resize = 3;
+    CloseTerminal close = 4;
+  }
+}
+
+message TerminalOpened {
+  int32 terminal_id = 1;
+  bool success = 2;
+  string message = 3;
+  uint32 pid = 4;
+  string service_id = 5;  // Service ID for persistent sessions
+  repeated int32 persistent_sessions = 6; // Used to restore the persistent sessions.
+}
+
+message TerminalClosed {
+  int32 terminal_id = 1;
+  int32 exit_code = 2;
+}
+
+message TerminalError {
+  int32 terminal_id = 1;
+  string message = 2;
+}
+
+message TerminalResponse {
+  oneof union {
+    TerminalOpened opened = 1;
+    TerminalData data = 2;
+    TerminalClosed closed = 3;
+    TerminalError error = 4;
+  }
+}
+
 message Message {
   oneof union {
     SignedId signed_id = 3;
@@ -891,5 +981,7 @@ message Message {
     ScreenshotResponse screenshot_response= 30;
     InviteRequest invite_request = 31;
     InviteResponse invite_response = 32;
+    TerminalAction terminal_action = 33;
+    TerminalResponse terminal_response = 34;    
   }
 }

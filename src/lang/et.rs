@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Olek"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "E-posti kinnituskood peab olema 6 tähemärki."),
         ("2FA code must be 6 digits.", "2FA kood peab olema 6 numbrit."),
+        ("2FA setup successfully.", "2FA seadistatud edukalt."),
         ("Multiple Windows sessions found", "Leitud mitu Windowsi seanssi"),
         ("Please select the session you want to connect to", "Palun vali seanss, millega soovid ühendada"),
         ("outgoing_only_desk_tip", "See on kohandatud versioon.\nSa saad ühenduda teiste seadmetega, kuid teised seadmed ei saa sinu seadmega ühenduda."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Luba kaamera"),
         ("No cameras", "Kaameraid ei leitud"),
         ("view_camera_unsupported_tip", "Kaamera vaatamine ei ole toetatud"),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Näita minu kursorit"),
         ("Enable Wake On LAN", "Luba Wake On LAN"),
         ("Enable 2FA", "Luba kaheastmeline autentimine"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Ühenduse loomisel sellele töölauale peate kinnitama 2FA sekundaarse seadmega."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Nõustu kutsega ühenduda selle arvutiga?"),
     ].iter().cloned().collect();
 }
-

@@ -343,10 +343,10 @@ class Header: Reactor.Component {
         handler.transfer_file();
     }
     
-    event click $(#remote-print) {
+    /*event click $(#remote-print) {
         handler.remote_print();
         
-    }
+    }*/
     
     event click $(#switch-sides) {
         msgbox(

@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "Indtast den 6-cifrede kode, der er genereret af din autentificeringsapp:"),
         ("Email verification code must be 6 characters.", "E-mail bekræftelseskode skal være mindst 6 tegn"),
         ("2FA code must be 6 digits.", "To-faktor kode skal være mindst 6 cifre"),
+        ("2FA setup successfully.", "2FA er sat op med succes."),
         ("Multiple Windows sessions found", "Flere Windows sessioner fundet"),
         ("Please select the session you want to connect to", "Vælg venligst sessionen du ønsker at forbinde til"),
         ("outgoing_only_desk_tip", "Dette er en brugertilpasset udgave.\nDu kan forbinde til andre enheder, men andre enheder kan ikke forbinde til din enhed."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Aktivér kamera"),
         ("No cameras", "Ingen kameraer"),
         ("view_camera_unsupported_tip", "Den tilsluttede enhed understøtter ikke kameravisning."),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Vis min markør"),
         ("Enable Wake On LAN", "Aktiver Wake On LAN"),
         ("Enable 2FA", "Aktiver 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Du skal bekræfte 2FA på den sekundære enhed med dig, når du forsøger at oprette forbindelse til dette skrivebord."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Accepter invitation til at forbinde til denne computer?"),
     ].iter().cloned().collect();
 }
-

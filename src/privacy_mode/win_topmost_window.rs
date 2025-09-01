@@ -218,7 +218,7 @@ impl PrivacyModeImpl {
         }
 
         log::info!("Start privacy mode window broker, check_update_broker_process");
-        if let Err(e) = crate::platform::windows::check_update_broker_process() {
+        if let Err(_e) = crate::platform::windows::check_update_broker_process() {
             //log::warn!("Failed to check update broker process. Privacy mode may not work properly. {}", e);
         }
 

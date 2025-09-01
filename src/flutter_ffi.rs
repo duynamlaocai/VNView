@@ -20,6 +20,7 @@ use hbb_common::{
 use serde_json::json;
 use std::{
     collections::HashMap,
+    path::PathBuf,
     ffi::{CStr, CString},
     os::raw::c_char,
     str::FromStr,
@@ -123,6 +124,7 @@ pub fn session_add_sync(
     is_view_camera: bool,
     is_port_forward: bool,
     is_rdp: bool,
+    is_terminal: bool,
     switch_uuid: String,
     force_relay: bool,
     password: String,
@@ -136,6 +138,7 @@ pub fn session_add_sync(
         is_view_camera,
         is_port_forward,
         is_rdp,
+        is_terminal,
         &switch_uuid,
         force_relay,
         password,
@@ -250,7 +253,7 @@ pub fn session_take_screenshot(session_id: SessionID, display: usize) {
     }
 }
 
-pub fn session_handle_screenshot(session_id: SessionID, action: String) -> String {
+pub fn session_handle_screenshot(#[allow(unused_variables)] session_id: SessionID, action: String) -> String {
     crate::client::screenshot::handle_screenshot(action)
 }
 
@@ -485,6 +488,20 @@ pub fn session_set_custom_fps(session_id: SessionID, fps: i32) {
     }
 }
 
+pub fn session_get_trackpad_speed(session_id: SessionID) -> Option<i32> {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        Some(session.get_trackpad_speed())
+    } else {
+        None
+    }
+}
+
+pub fn session_set_trackpad_speed(session_id: SessionID, value: i32) {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.save_trackpad_speed(value);
+    }
+}
+
 pub fn session_lock_screen(session_id: SessionID) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.lock_screen();
@@ -628,7 +645,15 @@ pub fn session_send_files(
     _is_dir: bool,
 ) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        session.send_files(act_id, path, to, file_num, include_hidden, is_remote);
+        session.send_files(
+            act_id,
+            fs::JobType::Generic.into(),
+            path,
+            to,
+            file_num,
+            include_hidden,
+            is_remote,
+        );
     }
 }
 
@@ -753,7 +778,15 @@ pub fn session_add_job(
     is_remote: bool,
 ) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        session.add_job(act_id, path, to, file_num, include_hidden, is_remote);
+        session.add_job(
+            act_id,
+            fs::JobType::Generic.into(),
+            path,
+            to,
+            file_num,
+            include_hidden,
+            is_remote,
+        );
     }
 }
 
@@ -2365,7 +2398,43 @@ pub fn main_audio_support_loopback() -> SyncReturn<bool> {
     SyncReturn(is_surpport)
 }
 
-pub fn session_get_common(session_id: SessionID, key: String, param: String) -> Option<String> {
+
+pub fn main_get_common(key: String) -> String {
+    if key == "is-printer-installed" {
+        #[cfg(target_os = "windows")]
+        {
+            return match remote_printer::is_rd_printer_installed(&get_app_name()) {
+                Ok(r) => r.to_string(),
+                Err(e) => e.to_string(),
+            };
+        }
+        #[cfg(not(target_os = "windows"))]
+        return false.to_string();
+    } else if key == "is-support-printer-driver" {
+        #[cfg(target_os = "windows")]
+        return crate::platform::is_win_10_or_greater().to_string();
+        #[cfg(not(target_os = "windows"))]
+        return false.to_string();
+    } else if key == "transfer-job-id" {
+        return hbb_common::fs::get_next_job_id().to_string();
+    } else {
+        "".to_owned()
+    }
+}
+
+pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
+    SyncReturn(main_get_common(key))
+}
+
+pub fn session_get_common_sync(
+    session_id: SessionID,
+    key: String,
+    param: String,
+) -> SyncReturn<Option<String>> {
+    SyncReturn(session_get_common(session_id, key, param))
+}
+
+pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_variables)] param: String) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()

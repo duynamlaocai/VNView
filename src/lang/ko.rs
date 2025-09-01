@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "상태"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "인증 앱에서 생성된 6자리 코드를 입력하세요."),
         ("Email verification code must be 6 characters.", "이메일 인증 코드는 6자여야 합니다."),
         ("2FA code must be 6 digits.", "2단계 인증 코드는 6자리여야 합니다."),
+        ("2FA setup successfully.", "2FA 설정이 성공적으로 완료되었습니다."),
         ("Multiple Windows sessions found", "여러 Windows 세션이 발견되었습니다."),
         ("Please select the session you want to connect to", "연결하려는 세션을 선택하세요."),
         ("outgoing_only_desk_tip", "이것은 맞춤형 버전입니다.\n다른 장치에 연결할 수 있지만 다른 장치는 귀하의 장치에 연결할 수 없습니다."),
@@ -678,7 +679,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable remote printer", "원격 프린터 활성화"),
         ("Downloading {}", "{} 다운로드 중"),
         ("{} Update", "{} 업데이트"),
-        ("{}-to-update-tip", ""),
+        ("{}-to-update-tip", "{}가 지금 닫히고 새 버전을 설치합니다."),
         ("download-new-version-failed-tip", "다운로드에 실패했습니다. 다시 시도하거나 '다운로드' 버튼을 클릭하여 릴리스 페이지에서 직접 다운로드한 후 수동으로 업그레이드하십시오."),
         ("Auto update", "자동 업데이트"),
         ("update-failed-check-msi-tip", "설치 방법을 확인할 수 없습니다. '다운로드' 버튼을 클릭하여 릴리스 페이지에서 직접 다운로드한 후 수동으로 업그레이드하십시오."),
@@ -687,12 +688,26 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Trackpad speed", "트랙패드 속도"),
         ("Default trackpad speed", "기본 트랙패드 속도"),
         ("Numeric one-time password", "일회용 비밀번호"),
-        ("Enable IPv6 P2P connection", ""),
-        ("Enable UDP hole punching", ""),
+        ("Enable IPv6 P2P connection", "IPv6 P2P 연결 사용"),
+        ("Enable UDP hole punching", "UDP 홀 펀칭 사용"),
         ("View camera", "카메라 보기"),
         ("Enable camera", "카메라 보기 허용"),
         ("No cameras", "카메라 없음"),
         ("view_camera_unsupported_tip", "원격 기기에서 카메라 보기를 지원하지 않습니다."),
+        ("Terminal", "터미널"),
+        ("Enable terminal", "터미널 사용함"),
+        ("New tab", "새 탭"),
+        ("Keep terminal sessions on disconnect", "연결이 끊어져도 터미널 세션 유지"),
+        ("Terminal (Run as administrator)", "터미널 (관리자 권한으로 실행)"),
+        ("terminal-admin-login-tip", "제어되는 측의 관리자 사용자 이름과 비밀번호를 입력하세요."),
+        ("Failed to get user token.", "사용자 토큰을 가져오는 데 실패했습니다."),
+        ("Incorrect username or password.", "사용자 이름이나 비밀번호가 올바르지 않습니다."),
+        ("The user is not an administrator.", "사용자가 관리자가 아닙니다."),
+        ("Failed to check if the user is an administrator.", "사용자가 관리자인지 확인하는 데 실패했습니다."),
+        ("Supported only in the installed version.", "설치된 버전에서만 지원됩니다."),
+        ("elevation_username_tip", "사용자 이름 또는 도메인\\사용자 이름 입력"),
+        ("Preparing for installation ...", "설치 준비 중 ..."),
+        ("Show my cursor", "내 커서 표시"),
         ("Enable Wake On LAN", "Wake On LAN 활성화"),
         ("Enable 2FA", "2FA 활성화"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "이 데스크톱에 연결을 시도할 때 보조 장치에서 2FA를 확인해야 합니다."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "이 컴퓨터에 연결하기 위한 초대를 수락하시겠습니까?"),
     ].iter().cloned().collect();
 }
-

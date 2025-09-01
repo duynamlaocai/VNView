@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "Кодът за проверка на електронната поща трябва да бъде 6 знака."),
         ("2FA code must be 6 digits.", "Кодът за двуфакторно удостоверяване трябва да бъде 6 цифри."),
+        ("2FA setup successfully.", "2FA е настроена успешно."),
         ("Multiple Windows sessions found", "Намерени са множество сесии на Windows"),
         ("Please select the session you want to connect to", "Моля, изберете сесията, към която искате да се свържете"),
         ("outgoing_only_desk_tip", "Само изходящи връзки на работния плот"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", ""),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Покажи моя курсор"),
         ("Enable Wake On LAN", "Активирайте събуждането на LAN"),
         ("Enable 2FA", "Активирайте 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Ще трябва да потвърдите двуфакторното удостоверяване на допълнителното устройство, когато се опитвате да се свържете с този работен плот."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Приемане на покана за свързване с този компютър?"),
     ].iter().cloned().collect();
 }
-

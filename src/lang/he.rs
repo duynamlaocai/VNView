@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "סטָטוּס"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "קוד אימות במייל חייב להיות באורך של 6 תווים."),
         ("2FA code must be 6 digits.", "קוד אימות דו-שלבי חייב להיות באורך של 6 מספרים."),
+        ("2FA setup successfully.", "הגדרת 2FA הצליחה."),
         ("Multiple Windows sessions found", "נמצאו מספר הפעלות Windows"),
         ("Please select the session you want to connect to", "אנא בחר את ההפעלה שברצונך להתחבר אליה"),
         ("outgoing_only_desk_tip", "זוהי מהדורה מותאמת אישית.\nניתן להתחבר למכשירים אחרים, אך מכשירים אחרים לא יכולים להתחבר אליך."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "הפעל מצלמה"),
         ("No cameras", "אין מצלמות"),
         ("view_camera_unsupported_tip", "הצגת מצלמה אינה נתמכת במכשיר המרוחק"),
+        ("Terminal", "מסוף"),
+        ("Enable terminal", "אפשר מסוף"),
+        ("New tab", "טאב חדש"),
+        ("Keep terminal sessions on disconnect", "שמור על הטרמינל סשן בניתוק"),
+        ("Terminal (Run as administrator)", "מסוף (הרץ כמנהל)"),
+        ("terminal-admin-login-tip", "מסוף-טיפ-כניסת-אדמין"),
+        ("Failed to get user token.", "נכשל בקבלת הטוקן של המשתמש"),
+        ("Incorrect username or password.", "שם משתמש או סיסמא אינם נכונים"),
+        ("The user is not an administrator.", "המשתמש אינו מנהל"),
+        ("Failed to check if the user is an administrator.", "נכשל בבדיקה אם המשתמש הוא מנהל"),
+        ("Supported only in the installed version.", "נתמך רק בגרסה המותקנת"),
+        ("elevation_username_tip", "רמז_ליוזר_להעלאת_הרשאה"),
+        ("Preparing for installation ...", "הכנה להתקנה..."),
+        ("Show my cursor", "הצג את הסמן שלי"),
         ("Enable Wake On LAN", "הפעל Wake On LAN"),
         ("Enable 2FA", "הפעל 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "תצטרך לאשר את ה-2FA במכשיר המשני שלך כאשר תנסה להתחבר לשולחן העבודה הזה."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "לקבל הזמנה להתחבר למחשב הזה?"),
     ].iter().cloned().collect();
 }
-

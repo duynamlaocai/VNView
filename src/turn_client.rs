@@ -123,18 +123,18 @@ pub async fn connect_over_turn_servers(
             {
                 Ok(conn) => conn,
                 Err(_err) => {
-                    log::warn!("[turn] didn't establish over TURN server: {}",turn_server);
+                    log::warn!("[turn] didn't establish over TURN server: {}",truncated_ip);
                     None
                 }
             };
             if conn.is_none() {
-                log::warn!("[turn] didn't establish over TURN server: {}", turn_server);
+                log::warn!("[turn] didn't establish over TURN server: {}", truncated_ip);
             } else {
                 let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
 				log::info!("[turn] established over TURN server: {}", truncated_ip);
             }
             if tx.send(conn).await.is_err() {
-                log::warn!("failed to send result to channel: {}", turn_server);
+                log::warn!("failed to send result to channel: {}", truncated_ip);
             }
         });
         handles.push(handle);

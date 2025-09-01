@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "E-mailverificatiecode moet 6 tekens lang zijn."),
         ("2FA code must be 6 digits.", "2FA-code moet 6 cijfers lang zijn."),
+        ("2FA setup successfully.", "2FA succesvol ingesteld."),
         ("Multiple Windows sessions found", "Meerdere Windows-sessies gevonden"),
         ("Please select the session you want to connect to", "Selecteer de sessie waarmee je verbinding wilt maken"),
         ("outgoing_only_desk_tip", "Je kan verbinding maken met andere apparaten, maar andere apparaten kunnen geen verbinding maken met dit apparaat."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Camera inschakelen"),
         ("No cameras", "Geen camera's"),
         ("view_camera_unsupported_tip", "Het externe apparaat ondersteunt geen cameraweergave."),
+        ("Terminal", "Terminal"),
+        ("Enable terminal", "Terminal inschakelen"),
+        ("New tab", "Nieuw tabblad"),
+        ("Keep terminal sessions on disconnect", "Terminalsessies bij verbreking van de verbinding behouden"),
+        ("Terminal (Run as administrator)", "Terminal (Als administrator uitvoeren)"),
+        ("terminal-admin-login-tip", "Voer de gebruikersnaam en het wachtwoord in van de beheerder van het gecontroleerde apparaat."),
+        ("Failed to get user token.", "Kan geen gebruikerstoken krijgen."),
+        ("Incorrect username or password.", "Foutieve gebruikersnaam of wachtwoord."),
+        ("The user is not an administrator.", "De gebruiker is geen beheerder."),
+        ("Failed to check if the user is an administrator.", "Fout bij het controleren of de gebruiker een beheerder is."),
+        ("Supported only in the installed version.", "Alleen ondersteund in de geïnstalleerde versie."),
+        ("elevation_username_tip", "Voer je gebruikersnaam of domeinnaam in"),
+        ("Preparing for installation ...", "Installatie voorbereiden ..."),
+        ("Show my cursor", "Toon mijn cursor"),
         ("Enable Wake On LAN", "Wake-on-LAN inschakelen"),
         ("Enable 2FA", "Schakel 2FA in"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "U moet de 2FA op het secundaire apparaat met u bevestigen wanneer u probeert verbinding te maken met deze desktop."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Uitnodiging accepteren om verbinding te maken met deze computer?"),
     ].iter().cloned().collect();
 }
-

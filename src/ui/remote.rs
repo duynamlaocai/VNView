@@ -1,13 +1,7 @@
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
-    sync::{Arc, Mutex, RwLock, Condvar},
-    time::Duration,
-};
-
-use hbb_common::tokio::{
-    self,
-    process::Command as TokioCommand,
+    sync::{Arc, Mutex, RwLock},
 };
 
 use sciter::{
@@ -21,7 +15,7 @@ use sciter::{
 };
 
 use hbb_common::{
-    allow_err, fs::{self, TransferJobMeta}, log, message_proto::*, rendezvous_proto::ConnType,
+    allow_err, fs::{TransferJobMeta}, log, message_proto::*, rendezvous_proto::ConnType,
 };
 
 use crate::{
@@ -42,8 +36,6 @@ lazy_static::lazy_static! {
 pub struct SciterHandler {
     element: Arc<Mutex<Option<Element>>>,
     close_state: HashMap<String, String>,
-    pending_print_path: Arc<Mutex<Option<(i32, String)>>>,
-    print_job_completion: Arc<(Mutex<Option<Result<(), String>>>, Condvar)>,
 }
 
 impl SciterHandler {
@@ -159,24 +151,10 @@ impl InvokeUiSession for SciterHandler {
 
     fn set_fingerprint(&self, _fingerprint: String) {}
     fn job_error(&self, id: i32, err: String, file_num: i32) {
-        self.call("jobError", &make_args!(id, err.clone(), file_num));
-        const REMOTE_PRINT_JOB_ID: i32 = -999;
-        if id == REMOTE_PRINT_JOB_ID {
-            let (lock, cvar) = &*self.print_job_completion;
-            let mut result = lock.lock().unwrap();
-            *result = Some(Err(format!("TransferError: File transfer job {} failed: {}", id, err)));
-            cvar.notify_one();
-        }
+        self.call("jobError", &make_args!(id, err, file_num));
     }
 
     fn job_done(&self, id: i32, file_num: i32) {
-        log::debug!("Job {} done, file_num {}. Checking for pending print.", id, file_num);
-       
-                
-                return;
-
-        
-        log::debug!("Job ID {} is not the special remote print job or no pending path matched. Calling UI for standard jobDone.", id);
         self.call("jobDone", &make_args!(id, file_num));
     }
 
@@ -302,16 +280,10 @@ impl InvokeUiSession for SciterHandler {
     
     fn on_connected(&self, conn_type: ConnType) {
         match conn_type {
-            ConnType::RDP => {}
-            ConnType::PORT_FORWARD => {}
-            ConnType::FILE_TRANSFER => {}
-            ConnType::VIEW_CAMERA => {}
             ConnType::DEFAULT_CONN => {
                 crate::keyboard::client::start_grab_loop();
             }
-            // Left empty code from compilation.
-            // Please replace the code in the PR.
-            ConnType::VIEW_CAMERA => {}
+            _ => {}
         }
     }
 
@@ -376,8 +348,8 @@ impl InvokeUiSession for SciterHandler {
 
 pub struct SciterSession {
     session: Session<SciterHandler>,
-    pending_print_path: Arc<Mutex<Option<(i32, String)>>>,
-    is_select_for_print_mode: bool,
+    //pending_print_path: Arc<Mutex<Option<(i32, String)>>>,
+    //is_select_for_print_mode: bool,
 }
 
 impl Deref for SciterSession {
@@ -483,13 +455,15 @@ impl sciter::EventHandler for SciterSession {
         fn ctrl_alt_del();
         fn transfer_file();
         fn switch_sides_handler();
-        fn remote_print();
+        //fn remote_print();
         fn tunnel();
         fn lock_screen();
         fn reconnect();
         fn get_chatbox();
         fn get_icon();
         fn get_home_dir();
+        fn get_next_job_id();
+        fn update_next_job_id(i32);
         fn read_dir(String, bool);
         fn remove_dir(i32, String, bool);
         fn create_dir(i32, String, bool);
@@ -501,8 +475,8 @@ impl sciter::EventHandler for SciterSession {
         fn confirm_delete_files(i32, i32);
         fn set_no_confirm(i32);
         fn cancel_job(i32);
-        fn send_files(i32, String, String, i32, bool, bool);
-        fn add_job(i32, String, String, i32, bool, bool);
+        fn send_files(i32, i32, String, String, i32, bool, bool);
+        fn add_job(i32, i32, String, String, i32, bool, bool);
         fn resume_job(i32, bool);
         fn get_platform(bool);
         fn get_path_sep(bool);
@@ -550,13 +524,7 @@ impl sciter::EventHandler for SciterSession {
 impl SciterSession {
     pub fn new(cmd: String, id: String, password: String, tokenexp: String, args: Vec<String>) -> Self {
         let force_relay = args.contains(&"--relay".to_string());
-        let is_select_for_print_mode = args.contains(&"--select-for-print".to_string());
-
-        let pending_print_path = Arc::new(Mutex::new(None));
-        let print_job_completion_arc = Arc::new((Mutex::new(None), Condvar::new()));
         let handler = SciterHandler {
-            pending_print_path: pending_print_path.clone(),
-            print_job_completion: print_job_completion_arc.clone(),
             ..Default::default()
         };
 
@@ -602,8 +570,8 @@ impl SciterSession {
 
         SciterSession {
             session,
-            pending_print_path,
-            is_select_for_print_mode,
+            //pending_print_path,
+            //is_select_for_print_mode,
         }
     }
 
@@ -864,194 +832,6 @@ impl SciterSession {
         self.switch_sides();
     }
     
-    fn remote_print(&mut self) {
-        log::info!("Remote print action initiated");
-        let id = self.get_id();
-        let password = self.password.clone();
-        let session_sender = self.sender.read().unwrap().as_ref().cloned();
-        let pending_print_path_clone = self.pending_print_path.clone();
-        let ui_handler_clone = self.ui_handler.clone(); // SciterHandler is Clone, including the Arc for completion
-
-        let print_job_sync = ui_handler_clone.print_job_completion.clone();
-
-        std::thread::spawn(move || {
-            log::info!("[Thread:RemotePrint] Starting remote print process for id: {}", id);
-            
-            {
-                let (lock, _) = &*print_job_sync;
-                *lock.lock().unwrap() = None;
-            }
-
-            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                Ok(rt) => rt,
-                Err(e) => {
-                    log::error!("[Thread:RemotePrint] Failed to create Tokio runtime: {}", e);
-                    ui_handler_clone.msgbox("error", "Initialization Error", &format!("Failed to initialize background tasks for printing: {}", e), "", false);
-                    return;
-                }
-            };
-
-            rt.block_on(async move {
-                let exe_path = match std::env::current_exe() {
-                    Ok(path) => path,
-                    Err(e) => {
-                        log::error!("[Thread:RemotePrint] Failed to get current executable path: {}", e);
-                        ui_handler_clone.msgbox("error", "Error", &format!("Failed to get executable path: {}", e), "", false);
-                        return;
-                    }
-                };
-                let args = vec!["--file-transfer", "--select-for-print", &id, &password];
-                log::info!("[Thread:RemotePrint] Attempting to run file selection process: \"{}\" {}", exe_path.display(), args.join(" "));
-
-                match TokioCommand::new(exe_path.clone()).args(&args).output().await {
-                    Ok(output) => {
-                        if !output.status.success() {
-                            let stderr_output = String::from_utf8_lossy(&output.stderr);
-                            log::error!(
-                                "[Thread:RemotePrint] File selection process exited with error code: {}. Args: {:?}. Stderr: {}",
-                                output.status,
-                                args,
-                                stderr_output
-                            );
-                            ui_handler_clone.msgbox(
-                                "error",
-                                "File Selector Error",
-                                &format!(
-                                    "The file selection window failed or crashed. Exit code: {}\nStderr: {}",
-                                    output.status,
-                                    stderr_output
-                                ),
-                                "",
-                                false,
-                            );
-                            return;
-                        }
-
-                        log::info!("[Thread:RemotePrint] File selection process completed. Status: {}.", output.status);
-                        let stdout_str = String::from_utf8_lossy(&output.stdout);
-                        let mut remote_path_from_selector: Option<String> = None;
-
-                        for line in stdout_str.lines() {
-                            log::info!("[Thread:RemotePrint] File selector stdout: {}", line);
-                            if line.starts_with("selected_file:") {
-                                let path = line.replace("selected_file:", "").trim().to_string();
-                                if !path.is_empty() {
-                                    log::info!("[Thread:RemotePrint] Selected file path from selector: '{}'", path);
-                                    remote_path_from_selector = Some(path);
-                                }
-                                break; 
-                            }
-                        }
-                        
-                        if !output.stderr.is_empty() {
-                            log::error!("[Thread:RemotePrint] File selector stderr: {}", String::from_utf8_lossy(&output.stderr));
-                        }
-
-                        if let Some(remote_file_path) = remote_path_from_selector {
-                            if let Some(sender) = session_sender {
-                                log::info!("[Thread:RemotePrint] Requesting to download file for printing: {}", remote_file_path);
-
-                                let local_dest_dir = std::env::temp_dir();
-                                let remote_filename = std::path::Path::new(&remote_file_path)
-                                    .file_name()
-                                    .unwrap_or_else(|| std::ffi::OsStr::new("downloaded_for_print.tmp"))
-                                    .to_string_lossy()
-                                    .to_string();
-                                let local_dest_path = local_dest_dir.join(&remote_filename);
-                                let local_dest_str = local_dest_path.to_string_lossy().to_string();
-
-                                log::info!("[Thread:RemotePrint] Local destination path for printing: {}", local_dest_str);
-
-                                const REMOTE_PRINT_JOB_ID: i32 = 1; 
-
-                                *pending_print_path_clone.lock().unwrap() = Some((REMOTE_PRINT_JOB_ID, local_dest_str.clone()));
-                                log::debug!("[Thread:RemotePrint] Stored pending print path for job {}: {}", REMOTE_PRINT_JOB_ID, local_dest_str);
-
-                                log::info!(
-                                    "[Thread:RemotePrint] About to send Data::SendFiles with job_id: {}, remote_path: {}, local_path: {}",
-                                    REMOTE_PRINT_JOB_ID,
-                                    remote_file_path,
-                                    local_dest_str
-                                );
-
-                                sender.send(Data::SendFiles((
-                                    REMOTE_PRINT_JOB_ID,
-                                    remote_file_path.clone(),
-                                    local_dest_str.clone(),
-                                    0,
-                                    false, 
-                                    true, 
-                                ))).ok();
-
-                                log::info!("[Thread:RemotePrint] Waiting for print job {} (download) to complete...", REMOTE_PRINT_JOB_ID);
-                                let (lock, cvar) = &*print_job_sync;
-                                let mut result_guard = lock.lock().unwrap();
-                                let timeout_duration = Duration::from_secs(300); // 5 minutes timeout
-
-                                while result_guard.is_none() {
-                                    let wait_result = cvar.wait_timeout(result_guard, timeout_duration).unwrap();
-                                    result_guard = wait_result.0; 
-                                    if wait_result.1.timed_out() {
-                                        log::error!("[Thread:RemotePrint] Timed out waiting for print job {} (download).", REMOTE_PRINT_JOB_ID);
-                                        *result_guard = Some(Err(format!("TimeoutError: File download for printing (Job ID {}) did not complete within {} seconds.", REMOTE_PRINT_JOB_ID, timeout_duration.as_secs())));
-                                        break; 
-                                    }
-                                }
-                                
-                                log::info!("[Thread:RemotePrint] Finished waiting for print job {}. Processing result.", REMOTE_PRINT_JOB_ID);
-                                match result_guard.take() {
-                                    Some(Ok(())) => {
-                                        log::info!("[Thread:RemotePrint] Remote print job {} processed successfully (download, and print/open successful).", REMOTE_PRINT_JOB_ID);
-                                    }
-                                    Some(Err(e_str)) => {
-                                        log::error!("[Thread:RemotePrint] Remote print job {} failed. Error: {}", REMOTE_PRINT_JOB_ID, e_str);
-                                        let (title, message) = if e_str.starts_with("TimeoutError:") {
-                                            ("Download Timeout", e_str)
-                                        } else if e_str.starts_with("TransferError:") {
-                                            ("File Download Error", e_str.replacen("TransferError:", "Failed to download the file for printing.", 1))
-                                        } else if e_str.starts_with("PrintError:") {
-                                            ("Printing Error", e_str.replacen("PrintError:", "The downloaded file could not be printed.", 1))
-                                        } else if e_str.starts_with("OpenError:") {
-                                            ("File Open Error", e_str.replacen("OpenError:", "The downloaded file could not be opened.", 1))
-                                        } else {
-                                            ("Remote Print Failed", format!("An unexpected error occurred during the remote print operation: {}", e_str))
-                                        };
-                                        ui_handler_clone.msgbox("error", title, &message, "", false);
-                                    }
-                                    None => { 
-                                        log::error!("[Thread:RemotePrint] Print job {} finished waiting but no result was set (logic error).", REMOTE_PRINT_JOB_ID);
-                                        ui_handler_clone.msgbox("error", "Internal Error", "An unexpected internal error occurred after waiting for the print operation.", "", false);
-                                    }
-                                }
-                            } else {
-                                log::error!("[Thread:RemotePrint] Session sender is None, cannot request file content for printing.");
-                                ui_handler_clone.msgbox("error", "File Request Error", "Internal error: could not send file request for printing.", "", false);
-                            }
-                        } else {
-                            log::info!("[Thread:RemotePrint] No file selected by the user or path not found in stdout.");
-                        }
-                    }
-                    Err(e) => {
-                        log::error!("[Thread:RemotePrint] Failed to execute file selection process: {}. Command: \"{}\" {}", e, exe_path.display(), args.join(" "));
-                        ui_handler_clone.msgbox(
-                            "error",
-                            "Launch Error",
-                            &format!(
-                                "Failed to launch the file selection window: {}\n\nPlease ensure the application has permissions to run itself.",
-                                e
-                            ),
-                            "",
-                            false,
-                        );
-                        return;
-                    }
-                }
-            });
-            log::info!("[Thread:RemotePrint] Remote print thread finished.");
-        });
-        log::info!("Remote print action dispatched to a background thread. Main thread continues.");
-    }
-
     fn tunnel(&mut self) {
         let id = self.get_id();
         let args = vec!["--port-forward", &id, &self.password];
@@ -1067,43 +847,6 @@ impl SciterSession {
     fn handle_screenshot(&self, action: String) -> String {
         crate::client::screenshot::handle_screenshot(action)
     }  
-    
-    // Ensure this method is correctly placed within impl SciterSession
-    fn send_files(&mut self, job_id: i32, path: String, to: String, file_num: i32, include_hidden: bool, is_remote: bool) {
-        // Log arguments to understand what's being called from Tiscript
-        log::info!(
-            "[SciterSession::send_files] job_id: {}, path: '{}', to: '{}', file_num: {}, include_hidden: {}, is_remote: {}",
-            job_id, path, to, file_num, include_hidden, is_remote
-        );
-        log::info!("[SciterSession::send_files] Current select_for_print_mode: {}", self.is_select_for_print_mode);
-
-        if self.is_select_for_print_mode {
-            // In --select-for-print mode, this SciterSession instance is running in the child process
-            // (the file selection window).
-            // Output the selected file path to stdout for the parent process to read.
-            println!("selected_file:{}", path); // Key line for parent process
-            log::info!("[SciterSession::send_files] In --select-for-print mode. Selected remote file path: '{}'. Exiting child process.", path);
-            std::process::exit(0); // Exit the child (file selection) process
-        }
-
-        // Original send_files logic for actual file transfer (when not in --select-for-print mode):
-        // This sends a Data::SendFiles message to the io_loop of this SciterSession's connection.
-        if let Some(sender) = self.sender.read().unwrap().as_ref() {
-            log::info!("[SciterSession::send_files] Proceeding with normal file transfer logic (not in print mode).");
-            sender
-                .send(Data::SendFiles((
-                    job_id,
-                    path, // This is the source path from the perspective of this SciterSession
-                    to,   // This is the destination path
-                    file_num,
-                    include_hidden,
-                    is_remote, // if true, 'path' is remote, 'to' is local; if false, 'path' is local, 'to' is remote
-                )))
-                .ok();
-        } else {
-            log::error!("[SciterSession::send_files] Session sender is None. Cannot send files.");
-        }
-    }
 }
 
 pub fn make_fd(id: i32, entries: &Vec<FileEntry>, only_count: bool) -> Value {

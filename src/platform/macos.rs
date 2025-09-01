@@ -209,9 +209,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         }
     }
 
-
 	let config_path = Config::path("TeamID.toml");
-
 	if let Some(parent_dir) = config_path.parent() {
 		if !parent_dir.exists() {
 			fs::create_dir_all(parent_dir)
@@ -776,6 +774,7 @@ fn get_server_start_time_of(p: &Process, path: &PathBuf) -> Option<i64> {
 }
 
 #[inline]
+#[allow(dead_code)]
 fn get_server_start_time(sys: &mut System, path: &PathBuf) -> Option<(i64, Pid)> {
     sys.refresh_processes_specifics(ProcessRefreshKind::new());
     for (_, p) in sys.processes() {
@@ -910,13 +909,13 @@ pub fn elevate(args: Vec<&str>, prompt: &str) -> ResultType<bool> {
 pub struct WakeLock(Option<()>);
 
 impl WakeLock {
-    pub fn new(display: bool, idle: bool, sleep: bool) -> Self {
+    pub fn new(_display: bool, _idle: bool, _sleep: bool) -> Self {
         WakeLock(
 			Some(())
         )
     }
     
-    pub fn set_display(&mut self, display: bool) -> ResultType<()> {
+    pub fn set_display(&mut self, _display: bool) -> ResultType<()> {
         Ok(())
     }       
 }

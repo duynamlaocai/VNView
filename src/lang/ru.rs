@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "Введите 6-значный код, сгенерированный вашим приложением для аутентификации:"),
         ("Email verification code must be 6 characters.", "Код подтверждения электронной почты должен состоять из 6 символов."),
         ("2FA code must be 6 digits.", "Код двухфакторной аутентификации должен состоять из 6 цифр."),
+        ("2FA setup successfully.", "2FA успешно настроен."),
         ("Multiple Windows sessions found", "Обнаружено несколько сеансов Windows"),
         ("Please select the session you want to connect to", "Выберите сеанс, к которому хотите подключиться"),
         ("outgoing_only_desk_tip", "Это специализированная версия.\nВы можете подключаться к другим устройствам, но другие устройства не могут подключиться к вашему."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Включить камеру"),
         ("No cameras", "Камера отсутствует"),
         ("view_camera_unsupported_tip", "Удалённое устройство не поддерживает просмотр камеры."),
+        ("Terminal", "Терминал"),
+        ("Enable terminal", "Включить терминал"),
+        ("New tab", "Новая вкладка"),
+        ("Keep terminal sessions on disconnect", "Сохранять сеансы терминала при отключении"),
+        ("Terminal (Run as administrator)", "Терминал (администратор)"),
+        ("terminal-admin-login-tip", "Введите имя пользователя и пароль администратора управляемой стороны."),
+        ("Failed to get user token.", "Невозможно получить токен пользователя."),
+        ("Incorrect username or password.", "Неправильное имя пользователя или пароль."),
+        ("The user is not an administrator.", "Пользователь не является администратором."),
+        ("Failed to check if the user is an administrator.", "Невозможно проверить, является ли пользователь администратором."),
+        ("Supported only in the installed version.", "Поддерживается только в установочной версии."),
+        ("elevation_username_tip", "Введите пользователя или домен\\пользователя"),
+        ("Preparing for installation ...", "Подготовка к установке..."),
+        ("Show my cursor", "Показать мой курсор"),
         ("Enable Wake On LAN", "Включить Wake On LAN"),
         ("Enable 2FA", "Включить 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Вам нужно будет подтвердить двухфакторную аутентификацию на дополнительном устройстве при попытке подключения к этому рабочему столу."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Принять приглашение подключиться к этому компьютеру?"),
     ].iter().cloned().collect();
 }
-

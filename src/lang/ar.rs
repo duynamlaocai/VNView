@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "الحالة"),
@@ -257,10 +257,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Three-Finger vertically", "ثلاث اصابع افقيا"),
         ("Mouse Wheel", "عجلة الفارة"),
         ("Two-Finger Move", "نقل الاصبعين"),
-        ("Canvas Move", ""),
+        ("Canvas Move", "تحريك اللوحة"),
         ("Pinch to Zoom", "قرصة للتكبير"),
-        ("Canvas Zoom", ""),
-        ("Reset canvas", ""),
+        ("Canvas Zoom", "تكبير اللوحة"),
+        ("Reset canvas", "إعادة تعيين اللوحة"),
         ("No permission of file transfer", "لا يوجد اذن نقل الملف"),
         ("Note", "ملاحظة"),
         ("Connection", "الاتصال"),
@@ -369,7 +369,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable LAN Discovery", "تفعيل اكتشاف الشبكة المحلية"),
         ("Deny LAN Discovery", "رفض اكتشاف الشبكة المحلية"),
         ("Write a message", "اكتب رسالة"),
-        ("Prompt", ""),
+        ("Prompt", "موجه"),
         ("Please wait for confirmation of UAC...", "الرجاء انتظار تاكيد تحكم حساب المستخدم..."),
         ("elevated_foreground_window_tip", "النافذة الحالية لسطح المكتب البعيد تحتاج صلاحية اعلى لتعمل, لذلك لن تستطيع استخدام الفارة ولوحة المفاتيح مؤقتا. تستطيع انت تطلب من المستخدم البعيد تصغير النافذة الحالية, او ضفط زر الارتقاء في نافذة ادارة الاتصال. لتفادي هذة المشكلة من المستحسن تثبيت البرنامج في الجهاز البعيد."),
         ("Disconnected", "مفصول"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "أدخل الرمز المكون من 6 أرقام الذي تم إنشاؤه بواسطة تطبيق المصادقة الخاص بك:"),
         ("Email verification code must be 6 characters.", "يجب أن يتكون رمز التحقق من البريد الإلكتروني من 6 أحرف."),
         ("2FA code must be 6 digits.", "يجب أن يتكون رمز المصادقة الثنائية من 6 أرقام."),
+        ("2FA setup successfully.", "تم إعداد 2FA بنجاح."),
         ("Multiple Windows sessions found", "تم العثور على جلسات متعددة للنوافذ"),
         ("Please select the session you want to connect to", "يرجى اختيار الجلسة التي ترغب في الاتصال بها"),
         ("outgoing_only_desk_tip", "اتصال الصادر فقط"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "تمكين الكاميرا"),
         ("No cameras", "لا توجد كاميرات"),
         ("view_camera_unsupported_tip", "عرض الكاميرا غير مدعوم في هذا الجهاز"),
+        ("Terminal", "الطرفية"),
+        ("Enable terminal", "تمكين الطرفية"),
+        ("New tab", "تبويب جديد"),
+        ("Keep terminal sessions on disconnect", "الاحتفاظ بجلسات الطرفية عند قطع الاتصال"),
+        ("Terminal (Run as administrator)", "الطرفية (تشغيل كمسؤول)"),
+        ("terminal-admin-login-tip", "لتشغيل الطرفية كمسؤول، يرجى إدخال اسم المستخدم وكلمة المرور للمسؤول."),
+        ("Failed to get user token.", "فشل في الحصول على رمز المستخدم."),
+        ("Incorrect username or password.", "اسم المستخدم أو كلمة المرور غير صحيحة."),
+        ("The user is not an administrator.", "المستخدم ليس لديه صلاحيات المسؤول."),
+        ("Failed to check if the user is an administrator.", "فشل التحقق مما إذا كان المستخدم لديه صلاحيات المسؤول."),
+        ("Supported only in the installed version.", "مدعوم فقط في النسخة المُثبتة."),
+        ("elevation_username_tip", "يرجى إدخال اسم مستخدم بصلاحيات المسؤول للمتابعة."),
+        ("Preparing for installation ...", "جارٍ التحضير للتثبيت..."),
+        ("Show my cursor", "أظهر مؤشر الماوس الخاص بي"),
         ("Enable Wake On LAN", "تمكين التنبيه على الشبكة المحلية"),
         ("Enable 2FA", "تمكين 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "ستحتاج إلى تأكيد المصادقة الثنائية (2FA) على الجهاز الثانوي معك عند محاولة الاتصال بسطح المكتب هذا."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "قبول الدعوة للاتصال بهذا الكمبيوتر؟"),
     ].iter().cloned().collect();
 }
-

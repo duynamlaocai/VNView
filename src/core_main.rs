@@ -8,7 +8,7 @@ use hbb_common::{config, log};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::fs;
 #[cfg(target_os = "windows")]
-use std::process::{Command, id};
+use std::process::{id};
 					
 use hbb_common::{config::{Config},};
 
@@ -140,7 +140,6 @@ pub fn core_main() -> Option<Vec<String>> {
     hbb_common::init_log(false, &log_name);
 
     // linux uni (url) go here.
-
     #[cfg(all(target_os = "linux", feature = "flutter"))]
     if args.len() > 0 && args[0].starts_with("hoptodesk:") {
         return try_send_by_dbus(args[0].clone());
@@ -325,7 +324,7 @@ pub fn core_main() -> Option<Vec<String>> {
 				crate::ui::start(&mut remoteupdate_arg);
 				std::process::exit(0);
 			}
-        } else if args[0] == "--update" || args[0] == "--updatefromremote" {
+        } else if cfg!(windows) && (args[0] == "--update" || args[0] == "--updatefromremote") {
 		    log::info!("Updating from --update");
 			let exe_path = std::env::current_exe().expect("Failed to get current executable path");
 		    #[cfg(windows)]

@@ -628,59 +628,68 @@ class MainService : Service() {
         notificationBuilder = NotificationCompat.Builder(this, notificationChannel)
     }
 
-    @SuppressLint("UnspecifiedImmutableFlag")
+	@SuppressLint("UnspecifiedImmutableFlag")
 	private fun createForegroundNotification() {
-	    val intent = Intent(this, MainActivity::class.java).apply {
-	        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-	        action = Intent.ACTION_MAIN
-	        addCategory(Intent.CATEGORY_LAUNCHER)
-	        putExtra("type", type)
-	    }
-	    val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
-	    } else {
-	        PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
-	    }
-	    val notification = notificationBuilder
-	        .setOngoing(true)
-	        .setSmallIcon(R.mipmap.ic_stat_logo)
-	        .setDefaults(Notification.DEFAULT_ALL)
-	        .setAutoCancel(true)
-	        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-	        .setContentTitle(DEFAULT_NOTIFY_TITLE)
-	        .setContentText(translate(DEFAULT_NOTIFY_TEXT))
-	        .setOnlyAlertOnce(true)
-	        .setContentIntent(pendingIntent)
-	        .setColor(ContextCompat.getColor(this, R.color.primary))
-	        .setWhen(System.currentTimeMillis())
-	        .build()
-	
-	    Log.d(logTag, "Attempting to start foreground service, mediaProjection: $mediaProjection")
-	    try {
-	        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
-	            Log.d(logTag, "Starting foreground service with mediaProjection type")
-	            startForeground(
-	                DEFAULT_NOTIFY_ID,
-	                notification,
-	                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-	            )
-	        } else {
-	            Log.d(logTag, "Starting foreground service without specific type")
-	            startForeground(DEFAULT_NOTIFY_ID, notification)
-	        }
-	    } catch (e: SecurityException) {
-	        Log.e(logTag, "SecurityException caught: $e")
-	        // Fallback: Start without type
-	        startForeground(DEFAULT_NOTIFY_ID, notification)
-	    } catch (e: Exception) {
-	        Log.e(logTag, "Unexpected exception: $e")
-	        // Fallback: Start without type
-	        startForeground(DEFAULT_NOTIFY_ID, notification)
-	    }
-	}    
+		val intent = Intent(this, MainActivity::class.java).apply {
+			flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+			action = Intent.ACTION_MAIN
+			addCategory(Intent.CATEGORY_LAUNCHER)
+		}
+		val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
+		} else {
+			PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
+		}
+		val notification = notificationBuilder
+			.setOngoing(true)
+			.setSmallIcon(R.mipmap.ic_stat_logo)
+			.setDefaults(Notification.DEFAULT_ALL)
+			.setAutoCancel(true)
+			.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+			.setContentTitle(DEFAULT_NOTIFY_TITLE)
+			.setContentText(translate(DEFAULT_NOTIFY_TEXT))
+			.setOnlyAlertOnce(true)
+			.setContentIntent(pendingIntent)
+			.setColor(ContextCompat.getColor(this, R.color.primary))
+			.setWhen(System.currentTimeMillis())
+			.build()
 
-
-	
+		Log.d(logTag, "Attempting to start foreground service")
+		try {
+			// For Android 14+, always start without specifying service type initially
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+				startForeground(DEFAULT_NOTIFY_ID, notification)
+			} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
+				Log.d(logTag, "Starting foreground service with mediaProjection type")
+				startForeground(
+					DEFAULT_NOTIFY_ID,
+					notification,
+					ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+				)
+			} else {
+				Log.d(logTag, "Starting foreground service without specific type")
+				startForeground(DEFAULT_NOTIFY_ID, notification)
+			}
+		} catch (e: SecurityException) {
+			Log.e(logTag, "SecurityException caught: $e")
+			// Fallback: Start without type
+			try {
+				startForeground(DEFAULT_NOTIFY_ID, notification)
+			} catch (e2: Exception) {
+				Log.e(logTag, "Failed to start foreground service: $e2")
+				// If we can't start as foreground, we need to handle this gracefully
+				stopSelf()
+			}
+		} catch (e: Exception) {
+			Log.e(logTag, "Unexpected exception: $e")
+			try {
+				startForeground(DEFAULT_NOTIFY_ID, notification)
+			} catch (e2: Exception) {
+				Log.e(logTag, "Failed to start foreground service: $e2")
+				stopSelf()
+			}
+		}
+	}  
 
 	private fun loginRequestNotification(
 		clientID: Int,

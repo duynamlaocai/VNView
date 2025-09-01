@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Egoera"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "Posta elektronikoa egiaztatzeko kodeak 6 karaktere izan behar ditu."),
         ("2FA code must be 6 digits.", "2FA kodeak 6 digitu izan behar ditu."),
+        ("2FA setup successfully.", "2FA ongi ezarri da."),
         ("Multiple Windows sessions found", "Windows saio anitz aurkitu dira"),
         ("Please select the session you want to connect to", "Mesedez, aukeratu konektatu nahi duzun saioa"),
         ("outgoing_only_desk_tip", "Edizio pertsonalizatua da hau.\nBeste gailuetara konekta zaitezke, baina beste gailu batzuk ezin dira zure gailura konektatu."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", ""),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Erakutsi nire kurtsorea"),
         ("Enable Wake On LAN", "Gaitu Wake On LAN"),
         ("Enable 2FA", "Gaitu 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Mahaigain honekin konektatzen saiatzean, 2FA bigarren gailuan baieztatu beharko duzu."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Onartu gonbidapena ordenagailu honetara konektatzeko?"),
     ].iter().cloned().collect();
 }
-

@@ -50,6 +50,7 @@ pub struct Client {
     pub disconnected: bool,
     pub is_file_transfer: bool,
     pub is_view_camera: bool,
+    pub is_terminal: bool,
     pub port_forward: String,
     pub name: String,
     pub peer_id: String,
@@ -166,7 +167,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             .read()
             .unwrap()
             .iter()
-            .filter(|(_k, v)| !v.is_file_transfer)
+            .filter(|(_k, v)| !v.is_file_transfer && !v.is_terminal)
             .next()
             .is_none()
         {
@@ -364,7 +365,7 @@ pub fn switch_back(id: i32) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl<T: InvokeUiCM> IpcTaskRunner<T> {
     async fn run(&mut self) {
-        use hbb_common::config::LocalConfig;
+        //use hbb_common::config::LocalConfig;
 
         // for tmp use, without real conn id
         let mut write_jobs: Vec<fs::TransferJob> = Vec::new();
@@ -413,7 +414,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                 );
             }
         }
-        let (tx_log, mut rx_log) = mpsc::unbounded_channel::<String>();
+        let (tx_log, mut _rx_log) = mpsc::unbounded_channel::<String>();
 
         self.running = false;
         loop {
@@ -422,10 +423,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     match res {
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, avatar_image} => {
+                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, avatar_image} => {
                                     // Create the client struct from the login data.
                                     let client = crate::ui_cm_interface::Client {
-                                        id, authorized, disconnected: false, is_file_transfer, is_view_camera,
+                                        id, authorized, disconnected: false, is_file_transfer, is_view_camera, is_terminal, 
                                         port_forward: port_forward.clone(), name: name.clone(), peer_id: peer_id.clone(),
                                         keyboard, clipboard, audio, file, restart, recording, block_input,
                                         from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
@@ -740,6 +741,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                 id,
                 is_file_transfer,
                 is_view_camera,
+                is_terminal,
                 port_forward,
                 peer_id,
                 name,
@@ -765,6 +767,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     disconnected: false,
                     is_file_transfer,
                     is_view_camera,
+                    is_terminal,                    
                     port_forward: port_forward.clone(),
                     name: name.clone(),
                     peer_id: peer_id.clone(),
@@ -819,7 +822,10 @@ async fn handle_fs(
     tx: &UnboundedSender<Data>,
     tx_log: Option<&UnboundedSender<String>>,
 ) {
+    use std::path::PathBuf;
+    
     use hbb_common::fs::serialize_transfer_job;
+
     match fs {
         ipc::FS::ReadEmptyDirs {
             dir,
@@ -859,8 +865,9 @@ async fn handle_fs(
             // dummy remote, show_hidden, is_remote
             let mut job = fs::TransferJob::new_write(
                 id,
+                fs::JobType::Generic,
                 "".to_string(),
-                path,
+                fs::DataSource::FilePath(PathBuf::from(&path)),
                 file_num,
                 false,
                 false,
@@ -879,27 +886,24 @@ async fn handle_fs(
             write_jobs.push(job);
         }
         ipc::FS::CancelWrite { id } => {
-            if let Some(job) = fs::get_job(id, write_jobs) {
+            if let Some(job) = fs::remove_job(id, write_jobs) {
                 job.remove_download_file();
                 tx_log.map(|tx: &UnboundedSender<String>| {
-                    tx.send(serialize_transfer_job(job, false, true, ""))
+                    tx.send(serialize_transfer_job(&job, false, true, ""))
                 });
-                fs::remove_job(id, write_jobs);
             }
         }
         ipc::FS::WriteDone { id, file_num } => {
-            if let Some(job) = fs::get_job(id, write_jobs) {
+            if let Some(job) = fs::remove_job(id, write_jobs) {
                 job.modify_time();
                 send_raw(fs::new_done(id, file_num), tx);
-                tx_log.map(|tx| tx.send(serialize_transfer_job(job, true, false, "")));
-                fs::remove_job(id, write_jobs);
+                tx_log.map(|tx| tx.send(serialize_transfer_job(&job, true, false, "")));
             }
         }
         ipc::FS::WriteError { id, file_num, err } => {
-            if let Some(job) = fs::get_job(id, write_jobs) {
-                tx_log.map(|tx| tx.send(serialize_transfer_job(job, false, false, &err)));
+            if let Some(job) = fs::remove_job(id, write_jobs) {
+                tx_log.map(|tx| tx.send(serialize_transfer_job(&job, false, false, &err)));
                 send_raw(fs::new_error(job.id(), err, file_num), tx);
-                fs::remove_job(job.id(), write_jobs);
             }
         }
        ipc::FS::WriteBlock {
@@ -929,6 +933,7 @@ async fn handle_fs(
             file_size,
             last_modified,
             is_upload,
+            is_resume,
         } => {
             if let Some(job) = fs::get_job(id, write_jobs) {
                 let mut req = FileTransferSendConfirmRequest {
@@ -945,34 +950,44 @@ async fn handle_fs(
                     ..Default::default()
                 };
                 if let Some(file) = job.files().get(file_num as usize) {
-                    let path = get_string(&job.join(&file.name));
-                    match is_write_need_confirmation(&path, &digest) {
-                        Ok(digest_result) => {
-                            match digest_result {
-                                DigestCheckResult::IsSame => {
-                                    req.set_skip(true);
-                                    let msg_out = new_send_confirm(req);
-                                    send_raw(msg_out, &tx);
-                                }
-                                DigestCheckResult::NeedConfirm(mut digest) => {
-                                    // upload to server, but server has the same file, request
-                                    digest.is_upload = is_upload;
-                                    let mut msg_out = Message::new();
-                                    let mut fr = FileResponse::new();
-                                    fr.set_digest(digest);
-                                    msg_out.set_file_response(fr);
-                                    send_raw(msg_out, &tx);
-                                }
-                                DigestCheckResult::NoSuchFile => {
-                                    let msg_out = new_send_confirm(req);
-                                    send_raw(msg_out, &tx);
+                    if let fs::DataSource::FilePath(p) = &job.data_source {
+                        let path = get_string(&fs::TransferJob::join(p, &file.name));
+                        match is_write_need_confirmation(is_resume, &path, &digest) {
+                            Ok(digest_result) => {
+                                job.set_digest(file_size, last_modified);
+                                match digest_result {
+                                    DigestCheckResult::IsSame => {
+                                        req.set_skip(true);
+                                        let msg_out = new_send_confirm(req);
+                                        send_raw(msg_out, &tx);
+                                    }
+                                    DigestCheckResult::NeedConfirm(mut digest) => {
+                                        // upload to server, but server has the same file, request
+                                        digest.is_upload = is_upload;
+                                        let mut msg_out = Message::new();
+                                        let mut fr = FileResponse::new();
+                                        fr.set_digest(digest);
+                                        msg_out.set_file_response(fr);
+                                        send_raw(msg_out, &tx);
+                                    }
+                                    DigestCheckResult::NoSuchFile => {
+                                        let msg_out = new_send_confirm(req);
+                                        send_raw(msg_out, &tx);
+                                    }
                                 }
                             }
-                        }
-                        Err(err) => {
-                            send_raw(fs::new_error(id, err, file_num), &tx);
+                            Err(err) => {
+                                send_raw(fs::new_error(id, err, file_num), &tx);
+                            }
                         }
                     }
+                }
+            }
+        }
+        ipc::FS::SendConfirm(bytes) => {
+            if let Ok(r) = FileTransferSendConfirmRequest::parse_from_bytes(&bytes) {
+                if let Some(job) = fs::get_job(r.id, write_jobs) {
+                    job.confirm(&r).await;
                 }
             }
         }

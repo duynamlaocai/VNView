@@ -55,6 +55,7 @@ pub use sysinfo;
 pub use thiserror;
 pub use toml;
 pub use uuid;
+pub use whoami;
 
 pub type Stream = tcp::FramedStream;
 pub type SessionID = uuid::Uuid;

@@ -26,51 +26,75 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
     private var audioRecordStat = false
     private var audioThread: Thread? = null
 
-    @RequiresApi(Build.VERSION_CODES.M)
-    fun createAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return false
-        }
-        if (ActivityCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            Log.d(logTag, "createAudioRecorder failed, no RECORD_AUDIO permission")
-            return false
-        }
+	@RequiresApi(Build.VERSION_CODES.M)
+	fun createAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): Boolean {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+			return false
+		}
+		if (ActivityCompat.checkSelfPermission(
+			context,
+			Manifest.permission.RECORD_AUDIO
+		) != PackageManager.PERMISSION_GRANTED
+		) {
+			Log.d(logTag, "createAudioRecorder failed, no RECORD_AUDIO permission")
+			return false
+		}
 
-        var builder = AudioRecord.Builder()
-        .setAudioFormat(
-            AudioFormat.Builder()
-                .setEncoding(AUDIO_ENCODING)
-                .setSampleRate(AUDIO_SAMPLE_RATE)
-                .setChannelMask(AUDIO_CHANNEL_MASK).build()
-        );
-        if (inVoiceCall) {
-            builder.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-        } else {
-            mediaProjection?.let {
-                try {
-                    var apcc = AudioPlaybackCaptureConfiguration.Builder(it)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_ALARM)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
-                    builder.setAudioPlaybackCaptureConfig(apcc);
-                } catch (e: UnsupportedOperationException) {
-                    Log.w(logTag, "AudioPlaybackCaptureConfiguration failed, falling back to MIC: ${e.message}")
-                    builder.setAudioSource(MediaRecorder.AudioSource.MIC)
-                }
-            } ?: let {
-                Log.d(logTag, "createAudioRecorder failed, mediaProjection null")
-                return false
-            }
-        }
-        audioRecorder = builder.build()
-        Log.d(logTag, "createAudioRecorder done,minBufferSize:$minBufferSize")
-        return true
-    }
+		var builder = AudioRecord.Builder()
+		.setAudioFormat(
+			AudioFormat.Builder()
+				.setEncoding(AUDIO_ENCODING)
+				.setSampleRate(AUDIO_SAMPLE_RATE)
+				.setChannelMask(AUDIO_CHANNEL_MASK).build()
+		);
+		
+		if (inVoiceCall) {
+			builder.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+		} else {
+			mediaProjection?.let {
+				try {
+					var apcc = AudioPlaybackCaptureConfiguration.Builder(it)
+					.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+					.addMatchingUsage(AudioAttributes.USAGE_ALARM)
+					.addMatchingUsage(AudioAttributes.USAGE_GAME)
+					.addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
+					builder.setAudioPlaybackCaptureConfig(apcc);
+				} catch (e: UnsupportedOperationException) {
+					Log.w(logTag, "AudioPlaybackCaptureConfiguration failed, falling back to MIC: ${e.message}")
+					builder.setAudioSource(MediaRecorder.AudioSource.MIC)
+				}
+			} ?: let {
+				Log.d(logTag, "createAudioRecorder failed, mediaProjection null")
+				return false
+			}
+		}
+		
+		// Try to build with playback capture config first, fall back to MIC if it fails
+		try {
+			audioRecorder = builder.build()
+		} catch (e: UnsupportedOperationException) {
+			Log.w(logTag, "AudioRecord build failed with playback capture, falling back to MIC: ${e.message}")
+			// Rebuild with MIC source as fallback
+			builder = AudioRecord.Builder()
+			.setAudioFormat(
+				AudioFormat.Builder()
+					.setEncoding(AUDIO_ENCODING)
+					.setSampleRate(AUDIO_SAMPLE_RATE)
+					.setChannelMask(AUDIO_CHANNEL_MASK).build()
+			)
+			.setAudioSource(MediaRecorder.AudioSource.MIC)
+			
+			try {
+				audioRecorder = builder.build()
+			} catch (e: Exception) {
+				Log.e(logTag, "Failed to create AudioRecord even with MIC source: ${e.message}")
+				return false
+			}
+		}
+		
+		Log.d(logTag, "createAudioRecorder done,minBufferSize:$minBufferSize")
+		return true
+	}
 
     @RequiresApi(Build.VERSION_CODES.M)
     private fun checkAudioReader() {

@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "狀態"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "輸入您的身份驗證器應用程式產生的 6 位元代碼："),
         ("Email verification code must be 6 characters.", "Email 驗證碼必須是 6 個字元。"),
         ("2FA code must be 6 digits.", "二步驟驗證碼必須是 6 位數字。"),
+        ("2FA setup successfully.", "2FA成功設置。"),
         ("Multiple Windows sessions found", "發現多個 Windows 工作階段"),
         ("Please select the session you want to connect to", "請選擇您想要連結的工作階段"),
         ("outgoing_only_desk_tip", "目前版本的軟體是自訂版本。\n您可以連線至其他裝置，但是其他裝置無法連線至您的裝置。"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "允許查看鏡頭"),
         ("No cameras", "沒有鏡頭"),
         ("view_camera_unsupported_tip", "您的遠端設備不支援查看鏡頭"),
+        ("Terminal", "終端機"),
+        ("Enable terminal", "啟用終端機"),
+        ("New tab", "新分頁"),
+        ("Keep terminal sessions on disconnect", "在斷線時保持終端機的工作階段"),
+        ("Terminal (Run as administrator)", "終端機（使用系統管理員執行）"),
+        ("terminal-admin-login-tip", "請輸入被控端系統管理員的使用者名稱與密碼"),
+        ("Failed to get user token.", "取得使用者權杖失敗"),
+        ("Incorrect username or password.", "使用者名稱或密碼不正確"),
+        ("The user is not an administrator.", "使用者並不是系統管理員"),
+        ("Failed to check if the user is an administrator.", "檢查使用者是否是系統管理員時失敗了"),
+        ("Supported only in the installed version.", "僅支援於已安裝的版本"),
+        ("elevation_username_tip", "輸入使用者名稱或網域\\使用者名稱"),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "顯示我的游標"),
         ("Enable Wake On LAN", "在LAN上啟用Wake"),
         ("Enable 2FA", "啟用2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "嘗試連接到此桌面時，您需要在輔助設備上確認 2FA。"),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "接受邀請連接到這台電腦？"),
     ].iter().cloned().collect();
 }
-

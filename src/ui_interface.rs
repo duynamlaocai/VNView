@@ -9,8 +9,8 @@ use hbb_common::{
     log, 
     tokio,
     ResultType,
-    anyhow::{anyhow, bail, Context},
-    message_proto::{self, InviteRequest, Message, message},
+    anyhow::{anyhow},
+    message_proto::{InviteRequest, Message, message},
 };
 
 use std::time::Duration;
@@ -24,7 +24,7 @@ use serde_derive::Serialize;
 //use std::process::Child;
 use std::{
     collections::HashMap,
-    sync::atomic::{AtomicUsize, Ordering},    
+    //sync::atomic::{AtomicUsize, Ordering},    
     process::Child,
     sync::{Arc, Mutex},
 };
@@ -1579,13 +1579,13 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
     match time::timeout(Duration::from_secs(5), secured_stream.next()).await {
                                 Ok(Some(Ok(bytes))) => {
             match Message::parse_from_bytes(&bytes) {
-                Ok(initial_msg) => {
+                Ok(_initial_msg) => {
                                         }
-                                        Err(e) => {
+                                        Err(_e) => {
                                         }
                                     }
                                 }
-                                Ok(Some(Err(e))) => {
+                                Ok(Some(Err(_e))) => {
 
                                 }
                                 Ok(None) => {
@@ -1628,13 +1628,13 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
             Some(Ok(bytes)) => {
             match Message::parse_from_bytes(&bytes) { 
                     Ok(msg) => {
-                        if let Some(message::Union::InviteResponse(ir)) = msg.union {
+                        if let Some(message::Union::InviteResponse(_ir)) = msg.union {
                             return Ok(());
                         } else {
                                 continue;
                     }
                 }
-        Err(e) => {
+        Err(_e) => {
                         continue;
                 }
             }

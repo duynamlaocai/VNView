@@ -46,6 +46,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     num::NonZeroI64,
+    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, RwLock,
@@ -76,6 +77,7 @@ pub struct Remote<T: InvokeUiSession> {
     video_threads: HashMap<usize, VideoThread>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
+    sent_close_reason: bool,
 }
 
 #[derive(Default)]
@@ -84,6 +86,7 @@ struct ParsedPeerInfo {
     is_installed: bool,
     idd_impl: String,
     support_view_camera: bool,
+    support_terminal: bool,
 }
 
 impl ParsedPeerInfo {
@@ -123,6 +126,7 @@ impl<T: InvokeUiSession> Remote<T> {
             video_threads: Default::default(),
             chroma: Default::default(),
             last_record_state: false,
+            sent_close_reason: false,
         }
     }
 
@@ -158,6 +162,8 @@ impl<T: InvokeUiSession> Remote<T> {
             ConnType::FILE_TRANSFER
         } else if self.handler.is_view_camera() {
             ConnType::VIEW_CAMERA
+        } else if self.handler.is_terminal() {
+            ConnType::TERMINAL
         } else {
             ConnType::default()
         };
@@ -194,11 +200,12 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut rx_clip_client_holder = (Arc::new(TokioMutex::new(rx)), None);
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                 {
-                    let is_conn_not_default = self.handler.is_file_transfer()
-                        || self.handler.is_port_forward()
-                        || self.handler.is_rdp()
-                        || self.handler.is_view_camera();
-                    if !is_conn_not_default {
+                    if self.handler.is_default() {
+                    //let is_conn_not_default = self.handler.is_file_transfer()
+                    //    || self.handler.is_port_forward()
+                    //    || self.handler.is_rdp()
+                    //    || self.handler.is_view_camera();
+                    //if !is_conn_not_default {
                         (self.client_conn_id, rx_clip_client_holder.0) =
                             clipboard::get_rx_cliprdr_client(&self.handler.get_id());
                         log::debug!("get cliprdr client for conn_id {}", self.client_conn_id);
@@ -508,14 +515,27 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
+    async fn send_close_reason(&mut self, peer: &mut Stream, reason: &str) {
+        if self.sent_close_reason {
+            return;
+        }
+        let mut misc = Misc::new();
+        misc.set_close_reason(reason.to_owned());
+        let mut msg = Message::new();
+        msg.set_misc(misc);
+        allow_err!(peer.send(&msg).await);
+        self.sent_close_reason = true;
+    }
+    
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
             Data::Close => {
-                let mut misc = Misc::new();
-                misc.set_close_reason("".to_owned());
-                let mut msg = Message::new();
-                msg.set_misc(misc);
-                allow_err!(peer.send(&msg).await);
+                self.send_close_reason(peer, "").await;
+                //let mut misc = Misc::new();
+                //misc.set_close_reason("".to_owned());
+                //let mut msg = Message::new();
+                //msg.set_misc(misc);
+                //allow_err!(peer.send(&msg).await);
                 return false;
             }
             Data::Login((os_username, os_password, password, remember)) => {
@@ -546,14 +566,20 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 allow_err!(peer.send(&msg).await);
             }
-            Data::SendFiles((id, path, to, file_num, include_hidden, is_remote)) => {
+            Data::SendFiles((id, r#type, path, to, file_num, include_hidden, is_remote)) => {
                 log::info!("send files, is remote {}", is_remote);
-                
                 let od = can_enable_overwrite_detection(self.handler.lc.read().unwrap().version);
                 if is_remote {
                     log::debug!("New job {}, write to {} from remote {}", id, to, path);
+                    let to = match r#type {
+                        fs::JobType::Generic => fs::DataSource::FilePath(PathBuf::from(&to)),
+                        fs::JobType::Printer => {
+                            fs::DataSource::MemoryCursor(std::io::Cursor::new(Vec::new()))
+                        }
+                    };
                     self.write_jobs.push(fs::TransferJob::new_write(
                         id,
+                        r#type,
                         path.clone(),
                         to,
                         file_num,
@@ -563,14 +589,15 @@ impl<T: InvokeUiSession> Remote<T> {
                         od,
                     ));
                     allow_err!(
-                        peer.send(&fs::new_send(id, path, file_num, include_hidden))
+                        peer.send(&fs::new_send(id, r#type, path, file_num, include_hidden))
                             .await
                     );
                 } else {
                     match fs::TransferJob::new_read(
                         id,
+                        r#type,
                         to.clone(),
-                        path.clone(),
+                        fs::DataSource::FilePath(PathBuf::from(&path)),
                         file_num,
                         include_hidden,
                         is_remote,
@@ -614,7 +641,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
             }
-            Data::AddJob((id, path, to, file_num, include_hidden, is_remote)) => {
+            Data::AddJob((id, r#type, path, to, file_num, include_hidden, is_remote)) => {
                 let od = can_enable_overwrite_detection(self.handler.lc.read().unwrap().version);
                 if is_remote {
                     log::debug!(
@@ -625,8 +652,9 @@ impl<T: InvokeUiSession> Remote<T> {
                     );
                     let mut job = fs::TransferJob::new_write(
                         id,
+                        r#type,
                         path.clone(),
-                        to,
+                        fs::DataSource::FilePath(PathBuf::from(&to)),
                         file_num,
                         include_hidden,
                         is_remote,
@@ -638,8 +666,9 @@ impl<T: InvokeUiSession> Remote<T> {
                 } else {
                     match fs::TransferJob::new_read(
                         id,
+                        r#type,
                         to.clone(),
-                        path.clone(),
+                        fs::DataSource::FilePath(PathBuf::from(&path)),
                         file_num,
                         include_hidden,
                         is_remote,
@@ -674,9 +703,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 if is_remote {
                     if let Some(job) = get_job(id, &mut self.write_jobs) {
                         job.is_last_job = false;
+                        job.is_resume = true;
                         allow_err!(
                             peer.send(&fs::new_send(
                                 id,
+                                fs::JobType::Generic,
                                 job.remote.clone(),
                                 job.file_num,
                                 job.show_hidden
@@ -686,17 +717,36 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 } else {
                     if let Some(job) = get_job(id, &mut self.read_jobs) {
-                        job.is_last_job = false;
-                        allow_err!(
-                            peer.send(&fs::new_receive(
-                                id,
-                                job.path.to_string_lossy().to_string(),
-                                job.file_num,
-                                job.files.clone(),
-                                job.total_size(),
-                            ))
-                            .await
-                        );
+                        match &job.data_source {
+                            fs::DataSource::FilePath(_p) => {
+                                job.is_last_job = false;
+                                job.is_resume = true;
+                                job.set_finished_size_on_resume();
+                                #[cfg(not(windows))]
+                                let files = job.files().clone();
+                                #[cfg(windows)]
+                                let mut files = job.files().clone();
+                                #[cfg(windows)]
+                                if self.handler.peer_platform() != "Windows" {
+                                    // peer is not windows, need transform \ to /
+                                    fs::transform_windows_path(&mut files);
+                                }
+                                allow_err!(
+                                    peer.send(&fs::new_receive(
+                                        id,
+                                        job.remote.clone(),
+                                        job.file_num,
+                                        files,
+                                        job.total_size(),
+                                    ))
+                                    .await
+                                );
+                            }
+                            fs::DataSource::MemoryCursor(_) => {
+                                // unreachable!()
+                                log::error!("Resume job with memory cursor");
+                            }
+                        }
                     }
                 }
             }
@@ -732,7 +782,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 Some(file_transfer_send_confirm_request::Union::Skip(true))
                             },
                             ..Default::default()
-                        });
+                        })
+                        .await;
                     }
                 } else {
                     if let Some(job) = fs::get_job(id, &mut self.write_jobs) {
@@ -751,7 +802,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             },
                             ..Default::default()
                         };
-                        job.confirm(&req);
+                        job.confirm(&req).await;
                         file_action.set_send_confirm(req);
                         msg.set_file_action(file_action);
                         allow_err!(peer.send(&msg).await);
@@ -801,11 +852,10 @@ impl<T: InvokeUiSession> Remote<T> {
                 });
                 msg_out.set_file_action(file_action);
                 allow_err!(peer.send(&msg_out).await);
-                if let Some(job) = fs::get_job(id, &mut self.write_jobs) {
+                if let Some(job) = fs::remove_job(id, &mut self.write_jobs) {
                     job.remove_download_file();
-                    fs::remove_job(id, &mut self.write_jobs);
                 }
-                fs::remove_job(id, &mut self.read_jobs);
+                let _ = fs::remove_job(id, &mut self.read_jobs);
                 self.remove_jobs.remove(&id);
             }
             Data::RemoveDir((id, path)) => {
@@ -1209,6 +1259,24 @@ impl<T: InvokeUiSession> Remote<T> {
         return false;
     }
 
+    /*fn check_terminal_support(&self, peer_version: &str) -> bool {
+        if self.peer_info.support_terminal {
+            return true;
+        }
+        if hbb_common::get_version_number(&peer_version) < hbb_common::get_version_number("1.4.1") {
+            self.handler.msgbox(
+                "error",
+                "Remote terminal not supported",
+                "Remote terminal is not supported by the remote side. Please upgrade to version 1.4.1 or higher.",
+                "",
+            );
+        } else {
+            self.handler
+                .on_error("Remote terminal is not supported by the remote side");
+        }
+        return false;
+    }*/
+
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             match msg_in.union {
@@ -1272,10 +1340,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         self.handler.handle_peer_info(pi);
                         #[cfg(all(target_os = "windows", not(feature = "flutter")))]
                         self.check_clipboard_file_context();
-                        if !(self.handler.is_file_transfer()
-                            || self.handler.is_port_forward()
-                            || self.handler.is_view_camera())
-                        {
+                        if self.handler.is_default() {
                             #[cfg(feature = "flutter")]
                             #[cfg(not(target_os = "ios"))]
                             let rx = Client::try_start_clipboard(None);
@@ -1377,157 +1442,242 @@ impl<T: InvokeUiSession> Remote<T> {
                 Some(message::Union::Cliprdr(clip)) => {
                     self.handle_cliprdr_msg(clip, peer).await;
                 }
-            Some(message::Union::FileResponse(fr)) => {
-                log::info!("[handle_msg_from_peer] FileResponse");
-                match fr.union {
+                Some(message::Union::FileResponse(fr)) => {
+                    match fr.union {
                         Some(file_response::Union::EmptyDirs(res)) => {
                             self.handler.update_empty_dirs(res);
                         }
-                    Some(file_response::Union::Dir(fd)) => {
-                        log::info!("[handle_msg_from_peer] Dir");
-                        #[cfg(windows)]
-                        let entries = fd.entries.to_vec();
-                        #[cfg(not(windows))]
-                        let mut entries = fd.entries.to_vec();
-                        #[cfg(not(windows))]
-                        {
-                            if self.handler.peer_platform() == "Windows" {
-                                fs::transform_windows_path(&mut entries);
-                            }
-                        }
-                        log::info!("get_job: {:?} {:?} {:?}", entries, fd.path.clone(), fd.id.clone());
-                        self.handler
-                            .update_folder_files(fd.id, &entries, fd.path, false, false);
-                        if let Some(job) = fs::get_job(fd.id, &mut self.write_jobs) {
-                            log::info!("get_job");
-                            job.set_files(entries);
-                        } else if let Some(job) = self.remove_jobs.get_mut(&fd.id) {
-                            log::info!("remove_jobs");
-                            job.files = entries;
-                        }
-                    }
-                    Some(file_response::Union::Digest(digest)) => {
-                        if digest.is_upload {
-                            if let Some(job) = fs::get_job(digest.id, &mut self.read_jobs) {
-                                if let Some(file) = job.files().get(digest.file_num as usize) {
-                                    let read_path = get_string(&job.join(&file.name));
-                                    let overwrite_strategy = job.default_overwrite_strategy();
-                                    if let Some(overwrite) = overwrite_strategy {
-                                        let req = FileTransferSendConfirmRequest {
-                                            id: digest.id,
-                                            file_num: digest.file_num,
-                                            union: Some(if overwrite {
-                                                file_transfer_send_confirm_request::Union::OffsetBlk(0)
-                                            } else {
-                                                file_transfer_send_confirm_request::Union::Skip(
-                                                    true,
-                                                )
-                                            }),
-                                            ..Default::default()
-                                        };
-                                        job.confirm(&req);
-                                        let msg = new_send_confirm(req);
-                                        allow_err!(peer.send(&msg).await);
-                                    } else {
-                                        self.handler.override_file_confirm(
-                                            digest.id,
-                                            digest.file_num,
-                                            read_path,
-                                            true,
-                                            digest.is_identical,
-                                        );
-                                    }
+                        Some(file_response::Union::Dir(fd)) => {
+                            #[cfg(windows)]
+                            let entries = fd.entries.to_vec();
+                            #[cfg(not(windows))]
+                            let mut entries = fd.entries.to_vec();
+                            #[cfg(not(windows))]
+                            {
+                                if self.handler.peer_platform() == "Windows" {
+                                    fs::transform_windows_path(&mut entries);
                                 }
                             }
-                        } else {
-                            if let Some(job) = fs::get_job(digest.id, &mut self.write_jobs) {
-                                if let Some(file) = job.files().get(digest.file_num as usize) {
-                                    let write_path = get_string(&job.join(&file.name));
-                                    let overwrite_strategy = job.default_overwrite_strategy();
-                                    match fs::is_write_need_confirmation(&write_path, &digest) {
-                                        Ok(res) => match res {
-                                            DigestCheckResult::IsSame => {
-                                                let req = FileTransferSendConfirmRequest {
-                                                    id: digest.id,
-                                                    file_num: digest.file_num,
-                                                    union: Some(file_transfer_send_confirm_request::Union::Skip(true)),
-                                                    ..Default::default()
-                                                };
-                                                job.confirm(&req);
-                                                let msg = new_send_confirm(req);
-                                                allow_err!(peer.send(&msg).await);
-                                            }
-                                            DigestCheckResult::NeedConfirm(digest) => {
-                                                if let Some(overwrite) = overwrite_strategy {
-                                                    let req = FileTransferSendConfirmRequest {
-                                                        id: digest.id,
-                                                        file_num: digest.file_num,
-                                                        union: Some(if overwrite {
-                                                            file_transfer_send_confirm_request::Union::OffsetBlk(0)
-                                                        } else {
-                                                            file_transfer_send_confirm_request::Union::Skip(true)
-                                                        }),
-                                                        ..Default::default()
-                                                    };
-                                                    job.confirm(&req);
-                                                    let msg = new_send_confirm(req);
-                                                    allow_err!(peer.send(&msg).await);
-                                                } else {
-                                                    self.handler.override_file_confirm(
-                                                        digest.id,
-                                                        digest.file_num,
-                                                        write_path,
-                                                        false,
-                                                        digest.is_identical,
-                                                    );
+                            self.handler
+                                .update_folder_files(fd.id, &entries, fd.path, false, false);
+                            if let Some(job) = fs::get_job(fd.id, &mut self.write_jobs) {
+                                log::info!("job set_files: {:?}", entries);
+                                job.set_files(entries);
+                                job.set_finished_size_on_resume();
+                            } else if let Some(job) = self.remove_jobs.get_mut(&fd.id) {
+                                job.files = entries;
+                            }
+                        }
+                        Some(file_response::Union::Digest(digest)) => {
+                            if digest.is_upload {
+                                if let Some(job) = fs::get_job(digest.id, &mut self.read_jobs) {
+                                    if let Some(file) = job.files().get(digest.file_num as usize) {
+                                        if let fs::DataSource::FilePath(p) = &job.data_source {
+                                            let read_path =
+                                                get_string(&fs::TransferJob::join(p, &file.name));
+                                            let mut overwrite_strategy =
+                                                job.default_overwrite_strategy();
+                                            let mut offset = 0;
+                                            if digest.is_identical && job.is_resume {
+                                                if digest.transferred_size > 0 {
+                                                    overwrite_strategy = Some(true);
+                                                    offset = digest.transferred_size as _;
                                                 }
                                             }
-                                            DigestCheckResult::NoSuchFile => {
+                                            if let Some(overwrite) = overwrite_strategy {
                                                 let req = FileTransferSendConfirmRequest {
                                                     id: digest.id,
                                                     file_num: digest.file_num,
-                                                    union: Some(file_transfer_send_confirm_request::Union::OffsetBlk(0)),
+                                                    union: Some(if overwrite {
+                                                        file_transfer_send_confirm_request::Union::OffsetBlk(offset)
+                                                    } else {
+                                                        file_transfer_send_confirm_request::Union::Skip(
+                                                            true,
+                                                        )
+                                                    }),
                                                     ..Default::default()
                                                 };
-                                                job.confirm(&req);
+                                                job.confirm(&req).await;
                                                 let msg = new_send_confirm(req);
                                                 allow_err!(peer.send(&msg).await);
+                                            } else {
+                                                self.handler.override_file_confirm(
+                                                    digest.id,
+                                                    digest.file_num,
+                                                    read_path,
+                                                    true,
+                                                    digest.is_identical,
+                                                );
                                             }
-                                        },
-                                        Err(err) => {
-                                            println!("error receiving digest: {}", err);
+                                        }
+                                    }
+                                }
+                            } else {
+                                if let Some(job) = fs::get_job(digest.id, &mut self.write_jobs) {
+                                    if let Some(file) = job.files().get(digest.file_num as usize) {
+                                        if let fs::DataSource::FilePath(p) = &job.data_source {
+                                            let write_path =
+                                                get_string(&fs::TransferJob::join(p, &file.name));
+                                            job.set_digest(digest.file_size, digest.last_modified);
+                                            let peer_ver = self.handler.lc.read().unwrap().version;
+                                            let is_support_resume =
+                                                crate::is_support_file_transfer_resume_num(
+                                                    peer_ver,
+                                                );
+                                            match fs::is_write_need_confirmation(
+                                                is_support_resume && job.is_resume,
+                                                &write_path,
+                                                &digest,
+                                            ) {
+                                                Ok(res) => match res {
+                                                    DigestCheckResult::IsSame => {
+                                                        let req = FileTransferSendConfirmRequest {
+                                                            id: digest.id,
+                                                            file_num: digest.file_num,
+                                                            union: Some(file_transfer_send_confirm_request::Union::Skip(true)),
+                                                            ..Default::default()
+                                                        };
+                                                        job.confirm(&req).await;
+                                                        let msg = new_send_confirm(req);
+                                                        allow_err!(peer.send(&msg).await);
+                                                    }
+                                                    DigestCheckResult::NeedConfirm(digest) => {
+                                                        let mut overwrite_strategy =
+                                                            job.default_overwrite_strategy();
+                                                        let mut offset = 0;
+                                                        if digest.is_identical
+                                                            && job.is_resume
+                                                            && digest.transferred_size > 0
+                                                        {
+                                                            overwrite_strategy = Some(true);
+                                                            offset = digest.transferred_size as _;
+                                                        }
+                                                        if let Some(overwrite) = overwrite_strategy
+                                                        {
+                                                            let req =
+                                                                FileTransferSendConfirmRequest {
+                                                                    id: digest.id,
+                                                                    file_num: digest.file_num,
+                                                                    union: Some(if overwrite {
+                                                                        file_transfer_send_confirm_request::Union::OffsetBlk(offset)
+                                                                    } else {
+                                                                        file_transfer_send_confirm_request::Union::Skip(true)
+                                                                    }),
+                                                                    ..Default::default()
+                                                                };
+                                                            job.confirm(&req).await;
+                                                            let msg = new_send_confirm(req);
+                                                            allow_err!(peer.send(&msg).await);
+                                                        } else {
+                                                            self.handler.override_file_confirm(
+                                                                digest.id,
+                                                                digest.file_num,
+                                                                write_path,
+                                                                false,
+                                                                digest.is_identical,
+                                                            );
+                                                        }
+                                                    }
+                                                    DigestCheckResult::NoSuchFile => {
+                                                        let req = FileTransferSendConfirmRequest {
+                                                        id: digest.id,
+                                                        file_num: digest.file_num,
+                                                        union: Some(file_transfer_send_confirm_request::Union::OffsetBlk(0)),
+                                                        ..Default::default()
+                                                    };
+                                                        job.confirm(&req).await;
+                                                        let msg = new_send_confirm(req);
+                                                        allow_err!(peer.send(&msg).await);
+                                                    }
+                                                },
+                                                Err(err) => {
+                                                    println!("error receiving digest: {}", err);
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    Some(file_response::Union::Block(block)) => {
+                        Some(file_response::Union::Block(block)) => {
                         if let Some(job) = fs::get_job(block.id, &mut self.write_jobs) {
                             if let Err(_err) = job.write(block).await {
                                 // to-do: add "skip" for writing job
                             }
-                            self.update_jobs_status();
+                                if job.r#type == fs::JobType::Generic {
+                                    self.update_jobs_status();
+                                }
                         }
                     }
-                    Some(file_response::Union::Done(d)) => {
-                        let mut err: Option<String> = None;
-                        if let Some(job) = fs::get_job(d.id, &mut self.write_jobs) {
-                            job.modify_time();
-                            err = job.job_error();
-                            fs::remove_job(d.id, &mut self.write_jobs);
+                        Some(file_response::Union::Done(d)) => {
+                            let mut err: Option<String> = None;
+                            let mut job_type = fs::JobType::Generic;
+                            let mut printer_data = None;
+                            if let Some(job) = fs::remove_job(d.id, &mut self.write_jobs) {
+                                job.modify_time();
+                                err = job.job_error();
+                                job_type = job.r#type;
+                                printer_data = match job.get_buf_data().await {
+                                    Ok(d) => d,
+                                    Err(e) => {
+                                        log::error!("Failed to get the printer data: {}", e);
+                                        None
+                                    }
+                                };
+                            }
+                            match job_type {
+                                fs::JobType::Generic => {
+                                    self.handle_job_status(d.id, d.file_num, err);
+                                }
+                                fs::JobType::Printer => {
+                                    if let Some(err) = err {
+                                        log::error!("Receive print job failed, error {err}");
+                                    } else {
+                                        log::info!(
+                                            "Receive print job done, data len: {:?}",
+                                            printer_data.as_ref().map(|d| d.len()).unwrap_or(0)
+                                        );
+                                        /*#[cfg(target_os = "windows")]
+                                        if let Some(data) = printer_data {
+                                            let printer_name = self
+                                                .handler
+                                                .printer_names
+                                                .write()
+                                                .unwrap()
+                                                .remove(&d.id);
+                                            // Spawn a new thread to handle the print job.
+                                            // Or print job will block the ui thread.
+                                            std::thread::spawn(move || {
+                                                if let Err(e) =
+                                                    crate::platform::send_raw_data_to_printer(
+                                                        printer_name,
+                                                        data,
+                                                    )
+                                                {
+                                                    log::error!("Print job error: {}", e);
+                                                }
+                                            });
+                                        }*/
+                                    }
+                                }
+                            }
                         }
-                        self.handle_job_status(d.id, d.file_num, err);
-                    }
-                    Some(file_response::Union::Error(e)) => {
-                        if let Some(_job) = fs::get_job(e.id, &mut self.write_jobs) {
-                            fs::remove_job(e.id, &mut self.write_jobs);
+                        Some(file_response::Union::Error(e)) => {
+                            let job_type = fs::remove_job(e.id, &mut self.write_jobs)
+                                .map(|j| j.r#type)
+                                .unwrap_or(fs::JobType::Generic);
+                            match job_type {
+                                fs::JobType::Generic => {
+                                    self.handle_job_status(e.id, e.file_num, Some(e.error));
+                                }
+                                fs::JobType::Printer => {
+                                    log::error!("Printer job error: {}", e.error);
+                                }
+                            }
                         }
-                        self.handle_job_status(e.id, e.file_num, Some(e.error));
+                        _ => {}
                     }
-                    _ => {}
                 }
-            }
             Some(message::Union::Misc(misc)) => match misc.union {
                 Some(misc::Union::AudioFormat(f)) => {
                     self.audio_sender.send(MediaData::AudioFormat(f)).ok();
@@ -1747,9 +1897,44 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 Some(message::Union::FileAction(action)) => match action.union {
+                    Some(file_action::Union::Send(_s)) => match _s.file_type.enum_value() {
+                        #[cfg(target_os = "windows")]
+                        Ok(file_transfer_send_request::FileType::Printer) => {
+                            #[cfg(feature = "flutter")]
+                            let action = LocalConfig::get_option(
+                                config::keys::OPTION_PRINTER_INCOMING_JOB_ACTION,
+                            );
+                            #[cfg(not(feature = "flutter"))]
+                            let action = "";
+                            if action == "dismiss" {
+                                // Just ignore the incoming print job.
+                            } else {
+                                let _id = fs::get_next_job_id();
+                                #[cfg(feature = "flutter")]
+                                let allow_auto_print = LocalConfig::get_bool_option(
+                                    config::keys::OPTION_PRINTER_ALLOW_AUTO_PRINT,
+                                );
+                                #[cfg(not(feature = "flutter"))]
+                                let allow_auto_print = false;
+                                if allow_auto_print {
+                                    let _printer_name = if action == "" {
+                                        "".to_string()
+                                    } else {
+                                        LocalConfig::get_option(
+                                            config::keys::OPTION_PRINTER_SELECTED_NAME,
+                                        )
+                                    };
+                                    //self.handler.printer_response(id, _s.path, printer_name);
+                                } else {
+                                    //self.handler.printer_request(id, _s.path);
+                                }
+                            }
+                        }
+                        _ => {}
+                    },
                     Some(file_action::Union::SendConfirm(c)) => {
                         if let Some(job) = fs::get_job(c.id, &mut self.read_jobs) {
-                            job.confirm(&c);
+                            job.confirm(&c).await;
                         }
                     }
                     _ => {}
@@ -1802,6 +1987,17 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handler
                         .handle_screenshot_resp(response.sid, response.msg);
                 }
+                Some(message::Union::TerminalResponse(response)) => {
+                    use hbb_common::message_proto::terminal_response::Union;
+                    if let Some(Union::Opened(opened)) = &response.union {
+                        if opened.success && !opened.service_id.is_empty() {
+                            let mut lc = self.handler.lc.write().unwrap();
+                            let key = lc.get_key_terminal_service_id().to_owned();
+                            lc.set_option(key, opened.service_id.clone());
+                        }
+                    }
+                    //self.handler.handle_terminal_response(response);
+                }
                 _ => {}
             }
         }
@@ -1810,6 +2006,12 @@ impl<T: InvokeUiSession> Remote<T> {
 
     fn set_peer_info(&mut self, pi: &PeerInfo) {
         self.peer_info.platform = pi.platform.clone();
+
+        // Check features field for terminal support
+        if let Some(features) = pi.features.as_ref() {
+            self.peer_info.support_terminal = features.terminal;
+        }
+        
         if let Ok(platform_additions) =
             serde_json::from_str::<HashMap<String, serde_json::Value>>(&pi.platform_additions)
         {
@@ -2017,7 +2219,7 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_cliprdr_msg(
         &mut self,
         clip: hbb_common::message_proto::Cliprdr,
-        peer: &mut Stream,
+        _peer: &mut Stream,
     ) {
         log::debug!("handling cliprdr msg from server peer");
         #[cfg(feature = "flutter")]

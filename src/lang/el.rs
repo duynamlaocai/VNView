@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Κατάσταση"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "Εισαγάγετε τον 6ψήφιο κωδικό που δημιουργήθηκε από την εφαρμογή ελέγχου ταυτότητας:"),
         ("Email verification code must be 6 characters.", "Ο κωδικός επαλήθευσης email πρέπει να έχει 6 χαρακτήρες."),
         ("2FA code must be 6 digits.", "Ο κωδικός 2FA πρέπει να αποτελείται από 6 ψηφία."),
+        ("2FA setup successfully.", "Η ρύθμιση 2FA ήταν επιτυχής."),
         ("Multiple Windows sessions found", "Βρέθηκαν πολλαπλές συνεδρίες Windows"),
         ("Please select the session you want to connect to", "Παρακαλώ επιλέξτε τη συνεδρία στην οποία θέλετε να συνδεθείτε"),
         ("outgoing_only_desk_tip", "Συμβουλή: Μόνο εξερχόμενη επιφάνεια εργασίας"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Ενεργοποίηση κάμερας"),
         ("No cameras", "Δεν υπάρχουν κάμερες"),
         ("view_camera_unsupported_tip", "Η προβολή της κάμερας δεν υποστηρίζεται"),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Δείξε τον δρομέα μου"),
         ("Enable Wake On LAN", "Ενεργοποιήστε το Wake On LAN"),
         ("Enable 2FA", "Ενεργοποιήστε το 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Θα χρειαστεί να επιβεβαιώσετε το 2FA στη δευτερεύουσα συσκευή μαζί σας όταν προσπαθείτε να συνδεθείτε σε αυτήν την επιφάνεια εργασίας."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Αποδοχή πρόσκλησης για σύνδεση με αυτόν τον υπολογιστή?"),
     ].iter().cloned().collect();
 }
-

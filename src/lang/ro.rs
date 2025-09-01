@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Stare"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", ""),
         ("2FA code must be 6 digits.", ""),
+        ("2FA setup successfully.", "2FA setat cu succes."),
         ("Multiple Windows sessions found", ""),
         ("Please select the session you want to connect to", ""),
         ("outgoing_only_desk_tip", "Se permit doar sesiuni ieșite."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Activează camera"),
         ("No cameras", "Nicio cameră"),
         ("view_camera_unsupported_tip", "Dispozitivul conectat nu suportă vizualizarea camerei"),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Arată cursorul meu"),
         ("Enable Wake On LAN", "Activare Wake On LAN"),
         ("Enable 2FA", "Activare 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Va trebui să confirmați 2FA pe dispozitivul secundar cu dvs. atunci când încercați să vă conectați la acest desktop."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Acceptați invitația de a vă conecta la acest computer?"),
     ].iter().cloned().collect();
 }
-

@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "Увядзіце 6-значны код, згенераваны вашай праграмай аўтэнтыфікацыі:"),
         ("Email verification code must be 6 characters.", "Код верыфікацыі па электроннай пошце павінен складацца з 6 сімвалаў."),
         ("2FA code must be 6 digits.", "Код двухфактарнай аутэнтыфікацыі павінен складацца з 6 лічбаў."),
+        ("2FA setup successfully.", "2FA паспяхова настроена."),
         ("Multiple Windows sessions found", "Знойдзена некалькі сеансаў Windows"),
         ("Please select the session you want to connect to", "Выберыце сеанс, да якога вы жадаеце падключыцца"),
         ("outgoing_only_desk_tip", "Гэта спецыялізаваная версія.\nВы можаце падключацца да іншых прылад, але іншыя прылады не могуць падключацца да вашай."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", ""),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Паказаць мой курсор"),
         ("Enable Wake On LAN", "Уключыць Wake On LAN"),
         ("Enable 2FA", "Уключыць двухфактарную аўтэнтыфікацыю"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Вам трэба будзе пацвердзіць двухфактарную аўтэнтыфікацыю на дадатковым прыладзе пры падключэнні да гэтага працоўнага стала."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Прыняць запрашэнне на падлучэнне да гэтага кампутара?"),
     ].iter().cloned().collect();
 }
-

@@ -504,6 +504,9 @@ impl UI {
     }
 
     fn requires_update(&self) -> bool {
+		if env!("CARGO_PKG_NAME") != ["hop", "todesk"].concat() {
+			return false;
+		}
         // Check if running from the Microsoft Store
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return false; // Return false if running from the Microsoft Store

@@ -362,8 +362,8 @@ class _PermissionCheckerState extends State<PermissionChecker> {
               : SizedBox.shrink(),
           PermissionRow(translate("Screen Capture"), serverModel.mediaOk,
               serverModel.toggleService),
-          PermissionRow(translate("Input Control"), serverModel.inputOk,
-              serverModel.toggleInput),
+          /*PermissionRow(translate("Input Control"), serverModel.inputOk,
+              serverModel.toggleInput),*/
           PermissionRow(translate("Transfer File"), serverModel.fileOk,
               serverModel.toggleFile),
           hasAudioPermission

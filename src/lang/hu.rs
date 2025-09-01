@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Állapot"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "Az e-mail ellenőrző kódnak 6 karakterből kell állnia."),
         ("2FA code must be 6 digits.", "A 2FA-kódnak 6 számjegyűnek kell lennie."),
+        ("2FA setup successfully.", "2FA sikeresen beállítva."),
         ("Multiple Windows sessions found", "Több Windows munkamenet található"),
         ("Please select the session you want to connect to", "Kérjük, válassza ki a munkamenetet, amelyhez csatlakozni szeretne"),
         ("outgoing_only_desk_tip", "Ez a HopToDesk testreszabott kimenete.\nMás eszközökhöz csatlakozhat, de más eszközök nem csatlakozhatnak az Ön eszközéhez."),
@@ -686,13 +687,27 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Use WebSocket", "WebSocket használata"),
         ("Trackpad speed", "Érintőpad sebessége"),
         ("Default trackpad speed", "Alapértelmezett érintőpad sebessége"),
-        ("Numeric one-time password", ""),
-        ("Enable IPv6 P2P connection", ""),
-        ("Enable UDP hole punching", ""),
+        ("Numeric one-time password", "Numerikus, egyszer használatos jelszó"),
+        ("Enable IPv6 P2P connection", "IPv6 P2P kapcsolat engedélyezése"),
+        ("Enable UDP hole punching", "UDP résszűrés engedélyezése"),
         ("View camera", "Kamera megtekintése"),
         ("Enable camera", "Kamera engedélyezése"),
         ("No cameras", "Nincs kamera"),
         ("view_camera_unsupported_tip", "A kameranézet nem támogatott"),
+        ("Terminal", "Terminál"),
+        ("Enable terminal", "Terminál engedélyezése"),
+        ("New tab", "Új lap"),
+        ("Keep terminal sessions on disconnect", "Terminál munkamenetek megtartása leválasztáskor"),
+        ("Terminal (Run as administrator)", "Terminál (rendszergazdaként futtatva)"),
+        ("terminal-admin-login-tip", "Kérjük, adja meg a felügyelt terminál rendszergazdai fiókjának jelszavát."),
+        ("Failed to get user token.", "Hiba a felhasználói token lekérdezésekor."),
+        ("Incorrect username or password.", "A felhasználónév vagy a jelszó helytelen."),
+        ("The user is not an administrator.", "A felhasználó nem rendszergazda."),
+        ("Failed to check if the user is an administrator.", "Hiba merült fel annak ellenőrzése során, hogy a felhasználó rendszergazda-e."),
+        ("Supported only in the installed version.", "Csak a telepített változatban támogatott."),
+        ("elevation_username_tip", "Felhasználónév vagy tartománynév megadása\\felhasználónév"),
+        ("Preparing for installation ...", "Felkészülés a telepítésre ..."),
+        ("Show my cursor", "Mutassa az egérmutatómat"),
         ("Enable Wake On LAN", "Wake On LAN engedélyezése"),
         ("Enable 2FA", "2FA engedélyezése"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "A 2FA-t a másodlagos eszközön kell megerősítenie, amikor megpróbál csatlakozni ehhez az asztalhoz."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Elfogadja a meghívást a számítógéphez való csatlakozáshoz?"),
     ].iter().cloned().collect();
 }
-

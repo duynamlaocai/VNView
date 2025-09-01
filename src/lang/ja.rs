@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "状態"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "認証アプリによって生成された 6 桁のコードを入力します。"),
         ("Email verification code must be 6 characters.", "電子メール認証コードは6文字である必要があります。"),
         ("2FA code must be 6 digits.", "二要素認証コードは6文字である必要があります。"),
+        ("2FA setup successfully.", "2FAの設定が成功しました。"),
         ("Multiple Windows sessions found", "複数のWindowsセッションが見つかりました"),
         ("Please select the session you want to connect to", "接続したいセッションを選択してください"),
         ("outgoing_only_desk_tip", "カスタマイズされたエディションを使用しています。\n他のコンピューターに接続できますが、他のコンピューターからのリクエストは受信できません。"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "カメラを有効にする"),
         ("No cameras", "カメラが見つかりません"),
         ("view_camera_unsupported_tip", "リモートデバイスはカメラ表示に対応していません。"),
+        ("Terminal", "ターミナル"),
+        ("Enable terminal", "ターミナルを有効化"),
+        ("New tab", "新しいタブ"),
+        ("Keep terminal sessions on disconnect", "切断時にターミナルセッションを維持する"),
+        ("Terminal (Run as administrator)", "管理者として実行"),
+        ("terminal-admin-login-tip", "リモート側の管理者ユーザー名とパスワードを入力してください。"),
+        ("Failed to get user token.", "ユーザートークンの取得に失敗しました。"),
+        ("Incorrect username or password.", "ユーザー名またはパスワードが正しくありません。"),
+        ("The user is not an administrator.", "このユーザーは管理者ではありません。"),
+        ("Failed to check if the user is an administrator.", "ユーザーが管理者であるかどうかを確認できませんでした。"),
+        ("Supported only in the installed version.", "インストールされたバージョンでのみサポートされます。"),
+        ("elevation_username_tip", "ユーザー名またはドメインのユーザー名を入力してください。"),
+        ("Preparing for installation ...", "インストールの準備中です..."),
+        ("Show my cursor", "私のカーソルを表示する"),
         ("Enable Wake On LAN", "Wake On LAN を有効にする"),
         ("Enable 2FA", "2FA を有効にする"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "このデスクトップに接続しようとするときは、セカンダリ デバイスで 2FA を確認する必要があります。"),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "このコンピュータに接続するための招待を受け入れますか？"),
     ].iter().cloned().collect();
 }
-

@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "Kode verifikasi email harus terdiri dari 6 karakter."),
         ("2FA code must be 6 digits.", "Kode 2FA harus terdiri dari 6 digit."),
+        ("2FA setup successfully.", "2FA berhasil diatur."),
         ("Multiple Windows sessions found", "Terdapat beberapa sesi Windows"),
         ("Please select the session you want to connect to", "Silakan pilih sesi yang ingin Anda sambungkan."),
         ("outgoing_only_desk_tip", "Ini adalah edisi yang sudah kustomisasi.\nAnda dapat terhubung ke perangkat lain, tetapi perangkat lain tidak dapat terhubung ke perangkat Anda."),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "Aktifkan kamera"),
         ("No cameras", "Tidak ada kamera"),
         ("view_camera_unsupported_tip", "Perangkat yang terhubung tidak mendukung tampilan kamera."),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Tampilkan kursor saya"),
         ("Enable Wake On LAN", "Aktifkan Wake On LAN"),
         ("Enable 2FA", "Aktifkan 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Anda perlu mengonfirmasi 2FA di perangkat sekunder saat mencoba terhubung ke desktop ini."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Terima undangan untuk terhubung ke komputer ini?"),
     ].iter().cloned().collect();
 }
-

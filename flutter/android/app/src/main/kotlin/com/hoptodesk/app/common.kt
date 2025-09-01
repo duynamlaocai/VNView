@@ -86,7 +86,7 @@ fun requestPermission(context: Context, type: String) {
 fun startAction(context: Context, action: String) {
     try {
         context.startActivity(Intent(action).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             // don't pass package name when launch ACTION_ACCESSIBILITY_SETTINGS
             if (ACTION_ACCESSIBILITY_SETTINGS != action) {
                 data = Uri.parse("package:" + context.packageName)

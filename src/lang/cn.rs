@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "状态"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "输入您的身份验证器应用程序生成的 6 位数代码："),
         ("Email verification code must be 6 characters.", "Email 验证码必须是 6 个字符。"),
         ("2FA code must be 6 digits.", "双重认证代码必须是 6 位数字。"),
+        ("2FA setup successfully.", "2FA成功设置。"),
         ("Multiple Windows sessions found", "发现多个 Windows 会话"),
         ("Please select the session you want to connect to", "请选择您要连接的会话"),
         ("outgoing_only_desk_tip", "当前版本的软件是定制版本。\n您可以连接至其他设备，但是其他设备无法连接至您的设备。"),
@@ -680,19 +681,33 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("{} Update", "{} 更新"),
         ("{}-to-update-tip", "即将关闭 {} ，并安装新版本。"),
         ("download-new-version-failed-tip", "下载失败，您可以重试或者点击\"下载\"按钮，从发布网址下载，并手动升级。"),
-        ("Auto update", ""),
+        ("Auto update", "自动更新"),
         ("update-failed-check-msi-tip", "安装方式检测失败。请点击\"下载\"按钮，从发布网址下载，并手动升级。"),
         ("websocket_tip", "使用 WebSocket 时，仅支持中继连接。"),
         ("Use WebSocket", "使用 WebSocket"),
         ("Trackpad speed", "触控板速度"),
         ("Default trackpad speed", "默认触控板速度"),
         ("Numeric one-time password", "一次性密码为数字"),
-        ("Enable IPv6 P2P connection", ""),
-        ("Enable UDP hole punching", ""),
+        ("Enable IPv6 P2P connection", "启用 IPv6 P2P 连接"),
+        ("Enable UDP hole punching", "启用 UDP 打洞"),
         ("View camera", "查看摄像头"),
         ("Enable camera", "允许查看摄像头"),
         ("No cameras", "没有摄像头"),
         ("view_camera_unsupported_tip", "您的远程端不支持查看摄像头。"),
+        ("Terminal", "终端"),
+        ("Enable terminal", "启用终端"),
+        ("New tab", "新建选项卡"),
+        ("Keep terminal sessions on disconnect", "断开连接时保持终端会话"),
+        ("Terminal (Run as administrator)", "终端（以管理员身份运行）"),
+        ("terminal-admin-login-tip", "请输入被控端的管理员账号密码。"),
+        ("Failed to get user token.", "获取用户令牌时出错。"),
+        ("Incorrect username or password.", "用户名或密码不正确。"),
+        ("The user is not an administrator.", "用户不是管理员。"),
+        ("Failed to check if the user is an administrator.", "检查用户是否为管理员时出错。"),
+        ("Supported only in the installed version.", "仅在以安装版本受支持。"),
+        ("elevation_username_tip", "输入用户名或域名\\用户名"),
+        ("Preparing for installation ...", "准备安装..."),
+        ("Show my cursor", "显示我的光标"),
         ("Enable Wake On LAN", "启用局域网唤醒"),
         ("Enable 2FA", "启用2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "尝试连接到此桌面时，您需要与您确认辅助设备上的 2FA。"),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "接受邀请连接到这台电脑？"),
     ].iter().cloned().collect();
 }
-

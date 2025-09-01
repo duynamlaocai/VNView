@@ -20,7 +20,7 @@ use hbb_common::{
         self, select,
         time::{interval, Duration},
     },
-    ResultType, Stream,
+    ResultType,
 };
 
 use crate::{
@@ -263,7 +263,7 @@ impl RendezvousMediator {
                                     let server_clone = server.clone();
                                     tokio::spawn(async move {
                                         //log::info!("RendezvousMediator: Preparing to accept connection for peer. Listener local addr: {:?}", listener.local_addr().ok());
-                                        if let Err(error) = crate::server::accept(listener, server_clone, true, false).await {
+                                        if let Err(_error) = crate::server::accept(listener, server_clone, true, false).await {
                                             //log::error!("RendezvousMediator: accept() failed: {:?}", error);
                                         } else {
                                             //log::info!("RendezvousMediator: Successfully accepted connection (or timed out) for peer.");

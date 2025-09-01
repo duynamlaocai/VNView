@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Statuss"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "E-pasta verifikācijas kodam jābūt ar 6 rakstzīmēm."),
         ("2FA code must be 6 digits.", "2FA kodam ir jābūt ar 6 cipariem."),
+        ("2FA setup successfully.", "2FA veiksmīgi iestatīta."),
         ("Multiple Windows sessions found", "Atrastas vairākas Windows sesijas"),
         ("Please select the session you want to connect to", "Lūdzu, atlasiet sesiju, ar kuru vēlaties izveidot savienojumu"),
         ("outgoing_only_desk_tip", "Šis ir pielāgots izdevums.\nVarat izveidot savienojumu ar citām ierīcēm, taču citas ierīces nevar izveidot savienojumu ar jūsu ierīci."),
@@ -687,12 +688,26 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Trackpad speed", "Skārienpaliktņa ātrums"),
         ("Default trackpad speed", "Noklusējuma skārienpaliktņa ātrums"),
         ("Numeric one-time password", "Vienreiz lietojama ciparu parole"),
-        ("Enable IPv6 P2P connection", ""),
-        ("Enable UDP hole punching", ""),
+        ("Enable IPv6 P2P connection", "Iespējot IPv6 P2P savienojumu"),
+        ("Enable UDP hole punching", "Iespējot UDP caurumu veidošanu"),
         ("View camera", "Skatīt kameru"),
         ("Enable camera", "Iespējot kameru"),
         ("No cameras", "Nav kameru"),
         ("view_camera_unsupported_tip", "Attālā ierīce neatbalsta kameras skatīšanos."),
+        ("Terminal", "Terminālis"),
+        ("Enable terminal", "Iespējot termināli"),
+        ("New tab", "Jauna cilne"),
+        ("Keep terminal sessions on disconnect", "Atvienojoties saglabāt termināļa sesijas"),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Rādīt manu kursoru"),
         ("Enable Wake On LAN", "Iespējot Wake On LAN"),
         ("Enable 2FA", "2FA aktivieren"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Mēģinot izveidot savienojumu ar šo darbvirsmu, jums kopā ar jums jāapstiprina 2FA sekundārajā ierīcē."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Pieņemt ielūgumu pievienoties šim datoram?"),
     ].iter().cloned().collect();
 }
-

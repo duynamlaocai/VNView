@@ -93,7 +93,7 @@ fn do_hook(tx: Sender<String>) -> ResultType<(HHOOK, HHOOK)> {
         }
 
         *cur_hook_thread_id = GetCurrentThreadId();
-        unsafe {while ShowCursor(0) >= 0 {}}
+        while ShowCursor(0) >= 0 {}
 		tx.send("".to_owned())?;
         return Ok((hook_keyboard, hook_mouse));
     }

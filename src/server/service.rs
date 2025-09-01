@@ -271,7 +271,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                         may_reset = true;
                         state.init();
                     }
-                    if let Err(err) = callback(sp.clone(), &mut state) {
+                    if let Err(_err) = callback(sp.clone(), &mut state) {
                         //log::error!("Error of {} service: {}", sp.name(), err);
                         thread::sleep(time::Duration::from_millis(MAX_ERROR_TIMEOUT));
                         #[cfg(windows)]
@@ -304,7 +304,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                 if sp.has_subscribes() {
                     log::debug!("Enter {} service inner loop", sp.name());
                     let tm = time::Instant::now();
-                    if let Err(err) = callback(sp.clone()) {
+                    if let Err(_err) = callback(sp.clone()) {
                         //log::error!("Error of {} service: {}", sp.name(), err);
                         if tm.elapsed() > time::Duration::from_millis(MAX_ERROR_TIMEOUT) {
                             error_timeout = HIBERNATE_TIMEOUT;

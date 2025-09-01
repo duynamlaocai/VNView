@@ -24,7 +24,7 @@ use std::{
     ops::Deref,
     str::FromStr,
     sync::{
-        mpsc::{self, RecvTimeoutError, Sender},
+        mpsc::{self, RecvTimeoutError},
         Arc, Mutex, RwLock,
     },
     time::UNIX_EPOCH,
@@ -55,9 +55,10 @@ use hbb_common::{
     anyhow::{anyhow, Context},
     bail,
     config::{
-    	self, Config, LocalConfig, PeerConfig, PeerInfoSerde, Resolution, CONNECT_TIMEOUT,
+    	self, keys, Config, LocalConfig, PeerConfig, PeerInfoSerde, Resolution, CONNECT_TIMEOUT,
     	RENDEZVOUS_TIMEOUT,
     },
+    fs::JobType,
     get_version_number, log,
     message_proto::{option_message::BoolOption, *},
     protobuf::{Message as _, MessageField},
@@ -369,7 +370,7 @@ impl Client {
 
 		if result.is_ok() && result.as_ref().map(|(_, _, is_direct)| *is_direct).unwrap_or(false) {
 			let mut sender = sender.lock().await;
-			let close_result = sender.close().await;
+			let _ = sender.close().await;
 		}
 		result
 	}
@@ -401,7 +402,7 @@ impl Client {
         let mut peer_nat_type = NatType::UNKNOWN_NAT;
         let mut peer_lan_ipv4 = None;
         let my_nat_type = crate::get_nat_type(100).await;
-        for i in 1..=3 {
+        for _i in 1..=3 {
             //log::info!("#{} punch attempt with {}, id: {}", i, my_addr, peer);
             sender
                 .send(WsMessage::Text(
@@ -471,7 +472,7 @@ impl Client {
         peer_public_addr: SocketAddr,
     ) -> ResultType<(Stream, Arc<impl webrtc_util::Conn>)> {
         let start = std::time::Instant::now();
-        log::info!("start connecting peer via turn servers");
+        log::info!("Start connecting via TURN servers");
 
         let (relay, conn) = match turn_client::connect_over_turn_servers(
             &peer_id,
@@ -481,11 +482,11 @@ impl Client {
         .await
         {
             Ok((relay_conn, stream)) => {
-                log::info!("connect successfully to peer via TURN servers!");
+                log::info!("Connected successfully via TURN servers!");
                 (relay_conn, stream)
             }
             Err(err) => {
-                log::warn!("attempt to connect via turn servers failed: {}", err);
+                log::warn!("Attempt to connect via TURN servers failed: {}", err);
                 return Err(err.into());
             }
         };
@@ -504,10 +505,10 @@ impl Client {
             None => peer.peer_addr,
         };
 
-        log::info!("start connecting peer directly: {}", peer.local_addr);
+        log::info!("Start connecting to peer directly: {}", peer.local_addr);
         match socket_client::connect_tcp(peer_addr, connect_timeout).await {
             Ok(conn) => {
-                log::info!("connect successfully to {} directly!", peer.local_addr);
+                log::info!("Connected successfully to {} directly!", peer.local_addr);
                 Ok(conn)
             }
             Err(err) => {
@@ -1530,6 +1531,7 @@ struct ConnToken {
 pub struct LoginConfigHandler {
     id: String,
     pub conn_type: ConnType,
+    pub is_terminal_admin: bool,
     hash: Hash,
     password: Vec<u8>, // remember password for reconnect
     tokenex: String,
@@ -1676,6 +1678,11 @@ impl LoginConfigHandler {
         self.shared_password = shared_password;
         self.record_state = false;
         self.record_permission = true;
+
+        // `std::env::remove_var("IS_TERMINAL_ADMIN");` is called in `session_add_sync()` - `flutter_ffi.rs`.
+        let is_terminal_admin = conn_type == ConnType::TERMINAL
+            && std::env::var("IS_TERMINAL_ADMIN").map_or(false, |v| v == "Y");
+        self.is_terminal_admin = is_terminal_admin;
     }
 
     /// Check if the client should auto login.
@@ -1923,7 +1930,19 @@ impl LoginConfigHandler {
                 option.show_remote_cursor = f(self.get_toggle_option("show-remote-cursor"));
                 option.enable_file_transfer = f(self.config.enable_file_copy_paste.v);
                 option.lock_after_session_end = f(self.config.lock_after_session_end.v);
+                if config.show_my_cursor.v {
+                    config.show_my_cursor.v = false;
+                    option.show_my_cursor = BoolOption::No.into();
+                }
             }
+        } else if name == "show-my-cursor" {
+            config.show_my_cursor.v = !config.show_my_cursor.v;
+            option.show_my_cursor = if config.show_my_cursor.v {
+                BoolOption::Yes
+            } else {
+                BoolOption::No
+            }
+            .into();
         } else {
             let is_set = self
                 .options
@@ -2008,6 +2027,9 @@ impl LoginConfigHandler {
         if view_only || self.get_toggle_option("show-remote-cursor") {
             msg.show_remote_cursor = BoolOption::Yes.into();
         }
+        if view_only && self.get_toggle_option("show-my-cursor") {
+            msg.show_my_cursor = BoolOption::Yes.into();
+        }
         if self.get_toggle_option("follow-remote-cursor") {
             msg.follow_remote_cursor = BoolOption::Yes.into();
         }
@@ -2020,7 +2042,7 @@ impl LoginConfigHandler {
         if self.get_toggle_option("disable-audio") {
             msg.disable_audio = BoolOption::Yes.into();
         }
-        if !view_only && self.get_toggle_option(config::keys::OPTION_ENABLE_FILE_COPY_PASTE) {
+        if !view_only && self.get_toggle_option(keys::OPTION_ENABLE_FILE_COPY_PASTE) {
             msg.enable_file_transfer = BoolOption::Yes.into();
         }
         if view_only || self.get_toggle_option("disable-clipboard") {
@@ -2086,6 +2108,8 @@ impl LoginConfigHandler {
             self.config.allow_swap_key.v
         } else if name == "view-only" {
             self.config.view_only.v
+        } else if name == "show-my-cursor" {
+            self.config.show_my_cursor.v
         } else if name == "follow-remote-cursor" {
             self.config.follow_remote_cursor.v
         } else if name == "follow-remote-window" {
@@ -2403,7 +2427,7 @@ impl LoginConfigHandler {
             display_name = crate::username();
         }
         #[cfg(not(target_os = "android"))]
-        let my_platform = whoami::platform().to_string();
+        let my_platform = hbb_common::whoami::platform().to_string();
         #[cfg(target_os = "android")]
         let my_platform = "Android".into();
         let hwid = if self.get_option("trust-this-device") == "Y" {
@@ -2487,6 +2511,13 @@ impl LoginConfigHandler {
             session_id: self.session_id,
         })
         .ok()
+    }
+    pub fn get_key_terminal_service_id(&self) -> &'static str {
+        if self.is_terminal_admin {
+            "terminal-admin-service-id"
+        } else {
+            "terminal-service-id"
+        }
     }
 }
 
@@ -3104,19 +3135,12 @@ pub async fn handle_hash(
 
     // switch_uuid
     let uuid = lc.write().unwrap().switch_uuid.take();
-    log::info!("switch_uuid.take() result: {:?}", uuid);
     if let Some(uuid) = uuid {
-        log::info!("Found switch_uuid string: {}", uuid);
         if let Ok(uuid) = uuid::Uuid::from_str(&uuid) {
-            log::info!("Successfully parsed switch_uuid: {}. Calling send_switch_login_request.", uuid);
             send_switch_login_request(lc.clone(), peer, uuid).await;
             lc.write().unwrap().password_source = Default::default();
             return;
-        } else {
-            log::error!("Failed to parse switch_uuid: {}. Continuing with default password.", uuid);
         }
-    } else {
-        log::info!("No switch_uuid found. Continuing with default password.");
     }
     // last password
     let mut password = lc.read().unwrap().password.clone();
@@ -3156,8 +3180,7 @@ pub async fn handle_hash(
     }
 
     if password.is_empty() {
-        let p =
-            crate::ui_interface::get_builtin_option(config::keys::OPTION_DEFAULT_CONNECT_PASSWORD);
+        let p = crate::ui_interface::get_builtin_option(keys::OPTION_DEFAULT_CONNECT_PASSWORD);
         if !p.is_empty() {
             let mut hasher = Sha256::new();
             hasher.update(p.clone());
@@ -3169,6 +3192,19 @@ pub async fn handle_hash(
     }
     
     lc.write().unwrap().password = password.clone();
+
+    let is_terminal_admin = lc.read().unwrap().is_terminal_admin;
+    let is_terminal = lc.read().unwrap().conn_type.eq(&ConnType::TERMINAL);
+    if is_terminal && is_terminal_admin {
+        if password.is_empty() {
+            interface.msgbox("terminal-admin-login-password", "", "", "");
+        } else {
+            interface.msgbox("terminal-admin-login", "", "", "");
+        }
+        lc.write().unwrap().hash = hash;
+        return;
+    }
+    
     let password = if password.is_empty() {
         // login without password, the remote side can click accept
         interface.msgbox("input-password", "Password Required", "", "");
@@ -3180,8 +3216,15 @@ pub async fn handle_hash(
         hasher.finalize()[..].into()
     };
 
-    let os_username = lc.read().unwrap().get_option("os-username");
-    let os_password = lc.read().unwrap().get_option("os-password");
+    let is_terminal = lc.read().unwrap().conn_type.eq(&ConnType::TERMINAL);
+    let (os_username, os_password) = if is_terminal {
+        ("".to_owned(), "".to_owned())
+    } else {
+        (
+            lc.read().unwrap().get_option("os-username"),
+            lc.read().unwrap().get_option("os-password"),
+        )
+    };
 
     send_login(lc.clone(), os_username, os_password, password, peer).await;
     lc.write().unwrap().hash = hash;
@@ -3315,7 +3358,6 @@ pub trait Interface: Send + Clone + 'static + Sized {
         self.msgbox("error", "Error", err, "");
     }
     async fn handle_hash(&self, pass: &str, hash: Hash, peer: &mut Stream);
-	//fn handle_hash(&self, pass: &str, hash: Hash, peer: &mut Stream) -> impl std::future::Future<Output = ()> + Send;
     async fn handle_login_from_ui(
         &self,
         os_username: String,
@@ -3378,7 +3420,7 @@ pub enum Data {
     CloseID(String),
     Login((String, String, String, bool)),
     Message(Message),
-    SendFiles((i32, String, String, i32, bool, bool)),
+    SendFiles((i32, JobType, String, String, i32, bool, bool)),
     RemoveDirAll((i32, String, bool, bool)),
     ConfirmDeleteFiles((i32, i32)),
     SetNoConfirm(i32),
@@ -3392,7 +3434,7 @@ pub enum Data {
     ToggleClipboardFile,
     NewRDP,
     SetConfirmOverrideFile((i32, i32, bool, bool, bool)),
-    AddJob((i32, String, String, i32, bool, bool)),
+    AddJob((i32, JobType, String, String, i32, bool, bool)),
     ResumeJob((i32, bool)),
     RecordScreen(bool),
     ElevateDirect,

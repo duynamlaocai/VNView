@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", ""),
         ("Email verification code must be 6 characters.", "Kod za verifikaciju emaila mora imati 6 karaktera."),
         ("2FA code must be 6 digits.", "2FA kod mora imati 6 cifara."),
+        ("2FA setup successfully.", "2FA је успешно постављен."),
         ("Multiple Windows sessions found", "Pronađeno je više Windows sesija"),
         ("Please select the session you want to connect to", "Molimo vas izaberite sesiju na koju se želite povezati"),
         ("outgoing_only_desk_tip", "Samo izlazni stol"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", ""),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Прикажи мој курсор"),
         ("Enable Wake On LAN", "Aktivirati buđenje na LAN"),
         ("Enable 2FA", "Uključite 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Moraćete da potvrdite 2FA na sekundarnom uređaju sa vama kada pokušate da se povežete sa ovim stolom."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Прихвати позивницу за повезивање са овим рачунаром?"),
     ].iter().cloned().collect();
 }
-

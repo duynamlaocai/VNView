@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Trạng thái hiện tại"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "Nhập mã gồm 6 chữ số được ứng dụng xác thực của bạn tạo ra:"),
         ("Email verification code must be 6 characters.", "Mã xác minh email phải có 6 ký tự."),
         ("2FA code must be 6 digits.", "Mã 2FA phải có 6 chữ số."),
+        ("2FA setup successfully.", "Đã thiết lập 2FA thành công."),
         ("Multiple Windows sessions found", "Tìm thấy nhiều phiên Windows"),
         ("Please select the session you want to connect to", "Vui lòng chọn phiên bạn muốn kết nối"),
         ("outgoing_only_desk_tip", "Chỉ kết nối ra ngoài từ máy tính để bàn"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", ""),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "Hiển thị con trỏ của tôi"),
         ("Enable Wake On LAN", "Cho phép Wake On LAN"),
         ("Enable 2FA", "Cho phép 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Bạn sẽ cần xác nhận 2FA trên thiết bị phụ khi cố gắng kết nối với máy tính để bàn này."),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Chấp nhận lời mời kết nối với máy tính này?"),
     ].iter().cloned().collect();
 }
-

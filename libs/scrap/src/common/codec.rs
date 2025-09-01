@@ -964,7 +964,7 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
 pub fn codec_thread_num(limit: usize) -> usize {
     let max: usize = num_cpus::get();
     let mut res;
-    let info;
+    //let info;
     let mut s = System::new();
     s.refresh_memory();
     let memory = s.available_memory() / 1024 / 1024 / 1024;
@@ -972,7 +972,7 @@ pub fn codec_thread_num(limit: usize) -> usize {
     {
         res = 0;
         let percent = hbb_common::platform::windows::cpu_uage_one_minute();
-        info = format!("cpu usage: {:?}", percent);
+        //info = format!("cpu usage: {:?}", percent);
         if let Some(pecent) = percent {
             if pecent < 100.0 {
                 res = ((100.0 - pecent) * (max as f64) / 200.0).round() as usize;
@@ -984,7 +984,7 @@ pub fn codec_thread_num(limit: usize) -> usize {
         s.refresh_cpu_usage();
         // https://man7.org/linux/man-pages/man3/getloadavg.3.html
         let avg = s.load_average();
-        info = format!("cpu loadavg: {}", avg.one);
+        //info = format!("cpu loadavg: {}", avg.one);
         res = (((max as f64) - avg.one) * 0.5).round() as usize;
     }
     res = std::cmp::min(res, max / 2);

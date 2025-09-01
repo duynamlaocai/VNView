@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "สถานะ"),
@@ -576,6 +576,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("enable-2fa-desc-verify", "ป้อนรหัส 6 หลักที่สร้างโดยแอปพลิเคชันการตรวจสอบสิทธิ์ของคุณ:"),
         ("Email verification code must be 6 characters.", "รหัสยืนยันทางอีเมลต้องมี 6 ตัวอักษร"),
         ("2FA code must be 6 digits.", "รหัส 2FA ต้องมี 6 หลัก"),
+        ("2FA setup successfully.", "ตั้งค่า 2FA สำเร็จ"),
         ("Multiple Windows sessions found", "พบเซสชัน Windows หลายรายการ"),
         ("Please select the session you want to connect to", "กรุณาเลือกเซสชันที่คุณต้องการเชื่อมต่อ"),
         ("outgoing_only_desk_tip", "เฉพาะการส่งออกบนเดสก์ท็อป"),
@@ -693,6 +694,20 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable camera", "เปิดใช้งานกล้อง"),
         ("No cameras", "ไม่มีอุปกรณ์กล้อง"),
         ("view_camera_unsupported_tip", "อุปกรณ์ที่เชื่อมต่อไม่รองรับการแสดงกล้อง"),
+        ("Terminal", ""),
+        ("Enable terminal", ""),
+        ("New tab", ""),
+        ("Keep terminal sessions on disconnect", ""),
+        ("Terminal (Run as administrator)", ""),
+        ("terminal-admin-login-tip", ""),
+        ("Failed to get user token.", ""),
+        ("Incorrect username or password.", ""),
+        ("The user is not an administrator.", ""),
+        ("Failed to check if the user is an administrator.", ""),
+        ("Supported only in the installed version.", ""),
+        ("elevation_username_tip", ""),
+        ("Preparing for installation ...", ""),
+        ("Show my cursor", "แสดงเคอร์เซอร์ของฉัน"),
         ("Enable Wake On LAN", "เปิดใช้งาน Wake On LAN"),
         ("Enable 2FA", "เปิดใช้งาน 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "คุณจะต้องยืนยัน 2FA บนอุปกรณ์รองกับคุณเมื่อพยายามเชื่อมต่อกับเดสก์ท็อปนี้"),
@@ -715,4 +730,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "ยอมรับคำเชิญเพื่อเชื่อมต่อกับคอมพิวเตอร์นี้?"),
     ].iter().cloned().collect();
 }
-

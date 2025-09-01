@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.44.2"
+version = "1.44.4"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -36,7 +36,6 @@ screencapturekit = ["cpal/screencapturekit"]
 [dependencies]
 anyhow = "1.0"
 async-trait = "0.1"
-whoami = "1.5.0"
 scrap = { path = "libs/scrap", features = ["wayland"] }
 hbb_common = { path = "libs/hbb_common" }
 serde_derive = "1.0"
@@ -155,7 +154,7 @@ reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocki
 [target.'cfg(target_os = "linux")'.dependencies]
 psimple = { package = "libpulse-simple-binding", version = "2.27" }
 pulse = { package = "libpulse-binding", version = "2.27" }
-rust-pulsectl = { git = "https://github.com/open-trade/pulsectl" }
+rust-pulsectl = { git = "https://github.com/rustdesk-org/pulsectl" }
 async-process = "1.7"
 evdev = { git="https://github.com/rustdesk-org/evdev" }
 dbus = "0.9"
@@ -183,8 +182,8 @@ exclude = ["vdi/host", "examples/custom_plugin"]
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © 2025 Begonia Holdings.  Copyright © 2025 Purslane Ltd."
-FileDescription = "HopToDesk"
 ProductName = "HopToDesk"
+FileDescription = "HopToDesk"
 CompanyName = "Begonia Holdings"
 
 [target.'cfg(target_os="windows")'.build-dependencies]

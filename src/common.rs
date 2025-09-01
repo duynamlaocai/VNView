@@ -7,9 +7,10 @@ use std::{
 
 use serde_json::{json, Map, Value};
 
+#[cfg(not(target_os = "ios"))]
+use hbb_common::whoami;
 use hbb_common::{
-    allow_err,
-    bail, base64,
+    base64,
     bytes::Bytes,
     config::{self, Config, RENDEZVOUS_TIMEOUT},
     futures_util::future::poll_fn,
@@ -23,12 +24,12 @@ use hbb_common::{
         self,
         time::{Duration, Instant, Interval},
     },
-    ResultType, Stream,
+    ResultType
 };
 use hbb_common::{config::RENDEZVOUS_PORT, futures::future::join_all};
 
 use crate::ui_interface::{get_option, set_option};
-use std::process::Command;
+//use std::process::Command;
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum GrabState {
@@ -146,6 +147,16 @@ pub fn is_support_screenshot(ver: &str) -> bool {
 #[inline]
 pub fn is_support_screenshot_num(ver: i64) -> bool {
     ver >= hbb_common::get_version_number("1.44.2")
+}
+
+#[inline]
+pub fn is_support_file_transfer_resume(ver: &str) -> bool {
+    is_support_file_transfer_resume_num(hbb_common::get_version_number(ver))
+}
+
+#[inline]
+pub fn is_support_file_transfer_resume_num(ver: i64) -> bool {
+    ver >= hbb_common::get_version_number("1.4.2")
 }
 
 #[inline]
@@ -716,12 +727,20 @@ pub fn username() -> String {
     return DEVICE_NAME.lock().unwrap().clone();
 }
 
+#[inline(always)]
+#[cfg(not(target_os = "ios"))]
+pub fn whoami_hostname() -> String {
+    let mut hostname = whoami::fallible::hostname().unwrap_or_else(|_| "localhost".to_string());
+    hostname.make_ascii_lowercase();
+    hostname
+}
+
 #[inline]
 pub fn hostname() -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         #[allow(unused_mut)]
-        let mut name = whoami::hostname();
+        let mut name = whoami_hostname();
         // some time, there is .local, some time not, so remove it for osx
         #[cfg(target_os = "macos")]
         if name.ends_with(".local") {
@@ -1398,6 +1417,22 @@ pub fn get_hwid() -> Bytes {
     let mut hasher = Sha256::new();
     hasher.update(&uuid);
     Bytes::from(hasher.finalize().to_vec())
+}
+
+// The color is the same to `str2color()` in flutter.
+pub fn str2color(s: &str, alpha: u8) -> u32 {
+    let bytes = s.as_bytes();
+    // dart code `160 << 16 + 114 << 8 + 91` results `0`.
+    let mut hash: u32 = 0;
+    for &byte in bytes {
+        let code = byte as u32;
+        hash = code.wrapping_add((hash << 5).wrapping_sub(hash));
+    }
+
+    hash = hash % 16777216;
+    let rgb = hash & 0xFF7FFF;
+
+    (alpha as u32) << 24 | rgb
 }
 
 #[cfg(test)]
