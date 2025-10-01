@@ -809,7 +809,7 @@ pub mod clipboard_listener {
     }
 
     pub fn subscribe(name: String, tx: Sender<CallbackResult>) -> ResultType<()> {
-        log::info!("Subscribe clipboard listener: {}", &name);
+        //log::info!("Subscribe clipboard listener: {}", &name);
         let mut listener_lock = CLIPBOARD_LISTENER.lock().unwrap();
         listener_lock
             .subscribers
@@ -818,7 +818,7 @@ pub mod clipboard_listener {
             .insert(name.clone(), tx);
 
         if listener_lock.handle.is_none() {
-            log::info!("Start clipboard listener thread");
+            //log::info!("Start clipboard listener thread");
             let handler = Handler {
                 subscribers: listener_lock.subscribers.clone(),
             };
@@ -835,15 +835,15 @@ pub mod clipboard_listener {
                 }
             };
             listener_lock.handle = Some((shutdown, h));
-            log::info!("Clipboard listener thread started");
+            //log::info!("Clipboard listener thread started");
         }
 
-        log::info!("Clipboard listener subscribed: {}", name);
+        //log::info!("Clipboard listener subscribed: {}", name);
         Ok(())
     }
 
     pub fn unsubscribe(name: &str) {
-        log::info!("Unsubscribe clipboard listener: {}", name);
+        //log::info!("Unsubscribe clipboard listener: {}", name);
         let mut listener_lock = CLIPBOARD_LISTENER.lock().unwrap();
         let is_empty = {
             let mut sub_lock = listener_lock.subscribers.lock().unwrap();
@@ -854,13 +854,13 @@ pub mod clipboard_listener {
         };
         if is_empty {
             if let Some((shutdown, h)) = listener_lock.handle.take() {
-                log::info!("Stop clipboard listener thread");
+                //log::info!("Stop clipboard listener thread");
                 shutdown.signal();
                 h.join().ok();
-                log::info!("Clipboard listener thread stopped");
+                //log::info!("Clipboard listener thread stopped");
             }
         }
-        log::info!("Clipboard listener unsubscribed: {}", name);
+        //log::info!("Clipboard listener unsubscribed: {}", name);
     }
 
     fn start_clipbard_master_thread(
@@ -873,11 +873,11 @@ pub mod clipboard_listener {
                 tx_start_res
                     .send((Some(master.shutdown_channel()), "".to_owned()))
                     .ok();
-                log::debug!("Clipboard listener started");
-                if let Err(err) = master.run() {
-                    log::error!("Failed to run clipboard listener: {}", err);
+                //log::debug!("Clipboard listener started");
+                if let Err(_err) = master.run() {
+                    //log::error!("Failed to run clipboard listener: {}", err);
                 } else {
-                    log::debug!("Clipboard listener stopped");
+                    //log::debug!("Clipboard listener stopped");
                 }
             }
             Err(err) => {

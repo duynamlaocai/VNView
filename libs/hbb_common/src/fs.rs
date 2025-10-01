@@ -689,6 +689,23 @@ impl TransferJob {
             self.finished_size += block.data.len() as u64;
         }
         self.transferred += block.data.len() as u64;
+        
+        // Immediate flush for files to prevent memory accumulation in OS buffers
+        if let DataSource::FilePath(_) = &self.data_source {
+            let file_num = block.file_num as usize;
+            if file_num < self.files.len() {
+                let entry = &self.files[file_num];
+                // Always flush to prevent buffer accumulation, sync only on completion
+                if let Some(DataStream::FileStream(file)) = self.data_stream.as_mut() {
+                    file.flush().await?;
+                    // Full sync only when file is complete
+                    if self.finished_size >= entry.size {
+                        file.sync_all().await?;
+                    }
+                }
+            }
+        }
+        
         Ok(())
     }
 
@@ -745,10 +762,14 @@ impl TransferJob {
                 return Ok(None);
             }
         }
-        const BUF_SIZE: usize = 128 * 1024;
+        
+        // Conservative buffer size to prevent memory issues
+        // 64KB is optimal balance: reduces overhead but prevents crashes
+        const BUF_SIZE: usize = 64 * 1024;
         let mut buf: Vec<u8> = vec![0; BUF_SIZE];
         let mut compressed = false;
         let mut offset: usize = 0;
+        
         loop {
             match self
                 .data_stream
@@ -772,7 +793,10 @@ impl TransferJob {
                 }
             }
         }
+        
+        // Resize buffer to actual data size to save memory
         unsafe { buf.set_len(offset) };
+        
         if offset == 0 {
             if matches!(self.data_source, DataSource::MemoryCursor(_)) {
                 self.data_stream.take();
@@ -784,15 +808,20 @@ impl TransferJob {
             self.file_is_waiting = false;
         } else {
             self.finished_size += offset as u64;
-            if matches!(self.data_source, DataSource::FilePath(_)) && !is_compressed_file(name) {
+            // More conservative compression - only for larger blocks and with stricter savings requirement
+            if matches!(self.data_source, DataSource::FilePath(_)) 
+                && !is_compressed_file(name) 
+                && offset > 16384 { // Only compress blocks larger than 16KB
                 let tmp = compress(&buf);
-                if tmp.len() < buf.len() {
+                // Only use compression if it saves at least 20% to justify CPU cost
+                if tmp.len() + (tmp.len() / 5) < buf.len() { 
                     buf = tmp;
                     compressed = true;
                 }
             }
             self.transferred += buf.len() as u64;
         }
+        
         Ok(Some(FileTransferBlock {
             id: self.id,
             file_num: file_num as _,
@@ -953,7 +982,7 @@ impl TransferJob {
 
     pub async fn confirm(&mut self, r: &FileTransferSendConfirmRequest) -> bool {
         if self.file_num() != r.file_num {
-            log::info!("file num truncated, ignoring");
+            //log::info!("file num truncated, ignoring");
         } else {
             match r.union {
                 Some(file_transfer_send_confirm_request::Union::Skip(s)) => {
@@ -1118,10 +1147,12 @@ pub async fn handle_read_jobs(
 ) -> ResultType<String> {
     let mut job_log = Default::default();
     let mut finished = Vec::new();
+   
     for job in jobs.iter_mut() {
         if job.is_last_job {
             continue;
         }
+        
         match job.read(stream).await {
             Err(err) => {
                 stream
@@ -1130,9 +1161,14 @@ pub async fn handle_read_jobs(
             }
             Ok(Some(block)) => {
                 stream.send(&new_block(block)).await?;
+                tokio::task::yield_now().await;
             }
             Ok(None) => {
                 if job.job_completed() {
+                    if let Some(DataStream::FileStream(file)) = job.data_stream.as_mut() {
+                        file.sync_all().await?;
+                    }
+                    
                     job_log = serialize_transfer_job(job, true, false, "");
                     finished.push(job.id());
                     match job.job_error() {
@@ -1144,17 +1180,23 @@ pub async fn handle_read_jobs(
                         }
                         None => stream.send(&new_done(job.id(), job.file_num())).await?,
                     }
-                } else {
-                    // waiting confirmation.
                 }
             }
         }
-        // Break to handle jobs one by one.
+        
+        // Process only one job at a time to minimize memory usage
         break;
     }
+    
+    // Immediate cleanup to free memory
     for id in finished {
-        let _ = remove_job(id, jobs);
+        if let Some(mut job) = remove_job(id, jobs) {
+            // Ensure streams are properly closed
+            job.data_stream.take();
+            drop(job);
+        }
     }
+    
     Ok(job_log)
 }
 

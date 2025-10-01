@@ -611,14 +611,18 @@ Future<void> stopService() async {
   }
 
   void showLoginDialog(Client client) {
-    showClientDialog(
-      client,
-      client.isFileTransfer ? "File Connection" : "Screen Connection",
-      'Do you accept?',
-      'android_new_connection_tip',
-      () => sendLoginResponse(client, false),
-      () => sendLoginResponse(client, true),
-    );
+	showClientDialog(
+	  client,
+	  client.isFileTransfer
+	      ? "Transfer file"
+	      : client.isViewCamera
+	          ? "View camera"
+	          : "Share screen",
+	  'Do you accept?',
+	  'android_new_connection_tip',
+	  () => sendLoginResponse(client, false),
+	  () => sendLoginResponse(client, true),
+	);
   }
 
   handleVoiceCall(Client client, bool accept) {

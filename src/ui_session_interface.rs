@@ -65,6 +65,7 @@ pub struct Session<T: InvokeUiSession> {
 }
 
 #[derive(Clone)]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct SessionPermissionConfig {
     pub lc: Arc<RwLock<LoginConfigHandler>>,
     pub server_keyboard_enabled: Arc<RwLock<bool>>,
@@ -1379,7 +1380,9 @@ impl<T: InvokeUiSession> Session<T> {
     #[tokio::main(flavor = "current_thread")]
     pub async fn switch_sides(&self) {
         
-        match crate::ipc::connect(1000, "").await {
+        //self.send(Data::Close);
+		
+		match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {
                 if conn
                     .send(&crate::ipc::Data::SwitchSidesRequest(self.get_id()))
@@ -1398,6 +1401,8 @@ impl<T: InvokeUiSession> Session<T> {
                                     let mut msg_out = Message::new();
                                     msg_out.set_misc(misc);
                                     self.send(Data::Message(msg_out));
+									std::thread::sleep(std::time::Duration::from_millis(2_000));
+									self.send(Data::Close);
                                 }
                             }
                             _ => {}
@@ -1651,7 +1656,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
         let retry = check_if_retry(msgtype, title, text);
-        self.ui_handler.msgbox(msgtype, title, text, link, retry);
+		self.ui_handler.msgbox(msgtype, title, text, link, retry);
     }
 
     fn handle_login_error(&self, err: &str) -> bool {

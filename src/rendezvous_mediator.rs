@@ -85,7 +85,7 @@ impl RendezvousMediator {
                     nat_tested = true;
                 }
                 let mut futs = Vec::new();
-                if let Some(servers) = Config::get_rendezvous_servers().await {
+				if let Some(servers) = Config::get_rendezvous_servers().await {
                     SHOULD_EXIT.store(false, Ordering::SeqCst);
                		MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                     for host in servers.clone() {
@@ -197,7 +197,6 @@ impl RendezvousMediator {
                             let mut teamid = String::new();
                             let myid = Config::get_id();
                             file.read_to_string(&mut teamid)?;
-                            //log::info!("Sent TeamID: teamid={:?}, id={:?}", teamid, myid);
 							let _res = reqwest::get(&format!("https://api.hoptodesk.com/?teamid={}&id={}", teamid, myid)).await?.text().await?;
 
                             match crate::ipc::connect(1000, "_cm").await {
@@ -262,7 +261,6 @@ impl RendezvousMediator {
                                 Ok(_) => {
                                     let server_clone = server.clone();
                                     tokio::spawn(async move {
-                                        //log::info!("RendezvousMediator: Preparing to accept connection for peer. Listener local addr: {:?}", listener.local_addr().ok());
                                         if let Err(_error) = crate::server::accept(listener, server_clone, true, false).await {
                                             //log::error!("RendezvousMediator: accept() failed: {:?}", error);
                                         } else {

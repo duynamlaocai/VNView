@@ -1402,7 +1402,7 @@ class ImageModel with ChangeNotifier {
     final size = parent.target!.canvasModel.getSize();
     final xscale = size.width / _image!.width;
     final yscale = size.height / _image!.height;
-    return max(4.0, max(xscale, yscale) * 3);
+    return min(xscale, yscale) / 1.5;
   }
 
   updateUserTextureRender() {
@@ -2822,10 +2822,6 @@ class FFI {
       textureModel.updateCurrentDisplay(display ?? 0);
     }
 
-    if (isDesktop) {
-      inputModel.updateTrackpadSpeed();
-    }
-    
     // CAUTION: `sessionStart()` and `sessionStartWithDisplays()` are an async functions.
     // Though the stream is returned immediately, the stream may not be ready.
     // Any operations that depend on the stream should be carefully handled.
@@ -3044,8 +3040,7 @@ class Display {
       originalWidth == kVirtualDisplayResolutionValue &&
       originalHeight == kVirtualDisplayResolutionValue;
   bool get isOriginalResolution =>
-      width == (originalWidth * scale).round() &&
-      height == (originalHeight * scale).round();
+      width == originalWidth && height == originalHeight;
 }
 
 class Resolution {

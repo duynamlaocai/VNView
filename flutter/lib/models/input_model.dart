@@ -345,11 +345,8 @@ class InputModel {
   var _fling = false;
   Timer? _flingTimer;
   final _flingBaseDelay = 30;
-  final _trackpadAdjustPeerLinux = 0.06;
-  // This is an experience value.
-  final _trackpadAdjustMacToWin = 2.50;
-  int _trackpadSpeed = kDefaultTrackpadSpeed;
-  double _trackpadSpeedInner = kDefaultTrackpadSpeed / 100.0;
+  // trackpad, peer linux
+  final _trackpadSpeed = 0.06;
   var _trackpadScrollUnsent = Offset.zero;
 
   var _lastScale = 1.0;
@@ -374,7 +371,6 @@ class InputModel {
   bool get showMyCursor => parent.target!.ffiModel.showMyCursor;
   double get devicePixelRatio => parent.target!.canvasModel.devicePixelRatio;
   bool get isViewCamera => parent.target!.connType == ConnType.viewCamera;
-  int get trackpadSpeed => _trackpadSpeed;
   
   InputModel(this.parent) {
     sessionId = parent.target!.sessionId;
@@ -388,17 +384,6 @@ class InputModel {
       keyboardMode = await bind.sessionGetKeyboardMode(sessionId: sessionId) ??
           kKeyLegacyMode;
     }
-  }
-
-  Future<void> updateTrackpadSpeed() async {
-    _trackpadSpeed =
-        (await bind.sessionGetTrackpadSpeed(sessionId: sessionId) ??
-            kDefaultTrackpadSpeed);
-    if (_trackpadSpeed < kMinTrackpadSpeed ||
-        _trackpadSpeed > kMaxTrackpadSpeed) {
-      _trackpadSpeed = kDefaultTrackpadSpeed;
-    }
-    _trackpadSpeedInner = _trackpadSpeed / 100.0;
   }
 
   void handleKeyDownEventModifiers(KeyEvent e) {
@@ -905,16 +890,13 @@ class InputModel {
       }
     }
 
-    var delta = e.panDelta * _trackpadSpeedInner;
-    if (isMacOS && peerPlatform == kPeerPlatformWindows) {
-      delta *= _trackpadAdjustMacToWin;
-    }
+    final delta = e.panDelta;
     _trackpadLastDelta = delta;
 
     var x = delta.dx.toInt();
     var y = delta.dy.toInt();
     if (peerPlatform == kPeerPlatformLinux) {
-      _trackpadScrollUnsent += (delta * _trackpadAdjustPeerLinux);
+      _trackpadScrollUnsent += (delta * _trackpadSpeed);
       x = _trackpadScrollUnsent.dx.truncate();
       y = _trackpadScrollUnsent.dy.truncate();
       _trackpadScrollUnsent -= Offset(x.toDouble(), y.toDouble());
@@ -962,8 +944,8 @@ class InputModel {
       var dx = x.toInt();
       var dy = y.toInt();
       if (parent.target?.ffiModel.pi.platform == kPeerPlatformLinux) {
-        dx = (x * _trackpadAdjustPeerLinux).toInt();
-        dy = (y * _trackpadAdjustPeerLinux).toInt();
+        dx = (x * _trackpadSpeed).toInt();
+        dy = (y * _trackpadSpeed).toInt();
       }
 
       var delay = _flingBaseDelay;
@@ -1009,10 +991,7 @@ class InputModel {
     _stopFling = false;
 
     // 2.0 is an experience value
-    double minFlingValue = 2.0 * _trackpadSpeedInner;
-    if (isMacOS && peerPlatform == kPeerPlatformWindows) {
-      minFlingValue *= _trackpadAdjustMacToWin;
-    }
+    double minFlingValue = 2.0;
     if (_trackpadLastDelta.dx.abs() > minFlingValue ||
         _trackpadLastDelta.dy.abs() > minFlingValue) {
       _fling = true;
@@ -1303,12 +1282,8 @@ class InputModel {
           isMove = false;
           canvas = coords.canvas;
           rect = coords.remoteRect;
-          x -= isWindows
-              ? coords.relativeOffset.dx / devicePixelRatio
-              : coords.relativeOffset.dx;
-          y -= isWindows
-              ? coords.relativeOffset.dy / devicePixelRatio
-              : coords.relativeOffset.dy;
+          x -= coords.relativeOffset.dx / devicePixelRatio;
+          y -= coords.relativeOffset.dy / devicePixelRatio;
         }
       }
     }
@@ -1333,21 +1308,15 @@ class InputModel {
   }
 
   bool _isInCurrentWindow(double x, double y) {
-    var w = _windowRect!.width;
-    var h = _windowRect!.height;
-    if (isWindows) {
-      w /= devicePixelRatio;
-      h /= devicePixelRatio;
-    }
+    final w = _windowRect!.width / devicePixelRatio;
+    final h = _windowRect!.width / devicePixelRatio;
     return x >= 0 && y >= 0 && x <= w && y <= h;
   }
 
   static RemoteWindowCoords? findRemoteCoords(double x, double y,
       List<RemoteWindowCoords> remoteWindowCoords, double devicePixelRatio) {
-    if (isWindows) {
-      x *= devicePixelRatio;
-      y *= devicePixelRatio;
-    }
+    x *= devicePixelRatio;
+    y *= devicePixelRatio;
     for (final c in remoteWindowCoords) {
       if (x >= c.relativeOffset.dx &&
           y >= c.relativeOffset.dy &&

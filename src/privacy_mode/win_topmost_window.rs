@@ -4,6 +4,9 @@ use hbb_common::{allow_err, bail, log, ResultType};
 use std::{
     ffi::CString,
     time::{Duration, Instant},
+	env,
+	path::PathBuf,
+	process::Command,
 };
 use winapi::{
     shared::{
@@ -20,7 +23,7 @@ use winapi::{
 };
 
 #[cfg(feature = "standalone")]
-use std::{env, fs, process::Command, path::PathBuf};
+use std::{fs};
 
 #[cfg(feature = "standalone")]
 use crate::ui::get_dllpm_bytes;

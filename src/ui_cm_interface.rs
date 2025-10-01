@@ -223,6 +223,7 @@ pub fn check_click_time(id: i32) {
 }
 
 #[inline]
+#[cfg(not(target_os = "ios"))]
 pub fn get_click_time() -> i64 {
     CLICK_TIME.load(Ordering::SeqCst)
 }
@@ -245,6 +246,7 @@ pub fn close(id: i32) {
 }
 
 #[inline]
+#[cfg(not(target_os = "ios"))]
 pub fn remove(id: i32) {
 	CLIENTS.write().unwrap().remove(&id);
 }
@@ -1108,6 +1110,7 @@ async fn remove_dir(path: String, id: i32, recursive: bool, tx: &UnboundedSender
     .await;
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn send_raw(msg: hbb_common::message_proto::Message, tx: &hbb_common::tokio::sync::mpsc::UnboundedSender<crate::ipc::Data>) {
     match msg.write_to_bytes() {
         Ok(bytes) => {
@@ -1142,6 +1145,7 @@ pub fn can_elevate() -> bool {
     return false;
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn elevate_portable(_id: i32) {
     #[cfg(windows)]
     {
@@ -1182,6 +1186,7 @@ pub fn quit_cm() {
     crate::platform::quit_gui();
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn get_clients_lock() -> Result<std::sync::RwLockReadGuard<'static, HashMap<i32, Client>>, String> {
     CLIENTS.read().map_err(|e| format!("Failed to acquire read lock on CLIENTS: {:?}", e))
 }

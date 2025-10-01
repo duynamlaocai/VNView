@@ -626,10 +626,8 @@ pub async fn get_nat_type(ms_timeout: u64) -> i32 {
     crate::ipc::get_nat_type(ms_timeout).await
 }
 
-//#[cfg(any(target_os = "android", target_os = "ios", feature = "cli"))]
 #[tokio::main(flavor = "current_thread")]
 async fn test_rendezvous_server_() {
-    //let servers = Config::get_rendezvous_servers();
     if let Some(servers) = Config::get_rendezvous_servers().await {
 	    if servers.len() <= 1 {
 	        return;
@@ -640,7 +638,6 @@ async fn test_rendezvous_server_() {
                 let tm = std::time::Instant::now();
                 if socket_client::connect_tcp(
                     crate::check_port(&host, RENDEZVOUS_PORT),
-                    //Config::get_any_listen_addr(true),
                     RENDEZVOUS_TIMEOUT,
                 )
                 .await
@@ -685,10 +682,6 @@ pub fn run_me<T: AsRef<std::ffi::OsStr>>(args: Vec<T>) -> std::io::Result<std::p
             return std::process::Command::new(appimage_cmd).args(&args).spawn();
         }
     }
-    //log::info!("[Common run_me] Function run_me called");
-    //log::info!("[Common run_me] Received arguments for new process: {:?}", 
-    //    args.iter().map(|arg| arg.as_ref().to_string_lossy().into_owned()).collect::<Vec<String>>()
-    //);
     let cmd = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(cmd);
     #[cfg(windows)]
@@ -898,11 +891,11 @@ pub fn get_full_name() -> String {
     )
 }
 
-pub fn is_ip(id: &str) -> bool {
+/*pub fn is_ip(id: &str) -> bool {
     hbb_common::regex::Regex::new(r"^\d+\.\d+\.\d+\.\d+(:\d+)?$")
         .unwrap()
         .is_match(id)
-}
+}*/
 
 
 pub fn is_setup(name: &str) -> bool {

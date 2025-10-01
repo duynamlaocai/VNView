@@ -98,11 +98,13 @@ pub fn get_id() -> String {
 }
 
 #[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_remote_id() -> String {
     LocalConfig::get_remote_id()
 }
 
 #[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn set_remote_id(id: String) {
     LocalConfig::set_remote_id(&id);
 }
@@ -647,6 +649,7 @@ pub fn close_remotes() {
 }
 */
 
+#[cfg(not(target_os = "ios"))]
 pub fn close_remote(id: &str) {
     CHILDREN.lock().unwrap().1.retain(|k, child| {
         if k.0 == id {
@@ -900,7 +903,7 @@ pub fn video_save_directory(root: bool) -> String {
         {
             let drive = std::env::var("SystemDrive").unwrap_or("C:".to_owned());
             let dir =
-                std::path::PathBuf::from(format!("{drive}\\ProgramData\\RustDesk\\recording",));
+                std::path::PathBuf::from(format!("{drive}\\ProgramData\\HopToDesk\\recording",));
             return dir.to_string_lossy().to_string();
         }
     }
@@ -1558,11 +1561,7 @@ pub fn max_encrypt_len() -> usize {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn process_invite_request(target_peer_id: String, self_id: String, invite_password: String) -> ResultType<()> {
             log::info!(
-        "process_invite_request: Target Peer ID: {}, Self ID: {}, Invite Password (len): {}",
-        target_peer_id,
-        self_id,
-        invite_password.len()
-    );
+        "process_invite_request: Target Peer ID: {}, Self ID: {}",target_peer_id,self_id);
 
     let (mut secured_stream, _peer_pk) = 
         match crate::client::Client::establish_secure_stream_for_invite(&target_peer_id).await {
@@ -1593,14 +1592,18 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
         }
         Err(_) => {
             log::warn!("Timeout waiting for initial message from server");
-            // Continue, hoping the main response path can recover or timeout
         }
     }
 
     let self_name = Config::get_option("name");
     let final_self_name = if self_name.is_empty() { 
         log::warn!("Inviter name is not set in config, using 'Unknown User'");
-        "Unknown User".to_string() 
+		let username = crate::username();
+		if username.is_empty() {
+			"Unknown User".to_string()
+		} else {
+			username
+		}
     } else {
         self_name 
     };
@@ -1613,16 +1616,10 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
     let mut msg_out = Message::new();
     msg_out.union = Some(message::Union::InviteRequest(invite_req_proto));
 
-    log::info!("Sending InviteRequest to {}: {:?}", target_peer_id, msg_out);
-
     if let Err(e) = secured_stream.send(&msg_out).await { 
-        log::error!("Failed to send InviteRequest to {}: {}", target_peer_id, e);
         return Err(anyhow!("Failed to send InviteRequest: {}", e));
     }
-    log::info!("InviteRequest sent successfully to {}", target_peer_id);
 
-    // 4. Ожидать InviteResponse
-    log::info!("Waiting for InviteResponse from {}...", target_peer_id);
     loop {
         match secured_stream.next_timeout(15000).await {
             Some(Ok(bytes)) => {

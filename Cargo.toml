@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.44.4"
+version = "1.44.5"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -25,16 +25,15 @@ use_dasp = ["dasp"]
 flutter = ["flutter_rust_bridge"]
 default = ["use_dasp"]
 hwcodec = ["scrap/hwcodec"]
-vram = ["scrap/vram"]
-mediacodec = ["scrap/mediacodec"]
-plugin_framework = []
+#vram = ["scrap/vram"]
+#mediacodec = ["scrap/mediacodec"]
+#plugin_framework = []
 linux-pkg-config = ["magnum-opus/linux-pkg-config", "scrap/linux-pkg-config"]
 screencapturekit = ["cpal/screencapturekit"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-anyhow = "1.0"
 async-trait = "0.1"
 scrap = { path = "libs/scrap", features = ["wayland"] }
 hbb_common = { path = "libs/hbb_common" }
@@ -63,8 +62,8 @@ errno = "0.3"
 rdev = { git = "https://github.com/rustdesk-org/rdev" }
 url = { version = "=2.4.0", features = ["serde"] }
 crossbeam-queue = "0.3"
-hex = "0.4"
-chrono = "0.4"
+hex = "0.4.3"
+chrono = "0.4.41"
 cidr-utils = "0.5"
 soketto = "0.7"
 turn = { path = "libs/turn" }
@@ -91,14 +90,12 @@ sciter-rs = { git = "https://github.com/open-trade/rust-sciter", branch = "dyn" 
 sys-locale = "0.3"
 enigo = { path = "libs/enigo", features = [ "with_serde" ] }
 clipboard = { path = "libs/clipboard" }
-copypasta = "0.8.2"
 ctrlc = "3.2"
 # arboard = { version = "3.4.0", features = ["wayland-data-control"] }
 arboard = { git = "https://github.com/rustdesk-org/arboard", features = ["wayland-data-control"] }
 clipboard-master = { git = "https://github.com/rustdesk-org/clipboard-master" }
 system_shutdown = "4.0"
 qrcode-generator = "4.1"
-base64 = "0.22"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = { version = "0.3", features = [
@@ -109,7 +106,8 @@ winapi = { version = "0.3", features = [
     "setupapi",
     "cguid",
     "ioapiset",
-    "tlhelp32"] }
+    "tlhelp32",
+	"shellapi"] }
 windows = { version = "0.61.1", features = [
     "Win32",
     "Win32_System",

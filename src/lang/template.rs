@@ -557,7 +557,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Plug out all", ""),
         ("True color (4:4:4)", ""),
         ("Enable blocking user input", ""),
-        ("id_input_tip", ""),
         ("privacy_mode_impl_mag_tip", ""),
         ("privacy_mode_impl_virtual_display_tip", ""),
         ("Privacy Mode started.", ""),
@@ -725,9 +724,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Invite", ""),
         ("Invite A Device", ""),
         ("Input an ID to send a connection invitation for this device:", ""),
+        ("Please enter a valid device ID.", ""),
+        ("Device ID must contain only numbers (0-9).", ""),
         ("Peer ID", ""),
         ("Device ID to invite", ""),
         ("Accept invite to connect to this computer?", ""),
     ].iter().cloned().collect();
 }
-

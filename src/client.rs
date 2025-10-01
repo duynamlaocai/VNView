@@ -268,6 +268,7 @@ impl Peer {
     }
 }
 
+
 impl Client {
     const CLIENT_CLIPBOARD_NAME: &'static str = "client-clipboard";
     pub async fn start(
@@ -313,6 +314,18 @@ impl Client {
         if config::is_incoming_only() {
             bail!("Incoming only mode");
         }
+        
+        // If peer_id is an IP address, connect directly without signal server
+        if hbb_common::is_ipv4_str(peer_id) {
+            log::info!("Detected IP address format, connecting directly without signal server");
+            let peer = Peer::from_peer_id(peer_id)?;
+            let mut conn = Self::connect_directly(peer_id, &peer).await?;
+            let (security_numbers, avatar_image) =
+                Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
+            return Ok((conn, None, true, security_numbers, avatar_image));
+        }
+        
+        // Otherwise, use the normal flow with signal server
         match Self::get_peer_info(peer_id).await {
             Ok((peer, sender)) => {
                 let (mut conn, relay, direct) =
@@ -350,7 +363,7 @@ impl Client {
                         (stream, None, true)
                     })
 					.map_err(|e| {
-                        anyhow::anyhow!("Direct connection failed: {e}")
+                        hbb_common::anyhow::anyhow!("Direct connection failed: {e}")
                     })
 			} => {
 				result
@@ -361,7 +374,7 @@ impl Client {
                         (stream, Some(relay), false)
                     })
 					.map_err(|e| {
-                        anyhow::anyhow!("Relay connection failed: {e}")
+                        hbb_common::anyhow::anyhow!("Relay connection failed: {e}")
                     })
 			} => {
 				result
@@ -661,7 +674,7 @@ impl Client {
                         security_numbers = hbb_common::password_security::compute_security_code(&out_sk_b, &their_pk_b,);
                         log::info!("Connection is secured: {}, and Security Code is: {}", conn.is_secured(), security_numbers);
                     } else {
-                        log::error!("Handshake failed: sign failure");
+						log::error!("Handshake failed: sign failure");
                         conn.send(&Message::new()).await?;
                     }
                 } else {
@@ -724,10 +737,10 @@ impl Client {
         }
 
         let (tx_cb_result, rx_cb_result) = mpsc::channel();
-        if let Err(e) =
+        if let Err(_e) =
             clipboard_listener::subscribe(Self::CLIENT_CLIPBOARD_NAME.to_owned(), tx_cb_result)
         {
-            log::error!("Failed to subscribe clipboard listener: {}", e);
+            //log::error!("Failed to subscribe clipboard listener: {}", e);
             return None;
         }
 
@@ -752,16 +765,16 @@ impl Client {
                         handler.check_clipboard();
                     }
                     Ok(CallbackResult::Stop) => {
-                        log::debug!("Clipboard listener stopped");
+                        //log::debug!("Clipboard listener stopped");
                         break;
                     }
-                    Ok(CallbackResult::StopWithError(err)) => {
-                        log::error!("Clipboard listener stopped with error: {}", err);
+                    Ok(CallbackResult::StopWithError(_err)) => {
+                        //log::error!("Clipboard listener stopped with error: {}", err);
                         break;
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {
-                        log::error!("Clipboard listener disconnected");
+                        //log::error!("Clipboard listener disconnected");
                         break;
                     }
                 }
@@ -809,46 +822,35 @@ impl Client {
         log::info!("[Client] establish_secure_stream_for_invite - START for peer_id: {}", peer_id_to_invite);
         let (peer_info, ws_sender) = match Self::get_peer_info(peer_id_to_invite).await {
             Ok(info) => {
-                log::info!("[Client] establish_secure_stream_for_invite - Successfully got peer info for: {}", peer_id_to_invite);
                 info
             }
             Err(e) => {
-                log::error!("[Client] establish_secure_stream_for_invite - Failed to get peer info for {}: {}. Attempting direct connection setup.", peer_id_to_invite, e);
                 let synthesized_peer = Peer::from_peer_id(peer_id_to_invite)
                     .map_err(|synth_err| anyhow!("Failed to synthesize peer info for direct connection after get_peer_info failed for {}: {} (original error: {})", peer_id_to_invite, synth_err, e))?;
 
-                log::info!("[Client] establish_secure_stream_for_invite - Falling back to direct connection for {}", peer_id_to_invite);
                 let mut stream = Self::connect_directly(peer_id_to_invite, &synthesized_peer).await
                     .map_err(|direct_conn_err| anyhow!("Direct connection failed for {} after get_peer_info failure: {}", peer_id_to_invite, direct_conn_err))?;
                 let id_pk_for_secure = synthesized_peer.id_pk.clone();
                 Self::secure_connection(peer_id_to_invite, id_pk_for_secure.clone(), &mut stream).await
                     .map_err(|sec_err| anyhow!("Secure connection failed for {} after direct connect: {}", peer_id_to_invite, sec_err))?;
-                log::info!("[Client] establish_secure_stream_for_invite - Successfully established and secured direct stream for {}", peer_id_to_invite);
                 return Ok((stream, id_pk_for_secure));
             }
         };
 
         let peer_id_pk = peer_info.id_pk.clone();
-
-        log::info!("[Client] establish_secure_stream_for_invite - Attempting to connect (direct/relay) to {}", peer_id_to_invite);
         let (mut stream, _relay_opt, _is_direct) = match Self::_connect_both(peer_id_to_invite, &peer_info, ws_sender, ConnType::DEFAULT_CONN).await {
             Ok(connection_parts) => {
-                log::info!("[Client] establish_secure_stream_for_invite - Successfully connected (direct/relay) to {}", peer_id_to_invite);
                 connection_parts
             }
             Err(e) => {
-                log::error!("[Client] establish_secure_stream_for_invite - Failed to connect (direct/relay) to {}: {}", peer_id_to_invite, e);
                 return Err(anyhow!("Failed to establish connection (direct/relay) to {}: {}", peer_id_to_invite, e));
             }
         };
-        log::info!("[Client] establish_secure_stream_for_invite - Securing connection to {}", peer_id_to_invite);
         match Self::secure_connection(peer_id_to_invite, peer_id_pk.clone(), &mut stream).await {
             Ok(_) => {
-                log::info!("[Client] establish_secure_stream_for_invite - Successfully secured stream to {}", peer_id_to_invite);
                 Ok((stream, peer_id_pk))
             }
             Err(e) => {
-                log::error!("[Client] establish_secure_stream_for_invite - Failed to secure stream to {}: {}", peer_id_to_invite, e);
                 Err(anyhow!("Failed to secure stream to {}: {}", peer_id_to_invite, e))
             }
         }
@@ -1547,6 +1549,7 @@ pub struct LoginConfigHandler {
     pub direct: Option<bool>,
     pub received: bool,
     switch_uuid: Option<String>,
+    pub get_switch_uuid: Option<String>,
     pub save_ab_password_to_recent: bool, // true: connected with ab password
     pub other_server: Option<(String, String, String)>,
     pub custom_fps: Arc<Mutex<Option<usize>>>,
@@ -1701,6 +1704,10 @@ impl LoginConfigHandler {
     /// Load [`PeerConfig`].
     fn load_config(&self) -> PeerConfig {
         load_config(&self.id)
+    }
+    fn get_switch_uuid(&self)->Option<String>{
+        self.switch_uuid.clone()
+
     }
 
     /// Save a [`PeerConfig`] into the handler.
@@ -2435,7 +2442,8 @@ impl LoginConfigHandler {
         } else {
             Bytes::new()
         };        
-        let mut lr = LoginRequest {
+
+		let mut lr = LoginRequest {
             username: self.id.clone(),
             password: password.into(),
             tokenex: tokenex,
@@ -3330,7 +3338,6 @@ async fn send_switch_login_request(
 ) {
     
     let mut msg_out = Message::new();
-    log::info!("send_switch_login_request   ");
     msg_out.set_switch_sides_response(SwitchSidesResponse {
         uuid: Bytes::from(uuid.as_bytes().to_vec()),
         lr: hbb_common::protobuf::MessageField::some(
@@ -3384,9 +3391,16 @@ pub trait Interface: Send + Clone + 'static + Sized {
     
     fn on_establish_connection_error(&self, err: String) {
         log::error!("Connection closed: {}", err);
+
+        // Check if this is a switch sides initiated connection close
+        let lc = self.get_lch();
+        if lc.read().unwrap().get_switch_uuid.is_some() {
+            log::info!("Connection closed due to switch sides - this is expected");
+            return;
+        }
+        
         let title = "Connection Error";
         let text = err.to_string();
-        let lc = self.get_lch();
         let direct = lc.read().unwrap().direct;
         let received = lc.read().unwrap().received;
         let relay_condition = direct == Some(true) && !received;
@@ -3587,12 +3601,12 @@ lazy_static::lazy_static! {
 /// * `text` - The text of the message.
 #[inline]
 pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
-    msgtype == "error"
+	msgtype == "error"
         && title == "Connection Error"
         && (text.contains("10054")
             || text.contains("104")
             || (!text.to_lowercase().contains("offline")
-                && !text.to_lowercase().contains("exist")
+                && !text.to_lowercase().contains("not exist")
                 && !text.to_lowercase().contains("handshake")
                 && !text.to_lowercase().contains("failed")
                 && !text.to_lowercase().contains("resolve")
@@ -3705,8 +3719,7 @@ pub mod peer_online {
         rendezvous_proto::*,
         sleep,
         socket_client::connect_tcp,
-        tcp::FramedStream,
-        ResultType,
+        ResultType, Stream,
     };
 
     pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
@@ -3772,11 +3785,9 @@ pub mod peer_online {
         }
         // Retry for 2 times to get the online response
         for _ in 0..2 {
-            if let Some(msg_in) = crate::common::get_next_nonkeyexchange_msg(
-                &mut socket,
-                Some(timeout.as_millis() as _),
-            )
-            .await
+            if let Some(msg_in) =
+                crate::get_next_nonkeyexchange_msg(&mut socket, Some(timeout.as_millis() as _))
+                    .await
             {
                 match msg_in.union {
                     Some(rendezvous_message::Union::OnlineResponse(online_response)) => {

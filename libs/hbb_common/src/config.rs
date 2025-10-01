@@ -31,7 +31,7 @@ use crate::{
 pub const RENDEZVOUS_TIMEOUT: u64 = 12_000;
 pub const CONNECT_TIMEOUT: u64 = 18_000;
 //pub const READ_TIMEOUT: u64 = 18_000;
-pub const REG_INTERVAL: i64 = 15_000;
+//pub const REG_INTERVAL: i64 = 15_000;
 pub const COMPRESS_LEVEL: i32 = 3;
 const SERIAL: i32 = 3;
 const PASSWORD_ENC_VERSION: &str = "00";
@@ -731,12 +731,6 @@ impl Config {
 
     pub async fn get_rendezvous_server() -> Option<String> {
         let mut rendezvous_server = Self::get_option("custom-rendezvous-server");
-        //let mut rendezvous_server = Self::get_option("custom_rendezvous_server");
-        /*
-        if rendezvous_server.is_empty() {
-            rendezvous_server = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
-        }
-        */
         if rendezvous_server.is_empty() {
             rendezvous_server = CONFIG2.write().unwrap().rendezvous_server.clone();
         }
@@ -767,7 +761,15 @@ impl Config {
                 return Some(ss);
             }
         }
-        let map = crate::api::call_api().await.ok()?;
+		let map = match crate::api::call_api().await {
+			Ok(val) => {
+				val
+			}
+			Err(_e) => {
+				return None;
+			}
+		};
+
 		let server_list = vec![
 			("wss".to_string(), map["rendezvousssl"].as_object()),
 			("ws".to_string(), map["rendezvous"].as_object()),

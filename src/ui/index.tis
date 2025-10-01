@@ -765,16 +765,16 @@ class App: Reactor.Component
         msgbox("custom-invite", translate("Invite A Device"),
             "<div .form>" +
             "<div>" + translate("Input an ID to send a connection invitation for this device:") + "</div>" +
-            "<input|text(remote_invite_id) style='width:*; margin-top:0.5em; margin-bottom:1em;' spellcheck='false' placeholder='" + translate("Device ID to invite") + "' />" +
+            "<input|text(remote_invite_id) style='width:*; margin-top:0.5em; margin-bottom:1em;' spellcheck='false' maxlength='10' placeholder='" + translate("Device ID to invite") + "' />" +
             "<div class='buttons' style='text-align:right; margin-top:1em;'>" +
             "</div>" +
             "</div>",
             null,
             function(res) {
-                if (res && typeof res.remote_invite_id !== 'undefined') {
+                if (!res) return;
+				if (res && typeof res.remote_invite_id !== 'undefined') {
                     var remote_id = (res.remote_invite_id || "").replace(/\s/g, "");
                     if (remote_id) {
-                        stdout.println("Attempting to invite remote ID: " + remote_id);
                         var current_id = get_id();
                         var current_password = handler.temporary_password();
                         if (!current_password) {
@@ -784,20 +784,15 @@ class App: Reactor.Component
                             msgbox("custom-error", translate("Error"), translate("Can not invite yourself."));
                             return;
                         }
-						if (remote_id.length > 10) {
-							stdout.println("Remote ID too long: " + remote_id + " (length: " + remote_id.length + ")");
-							msgbox("custom-error", translate("Error"), translate("Device ID must not exceed 10 digits."));
+						if (remote_id.length > 10 || remote_id.length < 9) {
+							msgbox("custom-error", translate("Error"), translate("Please enter a valid device ID."));
 							return;
-						}						
+						}
 						if (!/^[0-9]+$/.test(remote_id)) {
-							stdout.println("Invalid remote ID format: " + remote_id);
 							msgbox("custom-error", translate("Error"), translate("Device ID must contain only numbers (0-9)."));
 							return;
 						}
                         handler.send_peer_invite(remote_id, current_id, current_password);
-                    } else {
-                        stdout.println("Invite submitted with empty ID.");
-                        msgbox("warning", translate("Can not be empty"), translate("Can not be empty"));
                     }
                 } else {
                     //stdout.println("Invite cancelled.");

@@ -73,29 +73,38 @@ impl FrameRaw {
     // take inner data as slice
     // release when success
     fn take<'a>(&mut self, dst: &mut Vec<u8>, last: &mut Vec<u8>) -> Option<()> {
-        if self.enable.not() {
-            return None;
-        }
-        let ptr = self.ptr.load(SeqCst);
-        if ptr.is_null() || self.len == 0 {
-            None
-        } else {
-            if self.last_update.elapsed() > self.timeout {
-                log::trace!("Failed to take {} raw,timeout!", self.name);
-                return None;
-            }
-            let slice = unsafe { std::slice::from_raw_parts(ptr, self.len) };
-            self.release();
-            if last.len() == slice.len() && crate::would_block_if_equal(last, slice).is_err() {
-                return None;
-            }
-            dst.resize(slice.len(), 0);
-            unsafe {
-                std::ptr::copy_nonoverlapping(slice.as_ptr(), dst.as_mut_ptr(), slice.len());
-            }
-            Some(())
-        }
-    }
+		if self.enable.not() {
+			return None;
+		}
+		
+		let ptr = self.ptr.load(SeqCst);
+		if ptr.is_null() || self.len == 0 {
+			return None;
+		}
+		
+		if self.last_update.elapsed() > self.timeout {
+			log::trace!("Failed to take {} raw, timeout!", self.name);
+			self.release();
+			return None;
+		}
+		
+		// Copy data BEFORE releasing
+		let slice = unsafe { std::slice::from_raw_parts(ptr, self.len) };
+		
+		if last.len() == slice.len() && crate::would_block_if_equal(last, slice).is_err() {
+			self.release();
+			return None;
+		}
+		
+		dst.resize(slice.len(), 0);
+		unsafe {
+			std::ptr::copy_nonoverlapping(slice.as_ptr(), dst.as_mut_ptr(), slice.len());
+		}
+		
+		// Release AFTER copying
+		self.release();
+		Some(())
+	}
 
     fn release(&mut self) {
         self.len = 0;

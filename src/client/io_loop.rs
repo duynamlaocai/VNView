@@ -134,10 +134,7 @@ impl<T: InvokeUiSession> Remote<T> {
         #[cfg(target_os = "windows")]
         let _file_clip_context_holder = {
             // `is_port_forward()` will not reach here, but we still check it for clarity.
-            if !self.handler.is_file_transfer()
-                && !self.handler.is_port_forward()
-                && !self.handler.is_view_camera()
-            {
+            if self.handler.is_default() {
                 // It is ok to call this function multiple times.
                 ContextSend::enable(true);
                 Some(crate::SimpleCallOnReturn {
@@ -201,11 +198,6 @@ impl<T: InvokeUiSession> Remote<T> {
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                 {
                     if self.handler.is_default() {
-                    //let is_conn_not_default = self.handler.is_file_transfer()
-                    //    || self.handler.is_port_forward()
-                    //    || self.handler.is_rdp()
-                    //    || self.handler.is_view_camera();
-                    //if !is_conn_not_default {
                         (self.client_conn_id, rx_clip_client_holder.0) =
                             clipboard::get_rx_cliprdr_client(&self.handler.get_id());
                         log::debug!("get cliprdr client for conn_id {}", self.client_conn_id);
@@ -290,16 +282,36 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                             fps_instant = Instant::now();
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
-                            speed = speed * 1000 / elapsed as usize;
-                            let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
+                            
+                            // Prevent integer overflow in speed calculation
+                            // Use saturating operations and u64 for intermediate calculations
+                            let speed_bps = if elapsed > 0 {
+                                // Convert to u64 to prevent overflow, then back to safe range
+                                let speed_u64 = (speed as u64).saturating_mul(1000) / (elapsed as u64);
+                                // Cap at reasonable maximum to prevent display issues
+                                std::cmp::min(speed_u64, u32::MAX as u64) as usize
+                            } else {
+                                0
+                            };
+                            
+                            let speed_display = format!("{:.2}kB/s", speed_bps as f32 / 1024.0);
 
                             let fps = self.video_threads.iter().map(|(k, v)| {
                                 // Correcting the inaccuracy of status_timer
-                                (k.clone(), (*v.frame_count.read().unwrap() as i32) * 1000 / elapsed as i32)
+                                // Also prevent overflow here
+                                let frame_count = *v.frame_count.read().unwrap() as i64;
+                                let fps_calc = if elapsed > 0 {
+                                    ((frame_count * 1000) / elapsed as i64).min(i32::MAX as i64) as i32
+                                } else {
+                                    0
+                                };
+                                (k.clone(), fps_calc)
                             }).collect::<HashMap<usize, i32>>();
+                            
                             self.video_threads.iter().for_each(|(_, v)| {
                                 *v.frame_count.write().unwrap() = 0;
                             });
+                            
                             self.fps_control(direct, fps.clone());
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
@@ -314,7 +326,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 Some(self.video_format.clone())
                             };
                             self.handler.update_quality_status(QualityStatus {
-                                speed: Some(speed),
+                                speed: Some(speed_display),
                                 fps,
                                 chroma,
                                 codec_format,
@@ -342,12 +354,12 @@ impl<T: InvokeUiSession> Remote<T> {
             .set_disconnected(round);
 
         #[cfg(not(target_os = "ios"))]
-        if _set_disconnected_ok {
+        if self.handler.is_default() && _set_disconnected_ok {
             Client::try_stop_clipboard();
         }
 
         #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-        if _set_disconnected_ok {
+        if self.handler.is_default() && _set_disconnected_ok {
             crate::clipboard::try_empty_clipboard_files(ClipboardSide::Client, self.client_conn_id);
         }
     }
@@ -440,7 +452,10 @@ impl<T: InvokeUiSession> Remote<T> {
 
     // Start a voice call recorder, records audio and send to remote
     fn start_voice_call(&mut self) -> Option<std::sync::mpsc::Sender<()>> {
-        if self.handler.is_file_transfer() || self.handler.is_port_forward() {
+        if self.handler.is_file_transfer()
+            || self.handler.is_port_forward()
+            || self.handler.is_terminal()
+        {
             return None;
         }
         // iOS does not have this server.
@@ -516,7 +531,7 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     async fn send_close_reason(&mut self, peer: &mut Stream, reason: &str) {
-        if self.sent_close_reason {
+		if self.sent_close_reason {
             return;
         }
         let mut misc = Misc::new();
@@ -530,7 +545,7 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
             Data::Close => {
-                self.send_close_reason(peer, "").await;
+				self.send_close_reason(peer, "").await;
                 //let mut misc = Misc::new();
                 //misc.set_close_reason("".to_owned());
                 //let mut msg = Message::new();
@@ -1250,7 +1265,7 @@ impl<T: InvokeUiSession> Remote<T> {
             self.handler.msgbox(
                 "error",
                 "Download new version",
-                "upgrade_remote_rustdesk_client_to_{1.3.9}_tip",
+                "upgrade_remote_rustdesk_client_to_{1.44.4}_tip",
                 "",
             );
         } else {
@@ -1724,9 +1739,6 @@ impl<T: InvokeUiSession> Remote<T> {
                                         self.client_conn_id,
                                     );
                                 }
-                            }
-                            Ok(Permission::Camera) => {
-                                self.handler.set_permission("camera", p.enabled);
                             }
                             Ok(Permission::Restart) => {
                                 self.handler.set_permission("restart", p.enabled);
@@ -2260,7 +2272,7 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             #[cfg(feature = "unix-file-copy-paste")]
             if crate::is_support_file_copy_paste_num(self.handler.lc.read().unwrap().version) {
-                let mut out_msg = None;
+                let mut out_msgs = vec![];
 
                 #[cfg(target_os = "macos")]
                 if clipboard::platform::unix::macos::should_handle_msg(&clip) {
@@ -2272,7 +2284,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         log::error!("failed to handle cliprdr msg: {}", e);
                     }
                 } else {
-                    out_msg = unix_file_clip::serve_clip_messages(
+                    out_msgs = unix_file_clip::serve_clip_messages(
                         ClipboardSide::Client,
                         clip,
                         self.client_conn_id,
@@ -2281,15 +2293,15 @@ impl<T: InvokeUiSession> Remote<T> {
 
                 #[cfg(not(target_os = "macos"))]
                 {
-                    out_msg = unix_file_clip::serve_clip_messages(
+                    out_msgs = unix_file_clip::serve_clip_messages(
                         ClipboardSide::Client,
                         clip,
                         self.client_conn_id,
                     );
                 }
 
-                if let Some(msg) = out_msg {
-                    allow_err!(peer.send(&msg).await);
+                for msg in out_msgs.into_iter() {
+                    allow_err!(_peer.send(&msg).await);
                 }
             }
         }

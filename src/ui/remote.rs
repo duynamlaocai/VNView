@@ -189,10 +189,6 @@ impl InvokeUiSession for SciterHandler {
         _is_local: bool,
         only_count: bool,
     ) {
-        //log::info!("[SciterHandler::update_folder_files] id: {:?}", id);
-        //log::info!("[SciterHandler::update_folder_files] entries: {:?}", entries);
-        //log::info!("[SciterHandler::update_folder_files] path: {:?}", path);
-        //log::info!("[SciterHandler::update_folder_files] only_count: {:?}", only_count);
         let mut m = make_fd(id, entries, only_count);
         m.set_item("path", path);
         self.call("updateFolderFiles", &make_args!(m));

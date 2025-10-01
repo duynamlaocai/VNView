@@ -538,7 +538,7 @@ impl Connection {
                             }
                         }
                         ipc::Data::Close => {
-                            conn.chat_unanswered = false; 
+							conn.chat_unanswered = false; 
                             conn.file_transferred = false; 
                             let mut misc = Misc::new();
                             misc.set_close_reason("The remote partner has closed the session.".into());
@@ -1610,12 +1610,12 @@ impl Connection {
             if self.pending_invite_password_to_connect_to_inviter.is_some() {
                 // This is an invite connection. Do not subscribe to services.
                 // The connection will stay open, waiting for the user to accept/decline via the CM.
-                //log::info!("#{} Is an invite connection, suppressing service subscriptions.", self.inner.id());
+                //log::info!("#{} This is an invite connection, suppressing service subscriptions.", self.inner.id());
             } else {
                 // This is a regular connection.
-            if !wait_session_id_confirm {
-                self.try_sub_monitor_services();
-                }
+				if !wait_session_id_confirm {
+					self.try_sub_monitor_services();
+				}
             }
         }
     }
@@ -2157,7 +2157,7 @@ impl Connection {
                 && lr.username != Config::get_id()
             {
             	//            if !crate::is_ip(&lr.username) && lr.username != Config::get_id() {
-                self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
+				self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
                 return false;
             } else if (password::approve_mode() == ApproveMode::Click
@@ -4014,6 +4014,7 @@ pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid) {
         .insert(id, (tokio::time::Instant::now(), uuid));
 }
 
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn start_ipc(
     mut rx_to_cm: mpsc::UnboundedReceiver<ipc::Data>,
@@ -4310,7 +4311,7 @@ fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
                 Ok((conn_count, remote_count)) => {
                     if conn_count == 0 {
                         wakelock = None;
-                        log::info!("drop wakelock");
+                        //log::info!("drop wakelock");
                     } else {
                         let mut display = remote_count > 0;
                         if let Some(_w) = wakelock.as_mut() {

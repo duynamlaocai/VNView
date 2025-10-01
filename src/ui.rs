@@ -11,6 +11,7 @@ use std::{
 //use tokio::time::{Duration};
 use sciter::Value;
 use hbb_common::rand;
+use hbb_common::sodiumoxide::base64;
 //use std::fs::write;
 use hbb_common::{
     allow_err,
@@ -25,6 +26,8 @@ use crate::ui_session_interface::Session;
 use crate::{common::get_app_name, ipc, ui_interface::*};
 use hbb_common::get_version_number;
 use tokio::runtime::Runtime;
+
+use std::net::ToSocketAddrs;
 
 mod cm;
 #[cfg(feature = "inline")]
@@ -217,7 +220,7 @@ pub fn start(args: &mut [String]) {
         || args[0] == "--rdp")
         && args.len() > 1
     {
-        //log::info!("[UI::start] args: {:?}", args);
+        log::info!("[UI::start] args: {:?}", args);
         #[cfg(windows)]
         {
             let hw = frame.get_host().get_hwnd();
@@ -265,6 +268,14 @@ pub fn start(args: &mut [String]) {
                 }
             }
         }
+		if !hbb_common::is_ipv4_str(&id)
+			&& !hbb_common::is_ipv6_str(&id)
+			&& !is_numeric_id(&id)
+		{
+			if let Some(resolved_ip) = resolve_hostname(&id) {
+				id = resolved_ip;
+			}
+		}
 
 		if id == "hoptodesk:///" || id.is_empty()  {
 			return;
@@ -349,6 +360,17 @@ pub fn start(args: &mut [String]) {
         page
     ));
 	frame.run_app();
+}
+
+fn resolve_hostname(hostname: &str) -> Option<String> {
+	let mut addrs = (hostname, 0).to_socket_addrs().ok()?;
+    let ip = addrs.next()?.ip().to_string();
+    Some(ip)
+}
+
+fn is_numeric_id(peer_id: &str) -> bool {
+	let len = peer_id.len();
+	len >= 10 && len <= 12 && peer_id.chars().all(|c| c.is_ascii_digit())
 }
 
 #[cfg(feature = "standalone")]
@@ -1076,26 +1098,33 @@ async fn get_version_(refresh_api: bool) -> String {
 	if refresh_api {
 		hbb_common::api::erase_api().await;
 	}
-	
 	match hbb_common::api::call_api().await {
-        Ok(v) => {
-			let body =  serde_json::from_value::<Version>(v).expect("Could not get api_version.");
-           
-            if cfg!(windows) {
-				return body.winversion
-            } else if cfg!(macos) {
-                return body.macversion
-            } else if cfg!(linux) {
-                return body.linuxversion
-            } else {
-                return body.none
-            }
-        }
-        Err(e) =>  {
-            log::info!("{:?}", e);
-             return "".to_owned();
-        }
-    };
+		Ok(v) => {
+			match serde_json::from_value::<Version>(v.clone()) {
+				Ok(body) => {
+					if cfg!(windows) {
+						return body.winversion;
+					} else if cfg!(macos) {
+						return body.macversion;
+					} else if cfg!(linux) {
+						return body.linuxversion;
+					} else {
+						return body.none;
+					}
+				}
+				Err(_e) => {
+					let json_str = serde_json::to_string(&v).unwrap_or_default();
+					let b64 = base64::encode(json_str, base64::Variant::Original);
+					log::error!("Invalid API response: {}", b64);
+					return "".to_owned();
+				}
+			}
+		}
+		Err(e) => {
+			log::error!("get_version error {:?}", e);
+			return "".to_owned();
+		}
+	}
 }
 
 fn copy_text(text: &str) {
@@ -1237,13 +1266,13 @@ pub fn get_icon() -> String {
 	#[cfg(target_os = "macos")]
     {
         let icon_data = include_bytes!("../res/128x128.png");
-        let base64_str = base64::encode(icon_data);
+        let base64_str = base64::encode(icon_data, base64::Variant::Original);
         format!("data:image/png;base64,{}", base64_str)
     }
 	#[cfg(not(target_os = "macos"))]
     {
         let icon_data = include_bytes!("../res/icon.ico");
-        let base64_str = base64::encode(icon_data);
+        let base64_str = base64::encode(icon_data, base64::Variant::Original);
         format!("data:image/x-icon;base64,{}", base64_str)
     }
 }

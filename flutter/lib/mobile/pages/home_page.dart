@@ -156,8 +156,9 @@ class HomePageState extends State<HomePage> {
 }
 
 class WebHomePage extends StatelessWidget {
-  final connectionPage =
-      ConnectionPage(appBarActions: <Widget>[const WebSettingsPage()]);
+  final connectionPage = ConnectionPage(
+	  appBarActions: isIOS ? <Widget>[] : <Widget>[const WebSettingsPage()],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +206,7 @@ class WebHomePage extends StatelessWidget {
       return;
     }
     bool isFileTransfer = false;
+    bool isViewCamera = false;
     String? id;
     String? password;
     for (int i = 0; i < args.length; i++) {
@@ -220,6 +222,11 @@ class WebHomePage extends StatelessWidget {
           id = args[i + 1];
           i++;
           break;
+        case '--view-camera':
+          isViewCamera = true;
+          id = args[i + 1];
+          i++;
+          break;
         case '--password':
           password = args[i + 1];
           i++;
@@ -229,7 +236,7 @@ class WebHomePage extends StatelessWidget {
       }
     }
     if (id != null) {
-      connect(context, id, isFileTransfer: isFileTransfer, password: password);
+      connect(context, id, isFileTransfer: isFileTransfer, isViewCamera: isViewCamera, password: password);
     }
   }
 }

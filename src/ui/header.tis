@@ -157,7 +157,7 @@ class Header: Reactor.Component {
             {code ? <span #securitycode title={translate("Security Code")}>{svg_security_code}</span> : ""}
 			<span #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</span>
             <span #remote-print style="display:none" title={translate('Remote Print')}>{svg_printer}</span>
-			{handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:none" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
+			{handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
 			{keyboard_enabled && pi.platform == "Windows" ? <span #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</span> : ""}
             {this.renderKeyboardPop()}
             {this.renderDisplayPop()}
@@ -356,6 +356,7 @@ class Header: Reactor.Component {
             "",
             function(res=null) {
                 if (res != null) handler.switch_sides_handler();
+				view.close();
             }
         );
     }

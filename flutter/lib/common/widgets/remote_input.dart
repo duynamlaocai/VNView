@@ -114,7 +114,7 @@ class _RawTouchGestureDetectorRegionState
   bool isNotTouchBasedDevice() {
     return !kTouchBasedDeviceKinds.contains(lastDeviceKind); 
   }
-
+  
   onTapDown(TapDownDetails d) async {
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {

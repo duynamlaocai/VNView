@@ -21,8 +21,9 @@
         <integer>1</integer>
         <key>ProgramArguments</key>
         <array>
-        	<string>/Applications/HopToDesk.app/Contents/MacOS/hoptodesk</string>
-        	<string>--service</string>
+        	<string>/bin/sh</string>
+        	<string>-c</string>
+        	<string>/Applications/HopToDesk.app/Contents/MacOS/service</string>
         </array>
         <key>RunAtLoad</key>
         <true/>

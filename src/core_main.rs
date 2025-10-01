@@ -1,9 +1,9 @@
 #[cfg(not(debug_assertions))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::platform::breakdown_callback;
-#[cfg(not(debug_assertions))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use hbb_common::platform::register_breakdown_handler;
+//#[cfg(not(debug_assertions))]
+//#[cfg(not(any(target_os = "android", target_os = "ios")))]
+//use hbb_common::platform::register_breakdown_handler;
 use hbb_common::{config, log};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::fs;
@@ -273,7 +273,6 @@ pub fn core_main() -> Option<Vec<String>> {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), "".to_owned());
 						} else {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), format!("https://api.hoptodesk.com/?n={}", args[1]));
-							//log::info!("Synced: {:?}", args[1]);
 						}
 						std::process::exit(0);
 					}
@@ -567,7 +566,6 @@ fn try_send_by_dbus(uni_links: String) -> Option<Vec<String>> {
         }
         Err(err) => {
             log::error!("{}", err.as_ref());
-            // return Some to invoke this url by self
             return Some(Vec::new());
         }
     }

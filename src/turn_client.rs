@@ -50,7 +50,7 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
             .with_root_certificates(root_cert_store)
             .with_no_client_auth(),
     );
-    let map = hbb_common::api::call_api().await.ok()?;
+	let map = hbb_common::api::call_api().await.ok()?;
     let mut servers = Vec::new();
     
     // Check if turnservers exists, if not add a dummy server
@@ -217,7 +217,7 @@ async fn establish_over_relay(
     }
 }
 
-
+#[cfg(not(any(target_os = "ios")))]
 pub async fn get_public_ip() -> Option<SocketAddr> {
     {
         let mut cached = PUBLIC_IP.lock().unwrap();
@@ -303,7 +303,8 @@ impl TurnClient {
         Ok(Self { client, local_addr })
     }
 
-    pub async fn get_public_ip(&self) -> ResultType<SocketAddr> {
+    #[cfg(not(any(target_os = "ios")))]
+	pub async fn get_public_ip(&self) -> ResultType<SocketAddr> {
         Ok(self.client.send_binding_request().await?)
     }
 
