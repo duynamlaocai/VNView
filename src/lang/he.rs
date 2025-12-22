@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "סטָטוּס"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "הצג מסכים בסרגל כלים"),
         ("View Mode", "מצב תצוגה"),
         ("login_linux_tip", "עליך להתחבר לחשבון Linux מרוחק כדי לאפשר פעילות שולחן עבודה X"),
-        ("verify_rustdesk_password_tip", "אמת סיסמת HopToDesk"),
+        ("verify_hoptodesk_password_tip", "אמת סיסמת HopToDesk"),
         ("remember_account_tip", "זכור חשבון זה"),
         ("os_account_desk_tip", "חשבון זה משמש להתחברות למערכת ההפעלה המרוחקת ולאפשר פעילות שולחן עבודה במצב לא מקוון"),
         ("OS Account", "חשבון מערכת הפעלה"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "רמז_ליוזר_להעלאת_הרשאה"),
         ("Preparing for installation ...", "הכנה להתקנה..."),
         ("Show my cursor", "הצג את הסמן שלי"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "הפעל Wake On LAN"),
         ("Enable 2FA", "הפעל 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "תצטרך לאשר את ה-2FA במכשיר המשני שלך כאשר תנסה להתחבר לשולחן העבודה הזה."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "לקבל הזמנה להתחבר למחשב הזה?"),
     ].iter().cloned().collect();
 }
+

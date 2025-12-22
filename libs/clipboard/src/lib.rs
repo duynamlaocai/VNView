@@ -48,13 +48,6 @@ pub struct ProgressPercent {
     pub is_failed: bool,
 }
 
-// to-do: This trait may be removed, because unix file copy paste does not need it.
-/// Ability to handle Clipboard File from remote rustdesk client
-///
-/// # Note
-/// There actually should be 2 parts to implement a useable clipboard file service,
-/// but this only contains the RPC server part.
-/// The local listener and transport part is too platform specific to wrap up in typeclasses.
 pub trait CliprdrServiceContext: Send + Sync {
     /// set to be stopped
     fn set_is_stopped(&mut self) -> Result<(), CliprdrError>;

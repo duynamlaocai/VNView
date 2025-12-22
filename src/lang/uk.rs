@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Показувати монітори на панелі інструментів"),
         ("View Mode", "Режим перегляду"),
         ("login_linux_tip", "Вам необхідно залогуватися у віддалений акаунт Linux, щоб увімкнути стільничний сеанс X"),
-        ("verify_rustdesk_password_tip", "Перевірте пароль HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Перевірте пароль HopToDesk"),
         ("remember_account_tip", "Запамʼятати цей акаунт"),
         ("os_account_desk_tip", "Цей акаунт використовується для входу до віддаленої ОС та вмикання сеансу стільниці в неграфічному режимі"),
         ("OS Account", "Користувач ОС"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Показати мій курсор"),
+        ("Scale custom", "Користувацький масштаб"),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Увімкніть Wake On LAN"),
         ("Enable 2FA", "Увімкніть 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Вам потрібно буде підтвердити 2FA на додатковому пристрої, коли ви намагаєтеся підключитися до цього робочого столу."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Прийняти запрошення підключитися до цього комп'ютера?"),
     ].iter().cloned().collect();
 }
+

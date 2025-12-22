@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Показване на мониторите в лентата с инструменти"),
         ("View Mode", "Режим на преглед"),
         ("login_linux_tip", "Трябва да влезете в отдалечен Linux акаунт, за да активирате X сесия на работния плот"),
-        ("verify_rustdesk_password_tip", "Проверете HopToDesk паролата"),
+        ("verify_hoptodesk_password_tip", "Проверете HopToDesk паролата"),
         ("remember_account_tip", "Запомнете този акаунт"),
         ("os_account_desk_tip", "Този акаунт се използва за влизане в отдалечената операционна система и позволява на десктоп сесията без глава"),
         ("OS Account", "Операционната система акаунт"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Покажи моя курсор"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Активирайте събуждането на LAN"),
         ("Enable 2FA", "Активирайте 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Ще трябва да потвърдите двуфакторното удостоверяване на допълнителното устройство, когато се опитвате да се свържете с този работен плот."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Приемане на покана за свързване с този компютър?"),
     ].iter().cloned().collect();
 }
+

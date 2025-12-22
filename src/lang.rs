@@ -43,6 +43,7 @@ mod tr;
 mod tw;
 mod uk;
 mod vi;
+mod fi;
 
 
 lazy_static::lazy_static! {
@@ -63,6 +64,7 @@ lazy_static::lazy_static! {
             ("da", "Dansk"),
             ("nb", "Norsk bokmål"),            
             ("sv", "Svenska"),
+            ("fi", "Suomi"),            
             ("pl", "Polski"),
             ("lt", "Lietuvių"),
     		("lv", "Latviešu"),            
@@ -150,6 +152,7 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         "kz" => kz::T.deref(),
         "uk" => uk::T.deref(),
         "fa" => fa::T.deref(),
+        "fi" => fi::T.deref(),
         "ca" => ca::T.deref(),
         "el" => el::T.deref(),		
         "sv" => sv::T.deref(),

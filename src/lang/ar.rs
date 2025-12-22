@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "الحالة"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "عرض الشاشات في شريط الادوات"),
         ("View Mode", "وضع العرض"),
         ("login_linux_tip", "تحتاج الى تسجيل الدخول حساب لينكس البعيد وتفعيل جلسة سطح مكتب X"),
-        ("verify_rustdesk_password_tip", "تحقق من كلمة مرور HopToDesk"),
+        ("verify_hoptodesk_password_tip", "تحقق من كلمة مرور HopToDesk"),
         ("remember_account_tip", "تذكر هذا الحساب"),
         ("os_account_desk_tip", "هذا الحساب مستخدم لتسجيل الدخول الى سطح المكتب البعيد وتفعيل الجلسة"),
         ("OS Account", "حساب نظام التشغيل"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "يرجى إدخال اسم مستخدم بصلاحيات المسؤول للمتابعة."),
         ("Preparing for installation ...", "جارٍ التحضير للتثبيت..."),
         ("Show my cursor", "أظهر مؤشر الماوس الخاص بي"),
+        ("Scale custom", "مقياس مخصص"),
+        ("Custom scale slider", "شريط تمرير المقياس المخصص"),
+        ("Decrease", "تصغير"),
+        ("Increase", "تكبير"),
+        ("Show virtual mouse", "إظهار الفأرة الافتراضية"),
+        ("Virtual mouse size", "حجم الفأرة الافتراضية"),
+        ("Small", "صغير"),
+        ("Large", "كبير"),
+        ("Show virtual joystick", "إظهار عصا التحكم الافتراضية"),
+        ("Edit note", "تعديل الملاحظة"),
+        ("Alias", "اسم مستعار"),
+        ("ScrollEdge", "حافة التمرير"),
+        ("Disable UDP", "تعطيل UDP"),
+        ("input note here", "أدخل الملاحظة هنا"),
+        ("note-at-conn-end-tip", "سيتم عرض هذه الملاحظة عند نهاية الاتصال"),
         ("Enable Wake On LAN", "تمكين التنبيه على الشبكة المحلية"),
         ("Enable 2FA", "تمكين 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "ستحتاج إلى تأكيد المصادقة الثنائية (2FA) على الجهاز الثانوي معك عند محاولة الاتصال بسطح المكتب هذا."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "قبول الدعوة للاتصال بهذا الكمبيوتر؟"),
     ].iter().cloned().collect();
 }
+

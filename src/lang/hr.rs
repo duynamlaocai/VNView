@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Prikažite monitore na alatnoj traci"),
         ("View Mode", "Način prikaza"),
         ("login_linux_tip", "Da biste omogućili sesiju X radne površine, morate se prijaviti na udaljeni Linux račun."),
-        ("verify_rustdesk_password_tip", "Provjera lozinke za HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Provjera lozinke za HopToDesk"),
         ("remember_account_tip", "Zapamti ovaj račun"),
         ("os_account_desk_tip", "Ovaj se račun koristi za prijavu na udaljeni operativni sustav i za omogućavanje sesije radne površine u bezglavom načinu rada."),
         ("OS Account", "Račun operativnog sustava"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Prikaži moj kursor"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Omogući Wake On LAN"),
         ("Enable 2FA", "Omogućite 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Morat ćete potvrditi 2FA na sekundarnom uređaju kada se pokušavate povezati s ovom radnom površinom."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Prihvatite poziv za povezivanje s ovim računalom?"),
     ].iter().cloned().collect();
 }
+

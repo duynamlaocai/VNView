@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Állapot"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Képernyők megjelenítése az eszköztáron"),
         ("View Mode", "Nézet mód"),
         ("login_linux_tip", "Az X-asztal munkamenet megnyitásához be kell jelentkeznie egy távoli Linux-fiókba."),
-        ("verify_rustdesk_password_tip", "HopToDesk jelszó megerősítése"),
+        ("verify_hoptodesk_password_tip", "HopToDesk jelszó megerősítése"),
         ("remember_account_tip", "Emlékezzen erre a fiókra"),
         ("os_account_desk_tip", "Ezzel a fiókkal bejelentkezhet a távoli operációs rendszerbe, és aktiválhatja az asztali munkamenetet fej nélküli módban."),
         ("OS Account", "OS fiók"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "Felhasználónév vagy tartománynév megadása\\felhasználónév"),
         ("Preparing for installation ...", "Felkészülés a telepítésre ..."),
         ("Show my cursor", "Mutassa az egérmutatómat"),
+        ("Scale custom", "Egyéni méretarány"),
+        ("Custom scale slider", "Egyéni méretarány-csúszka"),
+        ("Decrease", "Csökkentés"),
+        ("Increase", "Növelés"),
+        ("Show virtual mouse", "Virtuális egér megjelenítése"),
+        ("Virtual mouse size", "Virtuális egér mérete"),
+        ("Small", "Kicsi"),
+        ("Large", "Nagy"),
+        ("Show virtual joystick", "Virtuális vezérlő megjelenítése"),
+        ("Edit note", "Megjegyzés szerkesztése"),
+        ("Alias", "Álnév"),
+        ("ScrollEdge", "Görgetés az ablak szélein"),
+        ("Disable UDP", "UDP letiltása"),
+        ("input note here", "Megjegyzés bevitele"),
+        ("note-at-conn-end-tip", "Megjegyzés a kapcsolat végén"),
         ("Enable Wake On LAN", "Wake On LAN engedélyezése"),
         ("Enable 2FA", "2FA engedélyezése"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "A 2FA-t a másodlagos eszközön kell megerősítenie, amikor megpróbál csatlakozni ehhez az asztalhoz."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Elfogadja a meghívást a számítógéphez való csatlakozáshoz?"),
     ].iter().cloned().collect();
 }
+

@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Pokaż monitory w zasobniku"),
         ("View Mode", "Tryb widoku"),
         ("login_linux_tip", "Musisz zalogować się na zdalne konto, by zezwolić na sesję pulpitu X"),
-        ("verify_rustdesk_password_tip", "Weryfikuj hasło HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Weryfikuj hasło HopToDesk"),
         ("remember_account_tip", "Zapamiętaj to konto"),
         ("os_account_desk_tip", "To konto jest używane do logowania do zdalnych systemów i włącza bezobsługowe sesje pulpitu"),
         ("OS Account", "Konto systemowe"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "Podaj nazwę użytkownika lub domena\\użytkownik"),
         ("Preparing for installation ...", "Przygotowywanie do instalacji ..."),
         ("Show my cursor", "Pokaż mój kursor"),
+        ("Scale custom", "Skala użytkownika"),
+        ("Custom scale slider", "Suwak skali użytkownika"),
+        ("Decrease", "Zmniejsz"),
+        ("Increase", "Zwiększ"),
+        ("Show virtual mouse", "Pokaż wirtualną mysz"),
+        ("Virtual mouse size", "Wielkość wirtualnego kursora myszy"),
+        ("Small", "Mały"),
+        ("Large", "Duży"),
+        ("Show virtual joystick", "Pokaz wirtualny joystick"),
+        ("Edit note", "Edytuj notatkę"),
+        ("Alias", "Alias"),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Włącz Wake On LAN"),
         ("Enable 2FA", "Włącz 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Podczas próby połączenia z tym pulpitem musisz potwierdzić 2FA na drugim urządzeniu."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Zaakceptować zaproszenie do połączenia z tym komputerem?"),
     ].iter().cloned().collect();
 }
+

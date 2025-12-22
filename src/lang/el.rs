@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Κατάσταση"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Εμφάνιση οθονών στη γραμμή εργαλείων"),
         ("View Mode", "Λειτουργία προβολής"),
         ("login_linux_tip", "Απαιτείται είσοδος σε απομακρυσμένο λογαριασμό Linux για την ενεργοποίηση του περιβάλλον εργασίας Χ."),
-        ("verify_rustdesk_password_tip", "Επιβεβαιώστε τον κωδικό του HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Επιβεβαιώστε τον κωδικό του HopToDesk"),
         ("remember_account_tip", "Απομνημόνευση αυτού του λογαριασμού"),
         ("os_account_desk_tip", "Αυτός ο λογαριασμός θα χρησιμοποιηθεί για την είσοδο και διαχείριση του απομακρυσμένου λειτουργικού συστήματος"),
         ("OS Account", "Λογαριασμός λειτουργικού συστήματος"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Δείξε τον δρομέα μου"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Ενεργοποιήστε το Wake On LAN"),
         ("Enable 2FA", "Ενεργοποιήστε το 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Θα χρειαστεί να επιβεβαιώσετε το 2FA στη δευτερεύουσα συσκευή μαζί σας όταν προσπαθείτε να συνδεθείτε σε αυτήν την επιφάνεια εργασίας."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Αποδοχή πρόσκλησης για σύνδεση με αυτόν τον υπολογιστή?"),
     ].iter().cloned().collect();
 }
+

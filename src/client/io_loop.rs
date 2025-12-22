@@ -93,7 +93,7 @@ impl ParsedPeerInfo {
     fn is_support_virtual_display(&self) -> bool {
         self.is_installed
             && self.platform == "Windows"
-            && (self.idd_impl == "rustdesk_idd" || self.idd_impl == "amyuni_idd")
+            && (self.idd_impl == "hoptodesk_idd" || self.idd_impl == "amyuni_idd")
     }
 }
 
@@ -281,7 +281,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 continue;
                             }
                             fps_instant = Instant::now();
-                            let mut speed = self.data_count.swap(0, Ordering::Relaxed);
+                            let speed = self.data_count.swap(0, Ordering::Relaxed);
                             
                             // Prevent integer overflow in speed calculation
                             // Use saturating operations and u64 for intermediate calculations
@@ -1262,12 +1262,7 @@ impl<T: InvokeUiSession> Remote<T> {
         if hbb_common::get_version_number(&peer_version) < hbb_common::get_version_number("1.3.9")
             && (peer_platform == "Windows" || peer_platform == "Linux")
         {
-            self.handler.msgbox(
-                "error",
-                "Download new version",
-                "upgrade_remote_rustdesk_client_to_{1.44.4}_tip",
-                "",
-            );
+			self.handler.on_error("view_camera_unsupported_tip");
         } else {
             self.handler.on_error("view_camera_unsupported_tip");
         }

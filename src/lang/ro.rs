@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Stare"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Afișează monitoare în bara de instrumente"),
         ("View Mode", "Mod vizualizare"),
         ("login_linux_tip", "Este necesar să te conectezi la contul de Linux de la distanță pentru a începe o sesiune cu un desktop care folosește X11"),
-        ("verify_rustdesk_password_tip", "Verifică parola HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Verifică parola HopToDesk"),
         ("remember_account_tip", "Reține contul"),
         ("os_account_desk_tip", "Acest cont este utilizat pentru conectarea la sistemul de operare la distanță și începerea sesiunii cu desktopul în modul fără afișaj."),
         ("OS Account", "Cont OS"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Arată cursorul meu"),
+        ("Scale custom", "Scalare personalizată"),
+        ("Custom scale slider", "Glisor pentru scalare personalizată"),
+        ("Decrease", "Micșorează"),
+        ("Increase", "Mărește"),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Activare Wake On LAN"),
         ("Enable 2FA", "Activare 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Va trebui să confirmați 2FA pe dispozitivul secundar cu dvs. atunci când încercați să vă conectați la acest desktop."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Acceptați invitația de a vă conecta la acest computer?"),
     ].iter().cloned().collect();
 }
+

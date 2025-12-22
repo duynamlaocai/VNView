@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Estado"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Mostrar monitores en la barra de herramientas"),
         ("View Mode", "Modo Vista"),
         ("login_linux_tip", "Necesitas iniciar sesión con la cueneta del Linux remoto para activar una sesión de escritorio X"),
-        ("verify_rustdesk_password_tip", "Verificar la contraseña de HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Verificar la contraseña de HopToDesk"),
         ("remember_account_tip", "Recordar esta cuenta"),
         ("os_account_desk_tip", "Esta cueneta se usa para iniciar sesión en el sistema operativo remoto y habilitar la sesión de escritorio en headless."),
         ("OS Account", "Cuenta del SO"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "Introduzca el nombre de usuario o dominio\\NombreDeUsuario"),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Muestra mi cursor"),
+        ("Scale custom", "Escala personalizada"),
+        ("Custom scale slider", "Control deslizante de escala personalizada"),
+        ("Decrease", "Disminuir"),
+        ("Increase", "Aumentar"),
+        ("Show virtual mouse", "Mostrar ratón virtual"),
+        ("Virtual mouse size", "Tamaño del ratón virtual"),
+        ("Small", "Pequeño"),
+        ("Large", "Grande"),
+        ("Show virtual joystick", "Mostrar joystick virtual"),
+        ("Edit note", "Editar nota"),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Habilitar Wake On LAN"),
         ("Enable 2FA", "Habilitar 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Deberá confirmar la 2FA en el dispositivo secundario con usted cuando intente conectarse a este escritorio."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "¿Aceptar invitación para conectarse a este ordenador?"),
     ].iter().cloned().collect();
 }
+

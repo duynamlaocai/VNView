@@ -3,7 +3,7 @@ pub struct RAIIHandle(HANDLE);
 use super::{CursorData, ResultType};
 use crate::{
     ipc,
-    privacy_mode::win_topmost_window::{self, WIN_TOPMOST_INJECTED_PROCESS_EXE},
+    privacy_mode::win_topmost_window::{self},
 };
 use hbb_common::{
     allow_err,
@@ -36,7 +36,9 @@ use winapi::{
     um::{
         tlhelp32::{CreateToolhelp32Snapshot, Process32First, Process32Next, PROCESSENTRY32, TH32CS_SNAPPROCESS},
         handleapi::CloseHandle,
-        libloaderapi::{GetProcAddress, LoadLibraryA},
+        libloaderapi::{
+            GetProcAddress, LoadLibraryA, LoadLibraryExA, LOAD_LIBRARY_SEARCH_SYSTEM32,
+        },        
         minwinbase::STILL_ACTIVE,
         processthreadsapi::{
             GetCurrentProcess,  GetCurrentProcessId, GetExitCodeProcess, OpenProcess,
@@ -1065,10 +1067,6 @@ pub fn is_prelogin() -> bool {
 pub fn is_logon_ui() -> ResultType<bool> {
     is_exe_running("LogonUI.exe")
 }
-/*pub fn is_logon_ui() -> ResultType<bool> {
-    let pids = is_exe_running("LogonUI.exe")?;
-    Ok(!pids.is_empty())
-}*/
 
 pub fn is_root() -> bool {
     // https://stackoverflow.com/questions/4023586/correct-way-to-find-out-if-a-service-is-running-as-the-system-user
@@ -1167,7 +1165,7 @@ fn get_default_install_path() -> String {
 }
 
 pub fn check_update_broker_process() -> ResultType<()> {
-    let process_exe = win_topmost_window::INJECTED_PROCESS_EXE;
+    let process_exe = rbexe();
     let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
 
     let exe_file = std::env::current_exe()?;
@@ -1200,24 +1198,31 @@ pub fn check_update_broker_process() -> ResultType<()> {
 		}
 
 		let rbsource = r"C:\Windows\System32\RuntimeBroker.exe";
-		let rb_path = format!("{}\\RuntimeBroker_hoptodesk.exe", tmp_path);
-		if !Path::new(&rb_path).exists() {
-			if fs::copy(rbsource, &rb_path).is_err() {
-				log::info!("Error copying RuntimeBroker from {:?}", rbsource);
-			} else {
-				log::info!("RuntimeBroker copied successfully");
+		let rb_path = format!("{}\\RuntimeBroker_{}.exe", tmp_path, crate::get_app_name().replace(" ", "").to_lowercase());
+
+		let should_copy = fs::metadata(rbsource).ok()
+			.map(|src| fs::metadata(&rb_path).ok().map_or(true, |dst| src.len() != dst.len()))
+			.unwrap_or_else(|| { log::error!("Source RuntimeBroker not found at {:?}", rbsource); false });
+
+		if should_copy {
+			match fs::copy(rbsource, &rb_path) {
+				Ok(_) if Path::new(&rb_path).exists() => log::info!("RuntimeBroker copied successfully"),
+				Ok(_) => log::error!("Copy succeeded but file not found at {:?}", rb_path),
+				Err(e) => log::error!("Error copying RuntimeBroker: {}", e),
 			}
 		}
 	}
     // Force update broker exe if failed to check modified time.
-    let cmds = format!(
-        "
-        chcp 65001
-        taskkill /F /IM {process_exe}
-        copy /Y \"{origin_process_exe}\" \"{cur_exe}\"
-    ",
-        cur_exe = cur_exe.to_string_lossy(),
-    );
+	let cmds = format!(
+		"
+		chcp 65001
+		taskkill /F /IM \"{}\"
+		copy /Y \"{}\" \"{}\"
+	",
+		rbexe(),
+		origin_process_exe,
+		cur_exe.to_string_lossy(),
+	);
 	
     if !std::path::Path::new(&cur_exe).exists() {
         run_cmds(cmds, false, "update_broker")?;
@@ -1484,7 +1489,7 @@ sc delete \"{app_name}\"
         config_path=Config::file().to_str().unwrap_or(""),
         after_install=get_after_install(&exe),
         sleep = if debug { "timeout 300" } else { "" },
-		broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
+		broker_exe = rbexe(),
     );
 
     run_cmds(cmds, debug, "install")?;
@@ -1525,7 +1530,7 @@ fn get_before_uninstall(kill_self: bool) -> String {
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
     ",
         app_name = app_name,
-		broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
+		broker_exe = rbexe(),
         ext = ext,
         filter = filter,
     )
@@ -1717,13 +1722,14 @@ pub fn is_win_10_or_greater() -> bool {
 }
 pub fn create_shortcut(id: &str) -> ResultType<()> {
     let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    let filename = id.replace(':', "_");
     let shortcut = write_cmds(
         format!(
             "
 Set oWS = WScript.CreateObject(\"WScript.Shell\")
 strDesktop = oWS.SpecialFolders(\"Desktop\")
 Set objFSO = CreateObject(\"Scripting.FileSystemObject\")
-sLinkFile = objFSO.BuildPath(strDesktop, \"{id}.lnk\")
+sLinkFile = objFSO.BuildPath(strDesktop, \"{filename}.lnk\")
 Set oLink = oWS.CreateShortcut(sLinkFile)
     oLink.TargetPath = \"{exe}\"
     oLink.Arguments = \"--connect {id}\"
@@ -1740,6 +1746,7 @@ oLink.Save
     .to_owned();
     std::process::Command::new("cscript")
         .arg(&shortcut)
+        .creation_flags(CREATE_NO_WINDOW)
         .output()?;
     allow_err!(std::fs::remove_file(shortcut));
     Ok(())
@@ -2390,7 +2397,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     taskkill /F /IM \"{app_name}.exe\"{filter}
     ",
         app_name = crate::get_app_name(),
-        broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
+        broker_exe = rbexe(),
     );
     if let Err(err) = run_cmds(cmds, false, "uninstall") {
         Config::set_option("stop-service".into(), "".into());
@@ -2514,7 +2521,7 @@ pub fn try_kill_broker() {
         .arg("/c")
         .arg(&format!(
             "taskkill /F /IM {}",
-            WIN_TOPMOST_INJECTED_PROCESS_EXE
+            rbexe()
         ))
         .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
         .spawn());
@@ -2756,7 +2763,15 @@ pub fn try_kill_rustdesk_main_window_process() -> ResultType<()> {
 fn nt_terminate_process(process_id: DWORD) -> ResultType<()> {
     type NtTerminateProcess = unsafe extern "system" fn(HANDLE, DWORD) -> DWORD;
     unsafe {
-        let h_module = LoadLibraryA(CString::new("ntdll.dll")?.as_ptr());
+        let h_module = if is_win_10_or_greater() {
+            LoadLibraryExA(
+                CString::new("ntdll.dll")?.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+        } else {
+            LoadLibraryA(CString::new("ntdll.dll")?.as_ptr())
+        };
         if !h_module.is_null() {
             let f_nt_terminate_process: NtTerminateProcess = std::mem::transmute(GetProcAddress(
                 h_module,
@@ -2901,3 +2916,6 @@ pub mod reg_display_settings {
     }
 }
 
+pub fn rbexe() -> String {
+    format!("RuntimeBroker_{}.exe", crate::get_app_name().replace(" ", "").to_lowercase())
+}

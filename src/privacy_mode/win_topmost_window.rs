@@ -30,8 +30,6 @@ use crate::ui::get_dllpm_bytes;
 
 pub(super) const PRIVACY_MODE_IMPL: &str = "privacy_mode_impl_mag";
 pub const ORIGIN_PROCESS_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
-pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_hoptodesk.exe";
-pub const INJECTED_PROCESS_EXE: &'static str = WIN_TOPMOST_INJECTED_PROCESS_EXE;
 pub(super) const PRIVACY_WINDOW_NAME: &'static str = "HopToDeskPrivacyWindow";
 
 struct WindowHandlers {
@@ -229,9 +227,15 @@ impl PrivacyModeImpl {
 		let exe_file = std::env::current_exe()?;
 
 		let start_in_directory = if !crate::platform::is_installed() {
+			log::warn!("Starting in tmp dir");
 			env::temp_dir().to_string_lossy().to_string()
 		} else {
-			exe_file.parent().unwrap().to_string_lossy().to_string()
+			log::warn!("Starting in installed dir");
+			exe_file
+				.parent()
+				.unwrap()
+				.to_string_lossy()
+				.to_string()
 		};
 		
 		let mut program_path = PathBuf::from(&start_in_directory).join(program_name);
@@ -264,41 +268,42 @@ impl PrivacyModeImpl {
 
 		//log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
 		use std::os::windows::process::CommandExt;
-		let output = Command::new(&program_path)
-		.current_dir(&start_in_directory)
-		.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
-		.spawn();
-
-		match output {
-			Ok(mut child) => {
-				let exit_status = child.wait().expect("Failed to wait for child process");
-				if exit_status.success() {
-					log::info!("Privacy Helper ran successfully.");
-					//return Ok(());
-				} else {
-					log::info!("Privacy Helper failed with exit code: {:?}", exit_status.code());
-				}
+		match Command::new(&program_path)
+			.current_dir(&start_in_directory)
+			.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+			.spawn()
+		{
+			Ok(child) => {
+				log::info!("Privacy Helper started with PID: {:?}", child.id());
 			}
 			Err(e) => {
-				log::info!("Error executing Privacy Helper: {:?}", e);
+				let error_msg = match e.raw_os_error() {
+					Some(216) => format!("Architecture mismatch - Privacy Mode not compatible with this {}-bit application", 
+						if cfg!(target_pointer_width = "64") { "64" } else { "32" }),
+					_ => format!("{}", e)
+				};
+				log::error!("Error executing Privacy Helper: {:?}", error_msg);
+				bail!("Failed to start Privacy Helper: {}", error_msg);
 			}
 		}
 
 		let task_name = "PrivacyHelper";
-		let exe_file = env::current_exe().expect("Failed to get current executable path");
-		let app_path = exe_file.parent().unwrap().join("privacyhelper.exe");
+		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
 
-		//Create task
+		// Use the same program_path we determined earlier, not recalculating
 		let cmd = format!(
-			r#"/create /tn {} /tr \""{}\"" /sc once /st 00:05 /f"#,
-			task_name, app_path.to_string_lossy(),
+			r#"/create /tn "{}" /tr "{} {}" /sc once /st 00:05 /f"#,
+			task_name,
+			program_path.to_string_lossy(),  // Use program_path instead of app_path
+			appname
 		);
+
 		let args = vec![cmd.as_str()];
 		let _ = crate::platform::run_task_user(args.clone());
-		log::info!("Created Task cmd {:?}", cmd);
-		
+		//log::info!("Created Task cmd {:?}", cmd);
+
 		//Run task
-		let cmdruntask = format!(r#"/run /tn {}"#,task_name);			
+		let cmdruntask = format!(r#"/run /tn {}"#, task_name);			
 		let argsrun = vec![cmdruntask.as_str()];
 		let _ = crate::platform::run_task_user(argsrun.clone());
 

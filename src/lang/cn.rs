@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "状态"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "在工具栏上显示监视器"),
         ("View Mode", "浏览模式"),
         ("login_linux_tip", "登录被控端的 Linux 账户，才能启用 X 桌面"),
-        ("verify_rustdesk_password_tip", "验证 HopToDesk 密码"),
+        ("verify_hoptodesk_password_tip", "验证 HopToDesk 密码"),
         ("remember_account_tip", "记住此账户"),
         ("os_account_desk_tip", "在无显示器的环境下，此账户用于登录被控系统，并启用桌面"),
         ("OS Account", "系统账户"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "输入用户名或域名\\用户名"),
         ("Preparing for installation ...", "准备安装..."),
         ("Show my cursor", "显示我的光标"),
+        ("Scale custom", "自定义缩放"),
+        ("Custom scale slider", "自定义缩放滑块"),
+        ("Decrease", "缩小"),
+        ("Increase", "放大"),
+        ("Show virtual mouse", "显示虚拟鼠标"),
+        ("Virtual mouse size", "虚拟鼠标大小"),
+        ("Small", "小"),
+        ("Large", "大"),
+        ("Show virtual joystick", "显示虚拟摇杆"),
+        ("Edit note", "编辑备注"),
+        ("Alias", "别名"),
+        ("ScrollEdge", "边缘滚动"),
+        ("Disable UDP", "禁用 UDP"),
+        ("input note here", "输入备注"),
+        ("note-at-conn-end-tip", "在连接结束时请求备注"),
         ("Enable Wake On LAN", "启用局域网唤醒"),
         ("Enable 2FA", "启用2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "尝试连接到此桌面时，您需要与您确认辅助设备上的 2FA。"),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "接受邀请连接到这台电脑？"),
     ].iter().cloned().collect();
 }
+

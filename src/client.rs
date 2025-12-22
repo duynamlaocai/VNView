@@ -314,16 +314,12 @@ impl Client {
         if config::is_incoming_only() {
             bail!("Incoming only mode");
         }
-        
+
+        let is_ip = hbb_common::is_ipv4_str(peer_id);
+        log::info!("Checking peer_id '{}' - is_ipv4: {}", peer_id, is_ip);
+
         // If peer_id is an IP address, connect directly without signal server
-        if hbb_common::is_ipv4_str(peer_id) {
-            log::info!("Detected IP address format, connecting directly without signal server");
-            let peer = Peer::from_peer_id(peer_id)?;
-            let mut conn = Self::connect_directly(peer_id, &peer).await?;
-            let (security_numbers, avatar_image) =
-                Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-            return Ok((conn, None, true, security_numbers, avatar_image));
-        }
+
         
         // Otherwise, use the normal flow with signal server
         match Self::get_peer_info(peer_id).await {
@@ -1793,13 +1789,24 @@ impl LoginConfigHandler {
     ///
     /// # Arguments
     ///
-    /// * `value` - The view style to be saved.
+    /// * `value` - The scroll style to be saved.
     pub fn save_scroll_style(&mut self, value: String) {
         let mut config = self.load_config();
         config.scroll_style = value;
         self.save_config(config);
     }
 
+    /// Save edge scroll edge thickness to the current config.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The edge thickness to be saved.
+    pub fn save_edge_scroll_edge_thickness(&mut self, value: i32) {
+        let mut config = self.load_config();
+        config.edge_scroll_edge_thickness = value;
+        self.save_config(config);
+    }
+    
     /// Set a ui config of flutter for handler's [`PeerConfig`].
     ///
     /// # Arguments

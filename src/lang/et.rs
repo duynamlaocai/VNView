@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Olek"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Kuva kuvarid tööriistaribal"),
         ("View Mode", "Kuvarežiim"),
         ("login_linux_tip", "X-töölaua seansi lubamiseks pead sisse logima Linuxi kaugkontosse."),
-        ("verify_rustdesk_password_tip", "Kinnita HopToDeski parooli"),
+        ("verify_hoptodesk_password_tip", "Kinnita HopToDeski parooli"),
         ("remember_account_tip", "Jäta see konto meelde"),
         ("os_account_desk_tip", "Seda kontot kasutatakse kaug-opsüsteemi sisselogimiseks ja töölaua seansi lubamiseks headless-režiimis."),
         ("OS Account", "Opsüsteemi konto"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Näita minu kursorit"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Luba Wake On LAN"),
         ("Enable 2FA", "Luba kaheastmeline autentimine"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Ühenduse loomisel sellele töölauale peate kinnitama 2FA sekundaarse seadmega."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Nõustu kutsega ühenduda selle arvutiga?"),
     ].iter().cloned().collect();
 }
+

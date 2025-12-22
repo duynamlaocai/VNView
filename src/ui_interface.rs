@@ -2,7 +2,7 @@
 use hbb_common::password_security;
 use hbb_common::{
     allow_err,
-    bytes::Bytes,
+    //bytes::Bytes,
     config::{self, keys::*, option2bool, Config, LocalConfig, PeerConfig},
     directories_next, 
     //futures::future::join_all,
@@ -327,14 +327,6 @@ pub fn set_peer_option(id: String, name: String, value: String) {
     }
     c.store(&id);
 }
-
-/*
-#[inline]
-pub fn using_public_server() -> bool {
-    option_env!("RENDEZVOUS_SERVER").unwrap_or("").is_empty()
-        && crate::get_custom_rendezvous_server(get_option("custom-rendezvous-server")).is_empty()
-}
-*/
 
 #[inline]
 pub fn get_options() -> String {

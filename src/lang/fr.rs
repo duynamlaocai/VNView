@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Statut"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Afficher les moniteurs dans la barre d'outils"),
         ("View Mode", "Mode vue"),
         ("login_linux_tip", "Se connecter au compte Linux distant"),
-        ("verify_rustdesk_password_tip", "Vérifier le mot de passe HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Vérifier le mot de passe HopToDesk"),
         ("remember_account_tip", "Se souvenir de ce compte"),
         ("os_account_desk_tip", "Ce compte est utilisé pour se connecter au système d'exploitation distant et activer la session de bureau en mode sans affichage"),
         ("OS Account", "Compte système d'exploitation"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "Saisissez un nom d’utilisateur ou un domaine\\utilisateur"),
         ("Preparing for installation ...", "Préparation de l’installation…"),
         ("Show my cursor", "Afficher mon curseur"),
+        ("Scale custom", "Échelle personnalisée"),
+        ("Custom scale slider", "Curseur d’échelle personnalisée"),
+        ("Decrease", "Diminuer"),
+        ("Increase", "Augmenter"),
+        ("Show virtual mouse", "Afficher la souris virtuelle"),
+        ("Virtual mouse size", "Taille de la souris virtuelle"),
+        ("Small", "Petite"),
+        ("Large", "Grande"),
+        ("Show virtual joystick", "Afficher le joystick virtuel"),
+        ("Edit note", "Modifier la note"),
+        ("Alias", "Alias"),
+        ("ScrollEdge", "Défilement sur les bords"),
+        ("Disable UDP", "Désactiver UDP"),
+        ("input note here", "saisir la note ici"),
+        ("note-at-conn-end-tip", "Proposer d’écrire une note une fois la connexion terminée"),
         ("Enable Wake On LAN", "Activer Wake On LAN"),
         ("Enable 2FA", "Activer 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Vous devrez confirmer le 2FA sur l'appareil secondaire avec vous lorsque vous essayez de vous connecter à ce bureau."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Accepter l'invitation à se connecter à cet ordinateur ?"),
     ].iter().cloned().collect();
 }
+

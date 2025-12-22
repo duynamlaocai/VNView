@@ -6,11 +6,9 @@
 use libhoptodesk::*;
 #[cfg(feature = "standalone")]
 use {
-    std::{ptr, ffi::CString, process::{Command, Stdio}, thread, time::Duration, os::windows::process::CommandExt},
-    winapi::um::{libloaderapi::{GetModuleHandleA, GetModuleFileNameA, FreeLibrary}, winreg::{RegCreateKeyExA, RegSetValueExA, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER}},
+    std::{ptr, ffi::CString},
+    winapi::um::{libloaderapi::{GetModuleHandleA, GetModuleFileNameA, FreeLibrary}},
     crate::ui::get_dll_bytes,
-    winapi::shared::minwindef::HKEY,
-    winapi::um::winnt::REG_SZ
 };
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 use std::{env, fs};
@@ -42,6 +40,7 @@ fn main() {
 fn main() {
     #[cfg(feature = "standalone")]
 	if !crate::platform::is_installed() {
+		/*
 		let rule_name = "HopToDesk";
 		let exe_path = env::current_exe().expect("Failed to get current executable path");
 		let exe_path_new = env::current_exe().expect("Failed to retrieve current .exe path").to_string_lossy().into_owned();
@@ -49,15 +48,17 @@ fn main() {
 		let cu_key: HKEY = HKEY_CURRENT_USER as HKEY;
 
 		let args: Vec<String> = env::args().collect();
+
 		if args.len() > 1 && args[1] == "--fw" {
-			let _ = crate::platform::windows::run_uac_hide("netsh",&format!("advfirewall firewall add rule name=\"{}\" dir=in action=allow program=\"{}\" enable=yes",rule_name,exe_path.display()));
+			let exe_path_str = exe_path.to_str().expect("Failed to convert executable path to string");
+			let _ = add_firewall_rule_com(exe_path_str, rule_name);
 			set_registry_string_value(&root_key, "hoptodesk", "URL Protocol", "").unwrap();
 			set_registry_string_value(&root_key, "hoptodesk", "", "URL:hoptodesk Protocol").unwrap();
 			set_registry_string_value(
 				&root_key,
 				"hoptodesk\\shell\\open\\command",
 				"",
-				&format!(r#""{}" "--connect" "%1""#, exe_path.to_str().expect("Failed to convert executable path to string")),
+				&format!(r#""{}" "--connect" "%1""#, exe_path_str),
 			).unwrap();	
 			std::process::exit(0);
 		}
@@ -87,22 +88,17 @@ fn main() {
 		).unwrap();
 
 		
-		let output = Command::new("netsh")
-			.args(&[
-				"advfirewall", "firewall", "show", "rule", "name=", rule_name, "verbose"
-			])
-			.stdout(Stdio::piped())
-			.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
-			.output()
-			.expect("Failed to execute netsh command.");
-
-		let output_str = String::from_utf8_lossy(&output.stdout);
+		let output_str = get_firewall_rule_com(rule_name).unwrap_or_default();
+		
 		if output_str.contains(rule_name) && output_str.contains(&exe_path_new) {
-			//println!("Firewall rule already exists.");
+		    //println!("Firewall rule already exists.");
 		} else {
-			let _ = crate::platform::windows::run_uac_hide(exe_path.to_str().expect("Failed to convert executable path to string"), "--fw");
-			thread::sleep(Duration::from_secs(1));
-		}
+		    let _ = crate::platform::windows::run_uac_hide(
+		        exe_path.to_str().expect("Failed to convert executable path to string"), 
+		        "--fw"
+		    );
+		    thread::sleep(Duration::from_secs(1));
+		}*/
 	
 		let dll_bytes = get_dll_bytes();
 		let dll_path = env::temp_dir().join("sciter.dll");
@@ -125,8 +121,8 @@ fn main() {
 			fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
 		}
 
-	}
-	
+	}	
+
 	#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
     {
 		let exe_path = env::current_exe().expect("Failed to get current executable file name");
@@ -275,26 +271,6 @@ fn main() {
         if options.len() > 3 {
             remote_host = options[3].clone();
         }
-/*        
-        common::test_rendezvous_server();
-        common::test_nat_type();
-        let key = matches.value_of("key").unwrap_or("").to_owned();
-        let token = LocalConfig::get_option("access_token");
-        cli::start_one_port_forward(
-            options[0].clone(),
-            port,
-            remote_host,
-            remote_port,
-            key,
-            token,
-        );
-    } else if let Some(p) = matches.value_of("connect") {
-        common::test_rendezvous_server();
-        common::test_nat_type();
-        let key = matches.value_of("key").unwrap_or("").to_owned();
-        let token = LocalConfig::get_option("access_token");
-        cli::connect_test(p, key, token);
-        */
     } else if let Some(p) = matches.value_of("server") {
         log::info!("id={}", hbb_common::config::Config::get_id());
         crate::start_server(true);
@@ -302,33 +278,4 @@ fn main() {
     common::global_clean();
 }
 
-#[cfg(feature = "standalone")]
-fn set_registry_string_value(root_key: &HKEY, key_path: &str, value_name: &str, value: &str) -> Result<(), String> {
-    unsafe {
-        let key_path = std::ffi::CString::new(key_path).unwrap();
-        let value_name = std::ffi::CString::new(value_name).unwrap();
-        let value = std::ffi::CString::new(value).unwrap();
-
-        let mut hkey: HKEY = ptr::null_mut();
-        let mut disposition = 0;
-        if RegCreateKeyExA(*root_key,key_path.as_ptr(),0,ptr::null_mut(),0,winapi::um::winnt::KEY_WRITE,ptr::null_mut(),&mut hkey,&mut disposition,) != 0
-        {
-            return Err("Error creating or opening registry key".to_string());
-        }
-
-        if RegSetValueExA(
-            hkey,
-            value_name.as_ptr(),
-            0,
-            REG_SZ,
-            value.as_ptr() as *const _,
-            (value.as_bytes().len() + 1) as u32,
-        ) != 0
-        {
-            return Err("Error setting registry value".to_string());
-        }
-    }
-
-    Ok(())
-}
 

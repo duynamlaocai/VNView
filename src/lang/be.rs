@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Паказваць маніторы на панэлі інструментаў"),
         ("View Mode", "Рэжым прагляду"),
         ("login_linux_tip", "Каб ўключыць сеанс працоўнага стала X, неабходна ўвайсці ў аддалены акаўнт Linux."),
-        ("verify_rustdesk_password_tip", "Пацвердзіць пароль HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Пацвердзіць пароль HopToDesk"),
         ("remember_account_tip", "Запомніць гэты акаўнт"),
         ("os_account_desk_tip", "Гэты акаўнт выкарыстоўваецца для ўваходу ў аддаленую аперацыйную сістэму і ўключэння сеансу працоўнага сталу ў рэжыме headless."),
         ("OS Account", "Акаўнт АС"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Паказаць мой курсор"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Уключыць Wake On LAN"),
         ("Enable 2FA", "Уключыць двухфактарную аўтэнтыфікацыю"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Вам трэба будзе пацвердзіць двухфактарную аўтэнтыфікацыю на дадатковым прыладзе пры падключэнні да гэтага працоўнага стала."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Прыняць запрашэнне на падлучэнне да гэтага кампутара?"),
     ].iter().cloned().collect();
 }
+

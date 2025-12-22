@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "Monitoren weergeven in de werkbalk"),
         ("View Mode", "Weergave Mode"),
         ("login_linux_tip", "Toegang tot het externe Linux-account"),
-        ("verify_rustdesk_password_tip", "Bevestiging wachtwoord HopToDesk"),
+        ("verify_hoptodesk_password_tip", "Bevestiging wachtwoord HopToDesk"),
         ("remember_account_tip", "Herinner dit account"),
         ("os_account_desk_tip", "Dit account wordt gebruikt om toegang te krijgen tot het externe besturingssysteem en de bureaubladsessie in onbeheerde modus te activeren."),
         ("OS Account", "Besturingssysteem account"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "Voer je gebruikersnaam of domeinnaam in"),
         ("Preparing for installation ...", "Installatie voorbereiden ..."),
         ("Show my cursor", "Toon mijn cursor"),
+        ("Scale custom", "Aangepaste schaal"),
+        ("Custom scale slider", "Aangepaste schuifregelaar voor schaal"),
+        ("Decrease", "Verlagen"),
+        ("Increase", "Verhogen"),
+        ("Show virtual mouse", "Virtuele muis weergeven"),
+        ("Virtual mouse size", "Virtuele muis grootte"),
+        ("Small", "Klein"),
+        ("Large", "Groot"),
+        ("Show virtual joystick", "Virtuele joystick weergeven"),
+        ("Edit note", "Opmerking bewerken"),
+        ("Alias", "Alias"),
+        ("ScrollEdge", "Schuifbalk"),
+        ("Disable UDP", "UDP uitschakelen"),
+        ("input note here", "voeg hier een opmerking toe"),
+        ("note-at-conn-end-tip", "Vraag om een opmerking aan het einde van de verbinding"),
         ("Enable Wake On LAN", "Wake-on-LAN inschakelen"),
         ("Enable 2FA", "Schakel 2FA in"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "U moet de 2FA op het secundaire apparaat met u bevestigen wanneer u probeert verbinding te maken met deze desktop."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Uitnodiging accepteren om verbinding te maken met deze computer?"),
     ].iter().cloned().collect();
 }
+

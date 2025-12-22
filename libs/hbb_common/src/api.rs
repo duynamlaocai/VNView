@@ -43,7 +43,7 @@ impl OnceAPI {
 			let local_api_json = Config::path("api.json");
             if let Ok(mut file) = fs::File::open(&local_api_json) {
                 let mut body = String::new();
-                file.read_to_string(&mut body).ok();
+				file.read_to_string(&mut body).ok();
                 if let Ok(ret) = serde_json::from_str::<serde_json::Value>(&body) {
                     {
                         let mut r = self.response.lock().await;

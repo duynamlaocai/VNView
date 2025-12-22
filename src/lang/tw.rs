@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "狀態"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "在工具列中顯示顯示器"),
         ("View Mode", "瀏覽模式"),
         ("login_linux_tip", "需要登入到遠端 Linux 使用者帳戶才能啟用 X 桌面環境"),
-        ("verify_rustdesk_password_tip", "驗證 HopToDesk 密碼"),
+        ("verify_hoptodesk_password_tip", "驗證 HopToDesk 密碼"),
         ("remember_account_tip", "記住此使用者帳戶"),
         ("os_account_desk_tip", "此使用者帳戶將用於登入遠端作業系統並啟用無頭模式 (headless mode) 的桌面連線"),
         ("OS Account", "作業系統使用者帳戶"),
@@ -705,8 +705,23 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Failed to check if the user is an administrator.", "檢查使用者是否是系統管理員時失敗了"),
         ("Supported only in the installed version.", "僅支援於已安裝的版本"),
         ("elevation_username_tip", "輸入使用者名稱或網域\\使用者名稱"),
-        ("Preparing for installation ...", ""),
+        ("Preparing for installation ...", "正在準備安裝..."),
         ("Show my cursor", "顯示我的游標"),
+        ("Scale custom", "自訂縮放"),
+        ("Custom scale slider", "自訂縮放滑桿"),
+        ("Decrease", "縮小"),
+        ("Increase", "放大"),
+        ("Show virtual mouse", "顯示虛擬滑鼠"),
+        ("Virtual mouse size", "虛擬滑鼠大小"),
+        ("Small", "小"),
+        ("Large", "大"),
+        ("Show virtual joystick", "顯示虛擬搖桿"),
+        ("Edit note", "編輯備註"),
+        ("Alias", "別名"),
+        ("ScrollEdge", "邊緣滾動"),
+        ("Disable UDP", "停用 UDP"),
+        ("input note here", "輸入備註"),
+        ("note-at-conn-end-tip", "在連接結束時請求備註"),
         ("Enable Wake On LAN", "在LAN上啟用Wake"),
         ("Enable 2FA", "啟用2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "嘗試連接到此桌面時，您需要在輔助設備上確認 2FA。"),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "接受邀請連接到這台電腦？"),
     ].iter().cloned().collect();
 }
+

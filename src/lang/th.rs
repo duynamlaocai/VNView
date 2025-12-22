@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "สถานะ"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "แสดงหน้าจอในแถบเครื่องมือ"),
         ("View Mode", "โหมดการดู"),
         ("login_linux_tip", "คุณจำเป็นจะต้องเข้าสู่ระบบไปยังบัญชีลินุกซ์ปลายทางเพื่อใช้งานเดสก์ท็อปเซสชัน X"),
-        ("verify_rustdesk_password_tip", "ยืนยันความถูกต้องรหัสผ่านของ HopToDesk"),
+        ("verify_hoptodesk_password_tip", "ยืนยันความถูกต้องรหัสผ่านของ HopToDesk"),
         ("remember_account_tip", "จดจำบัญชีนี้"),
         ("os_account_desk_tip", "บัญชีนี้จะถูกใช้ในการเข้าสู่ระบบเครื่องปลายทางและเริ่มใช้งานเดสก์ท็อปเซสชันแบบ headless"),
         ("OS Account", "บัญชีระบบปฏิบัติการ"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "แสดงเคอร์เซอร์ของฉัน"),
+        ("Scale custom", ""),
+        ("Custom scale slider", ""),
+        ("Decrease", ""),
+        ("Increase", ""),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "เปิดใช้งาน Wake On LAN"),
         ("Enable 2FA", "เปิดใช้งาน 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "คุณจะต้องยืนยัน 2FA บนอุปกรณ์รองกับคุณเมื่อพยายามเชื่อมต่อกับเดสก์ท็อปนี้"),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "ยอมรับคำเชิญเพื่อเชื่อมต่อกับคอมพิวเตอร์นี้?"),
     ].iter().cloned().collect();
 }
+

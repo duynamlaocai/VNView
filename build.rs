@@ -5,13 +5,15 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 fn build_windows() {
-    let file = "src/platform/windows.cc";
-    cc::Build::new().file(file).compile("windows");
+	let file = "src/platform/windows.cc";
+	cc::Build::new().file(file).compile("windows");
 	println!("cargo:rustc-link-lib=WtsApi32");
-   println!("cargo:rerun-if-changed={}", file);
+	println!("cargo:rerun-if-changed={}", file);
 }
 
-	
+#[cfg(target_os = "ios")]
+println!("cargo:rustc-link-lib=framework=SystemConfiguration");
+
 #[cfg(target_os = "macos")]
 fn build_mac() {
     let file = "src/platform/macos.mm";
@@ -29,7 +31,7 @@ fn build_mac() {
 #[cfg(all(windows, feature = "packui"))]
 fn build_manifest() {
     use std::io::Write;
-//    if std::env::var("PROFILE").unwrap() == "release" {
+////    if std::env::var("PROFILE").unwrap() == "release" {
         let mut res = winres::WindowsResource::new();
         res.set_icon("res/icon.ico")
             .set_language(winapi::um::winnt::MAKELANGID(
@@ -78,8 +80,6 @@ fn install_android_deps() {
             path.join("lib").to_str().unwrap()
         )
     );
-    //println!("cargo:rustc-link-lib=ndk_compat");
-    //println!("cargo:rustc-link-lib=oboe");
     println!("cargo:rustc-link-lib=c++");
     println!("cargo:rustc-link-lib=OpenSLES");
 }

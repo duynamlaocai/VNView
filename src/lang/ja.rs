@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "状態"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "ツールバーにモニターを表示します"),
         ("View Mode", "表示モード"),
         ("login_linux_tip", "Xデスクトップのセッションにログインするには、リモートコンピューターのLinuxアカウントにログインする必要があります。"),
-        ("verify_rustdesk_password_tip", "HopToDeskのパスワードを確認する"),
+        ("verify_hoptodesk_password_tip", "HopToDeskのパスワードを確認する"),
         ("remember_account_tip", "このアカウントを記憶する"),
         ("os_account_desk_tip", "このアカウントは、リモートコンピューターのOSにログインし、ヘッドレスでセッションを有効化するために使用されます。"),
         ("OS Account", "OSのアカウント"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "ユーザー名またはドメインのユーザー名を入力してください。"),
         ("Preparing for installation ...", "インストールの準備中です..."),
         ("Show my cursor", "私のカーソルを表示する"),
+        ("Scale custom", "カスタムスケーリング"),
+        ("Custom scale slider", "カスタムスケールのスライダー"),
+        ("Decrease", "縮小"),
+        ("Increase", "拡大"),
+        ("Show virtual mouse", "仮想マウスを表示する"),
+        ("Virtual mouse size", "仮想マウスのサイズ"),
+        ("Small", "小"),
+        ("Large", "中"),
+        ("Show virtual joystick", "仮想ジョイスティックを表示する"),
+        ("Edit note", "メモを編集"),
+        ("Alias", "エイリアス"),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Wake On LAN を有効にする"),
         ("Enable 2FA", "2FA を有効にする"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "このデスクトップに接続しようとするときは、セカンダリ デバイスで 2FA を確認する必要があります。"),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "このコンピュータに接続するための招待を受け入れますか？"),
     ].iter().cloned().collect();
 }
+

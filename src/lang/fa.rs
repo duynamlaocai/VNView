@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "وضعیت"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "نمایش مانیتورها در نوار ابزار"),
         ("View Mode", "حالت مشاهده"),
         ("login_linux_tip", "برای فعال کردن دسکتاپ X، باید به حساب لینوکس راه دور وارد شوید"),
-        ("verify_rustdesk_password_tip", "رمز عبور HopToDesk را تأیید کنید"),
+        ("verify_hoptodesk_password_tip", "رمز عبور HopToDesk را تأیید کنید"),
         ("remember_account_tip", "این حساب را به خاطر بسپارید"),
         ("os_account_desk_tip", "این حساب برای ورود به سیستم عامل راه دور و فعال کردن جلسه دسکتاپ در هدلس استفاده می شود"),
         ("OS Account", "حساب کاربری سیستم عامل"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "لطفاً نام کاربری مدیریتی را برای ارتقاء دسترسی وارد کنید."),
         ("Preparing for installation ...", "در حال آماده‌سازی برای نصب..."),
         ("Show my cursor", "نشانگر من را نشان بده"),
+        ("Scale custom", "مقیاس سفارشی"),
+        ("Custom scale slider", "نوار لغزنده مقیاس سفارشی"),
+        ("Decrease", "کاهش"),
+        ("Increase", "افزایش"),
+        ("Show virtual mouse", "نمایش ماوس مجازی"),
+        ("Virtual mouse size", "اندازه ماوس مجازی"),
+        ("Small", "کوچک"),
+        ("Large", "بزرگ"),
+        ("Show virtual joystick", "نمایش جوی‌استیک مجازی"),
+        ("Edit note", "ویرایش یادداشت"),
+        ("Alias", "نام مستعار"),
+        ("ScrollEdge", ""),
+        ("Disable UDP", "UDP غیر فعال کردن"),
+        ("input note here", "یادداشت را اینجا وارد کنید"),
+        ("note-at-conn-end-tip", "در پایان اتصال، یادداشت بخواهید"),
         ("Enable Wake On LAN", "Wake On LAN را فعال کنید"),
         ("Enable 2FA", "2FA را فعال کنید"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "هنگام تلاش برای اتصال به این دسکتاپ، باید 2FA را در دستگاه ثانویه با خود تأیید کنید."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "دعوت به اتصال به این کامپیوتر را قبول می کنید؟"),
     ].iter().cloned().collect();
 }
+

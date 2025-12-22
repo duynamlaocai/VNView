@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Estado"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", ""),
         ("View Mode", ""),
         ("login_linux_tip", ""),
-        ("verify_rustdesk_password_tip", ""),
+        ("verify_hoptodesk_password_tip", ""),
         ("remember_account_tip", ""),
         ("os_account_desk_tip", ""),
         ("OS Account", ""),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", ""),
         ("Preparing for installation ...", ""),
         ("Show my cursor", "Mostrar o meu cursor"),
+        ("Scale custom", "Escala personalizada"),
+        ("Custom scale slider", "Controlo deslizante de escala personalizada"),
+        ("Decrease", "Diminuir"),
+        ("Increase", "Aumentar"),
+        ("Show virtual mouse", ""),
+        ("Virtual mouse size", ""),
+        ("Small", ""),
+        ("Large", ""),
+        ("Show virtual joystick", ""),
+        ("Edit note", ""),
+        ("Alias", ""),
+        ("ScrollEdge", ""),
+        ("Disable UDP", ""),
+        ("input note here", ""),
+        ("note-at-conn-end-tip", ""),
         ("Enable Wake On LAN", "Habilitar Wake On LAN"),
         ("Enable 2FA", "Habilitar 2FA"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "Você precisará confirmar o 2FA no dispositivo secundário ao tentar conectar a este desktop."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Aceitar convite para ligar a este computador?"),
     ].iter().cloned().collect();
 }
+

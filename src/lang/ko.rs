@@ -1,4 +1,4 @@
-﻿lazy_static::lazy_static! {
+lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "상태"),
@@ -468,7 +468,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("show_monitors_tip", "도구 모음에 모니터 표시"),
         ("View Mode", "보기 모드"),
         ("login_linux_tip", "X 데스크탑을 활성화하려면 제어되는 터미널의 Linux 계정에 로그인하세요"),
-        ("verify_rustdesk_password_tip", "HopToDesk 비밀번호 확인"),
+        ("verify_hoptodesk_password_tip", "HopToDesk 비밀번호 확인"),
         ("remember_account_tip", "이 계정을 기억하세요"),
         ("os_account_desk_tip", "모니터가 없는 환경에서 이 계정은 제어되는 시스템에 로그인하고 데스크탑을 활성화하는 데 사용됩니다"),
         ("OS Account", "OS 계정"),
@@ -707,6 +707,21 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("elevation_username_tip", "사용자 이름 또는 도메인\\사용자 이름 입력"),
         ("Preparing for installation ...", "설치 준비 중 ..."),
         ("Show my cursor", "내 커서 표시"),
+        ("Scale custom", "사용자 지정 크기 조정"),
+        ("Custom scale slider", "사용자 지정 크기 조정 슬라이더"),
+        ("Decrease", "축소"),
+        ("Increase", "확대"),
+        ("Show virtual mouse", "가상 마우스 표시"),
+        ("Virtual mouse size", "가상 마우스 크기"),
+        ("Small", "작게"),
+        ("Large", "크게"),
+        ("Show virtual joystick", "가상 조이스틱 표시"),
+        ("Edit note", "노트 편집"),
+        ("Alias", "별명"),
+        ("ScrollEdge", "가장자리 스크롤"),
+        ("Disable UDP", "UDP 사용 안 함"),
+        ("input note here", "여기에 노트 입력"),
+        ("note-at-conn-end-tip", "연결이 끝날 때 메모 요청"),
         ("Enable Wake On LAN", "Wake On LAN 활성화"),
         ("Enable 2FA", "2FA 활성화"),
         ("You will need to confirm the 2FA on the secondary device with you when trying to connect to this desktop.", "이 데스크톱에 연결을 시도할 때 보조 장치에서 2FA를 확인해야 합니다."),
@@ -731,3 +746,4 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "이 컴퓨터에 연결하기 위한 초대를 수락하시겠습니까?"),
     ].iter().cloned().collect();
 }
+
