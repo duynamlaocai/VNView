@@ -5,7 +5,7 @@ use hbb_common::message_proto::{Clipboard, ClipboardFormat};
 use std::{
     collections::HashMap,
     iter::FromIterator,
-    process::Child,
+    process::Child,env,
     sync::{Arc, Mutex},
 };
 //use tokio::time::{Duration};
@@ -17,7 +17,6 @@ use hbb_common::{
     allow_err,
     config::{Config, LocalConfig, PeerConfig},
     log,
-    //rendezvous_proto::*,
     tokio::{self},
 };
 
@@ -26,7 +25,6 @@ use crate::ui_session_interface::Session;
 use crate::{common::get_app_name, ipc, ui_interface::*};
 use hbb_common::get_version_number;
 use tokio::runtime::Runtime;
-
 use std::net::ToSocketAddrs;
 
 mod cm;
@@ -51,9 +49,7 @@ lazy_static::lazy_static! {
 
 struct UIHostHandler;
 
-	
-use std::env;
-
+//use std::env;
 #[cfg(feature = "standalone")]
 static DLL_BYTES: &[u8] = include_bytes!("../../sciter.dll");
 #[cfg(feature = "standalone")]
@@ -61,7 +57,6 @@ static DLL_BYTESPM: &[u8] = include_bytes!("../../PrivacyMode.dll");
 #[cfg(feature = "standalone")]
 static DLL_BYTESPH: &[u8] = include_bytes!("../../privacyhelper.exe");
 
-//struct UI;
 struct UI {}
 
 pub fn start(args: &mut [String]) {
@@ -156,9 +151,6 @@ pub fn start(args: &mut [String]) {
 		|| std::env::current_exe().ok()
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
 			.unwrap_or(false) {
-
-		//let children: Children = Default::default();
-        //std::thread::spawn(move || check_zombie(children));
         std::thread::spawn(move || check_zombie());
         set_version();
         frame.event_handler(UI {});
@@ -170,7 +162,6 @@ pub fn start(args: &mut [String]) {
     } else if args[0] == "--remoteupdate" {
 		frame.event_handler(UI {});
         frame.sciter_handler(UIHostHandler {});
-        //page = "install.html";
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return;
         } else if get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version")) {
@@ -226,7 +217,6 @@ pub fn start(args: &mut [String]) {
         }
         let mut iter = args.iter();
         let cmd = iter.next().unwrap().clone();
-        
         let mut id = "".to_owned();
         let mut pass = "".to_owned();
         let mut _teamid = "".to_owned();
@@ -235,16 +225,12 @@ pub fn start(args: &mut [String]) {
 
         // Check for --select-for-print specifically after --file-transfer
         if cmd == "--file-transfer" && args.get(1).map_or(false, |s| s == "--select-for-print") {
-            // [--file-transfer, --select-for-print, id, password, ...]
             iter.next(); // Consume --select-for-print
             id = iter.next().unwrap_or(&"".to_owned()).clone();
             pass = iter.next().unwrap_or(&"".to_owned()).clone();
             _teamid = iter.next().unwrap_or(&"".to_owned()).clone();
             tokenexp = iter.next().unwrap_or(&"".to_owned()).clone();
             remaining_args_vec = iter.map(|x| x.clone()).collect();
-            // Ensure --select-for-print is also part of the args passed to SciterSession if needed,
-            // or handle its presence in SciterSession::new based on the cmd.
-            // For now, let's add it to remaining_args_vec so SciterSession is aware.
             remaining_args_vec.insert(0, "--select-for-print".to_string());
         } else {
             // Original logic for --connect, --port-forward, --rdp, or --file-transfer without --select-for-print
@@ -262,15 +248,17 @@ pub fn start(args: &mut [String]) {
                     id = arg.clone();
                     id_found = true;
                 } else {
-                    remaining_args_vec.push(arg.clone());
+					remaining_args_vec.push(arg.clone());
                 }
             }
         }
-		if !hbb_common::is_ipv4_str(&id)
+		if id.contains('.') 
+			&& !hbb_common::is_ipv4_str(&id)
 			&& !hbb_common::is_ipv6_str(&id)
 			&& !is_numeric_id(&id)
 		{
 			if let Some(resolved_ip) = resolve_hostname(&id) {
+				log::info!("[UI::start] Resolved hostname to {:?}", resolved_ip);
 				id = resolved_ip;
 			}
 		}
@@ -300,7 +288,6 @@ pub fn start(args: &mut [String]) {
             let pass = iter.next().unwrap_or("").to_owned();
             let _teamid = iter.next().unwrap_or("").to_owned();
             let tokenexp = iter.next().unwrap_or("").to_owned();
-            
             let args: Vec<String> = iter.map(|x| x.to_owned()).collect();
 
             if id.is_empty() {
@@ -870,12 +857,11 @@ impl UI {
     fn get_request(&self, url: String, header: String) {
         get_request(url, header)
     }
-	
-/*
-    fn is_ok_change_id(&self) -> bool {
+
+    /*fn is_ok_change_id(&self) -> bool {
         hbb_common::machine_uid::get().is_ok()
-    }
-*/
+    }*/
+
     fn get_async_job_status(&self) -> String {
         get_async_job_status()
     }
@@ -956,7 +942,6 @@ impl UI {
     }
 
     fn set_custom_api_url(&self, url: String) {
-        //ipc::set_config("custom-api-url", url);
 		match ipc::set_config("custom-api-url", url) {
 			Ok(()) => {},
 			Err(e) => log::info!("Could not set custom API URL {e}"),
@@ -1119,7 +1104,7 @@ async fn get_version_(refresh_api: bool) -> String {
 			}
 		}
 		Err(e) => {
-			log::error!("get_version error {:?}", e);
+			log::error!("get_version error {:?}, refresh_api: {:?}", e, refresh_api);
 			return "".to_owned();
 		}
 	}

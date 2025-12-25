@@ -222,7 +222,7 @@ fn create_capturer(
         None => {
             #[cfg(windows)]
             {
-                log::debug!("Create capturer dxgi|gdi");
+                //log::debug!("Create capturer dxgi|gdi");
                 return crate::portable_service::client::create_capturer(
                     _current,
                     display,
@@ -231,7 +231,7 @@ fn create_capturer(
             }
             #[cfg(not(windows))]
             {
-                log::debug!("Create capturer from scrap");
+                //log::debug!("Create capturer from scrap");
                 return Ok(Box::new(
                     Capturer::new(display).with_context(|| "Failed to create capturer")?,
                 ));
@@ -350,7 +350,7 @@ fn get_capturer_monitor(
     }
 
     let (origin, width, height) = (display.origin(), display.width(), display.height());
-    let name = display.name();
+    /*let name = display.name();
     log::debug!(
         "#displays={}, current={}, origin: {:?}, width={}, height={}, cpus={}/{}, name:{}",
         ndisplay,
@@ -361,7 +361,7 @@ fn get_capturer_monitor(
         num_cpus::get_physical(),
         num_cpus::get(),
         &name,
-    );
+    );*/
 
     let privacy_mode_id = get_privacy_mode_conn_id().unwrap_or(INVALID_PRIVACY_MODE_CONN_ID);
     #[cfg(not(windows))]
@@ -488,7 +488,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut c = get_capturer(vs.source, display_idx, last_portable_service_running)?;
     #[cfg(windows)]
     if !scrap::codec::enable_directx_capture() && !c.is_gdi() {
-        log::info!("disable dxgi with option, fall back to gdi");
+        //log::info!("disable dxgi with option, fall back to gdi");
         c.set_gdi();
     }
     let mut video_qos = VIDEO_QOS.lock().unwrap();
@@ -546,7 +546,7 @@ fn run(vs: VideoService) -> ResultType<()> {
         .lock()
         .unwrap()
         .set_support_changing_quality(&sp.name(), encoder.support_changing_quality());
-    log::info!("initial quality: {quality:?}");
+    //log::info!("initial quality: {quality:?}");
 
     if sp.is_option_true(OPTION_REFRESH) {
         sp.set_option_bool(OPTION_REFRESH, false);
@@ -558,8 +558,8 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut last_check_displays = time::Instant::now();
     #[cfg(windows)]
     let mut try_gdi = 1;
-    #[cfg(windows)]
-    log::info!("gdi: {}", c.is_gdi());
+    //#[cfg(windows)]
+    //log::info!("gdi: {}", c.is_gdi());
     #[cfg(windows)]
     start_uac_elevation_check();
 
@@ -604,16 +604,16 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         #[cfg(windows)]
         if last_portable_service_running != crate::portable_service::client::running() {
-            log::info!("switch due to portable service running changed");
+            //log::info!("switch due to portable service running changed");
             bail!("SWITCH");
         }
         if Encoder::use_i444(&encoder_cfg) != use_i444 {
-            log::info!("switch due to i444 changed");
+            //log::info!("switch due to i444 changed");
             bail!("SWITCH");
         }
         #[cfg(all(windows, feature = "vram"))]
         if c.is_gdi() && encoder.input_texture() {
-            log::info!("changed to gdi when using vram");
+            //log::info!("changed to gdi when using vram");
             VRamEncoder::set_fallback_gdi(sp.name(), true);
             bail!("SWITCH");
         }

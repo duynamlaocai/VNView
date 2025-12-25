@@ -1164,6 +1164,14 @@ fn get_default_install_path() -> String {
     format!("{}\\{}", pf, crate::get_app_name())
 }
 
+fn get_system32_path() -> &'static str {
+    if cfg!(target_pointer_width = "32") {
+        r"C:\Windows\Sysnative\"
+    } else {
+        r"C:\Windows\System32\"
+    }
+}
+		
 pub fn check_update_broker_process() -> ResultType<()> {
     let process_exe = rbexe();
     let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
@@ -1197,12 +1205,13 @@ pub fn check_update_broker_process() -> ResultType<()> {
 			}
 		}
 
-		let rbsource = r"C:\Windows\System32\RuntimeBroker.exe";
+		let rbsource = format!("{}RuntimeBroker.exe", get_system32_path());
 		let rb_path = format!("{}\\RuntimeBroker_{}.exe", tmp_path, crate::get_app_name().replace(" ", "").to_lowercase());
-
-		let should_copy = fs::metadata(rbsource).ok()
+		let should_copy = fs::metadata(&rbsource).ok()
 			.map(|src| fs::metadata(&rb_path).ok().map_or(true, |dst| src.len() != dst.len()))
 			.unwrap_or_else(|| { log::error!("Source RuntimeBroker not found at {:?}", rbsource); false });
+			
+		log::info!("Should copy RuntimeBroker?: {:?}", should_copy);
 
 		if should_copy {
 			match fs::copy(rbsource, &rb_path) {

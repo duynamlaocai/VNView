@@ -38,7 +38,7 @@ impl ContextSend {
             }
             match crate::create_cliprdr_context(true, false, CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS) {
                 Ok(context) => {
-                    log::info!("clipboard context for file transfer created.");
+                    //log::info!("clipboard context for file transfer created.");
                     *lock = Some(context)
                 }
                 Err(err) => {

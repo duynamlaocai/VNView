@@ -315,31 +315,35 @@ impl Client {
             bail!("Incoming only mode");
         }
 
-        let is_ip = hbb_common::is_ipv4_str(peer_id);
-        log::info!("Checking peer_id '{}' - is_ipv4: {}", peer_id, is_ip);
+		let is_ip = hbb_common::is_ipv4_str(peer_id);
+		log::info!("Checking peer_id '{}' - is_ipv4: {}", peer_id, is_ip);
 
-        // If peer_id is an IP address, connect directly without signal server
-
-        
-        // Otherwise, use the normal flow with signal server
-        match Self::get_peer_info(peer_id).await {
-            Ok((peer, sender)) => {
-                let (mut conn, relay, direct) =
-                    Self::_connect_both(peer_id, &peer, sender, conn_type).await?;
-                let (security_numbers, avatar_image) =
-                    Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-
-                Ok((conn, relay, direct, security_numbers, avatar_image))
-            }
-            Err(err) => {
-                log::info!("get peer info failed with error {}, may be no internet access, try access directly.",err);
-                let peer = Peer::from_peer_id(peer_id)?;
-                let mut conn = Self::connect_directly(peer_id, &peer).await?;
-                let (security_numbers, avatar_image) =
-                    Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-                Ok((conn, None, true, security_numbers, avatar_image))
-            }
-        }
+		if is_ip {
+			log::info!("peer_id is an IP address, connecting directly without fetching peer info");
+			let peer = Peer::from_peer_id(peer_id)?;
+			let mut conn = Self::connect_directly(peer_id, &peer).await?;
+			let (security_numbers, avatar_image) =
+				Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
+			Ok((conn, None, true, security_numbers, avatar_image))
+		} else {
+			match Self::get_peer_info(peer_id).await {
+				Ok((peer, sender)) => {
+					let (mut conn, relay, direct) =
+						Self::_connect_both(peer_id, &peer, sender, conn_type).await?;
+					let (security_numbers, avatar_image) =
+						Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
+					Ok((conn, relay, direct, security_numbers, avatar_image))
+				}
+				Err(err) => {
+					log::info!("get_peer_info failed with error: {}, may be no internet access, try access directly.", err);
+					let peer = Peer::from_peer_id(peer_id)?;
+					let mut conn = Self::connect_directly(peer_id, &peer).await?;
+					let (security_numbers, avatar_image) =
+						Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
+					Ok((conn, None, true, security_numbers, avatar_image))
+				}
+			}
+		}
     }
 
 	async fn _connect_both(
@@ -388,9 +392,10 @@ impl Client {
 
 
     async fn get_peer_info(peer: &str) -> ResultType<(Peer, WsSender)> {
-        let rendezvous_server = match crate::get_rendezvous_server(1_000).await {
+        log::info!("Start get_peer_info");
+		let rendezvous_server = match crate::get_rendezvous_server(1_000).await {
             Some(server) => server,
-            None => bail!("Failed to retrieve rendez-vous server address"),
+            None => bail!("Failed to retrieve signal server address"),
         };
 
         let my_peer_id = std::time::SystemTime::now()
@@ -1701,10 +1706,10 @@ impl LoginConfigHandler {
     fn load_config(&self) -> PeerConfig {
         load_config(&self.id)
     }
-    fn get_switch_uuid(&self)->Option<String>{
+    /*fn get_switch_uuid(&self)->Option<String>{
         self.switch_uuid.clone()
 
-    }
+    }*/
 
     /// Save a [`PeerConfig`] into the handler.
     ///

@@ -34,15 +34,13 @@ pub struct TurnConfig {
 async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     let mut root_cert_store = rustls::RootCertStore::empty();
     root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
-	//root_cert_store.add_server_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.0.iter().map(|ta| {
-	//root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.0.iter().map(|ta| {
-    OwnedTrustAnchor::from_subject_spki_name_constraints(
-        ta.subject.as_ref().to_vec(), // Convert `Der<'_>` to `Vec<u8>`
-        ta.subject_public_key_info.as_ref().to_vec(), // Use `subject_public_key_info` instead of `spki`
-        ta.name_constraints
-            .as_ref() // Borrow the `Option<Der>` as `Option<&Der>`
-            .map(|nc| nc.as_ref().to_vec()), // Convert `&Der` to `Vec<u8>`
-    )
+        OwnedTrustAnchor::from_subject_spki_name_constraints(
+            ta.subject.as_ref().to_vec(),
+            ta.subject_public_key_info.as_ref().to_vec(),
+            ta.name_constraints
+                .as_ref()
+                .map(|nc| nc.as_ref().to_vec()),
+        )
     }));
     let tls_config = Arc::new(
         TlsClientConfig::builder()
@@ -50,29 +48,40 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
             .with_root_certificates(root_cert_store)
             .with_no_client_auth(),
     );
-	let map = hbb_common::api::call_api().await.ok()?;
+    let map = hbb_common::api::call_api().await.ok()?;
     let mut servers = Vec::new();
+    let mut seen_addrs = std::collections::HashSet::new();
     
     // Check if turnservers exists, if not add a dummy server
     if let Some(turnservers) = map["turnservers"].as_array() {
         for server in turnservers {
+            let addr = format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?);
+			
+			if seen_addrs.contains(&addr) {
+				let truncated_ip = addr.split('.').take(3).collect::<Vec<&str>>().join(".");
+				log::warn!("[turn] Skipping duplicate TURN server: {}", truncated_ip);
+				continue;
+			}
+			
+            seen_addrs.insert(addr.clone());
+            
             if server["protocol"].as_str()? == "turn" {
                 servers.push(TurnConfig {
-                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    addr,
                     username: server["username"].as_str()?.to_string(),
                     password: server["password"].as_str()?.to_string(),
                     tls_config: None,
                 });
             } else if server["protocol"].as_str()? == "stun" {
                 servers.push(TurnConfig {
-                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    addr,
                     username: server["username"].as_str()?.to_string(),
                     password: server["password"].as_str()?.to_string(),
                     tls_config: None,
                 });			
             } else if server["protocol"].as_str()? == "turn-tls" {
                 servers.push(TurnConfig {
-                    addr: format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?),
+                    addr: addr.clone(),
                     username: server["username"].as_str()?.to_string(),
                     password: server["password"].as_str()?.to_string(),
                     tls_config: Some(TlsConfig {
@@ -91,9 +100,9 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
         });
     }
     
+    log::info!("[turn] Loaded {} TURN servers", servers.len());
     Some(servers)
 }
-
 
 pub async fn connect_over_turn_servers(
     peer_id: &str,
@@ -107,6 +116,15 @@ pub async fn connect_over_turn_servers(
     let srv_len = turn_servers.len();
     let (tx, mut rx) = mpsc::channel(srv_len);
     let mut handles = Vec::new();
+	
+	let truncated_ip = if peer_addr.is_ipv4() {
+		format!("{}:{}", peer_addr.ip().to_string().rsplit_once('.').unwrap().0, peer_addr.port())
+	} else {
+		peer_addr.to_string()
+	};
+
+	log::info!("[turn] Attempting relay connection to peer_addr: {}", truncated_ip);	
+    
     for config in turn_servers {
         let sender = sender.clone();
         let peer_id = peer_id.to_owned();
@@ -114,25 +132,28 @@ pub async fn connect_over_turn_servers(
         let handle = tokio::spawn(async move {
             let turn_server = config.addr.clone();
             let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
-            log::info!("[turn] start establishing over TURN server: {}",truncated_ip);
+            log::info!("[turn] start establishing over TURN server: {}", truncated_ip);
+            
             let conn = match timeout(
                 tokio::time::Duration::from_secs(7),
                 create_relay_connection(config, &peer_id, peer_addr, sender.clone()),
             )
             .await
             {
-                Ok(conn) => conn,
-                Err(_err) => {
-                    log::warn!("[turn] didn't establish over TURN server: {}",truncated_ip);
+                Ok(Some(conn)) => {
+                    log::info!("[turn] established over TURN server: {}", truncated_ip);
+                    Some(conn)
+                }
+                Ok(None) => {
+                    log::warn!("[turn] didn't establish over TURN server: {}", truncated_ip);
+                    None
+                }
+                Err(_) => {
+                    log::warn!("[turn] timeout establishing over TURN server: {}", truncated_ip);
                     None
                 }
             };
-            if conn.is_none() {
-                log::warn!("[turn] didn't establish over TURN server: {}", truncated_ip);
-            } else {
-                let truncated_ip = turn_server.split('.').take(3).collect::<Vec<&str>>().join(".");
-				log::info!("[turn] established over TURN server: {}", truncated_ip);
-            }
+            
             if tx.send(conn).await.is_err() {
                 log::warn!("failed to send result to channel: {}", truncated_ip);
             }
@@ -142,19 +163,26 @@ pub async fn connect_over_turn_servers(
     
     drop(tx); // drop tx to end the channel
     
-    // Check for successful connections as they arrive
+    // Wait for ANY successful connection, not the first completion
     let mut completed_tasks = 0;
+    let mut all_results = Vec::new();
+    
     while let Some(ret) = rx.recv().await {
         completed_tasks += 1;
-        if let Some(ret) = ret {
-            // Found a successful connection, cancel remaining tasks
+        
+        // If we got a successful connection, use it immediately
+        if let Some(success) = ret {
+            // Cancel all remaining tasks
             for handle in handles {
                 handle.abort();
             }
             log::info!("[turn] successfully established connection over a TURN server");
-            return Ok(ret);
+            return Ok(success);
         }
-        // If all tasks completed and none succeeded, break
+        
+        all_results.push(ret);
+        
+        // Only give up after ALL tasks have completed AND all failed
         if completed_tasks >= srv_len {
             break;
         }
@@ -165,7 +193,7 @@ pub async fn connect_over_turn_servers(
         let _ = handle.await;
     }
     
-    bail!("Failed to connect via relay server: all candidates are failed!")
+    bail!("Failed to connect via relay server: all {} candidates failed!", srv_len)
 }
 
 async fn create_relay_connection(
@@ -175,7 +203,8 @@ async fn create_relay_connection(
     sender: Arc<tokio::sync::Mutex<crate::client::WsSender>>,
 ) -> Option<(Arc<impl Conn>, FramedStream)> {
     if let Ok(turn_client) = TurnClient::new(config).await {
-        match turn_client.create_relay_connection(peer_addr).await {
+
+		match turn_client.create_relay_connection(peer_addr).await {
             Ok(relay) => {
                 let conn = relay.0;
                 let relay_addr = relay.1;

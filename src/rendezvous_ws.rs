@@ -19,7 +19,7 @@ pub(crate) async fn create_websocket_with_peer_id(
     String,
     WebSocketStream<MaybeTlsStream<TcpStream>>,
 )> {
-    let hosts = host_list.split(';');
+	let hosts = host_list.split(';');
     for host in hosts {
         let ret = create_websocket_(host, Some(my_peer_id.to_owned())).await;
         allow_err!(&ret);

@@ -248,7 +248,7 @@ impl PrivacyModeImpl {
 			program_path = PathBuf::from(&exe_file.parent().unwrap().to_string_lossy().to_string()).join(program_name);
 		}
 		
-		log::info!("Program path: {:?}", program_path);
+		//log::info!("Program path: {:?}", program_path);
 
 		if crate::platform::is_installed() {
 			log::info!("Is installed: true");

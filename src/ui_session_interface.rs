@@ -1,6 +1,8 @@
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+use crate::input::{MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP, MOUSE_TYPE_WHEEL};
+	
 use crate::{
     common::{get_supported_keyboard_modes, is_keyboard_mode_supported},
-    input::{MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP, MOUSE_TYPE_WHEEL},
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
@@ -1724,8 +1726,8 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         }
         if self.is_file_transfer() {
             if pi.username.is_empty() && pi.windows_sessions.sessions.is_empty() {
-                self.on_error("No active console user logged on, please connect and logon first.");
-                return;
+                //self.on_error("No active console user logged on, please connect and logon first.");
+                //return;
             }
         } else if !self.is_port_forward() && !self.is_terminal() {
             if pi.displays.is_empty() {

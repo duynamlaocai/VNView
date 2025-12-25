@@ -1,5 +1,5 @@
 #[cfg(any(target_os = "android", target_os = "ios"))]
-use hbb_common::password_security;
+use hbb_common::{password_security, bytes::Bytes};
 use hbb_common::{
     allow_err,
     //bytes::Bytes,
