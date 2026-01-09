@@ -747,9 +747,6 @@ pub fn get_clipboards_msg(client: bool) -> Option<Message> {
     Some(msg)
 }
 
-// We need this mod to notify multiple subscribers when the clipboard changes.
-// Because only one clipboard master(listener) can tigger the clipboard change event multiple listeners are created on Linux(x11).
-// https://github.com/rustdesk-org/clipboard-master/blob/4fb62e5b62fb6350d82b571ec7ba94b3cd466695/src/master/x11.rs#L226
 #[cfg(not(target_os = "android"))]
 pub mod clipboard_listener {
     use clipboard_master::{CallbackResult, ClipboardHandler, Master, Shutdown};

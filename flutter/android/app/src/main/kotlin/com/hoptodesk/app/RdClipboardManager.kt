@@ -149,49 +149,68 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
     }
 
     @Keep
-    fun rustUpdateClipboard(clips: ByteArray) {
-        val clips = MultiClipboards.parseFrom(clips)
-        var mimeTypes = mutableListOf<String>()
-        var text: String? = null
-        var html: String? = null
-        for (clip in clips.getClipboardsList()) {
-            when (clip.format) {
-                    ClipboardFormat.Text -> {
-                        mimeTypes.add(ClipDescription.MIMETYPE_TEXT_PLAIN)
-                    text = String(clip.content.toByteArray(), Charsets.UTF_8)
-                }
-                ClipboardFormat.Html -> {
-                    mimeTypes.add(ClipDescription.MIMETYPE_TEXT_HTML)
-                    html = String(clip.content.toByteArray(), Charsets.UTF_8)
-                }
-                ClipboardFormat.ImageRgba -> {
-                }
-                ClipboardFormat.ImagePng -> {
-                }
-                else -> {
-                    Log.e(logTag, "Unsupported clipboard format: ${clip.format}")
-                }
-            }
-        }
+	fun rustUpdateClipboard(clips: ByteArray) {
+		val clips = MultiClipboards.parseFrom(clips)
+		var mimeTypes = mutableListOf<String>()
+		var text: String? = null
+		var html: String? = null
+		for (clip in clips.getClipboardsList()) {
+			when (clip.format) {
+				ClipboardFormat.Text -> {
+					mimeTypes.add(ClipDescription.MIMETYPE_TEXT_PLAIN)
+					text = String(clip.content.toByteArray(), Charsets.UTF_8)
+				}
+				ClipboardFormat.Html -> {
+					mimeTypes.add(ClipDescription.MIMETYPE_TEXT_HTML)
+					html = String(clip.content.toByteArray(), Charsets.UTF_8)
+				}
+				ClipboardFormat.ImageRgba -> {
+				}
+				ClipboardFormat.ImagePng -> {
+				}
+				else -> {
+					Log.e(logTag, "Unsupported clipboard format: ${clip.format}")
+				}
+			}
+		}
 
-        val clipDescription = ClipDescription("clipboard", mimeTypes.toTypedArray())
-        var item: ClipData.Item? = null
-        if (text == null) {
-            Log.e(logTag, "No text content in clipboard")
-            return
-        } else {
-            if (html == null) {
-                item = ClipData.Item(text)
-            } else {
-                item = ClipData.Item(text, html)
-            }
-        }
-        if (item == null) {
-            Log.e(logTag, "No item in clipboard")
-            return
-        }
-        val clipData = ClipData(clipDescription, item)
-        lastUpdatedClipData = clipData
-        clipboardManager.setPrimaryClip(clipData)
-    }
+		// Add size check before attempting to set clipboard
+		val MAX_CLIPBOARD_SIZE = 800 * 1024 // 800KB to be safe (limit is ~1MB)
+		val textSize = text?.toByteArray(Charsets.UTF_8)?.size ?: 0
+		val htmlSize = html?.toByteArray(Charsets.UTF_8)?.size ?: 0
+		val totalSize = textSize + htmlSize
+		
+		if (totalSize > MAX_CLIPBOARD_SIZE) {
+			Log.e(logTag, "Clipboard content too large: $totalSize bytes, max: $MAX_CLIPBOARD_SIZE bytes")
+			return
+		}
+
+		val clipDescription = ClipDescription("clipboard", mimeTypes.toTypedArray())
+		var item: ClipData.Item? = null
+		if (text == null) {
+			Log.e(logTag, "No text content in clipboard")
+			return
+		} else {
+			if (html == null) {
+				item = ClipData.Item(text)
+			} else {
+				item = ClipData.Item(text, html)
+			}
+		}
+		if (item == null) {
+			Log.e(logTag, "No item in clipboard")
+			return
+		}
+		
+		try {
+			val clipData = ClipData(clipDescription, item)
+			lastUpdatedClipData = clipData
+			clipboardManager.setPrimaryClip(clipData)
+		} catch (e: Exception) {
+			Log.e(logTag, "Failed to set clipboard: ${e.message}", e)
+			if (e.cause is android.os.TransactionTooLargeException) {
+				Log.e(logTag, "Clipboard content exceeded transaction size limit")
+			}
+		}
+	}
 }

@@ -657,22 +657,8 @@ pub mod amyuni_idd {
         plug_in_monitor_(true, is_async, None)
     }
 
-    // `index` the display index to plug out. -1 means plug out all.
-    // `force_all` is used to forcibly plug out all virtual displays.
-    // `force_one` is used to forcibly plug out one virtual display managed by other processes
-    //             if there're no virtual displays managed by RustDesk.
     pub fn plug_out_monitor(index: i32, force_all: bool, force_one: bool) -> ResultType<()> {
         let plug_out_all = index == super::IDD_PLUG_OUT_ALL_INDEX;
-        // If `plug_out_all and force_all` is true, forcibly plug out all virtual displays.
-        // Though the driver may be controlled by other processes,
-        // we still forcibly plug out all virtual displays.
-        //
-        // 1. RustDesk plug in 2 virtual displays. (RustDesk)
-        // 2. Other process plug out all virtual displays. (User mannually)
-        // 3. Other process plug in 1 virtual display. (User mannually)
-        // 4. RustDesk plug out all virtual displays in this call. (RustDesk disconnect)
-        //
-        // This is not a normal scenario, RustDesk will plug out virtual display unexpectedly.
         let mut plug_in_count = VIRTUAL_DISPLAY_COUNT.load(atomic::Ordering::Relaxed);
         let amyuni_count = get_monitor_count();
         if !plug_out_all {

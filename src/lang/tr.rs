@@ -719,7 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Notu düzenle"),
         ("Alias", "Takma ad"),
         ("ScrollEdge", "Kaydırma kenarı"),
+        ("Allow insecure TLS fallback", "Güvensiz TLS geri dönüşüne izin ver"),
+        ("allow-insecure-tls-fallback-tip", "Varsayılan olarak, HopToDesk sunucu sertifikasını TLS kullanarak protokoller için doğrular.\nBu seçenek etkinleştirildiğinde, doğrulama başarısızlığı durumunda HopToDesk doğrulama adımını atlayarak işleme devam eder."),
         ("Disable UDP", "UDP'yi devre dışı bırak"),
+        ("disable-udp-tip", "Yalnızca TCP kullanılıp kullanılmayacağını kontrol eder.\nBu seçenek etkinleştirildiğinde, HopToDesk artık UDP 21116'yı kullanmayacak, bunun yerine TCP 21116 kullanılacaktır."),
         ("input note here", "Notu buraya girin"),
         ("note-at-conn-end-tip", "Bağlantı bittiğinde not sorulsun"),
         ("Enable Wake On LAN", "Wake On LAN'ı Etkinleştir"),
@@ -746,4 +749,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Bu bilgisayara bağlanmak için daveti kabul ediyor musunuz?"),
     ].iter().cloned().collect();
 }
-

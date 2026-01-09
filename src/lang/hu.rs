@@ -719,7 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Megjegyzés szerkesztése"),
         ("Alias", "Álnév"),
         ("ScrollEdge", "Görgetés az ablak szélein"),
+        ("Allow insecure TLS fallback", ""),
+        ("allow-insecure-tls-fallback-tip", ""),
         ("Disable UDP", "UDP letiltása"),
+        ("disable-udp-tip", ""),
         ("input note here", "Megjegyzés bevitele"),
         ("note-at-conn-end-tip", "Megjegyzés a kapcsolat végén"),
         ("Enable Wake On LAN", "Wake On LAN engedélyezése"),
@@ -746,4 +749,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Elfogadja a meghívást a számítógéphez való csatlakozáshoz?"),
     ].iter().cloned().collect();
 }
-

@@ -107,83 +107,87 @@ class MainService : Service() {
         }
     }
 
-    @Keep
-    fun rustSetByName(name: String, arg1: String, arg2: String) {
-        when (name) {
-            "add_connection" -> {
-                try {
-                    val jsonObject = JSONObject(arg1)
-                    val id = jsonObject["id"] as Int
-                    val username = jsonObject["name"] as String
-                    val peerId = jsonObject["peer_id"] as String
-                    val authorized = jsonObject["authorized"] as Boolean
-                    val isFileTransfer = jsonObject["is_file_transfer"] as Boolean
-                    val type = if (isFileTransfer) {
-                        translate("File Connection")
-                    } else {
-                        translate("Screen Connection")
-                    }
-                    if (authorized) {
-                        if (!isFileTransfer && !isStart) {
-                            startCapture()
-                        }
-                        onClientAuthorizedNotification(id, type, username, peerId)
-                    } else {
-                        loginRequestNotification(id, type, username, peerId)
-                    }
-                } catch (e: JSONException) {
-                    e.printStackTrace()
-                }
-            }
-            "update_voice_call_state" -> {
-                try {
-                    val jsonObject = JSONObject(arg1)
-                    val id = jsonObject["id"] as Int
-                    val username = jsonObject["name"] as String
-                    val peerId = jsonObject["peer_id"] as String
-                    val inVoiceCall = jsonObject["in_voice_call"] as Boolean
-                    val incomingVoiceCall = jsonObject["incoming_voice_call"] as Boolean
-                    if (!inVoiceCall) {
-                        if (incomingVoiceCall) {
-                            voiceCallRequestNotification(id, "Voice Call Request", username, peerId)
-                        } else {
-                            if (!audioRecordHandle.switchOutVoiceCall(mediaProjection)) {
-                                Log.e(logTag, "switchOutVoiceCall fail")
-                                MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
-                                    "type" to "custom-nook-nocancel-hasclose-error",
-                                    "title" to "Voice call",
-                                    "text" to "Failed to switch out voice call."))
-                            }
-                        }
-                    } else {
-                        if (!audioRecordHandle.switchToVoiceCall(mediaProjection)) {
-                            Log.e(logTag, "switchToVoiceCall fail")
-                            MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
-                                "type" to "custom-nook-nocancel-hasclose-error",
-                                "title" to "Voice call",
-                                "text" to "Failed to switch to voice call."))
-                        }
-                    }
-                } catch (e: JSONException) {
-                    e.printStackTrace()
-                }
-            }
-            "stop_capture" -> {
-                Log.d(logTag, "from rust:stop_capture")
-                stopCapture()
-            }
-            "half_scale" -> {
-                val halfScale = arg1.toBoolean()
-                if (isHalfScale != halfScale) {
-                    isHalfScale = halfScale
-                    updateScreenInfo(resources.configuration.orientation)
-                }
-                
-            }
-            else -> {
-            }
-        }
-    }
+	@Keep
+	fun rustSetByName(name: String, arg1: String, arg2: String) {
+		when (name) {
+			"add_connection" -> {
+				try {
+					val jsonObject = JSONObject(arg1)
+					val id = jsonObject["id"] as Int
+					val username = jsonObject["name"] as String
+					val peerId = jsonObject["peer_id"] as String
+					val authorized = jsonObject["authorized"] as Boolean
+					val isFileTransfer = jsonObject["is_file_transfer"] as Boolean
+					val type = if (isFileTransfer) {
+						translate("File Connection")
+					} else {
+						translate("Screen Connection")
+					}
+					if (authorized) {
+						if (!isFileTransfer && !isStart) {
+							startCapture()
+						}
+						onClientAuthorizedNotification(id, type, username, peerId)
+					} else {
+						loginRequestNotification(id, type, username, peerId)
+					}
+				} catch (e: JSONException) {
+					e.printStackTrace()
+				}
+			}
+			"update_voice_call_state" -> {
+				try {
+					val jsonObject = JSONObject(arg1)
+					val id = jsonObject["id"] as Int
+					val username = jsonObject["name"] as String
+					val peerId = jsonObject["peer_id"] as String
+					val inVoiceCall = jsonObject["in_voice_call"] as Boolean
+					val incomingVoiceCall = jsonObject["incoming_voice_call"] as Boolean
+					if (!inVoiceCall) {
+						if (incomingVoiceCall) {
+							voiceCallRequestNotification(id, "Voice Call Request", username, peerId)
+						} else {
+							if (!audioRecordHandle.switchOutVoiceCall(mediaProjection)) {
+								Log.e(logTag, "switchOutVoiceCall fail")
+								Handler(Looper.getMainLooper()).post {
+									MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
+										"type" to "custom-nook-nocancel-hasclose-error",
+										"title" to "Voice call",
+										"text" to "Failed to switch out voice call."))
+								}
+							}
+						}
+					} else {
+						if (!audioRecordHandle.switchToVoiceCall(mediaProjection)) {
+							Log.e(logTag, "switchToVoiceCall fail")
+							Handler(Looper.getMainLooper()).post {
+								MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
+									"type" to "custom-nook-nocancel-hasclose-error",
+									"title" to "Voice call",
+									"text" to "Failed to switch to voice call."))
+							}
+						}
+					}
+				} catch (e: JSONException) {
+					e.printStackTrace()
+				}
+			}
+			"stop_capture" -> {
+				Log.d(logTag, "from rust:stop_capture")
+				stopCapture()
+			}
+			"half_scale" -> {
+				val halfScale = arg1.toBoolean()
+				if (isHalfScale != halfScale) {
+					isHalfScale = halfScale
+					updateScreenInfo(resources.configuration.orientation)
+				}
+				
+			}
+			else -> {
+			}
+		}
+	}
 
     private var serviceLooper: Looper? = null
     private var serviceHandler: Handler? = null

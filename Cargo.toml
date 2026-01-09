@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.45.4"
+version = "1.45.5"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"

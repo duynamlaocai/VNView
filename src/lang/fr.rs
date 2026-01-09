@@ -719,7 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Modifier la note"),
         ("Alias", "Alias"),
         ("ScrollEdge", "Défilement sur les bords"),
+        ("Allow insecure TLS fallback", ""),
+        ("allow-insecure-tls-fallback-tip", ""),
         ("Disable UDP", "Désactiver UDP"),
+        ("disable-udp-tip", ""),
         ("input note here", "saisir la note ici"),
         ("note-at-conn-end-tip", "Proposer d’écrire une note une fois la connexion terminée"),
         ("Enable Wake On LAN", "Activer Wake On LAN"),
@@ -746,4 +749,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "Accepter l'invitation à se connecter à cet ordinateur ?"),
     ].iter().cloned().collect();
 }
-

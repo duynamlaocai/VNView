@@ -36,8 +36,7 @@ const MAX_AUDIO_FRAME_TIMEOUT: Duration = Duration::from_millis(1000);
 
 struct FrameRaw {
     name: &'static str,
-    ptr: AtomicPtr<u8>,
-    len: usize,
+    data: Vec<u8>,           // Rust-owned, safe
     last_update: Instant,
     timeout: Duration,
     enable: bool,
@@ -47,8 +46,7 @@ impl FrameRaw {
     fn new(name: &'static str, timeout: Duration) -> Self {
         FrameRaw {
             name,
-            ptr: AtomicPtr::default(),
-            len: 0,
+            data: Vec::new(),
             last_update: Instant::now(),
             timeout,
             enable: false,
@@ -57,58 +55,44 @@ impl FrameRaw {
 
     fn set_enable(&mut self, value: bool) {
         self.enable = value;
-        self.ptr.store(std::ptr::null_mut(), SeqCst);
-        self.len = 0;
+        self.data.clear();
     }
 
     fn update(&mut self, data: *mut u8, len: usize) {
-        if self.enable.not() {
+        if !self.enable {
             return;
         }
-        self.len = len;
-        self.ptr.store(data, SeqCst);
+        
+        // SAFE: Copy while Java buffer is valid (during JNI call)
+        self.data.resize(len, 0);
+        unsafe {
+            std::ptr::copy_nonoverlapping(data, self.data.as_mut_ptr(), len);
+        }
         self.last_update = Instant::now();
     }
 
-    // take inner data as slice
-    // release when success
-    fn take<'a>(&mut self, dst: &mut Vec<u8>, last: &mut Vec<u8>) -> Option<()> {
-		if self.enable.not() {
-			return None;
-		}
-		
-		let ptr = self.ptr.load(SeqCst);
-		if ptr.is_null() || self.len == 0 {
-			return None;
-		}
-		
-		if self.last_update.elapsed() > self.timeout {
-			log::trace!("Failed to take {} raw, timeout!", self.name);
-			self.release();
-			return None;
-		}
-		
-		// Copy data BEFORE releasing
-		let slice = unsafe { std::slice::from_raw_parts(ptr, self.len) };
-		
-		if last.len() == slice.len() && crate::would_block_if_equal(last, slice).is_err() {
-			self.release();
-			return None;
-		}
-		
-		dst.resize(slice.len(), 0);
-		unsafe {
-			std::ptr::copy_nonoverlapping(slice.as_ptr(), dst.as_mut_ptr(), slice.len());
-		}
-		
-		// Release AFTER copying
-		self.release();
-		Some(())
-	}
-
-    fn release(&mut self) {
-        self.len = 0;
-        self.ptr.store(std::ptr::null_mut(), SeqCst);
+    fn take(&mut self, dst: &mut Vec<u8>, last: &mut Vec<u8>) -> Option<()> {
+        if !self.enable || self.data.is_empty() {
+            return None;
+        }
+        
+        if self.last_update.elapsed() > self.timeout {
+            log::trace!("Failed to take {} raw, timeout!", self.name);
+            self.data.clear();
+            return None;
+        }
+        
+        if last.len() == self.data.len() 
+            && crate::would_block_if_equal(last, &self.data).is_err() {
+            self.data.clear();
+            return None;
+        }
+        
+        // Efficient swap (no copy)
+        std::mem::swap(dst, &mut self.data);
+        self.data.clear();
+        
+        Some(())
     }
 }
 
@@ -184,16 +168,33 @@ pub extern "system" fn Java_ffi_FFI_setFrameRawEnable(
     name: JString,
     value: jboolean,
 ) {
-    let mut env = env;
-    if let Ok(name) = env.get_string(&name) {
-        let name: String = name.into();
-        let value = value.eq(&1);
-        if name.eq("video") {
-            VIDEO_RAW.lock().unwrap().set_enable(value);
-        } else if name.eq("audio") {
-            AUDIO_RAW.lock().unwrap().set_enable(value);
+    // Catch any panics to prevent abort()
+    let result = std::panic::catch_unwind(|| {
+        let mut env = env;
+        if let Ok(name) = env.get_string(&name) {
+            let name: String = name.into();
+            let value = value.eq(&1);
+            
+            // Use try_lock to avoid blocking/panicking
+            if name.eq("video") {
+                if let Ok(mut guard) = VIDEO_RAW.try_lock() {
+                    guard.set_enable(value);
+                } else {
+                    eprintln!("Failed to lock VIDEO_RAW");
+                }
+            } else if name.eq("audio") {
+                if let Ok(mut guard) = AUDIO_RAW.try_lock() {
+                    guard.set_enable(value);
+                } else {
+                    eprintln!("Failed to lock AUDIO_RAW");
+                }
+            }
         }
-    };
+    });
+    
+    if result.is_err() {
+        eprintln!("Panic caught in setFrameRawEnable");
+    }
 }
 
 #[no_mangle]

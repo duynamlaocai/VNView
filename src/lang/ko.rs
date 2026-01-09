@@ -719,7 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "노트 편집"),
         ("Alias", "별명"),
         ("ScrollEdge", "가장자리 스크롤"),
+        ("Allow insecure TLS fallback", ""),
+        ("allow-insecure-tls-fallback-tip", ""),
         ("Disable UDP", "UDP 사용 안 함"),
+        ("disable-udp-tip", ""),
         ("input note here", "여기에 노트 입력"),
         ("note-at-conn-end-tip", "연결이 끝날 때 메모 요청"),
         ("Enable Wake On LAN", "Wake On LAN 활성화"),
@@ -746,4 +749,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "이 컴퓨터에 연결하기 위한 초대를 수락하시겠습니까?"),
     ].iter().cloned().collect();
 }
-

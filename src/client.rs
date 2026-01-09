@@ -346,48 +346,66 @@ impl Client {
 		}
     }
 
-	async fn _connect_both(
-		peer_id: &str,
-		peer: &Peer,
-		sender: WsSender,
-		_conn_type: ConnType,
-	) -> ResultType<(Stream, Option<Arc<impl webrtc_util::Conn>>, bool)> {
-		let sender = Arc::new(tokio::sync::Mutex::new(sender));
-		let peer_id = peer_id.to_owned();
-		let peer_c = peer.clone(); // Renamed to avoid conflict
+async fn _connect_both(
+    peer_id: &str,
+    peer: &Peer,
+    sender: WsSender,
+    _conn_type: ConnType,
+) -> ResultType<(Stream, Option<Arc<impl webrtc_util::Conn>>, bool)> {
+    let sender = Arc::new(tokio::sync::Mutex::new(sender));
+    let peer_id = peer_id.to_owned();
+    let peer_c = peer.clone();
 
-		let result = tokio::select! {
-			result = async {
-				Self::connect_directly(&peer_id, &peer_c).await // Use renamed peer_c
-					.map(|stream| {
-                        (stream, None, true)
-                    })
-					.map_err(|e| {
-                        hbb_common::anyhow::anyhow!("Direct connection failed: {e}")
-                    })
-			} => {
-				result
-			},
-			result = async {
-				Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr).await // Use renamed peer_c
-					.map(|(stream, relay)| {
-                        (stream, Some(relay), false)
-                    })
-					.map_err(|e| {
-                        hbb_common::anyhow::anyhow!("Relay connection failed: {e}")
-                    })
-			} => {
-				result
-			},
-		};
+    let direct_fut = Self::connect_directly(&peer_id, &peer_c);
+    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr);
 
-		if result.is_ok() && result.as_ref().map(|(_, _, is_direct)| *is_direct).unwrap_or(false) {
-			let mut sender = sender.lock().await;
-			let _ = sender.close().await;
-		}
-		result
-	}
+    tokio::pin!(direct_fut);
+    tokio::pin!(turn_fut);
 
+    // Race both, but keep trying even if one fails
+    let mut direct_done = false;
+    let mut turn_done = false;
+    let mut direct_result = None;
+    let mut turn_result = None;
+
+    loop {
+        tokio::select! {
+            result = &mut direct_fut, if !direct_done => {
+                direct_done = true;
+                direct_result = Some(result);
+                if direct_result.as_ref().unwrap().is_ok() {
+                    let mut sender = sender.lock().await;
+                    let _ = sender.close().await;
+                    return direct_result.unwrap().map(|s| (s, None, true));
+                }
+                // Direct failed, continue waiting for TURN
+                if turn_done {
+                    break;
+                }
+            }
+            result = &mut turn_fut, if !turn_done => {
+                turn_done = true;
+                turn_result = Some(result);
+                if turn_result.as_ref().unwrap().is_ok() {
+                    return turn_result.unwrap().map(|(s, r)| (s, Some(r), false));
+                }
+                // TURN failed, check if direct is done
+                if direct_done {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Both failed - format errors only
+    let direct_err = direct_result.as_ref().unwrap().as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+    let turn_err = turn_result.as_ref().unwrap().as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+    
+    Err(hbb_common::anyhow::anyhow!(
+        "Both connections failed. Direct: {}, Relay: {}",
+        direct_err, turn_err
+    ))
+}
 
 
 
@@ -412,12 +430,13 @@ impl Client {
 
         let mut id_pk = Vec::new();
         let mut peer_addr = Config::get_any_listen_addr(true);
+		log::info!("get_peer_info, peer_addr={:?}", peer_addr);
         let mut peer_public_addr = peer_addr;
         let mut peer_nat_type = NatType::UNKNOWN_NAT;
         let mut peer_lan_ipv4 = None;
         let my_nat_type = crate::get_nat_type(100).await;
         for _i in 1..=3 {
-            //log::info!("#{} punch attempt with {}, id: {}", i, my_addr, peer);
+            log::info!("#{} punch attempt with {}, id: {}", _i, my_addr, peer);
             sender
                 .send(WsMessage::Text(
                     rendezvous_messages::ConnectRequest::new(peer, &my_peer_id).to_json(),
@@ -447,7 +466,8 @@ impl Client {
             }
         }
         if peer_addr.port() == 0 {
-            if let Ok(pa) = peer.parse() {
+            log::info!("get_peer_info, peer_addr.port = 0");
+			if let Ok(pa) = peer.parse() {
                 peer_addr = pa;
             } else {
                 let peer_sock_addr = format!("{}:21118", peer);

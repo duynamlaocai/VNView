@@ -719,7 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "编辑备注"),
         ("Alias", "别名"),
         ("ScrollEdge", "边缘滚动"),
+        ("Allow insecure TLS fallback", "允许回退到不安全的 TLS 连接"),
+        ("allow-insecure-tls-fallback-tip", "默认情况下，对于使用 TLS 的协议，HopToDesk 会验证服务器证书。\n启用此选项后，在验证失败时，HopToDesk 将转为跳过验证步骤并继续连接。"),
         ("Disable UDP", "禁用 UDP"),
+        ("disable-udp-tip", "控制是否仅使用 TCP。\n启用此选项后，HopToDesk 将不再使用 UDP 21116，而是使用 TCP 21116。"),
         ("input note here", "输入备注"),
         ("note-at-conn-end-tip", "在连接结束时请求备注"),
         ("Enable Wake On LAN", "启用局域网唤醒"),
@@ -746,4 +749,3 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accept invite to connect to this computer?", "接受邀请连接到这台电脑？"),
     ].iter().cloned().collect();
 }
-
