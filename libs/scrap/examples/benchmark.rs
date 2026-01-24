@@ -27,8 +27,7 @@ Usage:
 Options:
   -h --help             Show this screen.
   --count=COUNT         Capture frame count [default: 100].
-  --quality=QUALITY     Video quality [default: Balanced].
-                        Valid values: Best, Balanced, Low.
+  --quality=QUALITY     Video quality [default: 1.0].
   --i444                I444.
 ";
 

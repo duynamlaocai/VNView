@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Būsena"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "Kontakto ID"),
         ("Device ID to invite", "Pakvietimo įrenginio ID"),
         ("Accept invite to connect to this computer?", "Priimti pakvietimą prisijungti prie šio kompiuterio?"),
+        ("Incoming Connections Off.", "Įeinantys ryšiai išjungti"),
+        ("Allow Incoming Connections", "Leisti gaunamus ryšius"),
+        ("Enable Incoming Connections", "Įjungti gaunamus ryšius"),
+        ("Chat sessions will show here.", "Pokalbių sesijos bus rodomos čia."),
+        ("Connect to a device to start chatting.", "Prijunkite prie įrenginio, kad pradėtumėte pokalbį."),
+        ("No chats yet", "Dar nėra pokalbių"),
     ].iter().cloned().collect();
 }

@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Statut"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Modifier la note"),
         ("Alias", "Alias"),
         ("ScrollEdge", "Défilement sur les bords"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "Utiliser une connexion TLS non sécurisée si nécessaire"),
+        ("allow-insecure-tls-fallback-tip", "Par défaut, HopToDesk vérifie le certificat du serveur lors de l’utilisation de protocoles utilisant TLS.\nLorsque cette option est activée, HopToDesk autorise les connexions même en cas d’échec de l’étape de vérification."),
         ("Disable UDP", "Désactiver UDP"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "Contrôle l’utilisation exclusive du mode TCP.\nLorsque cette option est activée, HopToDesk n’utilise plus le port UDP 21116 et utilise le port TCP 21116 à la place."),
         ("input note here", "saisir la note ici"),
         ("note-at-conn-end-tip", "Proposer d’écrire une note une fois la connexion terminée"),
         ("Enable Wake On LAN", "Activer Wake On LAN"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "ID du contact"),
         ("Device ID to invite", "ID de l'appareil à inviter"),
         ("Accept invite to connect to this computer?", "Accepter l'invitation à se connecter à cet ordinateur ?"),
+        ("Incoming Connections Off.", "Connexions entrantes désactivées"),
+        ("Allow Incoming Connections", "Autoriser les connexions entrantes"),
+        ("Enable Incoming Connections", "Activer les connexions entrantes"),
+        ("Chat sessions will show here.", "Les sessions de chat s'afficheront ici."),
+        ("Connect to a device to start chatting.", "Connectez-vous à un appareil pour commencer à discuter."),
+        ("No chats yet", "Aucune discussion pour l'instant"),
     ].iter().cloned().collect();
 }

@@ -58,6 +58,11 @@ pub use thiserror;
 pub use toml;
 pub use uuid;
 pub use whoami;
+#[cfg(target_os = "linux")]
+pub use users;
+pub use libloading;
+#[cfg(target_os = "linux")]
+pub use x11;
 
 pub type Stream = tcp::FramedStream;
 pub type SessionID = uuid::Uuid;

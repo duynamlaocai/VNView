@@ -747,5 +747,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", ""),
         ("Device ID to invite", ""),
         ("Accept invite to connect to this computer?", ""),
+        ("Incoming Connections Off.", ""),
+        ("Allow Incoming Connections", ""),
+        ("Enable Incoming Connections", ""),
+        ("Chat sessions will show here.", ""),
+        ("Connect to a device to start chatting.", ""),
+        ("No chats yet", ""),
     ].iter().cloned().collect();
 }
+

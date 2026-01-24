@@ -107,6 +107,12 @@ class MainService : Service() {
         }
     }
 
+	private fun invokeFlutterMethod(method: String, arguments: Any?) {
+		Handler(Looper.getMainLooper()).post {
+			MainActivity.flutterMethodChannel?.invokeMethod(method, arguments)
+		}
+	}
+
 	@Keep
 	fun rustSetByName(name: String, arg1: String, arg2: String) {
 		when (name) {
@@ -149,23 +155,21 @@ class MainService : Service() {
 						} else {
 							if (!audioRecordHandle.switchOutVoiceCall(mediaProjection)) {
 								Log.e(logTag, "switchOutVoiceCall fail")
-								Handler(Looper.getMainLooper()).post {
-									MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
-										"type" to "custom-nook-nocancel-hasclose-error",
-										"title" to "Voice call",
-										"text" to "Failed to switch out voice call."))
-								}
+								invokeFlutterMethod("msgbox", mapOf(
+									"type" to "custom-nook-nocancel-hasclose-error",
+									"title" to "Voice call",
+									"text" to "Failed to switch out voice call."
+								))
 							}
 						}
 					} else {
 						if (!audioRecordHandle.switchToVoiceCall(mediaProjection)) {
 							Log.e(logTag, "switchToVoiceCall fail")
-							Handler(Looper.getMainLooper()).post {
-								MainActivity.flutterMethodChannel?.invokeMethod("msgbox", mapOf(
-									"type" to "custom-nook-nocancel-hasclose-error",
-									"title" to "Voice call",
-									"text" to "Failed to switch to voice call."))
-							}
+							invokeFlutterMethod("msgbox", mapOf(
+								"type" to "custom-nook-nocancel-hasclose-error",
+								"title" to "Voice call",
+								"text" to "Failed to switch to voice call."
+							))
 						}
 					}
 				} catch (e: JSONException) {
@@ -182,7 +186,6 @@ class MainService : Service() {
 					isHalfScale = halfScale
 					updateScreenInfo(resources.configuration.orientation)
 				}
-				
 			}
 			else -> {
 			}
@@ -696,34 +699,36 @@ class MainService : Service() {
 	}  
 
 	private fun loginRequestNotification(
-		clientID: Int,
-		type: String,
-		username: String,
-		peerId: String
+	    clientID: Int,
+	    type: String,
+	    username: String,
+	    peerId: String
 	) {
-		// Create a proper intent for the notification
-		val intent = Intent(this, MainActivity::class.java).apply {
-			flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-			action = Intent.ACTION_MAIN
-			addCategory(Intent.CATEGORY_LAUNCHER)
-		}
-		
-		val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-			PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
-		} else {
-			PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT)
-		}
-		
-		val notification = notificationBuilder
-			.setOngoing(false)
-			.setSmallIcon(R.mipmap.ic_stat_logo) // Ensure this is set
-			.setPriority(NotificationCompat.PRIORITY_MAX)
-			.setContentTitle(translate("Do you accept?"))
-			.setContentText("$type:$username-$peerId")
-			.setContentIntent(pendingIntent) // This is crucial for Android 14+
-			.build()
-		
-		notificationManager.notify(getClientNotifyID(clientID), notification)
+	    // Create a proper intent for the notification
+	    val intent = Intent(this, MainActivity::class.java).apply {
+	        flags = Intent.FLAG_ACTIVITY_NEW_TASK or 
+	                Intent.FLAG_ACTIVITY_SINGLE_TOP or  // Add this
+	                Intent.FLAG_ACTIVITY_CLEAR_TOP
+	        action = Intent.ACTION_MAIN
+	        addCategory(Intent.CATEGORY_LAUNCHER)
+	    }
+	    
+	    val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+	        PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE)
+	    } else {
+	        PendingIntent.getActivity(this, clientID, intent, FLAG_UPDATE_CURRENT)
+	    }
+	    
+	    val notification = notificationBuilder
+	        .setOngoing(false)
+	        .setSmallIcon(R.mipmap.ic_stat_logo)
+	        .setPriority(NotificationCompat.PRIORITY_MAX)
+	        .setContentTitle(translate("Do you accept?"))
+	        .setContentText("$type:$username-$peerId")
+	        .setContentIntent(pendingIntent)
+	        .build()
+	    
+	    notificationManager.notify(getClientNotifyID(clientID), notification)
 	}	
 
     private fun onClientAuthorizedNotification(

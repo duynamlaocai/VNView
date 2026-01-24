@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.45.5"
+version = "1.45.6"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -142,6 +142,11 @@ image = "=0.24.7"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
+tiny-skia = "0.11"
+softbuffer = "0.4"
+fontdb = "0.23"
+bytemuck = "1.23"
+ttf-parser = "0.25"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # https://github.com/rustdesk/rustdesk-server-pro/issues/189, using native-tls for better tls support
@@ -151,6 +156,7 @@ reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocki
 reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip"], default-features=false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libxdo-sys = "0.11"
 psimple = { package = "libpulse-simple-binding", version = "2.27" }
 pulse = { package = "libpulse-binding", version = "2.27" }
 rust-pulsectl = { git = "https://github.com/rustdesk-org/pulsectl" }
@@ -169,6 +175,7 @@ nix = { version = "0.29", features = ["term", "process"]}
 gtk = "0.18"
 termios = "0.3"
 terminfo = "0.8"
+winit = "0.30"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
@@ -177,11 +184,14 @@ android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 openssl = { version = "0.10.66", features = ["vendored"] }
 
 [workspace]
-members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/turn"]
+members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/turn", "libs/privacyhelper"]
 exclude = ["vdi/host", "examples/custom_plugin"]
 
+[patch.crates-io]
+libxdo-sys = { path = "libs/libxdo-sys-stub" }
+
 [package.metadata.winres]
-LegalCopyright = "Copyright © 2025 Begonia Holdings.  Copyright © 2025 Purslane Ltd."
+LegalCopyright = "Copyright © 2026 Begonia Holdings.  Copyright © 2026 Purslane Ltd."
 ProductName = "HopToDesk"
 FileDescription = "HopToDesk"
 CompanyName = "Begonia Holdings"
@@ -207,6 +217,11 @@ deb_depends = ["libgtk-3-0", "libxcb-randr0", "libxdo3", "libxfixes3", "libxcb-s
 osx_minimum_system_version = "10.14"
 osx_frameworks = ["libsciter"]
 resources = ["res/mac-tray.png"]
+
+[profile.dev]
+debug = false
+incremental = false
+
 
 #https://github.com/johnthagen/min-sized-rust
 [profile.release]

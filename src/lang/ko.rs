@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "상태"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "노트 편집"),
         ("Alias", "별명"),
         ("ScrollEdge", "가장자리 스크롤"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "보안되지 않은 TLS 폴백 허용"),
+        ("allow-insecure-tls-fallback-tip", "기본적으로 HopToDesk는 TLS를 사용하여 프로토콜에 대한 서버 인증서를 검증합니다.\n이 옵션을 활성화하면 HopToDesk는 인증 단계를 건너뛰고 인증 실패 시 진행합니다."),
         ("Disable UDP", "UDP 사용 안 함"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "TCP만 사용할지 여부를 제어합니다.\n이 옵션을 활성화하면 HopToDesk는 더 이상 UDP 2116을 사용하지 않고 대신 TCP 2116을 사용합니다."),
         ("input note here", "여기에 노트 입력"),
         ("note-at-conn-end-tip", "연결이 끝날 때 메모 요청"),
         ("Enable Wake On LAN", "Wake On LAN 활성화"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "연락처 ID"),
         ("Device ID to invite", "초대할 장치 ID"),
         ("Accept invite to connect to this computer?", "이 컴퓨터에 연결하기 위한 초대를 수락하시겠습니까?"),
+        ("Incoming Connections Off.", "수신 연결 해제됨"),
+        ("Allow Incoming Connections", "들어오는 연결 허용"),
+        ("Enable Incoming Connections", "수신 연결 허용"),
+        ("Chat sessions will show here.", "채팅 세션이 여기에 표시됩니다."),
+        ("Connect to a device to start chatting.", "기기에 연결하여 채팅을 시작하세요."),
+        ("No chats yet", "아직 채팅이 없습니다"),
     ].iter().cloned().collect();
 }

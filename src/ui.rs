@@ -81,26 +81,6 @@ pub fn start(args: &mut [String]) {
 	}
 	#[cfg(target_os = "macos")]
     crate::platform::delegate::show_dock();
-    #[cfg(all(target_os = "linux", feature = "inline"))]
-    {
-        let app_dir = std::env::var("APPDIR").unwrap_or("".to_string());
-        let mut so_path = "/usr/lib/rustdesk/libsciter-gtk.so".to_owned();
-        for (prefix, dir) in [
-            ("", "/usr"),
-            ("", "/app"),
-            (&app_dir, "/usr"),
-            (&app_dir, "/app"),
-        ]
-        .iter()
-        {
-            let path = format!("{prefix}{dir}/lib/rustdesk/libsciter-gtk.so");
-            if std::path::Path::new(&path).exists() {
-                so_path = path;
-                break;
-            }
-        }
-        sciter::set_library(&so_path).ok();
-    }
     #[cfg(windows)]
     // Check if there is a sciter.dll nearby.
     if let Ok(exe) = std::env::current_exe() {
@@ -148,9 +128,9 @@ pub fn start(args: &mut [String]) {
 	if args.is_empty()
 		|| args_string.is_empty()
 		|| args[0] == "--qs"
-		|| std::env::current_exe().ok()
+		|| (args[0] != "--install" && std::env::current_exe().ok()
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
-			.unwrap_or(false) {
+			.unwrap_or(false)) {
         std::thread::spawn(move || check_zombie());
         set_version();
         frame.event_handler(UI {});
@@ -171,7 +151,7 @@ pub fn start(args: &mut [String]) {
 		}
 		std::process::exit(0);
     } else if args[0] == "--install" {
-        frame.event_handler(UI {});
+		frame.event_handler(UI {});
         frame.sciter_handler(UIHostHandler {});
         page = "install.html";
     } else if args[0] == "--cm" {
@@ -518,7 +498,6 @@ impl UI {
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return false; // Return false if running from the Microsoft Store
         }
-        //log::info!("from config {} Vs from wire {}", crate::VERSION, Config::get_option("api_version"));		
         get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version"))
     }
 
@@ -798,7 +777,13 @@ impl UI {
 			tempexepath.push("HopToDesk-update.exe");
 			log::info!("Saving update to: {:?}", tempexepath);
 			let random_value = rand::random::<u64>().to_string();
-			let url = format!("https://www.hoptodesk.com/update-windows?update={}", random_value);
+			let bitness = if cfg!(target_pointer_width = "64") {
+				"64"
+			} else {
+				""
+			};
+
+			let url = format!("https://www.hoptodesk.com/update-windows{}?update={}", bitness, random_value);
 			let rt = Runtime::new().unwrap();
 			rt.block_on(async {
 				log::info!("Downloading update...");

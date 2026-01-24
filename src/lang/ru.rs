@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Статус"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Изменить заметку"),
         ("Alias", "Псевдоним"),
         ("ScrollEdge", "Прокрутка по краю"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "Разрешать небезопасные TLS"),
+        ("allow-insecure-tls-fallback-tip", "По умолчанию HopToDesk проверяет сертификат сервера на наличие протоколов, использующих TLS.\nЕсли эта функция включена, HopToDesk пропустит данный этап и продолжит работу в случае неудачной проверки."),
         ("Disable UDP", "Отключить UDP"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "Определяет, следует ли использовать только TCP.\nЕсли включено, HopToDesk не будет использовать UDP 21116, вместо него будет использоваться TCP 21116."),
         ("input note here", "введите заметку"),
         ("note-at-conn-end-tip", "Запрашивать заметку в конце соединения"),
         ("Enable Wake On LAN", "Включить Wake On LAN"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "ID Контакта"),
         ("Device ID to invite", "ID устройства для приглашения"),
         ("Accept invite to connect to this computer?", "Принять приглашение подключиться к этому компьютеру?"),
+        ("Incoming Connections Off.", "Входящие подключения отключены"),
+        ("Allow Incoming Connections", "Разрешить входящие соединения"),
+        ("Enable Incoming Connections", "Разрешить входящие подключения"),
+        ("Chat sessions will show here.", "Сеансы чата будут отображаться здесь."),
+        ("Connect to a device to start chatting.", "Подключитесь к устройству, чтобы начать чат."),
+        ("No chats yet", "Пока нет чатов"),
     ].iter().cloned().collect();
 }

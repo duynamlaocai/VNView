@@ -747,5 +747,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "Vertaisen tunnus"),
         ("Device ID to invite", "Kutsuttavan laitteen tunnus"),
         ("Accept invite to connect to this computer?", "Hyväksytäänkö kutsu yhdistää tähän tietokoneeseen?"),
+        ("Incoming Connections Off.", ""),
+        ("Allow Incoming Connections", ""),
+        ("Enable Incoming Connections", ""),
+        ("Chat sessions will show here.", ""),
+        ("Connect to a device to start chatting.", ""),
+        ("No chats yet", ""),
     ].iter().cloned().collect();
 }
+

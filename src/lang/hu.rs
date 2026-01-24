@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Állapot"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Megjegyzés szerkesztése"),
         ("Alias", "Álnév"),
         ("ScrollEdge", "Görgetés az ablak szélein"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "Nem biztonságos TLS-tartalék engedélyezése"),
+        ("allow-insecure-tls-fallback-tip", "Alapértelmezés szerint a HopToDesk ellenőrzi a kiszolgáló tanúsítványát a TLS-protokollok esetében. Ha ez a beállítás engedélyezve van, a HopToDesk kihagyja az ellenőrzési lépést, és az ellenőrzés sikertelensége esetén folytatja a műveletet."),
         ("Disable UDP", "UDP letiltása"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "Meghatározza, hogy csak TCP-t használjon-e. Ha ez az beállítás engedélyezve van, a HopToDesk nem fogja többé használni a 21116-os UDP-portot, helyette a 21116-os TCP-portot fogja használni."),
         ("input note here", "Megjegyzés bevitele"),
         ("note-at-conn-end-tip", "Megjegyzés a kapcsolat végén"),
         ("Enable Wake On LAN", "Wake On LAN engedélyezése"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "Kapcsolat azonosító"),
         ("Device ID to invite", "Eszközazonosító meghívásához"),
         ("Accept invite to connect to this computer?", "Elfogadja a meghívást a számítógéphez való csatlakozáshoz?"),
+        ("Incoming Connections Off.", "Bejövő kapcsolatok kikapcsolva"),
+        ("Allow Incoming Connections", "Engedélyezze a bejövő kapcsolatokat"),
+        ("Enable Incoming Connections", "Bejövő kapcsolatok engedélyezése"),
+        ("Chat sessions will show here.", "A csevegési ülések itt jelennek meg."),
+        ("Connect to a device to start chatting.", "Csatlakozzon egy eszközhöz a csevegés megkezdéséhez."),
+        ("No chats yet", "Még nincsenek csevegések"),
     ].iter().cloned().collect();
 }

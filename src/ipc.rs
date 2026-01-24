@@ -303,6 +303,8 @@ pub enum Data {
         accepted: bool,
         reason: Option<String>,
     },
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    Whiteboard((String, crate::whiteboard::CustomEvent)),
 }
 
 #[tokio::main(flavor = "current_thread")]

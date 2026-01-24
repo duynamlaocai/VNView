@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Status"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Opmerking bewerken"),
         ("Alias", "Alias"),
         ("ScrollEdge", "Schuifbalk"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "Onbeveiligde TLS-terugval toestaan"),
+        ("allow-insecure-tls-fallback-tip", "Standaard controleert HopToDesk het certificaat van de server bij het gebruik van protocollen die TLS gebruiken. Wanneer deze optie is ingeschakeld, laat HopToDesk verbindingen toe, zelfs als de verificatiestap mislukt."),
         ("Disable UDP", "UDP uitschakelen"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "Controleert of alleen TCP moet worden gebruikt. Als deze optie is ingeschakeld, gebruikt HopToDesk niet langer UDP 21116, maar TCP 21116."),
         ("input note here", "voeg hier een opmerking toe"),
         ("note-at-conn-end-tip", "Vraag om een opmerking aan het einde van de verbinding"),
         ("Enable Wake On LAN", "Wake-on-LAN inschakelen"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "Contact-ID"),
         ("Device ID to invite", "Apparaat-ID om uit te nodigen"),
         ("Accept invite to connect to this computer?", "Uitnodiging accepteren om verbinding te maken met deze computer?"),
+        ("Incoming Connections Off.", "Inkomende verbindingen uitgeschakeld"),
+        ("Allow Incoming Connections", "Sta binnenkomende verbindingen toe"),
+        ("Enable Incoming Connections", "Inkomende verbindingen inschakelen"),
+        ("Chat sessions will show here.", "Chatsessies worden hier weergegeven."),
+        ("Connect to a device to start chatting.", "Maak verbinding met een apparaat om te beginnen met chatten."),
+        ("No chats yet", "Nog geen chats"),
     ].iter().cloned().collect();
 }

@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "تعديل الملاحظة"),
         ("Alias", "اسم مستعار"),
         ("ScrollEdge", "حافة التمرير"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "السماح بالرجوع إلى TLS غير الآمن"),
+        ("allow-insecure-tls-fallback-tip", "يسمح باستخدام اتصال TLS غير آمن عند فشل الاتصال الآمن"),
         ("Disable UDP", "تعطيل UDP"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "عند التفعيل لن يتم استخدام بروتوكول UDP"),
         ("input note here", "أدخل الملاحظة هنا"),
         ("note-at-conn-end-tip", "سيتم عرض هذه الملاحظة عند نهاية الاتصال"),
         ("Enable Wake On LAN", "تمكين التنبيه على الشبكة المحلية"),
@@ -747,5 +747,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "معرف جهة الاتصال"),
         ("Device ID to invite", "جهاز ID للدعوة"),
         ("Accept invite to connect to this computer?", "قبول الدعوة للاتصال بهذا الكمبيوتر؟"),
+        ("Incoming Connections Off.", "Ø§Ù„Ø§ØªØµØ§Ù„Ø§Øª Ø§Ù„ÙˆØ§Ø±Ø¯Ø© Ù…ØªÙˆÙ‚ÙØ©"),
+        ("Allow Incoming Connections", ""),
+        ("Enable Incoming Connections", ""),
+        ("Chat sessions will show here.", ""),
+        ("Connect to a device to start chatting.", ""),
+        ("No chats yet", ""),
     ].iter().cloned().collect();
 }
+

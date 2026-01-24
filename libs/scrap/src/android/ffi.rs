@@ -168,33 +168,16 @@ pub extern "system" fn Java_ffi_FFI_setFrameRawEnable(
     name: JString,
     value: jboolean,
 ) {
-    // Catch any panics to prevent abort()
-    let result = std::panic::catch_unwind(|| {
-        let mut env = env;
-        if let Ok(name) = env.get_string(&name) {
-            let name: String = name.into();
-            let value = value.eq(&1);
-            
-            // Use try_lock to avoid blocking/panicking
-            if name.eq("video") {
-                if let Ok(mut guard) = VIDEO_RAW.try_lock() {
-                    guard.set_enable(value);
-                } else {
-                    eprintln!("Failed to lock VIDEO_RAW");
-                }
-            } else if name.eq("audio") {
-                if let Ok(mut guard) = AUDIO_RAW.try_lock() {
-                    guard.set_enable(value);
-                } else {
-                    eprintln!("Failed to lock AUDIO_RAW");
-                }
-            }
+    let mut env = env;
+    if let Ok(name) = env.get_string(&name) {
+        let name: String = name.into();
+        let value = value.eq(&1);
+        if name.eq("video") {
+            VIDEO_RAW.lock().unwrap().set_enable(value);
+        } else if name.eq("audio") {
+            AUDIO_RAW.lock().unwrap().set_enable(value);
         }
-    });
-    
-    if result.is_err() {
-        eprintln!("Panic caught in setFrameRawEnable");
-    }
+    };
 }
 
 #[no_mangle]

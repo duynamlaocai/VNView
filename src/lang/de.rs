@@ -746,6 +746,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		("Device ID must contain only numbers (0-9).", "Die Geräte-ID darf nur Zahlen (0–9) enthalten."),
         ("Peer ID", "Kontakt-ID"),
         ("Device ID to invite", "Einzuladende Geräte-ID"),		
-        ("Accept invite to connect to this computer?", "Einladung zur Verbindung mit diesem Computer annehmen?"),		
+        ("Accept invite to connect to this computer?", "Einladung zur Verbindung mit diesem Computer annehmen?"),
+        ("Incoming Connections Off.", "Eingehende Verbindungen Deaktiviert."),
+        ("Allow Incoming Connections", "Eingehende Verbindungen Zulassen"),
+        ("Enable Incoming Connections", "Eingehende Verbindungen Zulassen"),
+		("Chat sessions will show here.", "Die Chat-Sitzungen werden hier angezeigt."),
+		("Connect to a device to start chatting.", "Verbinden Sie sich mit einem Gerät, um mit dem Chatten zu beginnen."),
+		("No chats yet", "Keine Chats"),		
     ].iter().cloned().collect();
 }

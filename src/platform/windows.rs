@@ -1254,11 +1254,6 @@ pub fn check_update_broker_process() -> ResultType<()> {
     }
 
     run_cmds(cmds, false, "update_broker")?;
-
-	//let phpath = format!("{}\\privacyhelper.exe", tmp_path);
-	//let _output = Command::new(phpath).output()?;
-	//run_cmds(phpath, false, "update_broker")?;	
-	
     Ok(())
 }
 

@@ -202,7 +202,7 @@ class Header: Reactor.Component {
                 <li #custom type="image-quality" title={translate("Custom")}><span>{svg_checkmark}</span>{translate('Custom')}</li>
                 {show_codec ? <div>
                 <div .separator />
-                <li #auto type="codec-preference"><span>{svg_checkmark}</span>Auto Display</li>
+                <li #auto type="codec-preference" title={translate("Auto")}><span>{svg_checkmark}</span>Auto</li>
                 {codecs[0] ? <li #vp8 type="codec-preference"><span>{svg_checkmark}</span>VP8 Codec</li> : ""}
                 <li #vp9 type="codec-preference"><span>{svg_checkmark}</span>VP9 Codec</li>
                 {codecs[1] ? <li #av1 type="codec-preference"><span>{svg_checkmark}</span>AV1 Codec</li> : ""}
@@ -216,6 +216,7 @@ class Header: Reactor.Component {
                 {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span>{svg_checkmark}</span>{translate('Disable clipboard')}</li> : ""} 
                 {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span>{svg_checkmark}</span>{translate('Lock after session end')}</li> : ""} 
 				{keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key  .toggle-option title={translate("Swap control-command key")}><span>{svg_checkmark}</span>{translate('Swap control-command key')}</li> : ""}
+                {handler.version_cmp(pi.version, '1.2.4') >= 0 ? <li #i444><span>{svg_checkmark}</span>{translate('True color (4:4:4)')}</li> : ""}
             </menu>
         </popup>;
     }
@@ -435,6 +436,8 @@ class Header: Reactor.Component {
             togglePrivacyMode(me.id);
         } else if (me.id == "show-quality-monitor") {
             toggleQualityMonitor(me.id);
+        } else if (me.id == "i444") {
+            toggleI444(me.id);
         } else if (me.attributes.hasClass("toggle-option")) {
             handler.toggle_option(me.id);
             toggleMenuState();
@@ -513,7 +516,7 @@ function toggleMenuState() {
     for (var el in $$(menu#keyboard-options>li)) {
         el.attributes.toggleClass("selected", values.indexOf(el.id) >= 0);
     }
-    for (var id in ["show-remote-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key"]) {
+    for (var id in ["show-remote-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
@@ -638,6 +641,12 @@ function toggleQualityMonitor(name) {
         $(#quality-monitor).style.set{ display: "block" };
     }
     handler.toggle_option(name);
+    toggleMenuState();
+}
+
+function toggleI444(name) {
+    handler.toggle_option(name);
+    handler.update_supported_decodings();
     toggleMenuState();
 }
 

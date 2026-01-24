@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "Stato"),
@@ -719,10 +719,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Edit note", "Modifica nota"),
         ("Alias", "Alias"),
         ("ScrollEdge", "Bordo scorrimento"),
-        ("Allow insecure TLS fallback", ""),
-        ("allow-insecure-tls-fallback-tip", ""),
+        ("Allow insecure TLS fallback", "Consenti fallback TLS non sicuro"),
+        ("allow-insecure-tls-fallback-tip", "Per impostazione predefinita, HopToDesk verifica il certificato del server per i protocolli usando TLS.\nCon questa opzione abilitata, HopToDesk salterà il passaggio di verifica e procederà in caso di errore di verifica."),
         ("Disable UDP", "Disabilita UDP"),
-        ("disable-udp-tip", ""),
+        ("disable-udp-tip", "Controlla se usare solo TCP.\nQuando questa opzione è abilitata, HopToDesk non userà più UDP 21116, verrà invece usato TCP 21116."),
         ("input note here", "Inserisci nota qui"),
         ("note-at-conn-end-tip", "Visualizza nota alla fine della connessione"),
         ("Enable Wake On LAN", "Abilita Wake On LAN"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "ID contatto"),
         ("Device ID to invite", "ID del dispositivo da invitare"),
         ("Accept invite to connect to this computer?", "Accettare l'invito a connettersi a questo computer?"),
+        ("Incoming Connections Off.", "Connessioni in ingresso disattivate"),
+        ("Allow Incoming Connections", "Consenti connessioni in entrata"),
+        ("Enable Incoming Connections", "Abilita connessioni in entrata"),
+        ("Chat sessions will show here.", "Le sessioni di chat verranno visualizzate qui."),
+        ("Connect to a device to start chatting.", "Connettiti a un dispositivo per iniziare a chattare."),
+        ("No chats yet", "Nessuna chat ancora"),
     ].iter().cloned().collect();
 }

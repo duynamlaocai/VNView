@@ -692,8 +692,11 @@ pub fn is_installed() -> bool {
 
 pub fn quit_gui() {
     unsafe {
-        let () = msg_send!(NSApp(), terminate: nil);
-    };
+        let app = cocoa::appkit::NSApp();
+        let () = msg_send![app, hide: nil];
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let () = msg_send![app, terminate: nil];
+    }
 }
 
 pub fn get_double_click_time() -> u32 {

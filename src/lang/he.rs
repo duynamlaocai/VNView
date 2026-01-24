@@ -1,4 +1,4 @@
-lazy_static::lazy_static! {
+﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "סטָטוּס"),
@@ -747,5 +747,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Peer ID", "מזהה איש קשר"),
         ("Device ID to invite", "מזהה המכשיר להזמנה"),
         ("Accept invite to connect to this computer?", "לקבל הזמנה להתחבר למחשב הזה?"),
+        ("Incoming Connections Off.", "חיבורים נכנסים כבויים"),
+        ("Allow Incoming Connections", "אפשר חיבורים נכנסים"),
+        ("Enable Incoming Connections", "אפשר חיבורים נכנסים"),
+        ("Chat sessions will show here.", "שיחות צ'אט יוצגו כאן."),
+        ("Connect to a device to start chatting.", "התחבר למכשיר כדי להתחיל בצ'אט."),
+        ("No chats yet", "אין עדיין צ'אטים"),
     ].iter().cloned().collect();
 }

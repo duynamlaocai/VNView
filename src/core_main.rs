@@ -481,6 +481,12 @@ pub fn core_main() -> Option<Vec<String>> {
                 crate::flutter::connection_manager::start_cm_no_ui();
             }
             return None;
+        } else if args[0] == "--whiteboard" {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                crate::whiteboard::run();
+            }
+            return None;
         } else if args[0] == "-gtk-sudo" {
             #[cfg(target_os = "linux")]
             if args.len() > 2 {

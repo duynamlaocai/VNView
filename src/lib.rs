@@ -55,6 +55,9 @@ pub mod plugin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod whiteboard;
+
 mod rendezvous_messages;
 mod turn_client;
 mod ui_cm_interface;

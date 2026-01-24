@@ -4,7 +4,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../mobile/pages/home_page.dart';
 
 enum ChatPageType {
@@ -26,8 +26,8 @@ class ChatPage extends StatelessWidget implements PageShape {
   @override
   final icon = unreadTopRightBuilder(gFFI.chatModel.mobileUnreadSum);
 
-  @override
-  final appBarActions = [
+@override
+final appBarActions = [
     PopupMenuButton<MessageKey>(
         tooltip: "",
         icon: unreadTopRightBuilder(gFFI.chatModel.mobileUnreadSum,
@@ -35,6 +35,17 @@ class ChatPage extends StatelessWidget implements PageShape {
         itemBuilder: (context) {
           // only mobile need [appBarActions], just bind gFFI.chatModel
           final chatModel = gFFI.chatModel;
+        if (chatModel.messages.isEmpty) {
+          return [
+            PopupMenuItem<MessageKey>(
+              enabled: false, // Make it non-clickable
+              child: Text(
+                translate('No chats yet'),
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          ];
+        }
           return chatModel.messages.entries.map((entry) {
             final key = entry.key;
             final user = entry.value.chatUser;
@@ -72,7 +83,7 @@ class ChatPage extends StatelessWidget implements PageShape {
         onSelected: (key) {
           gFFI.chatModel.changeCurrentKey(key);
         })
-  ];
+];
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +107,41 @@ class ChatPage extends StatelessWidget implements PageShape {
             return Stack(
               children: [
                 LayoutBuilder(builder: (context, constraints) {
+
+				  final hasMessages = chatModel.messages[chatModel.currentKey]?.chatMessages.isNotEmpty ?? false;
+				  
+				  // Show empty state when no messages
+				if (!hasMessages) {
+				  return Center(
+					child: Column(
+					  mainAxisAlignment: MainAxisAlignment.center,
+					  children: [
+						SvgPicture.asset(
+						  'assets/featured.svg',
+						  height: 100,
+						).paddingOnly(bottom: 10),
+						Text(
+						  translate('Chat sessions will show here.'),
+						  textAlign: TextAlign.center,
+						  style: TextStyle(
+							color: Colors.grey[600],
+						  ),
+						),
+						SizedBox(height: 8),
+						Text(
+						  translate('Connect to a device to start chatting.'),
+						  textAlign: TextAlign.center,
+						  style: TextStyle(
+							fontSize: 14,
+							color: Colors.grey[600],
+						  ),
+						),						
+					  ],
+					),
+				  );
+				}
+				  
+				  
                   final chat = DashChat(
                     onSend: chatModel.send,
                     currentUser: chatModel.me,
