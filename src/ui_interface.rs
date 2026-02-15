@@ -439,6 +439,20 @@ pub fn set_option(key: String, value: String) {
     } else if &key == "audio-input" {
         #[cfg(not(target_os = "ios"))]
         crate::audio_service::restart();
+    } else if &key == "enable-remote-printing" {
+        #[cfg(target_os = "windows")]
+        {
+            if value == "Y" {
+                // Install virtual printer and start print service
+                if let Err(e) = crate::platform::install_virtual_printer() {
+                    log::error!("Failed to install virtual printer: {}", e);
+                }
+                crate::server::printer_service::start_remote_printing();
+            } else {
+                // Stop print service
+                crate::server::printer_service::stop_remote_printing();
+            }
+        }
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -546,6 +560,7 @@ pub fn is_installed_lower_version() -> bool {
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn closing(x: i32, y: i32, w: i32, h: i32) {
+    crate::server::graceful_shutdown_server();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::server::input_service::fix_key_down_timeout_at_exit();
     LocalConfig::set_size(x, y, w, h);

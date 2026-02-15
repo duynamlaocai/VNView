@@ -1,6 +1,6 @@
 use futures::SinkExt;
 use hbb_common::{
-    bail, lazy_static, log, socket_client,
+    bail, config::Config, lazy_static, log, socket_client,
     tcp::FramedStream,
     tokio::{self, net::TcpStream, sync::mpsc, time::timeout},
     ResultType,
@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio_rustls::rustls::{self, ClientConfig as TlsClientConfig, OwnedTrustAnchor};
+use tokio_socks::tcp::Socks5Stream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use turn::client::{tcp::TcpTurn, ClientConfig, TlsConfig};
 use webrtc_util::conn::Conn;
@@ -20,7 +21,6 @@ use crate::rendezvous_messages::{self, ToJson};
 
 lazy_static::lazy_static! {
     static ref PUBLIC_IP: Arc<Mutex<Option<(IpAddr, SocketAddr, Instant)>>> = Default::default();
-	static ref LAST_API_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 }
 
 #[derive(Debug)]
@@ -117,14 +117,6 @@ pub async fn connect_over_turn_servers(
     let (tx, mut rx) = mpsc::channel(srv_len);
     let mut handles = Vec::new();
 	
-	let truncated_ip = if peer_addr.is_ipv4() {
-		format!("{}:{}", peer_addr.ip().to_string().rsplit_once('.').unwrap().0, peer_addr.port())
-	} else {
-		peer_addr.to_string()
-	};
-
-	log::info!("[turn] Attempting relay connection to peer_addr: {}", truncated_ip);	
-    
     for config in turn_servers {
         let sender = sender.clone();
         let peer_id = peer_id.to_owned();
@@ -308,13 +300,47 @@ pub struct TurnClient {
 
 impl TurnClient {
     pub async fn new(config: TurnConfig) -> ResultType<Self> {
-        let stream = TcpStream::connect(&config.addr).await?;
+        // Connect to TURN server - either directly or through SOCKS5 proxy
+        let stream = if let Some(conf) = Config::get_socks() {
+            log::info!("[turn] Connecting to TURN server via SOCKS5 proxy: {}", config.addr);
+            let socks_stream = if conf.username.trim().is_empty() {
+                Socks5Stream::connect(conf.proxy.as_str(), config.addr.as_str()).await?
+            } else {
+                Socks5Stream::connect_with_password(
+                    conf.proxy.as_str(),
+                    config.addr.as_str(),
+                    &conf.username,
+                    &conf.password,
+                ).await?
+            };
+            socks_stream.into_inner()
+        } else {
+            TcpStream::connect(&config.addr).await?
+        };
         let local_addr = stream.local_addr()?;
-        let tcp_turn = if let Some(tls) = config.tls_config.as_ref() {
+        // Resolve the TURN server address to fix peer_addr when proxied
+        // (into_inner() makes peer_addr point to the SOCKS proxy, not the target)
+        let turn_server_addr: SocketAddr = config.addr.parse().or_else(|_| {
+            use std::net::ToSocketAddrs;
+            config.addr.to_socket_addrs()
+                .map(|mut addrs| addrs.next().unwrap())
+        })?;
+        let mut tcp_turn = if let Some(tls) = config.tls_config.as_ref() {
             TcpTurn::new_tls(tls.client_config.clone(), stream, tls.domain.clone()).await?
         } else {
             TcpTurn::from(stream)
         };
+        if Config::get_socks().is_some() {
+            tcp_turn.set_peer_addr(turn_server_addr);
+        }
+        // Pass SOCKS5 proxy config to TURN client for sub-connections (CONNECTION_ATTEMPT)
+        let socks5_proxy = Config::get_socks().map(|conf| {
+            turn::client::Socks5ProxyConfig {
+                proxy: conf.proxy,
+                username: conf.username,
+                password: conf.password,
+            }
+        });
         let mut client = turn::client::Client::new(ClientConfig {
             stun_serv_addr: config.addr.clone(),
             turn_serv_addr: config.addr,
@@ -326,6 +352,7 @@ impl TurnClient {
             rto_in_ms: 0,
             conn: Arc::new(tcp_turn),
             vnet: None,
+            socks5_proxy,
         })
         .await?;
         client.listen().await?;
@@ -342,7 +369,6 @@ impl TurnClient {
         peer_addr: SocketAddr,
     ) -> ResultType<(Arc<impl Conn>, SocketAddr)> {
         let relay_connection = self.client.allocate().await?;
-			
 		relay_connection.send_to(b"init", peer_addr).await?;
         let local_addr = relay_connection.local_addr()?;
 		

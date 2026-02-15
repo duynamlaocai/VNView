@@ -50,7 +50,11 @@ type Size = (i32, i32, i32, i32);
 
 lazy_static::lazy_static! {
     static ref CONFIG: Arc<RwLock<Config>> = Arc::new(RwLock::new(Config::load()));
-    static ref CONFIG2: Arc<RwLock<Config2>> = Arc::new(RwLock::new(Config2::load()));
+    static ref CONFIG2: Arc<RwLock<Config2>> = {
+        let cfg = Config2::load();
+        Config::sync_proxy_env(&cfg.socks);
+        Arc::new(RwLock::new(cfg))
+    };
     static ref LOCAL_CONFIG: Arc<RwLock<LocalConfig>> = Arc::new(RwLock::new(LocalConfig::load()));
     static ref TRUSTED_DEVICES: RwLock<(Vec<TrustedDevice>, bool)> = Default::default();
     static ref ONLINE: Arc<Mutex<HashMap<String, i64>>> = Default::default();
@@ -1071,8 +1075,27 @@ impl Config {
         if config.socks == socks {
             return;
         }
-        config.socks = socks;
+        config.socks = socks.clone();
         config.store();
+        Self::sync_proxy_env(&socks);
+    }
+
+    /// Set ALL_PROXY env var so that reqwest, curl, and other HTTP clients
+    /// automatically route through the SOCKS5 proxy without per-call changes.
+    pub fn sync_proxy_env(socks: &Option<Socks5Server>) {
+        match socks {
+            Some(s) if !s.proxy.is_empty() => {
+                let url = if !s.username.is_empty() {
+                    format!("socks5://{}:{}@{}", s.username, s.password, s.proxy)
+                } else {
+                    format!("socks5://{}", s.proxy)
+                };
+                std::env::set_var("ALL_PROXY", &url);
+            }
+            _ => {
+                std::env::remove_var("ALL_PROXY");
+            }
+        }
     }
 
     /*#[inline]
@@ -2776,5 +2799,4 @@ mod tests {
         }
     }
 }
-
 

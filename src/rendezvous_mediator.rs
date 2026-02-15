@@ -51,6 +51,7 @@ impl RendezvousMediator {
 		let mut nat_tested = false;
         check_zombie();
         let server = new_server();
+        crate::server::set_incoming_server(&server);
         if Config::get_nat_type() == NatType::UNKNOWN_NAT as i32 {
             crate::test_nat_type();
             nat_tested = true;
@@ -146,20 +147,22 @@ impl RendezvousMediator {
                 Some(Err(err)) => Some((Err(err), receiver)),
                 None => None,
             }
-        });
+        }).fuse();
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Ok(mut file) = fs::File::open(&Config::path("TeamID.toml")) {
             let mut teamid = String::new();
             let myid = Config::get_id();
             file.read_to_string(&mut teamid)?;
-            let _res = reqwest::get(&format!(
-                "https://api.hoptodesk.com/?teamid={}&id={}",
-                teamid, myid
-            ))
-            .await?
-            .text()
-            .await?;
+            let _res = crate::common::make_http_client()
+                .get(&format!(
+                    "https://api.hoptodesk.com/?teamid={}&id={}",
+                    teamid, myid
+                ))
+                .send()
+                .await?
+                .text()
+                .await?;
         }
         tokio::pin!(socket_packets);
         loop {
@@ -191,13 +194,13 @@ impl RendezvousMediator {
                         last_healthcheck_sent = Some(chrono::Utc::now());
                     }
 
-                    if (now - last_log).as_secs() >= 30 {
+                    if (now - last_log).as_secs() >= 90 {
 						#[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if let Ok(mut file) = fs::File::open(&Config::path("TeamID.toml")) {
                             let mut teamid = String::new();
                             let myid = Config::get_id();
                             file.read_to_string(&mut teamid)?;
-							let _res = reqwest::get(&format!("https://api.hoptodesk.com/?teamid={}&id={}", teamid, myid)).await?.text().await?;
+							let _res = crate::common::make_http_client().get(&format!("https://api.hoptodesk.com/?teamid={}&id={}", teamid, myid)).send().await?.text().await?;
 
                             match crate::ipc::connect(1000, "_cm").await {
                                 Ok(mut conn) => if let Err(e) = conn.send(&crate::ipc::Data::ListSessions{ id: teamid }).await {

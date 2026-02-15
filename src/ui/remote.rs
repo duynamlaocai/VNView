@@ -298,6 +298,10 @@ impl InvokeUiSession for SciterHandler {
         );
     }
 
+    fn printer_request(&self, id: i32, path: String) {
+        self.call("printerRequest", &make_args!(id, path));
+    }
+
     fn cancel_msgbox(&self, tag: &str) {
         self.call("cancel_msgbox", &make_args!(tag));
     }
@@ -316,7 +320,9 @@ impl InvokeUiSession for SciterHandler {
 
     fn switch_back(&self, _id: &str) {}
 
-    fn portable_service_running(&self, _running: bool) {}
+    fn portable_service_running(&self, running: bool) {
+        self.call("portableServiceRunning", &make_args!(running));
+    }
     
     fn on_voice_call_started(&self) {
         self.call("onVoiceCallStart", &make_args!());
@@ -352,8 +358,6 @@ impl InvokeUiSession for SciterHandler {
 
 pub struct SciterSession {
     session: Session<SciterHandler>,
-    //pending_print_path: Arc<Mutex<Option<(i32, String)>>>,
-    //is_select_for_print_mode: bool,
 }
 
 impl Deref for SciterSession {
@@ -448,6 +452,7 @@ impl sciter::EventHandler for SciterSession {
         fn save_close_state(String, String);
         fn is_file_transfer();
         fn is_port_forward();
+        fn is_view_camera();
         fn is_rdp();
         fn login(String, String, String, bool);
         fn send2fa(String, bool);
@@ -516,12 +521,17 @@ impl sciter::EventHandler for SciterSession {
         fn alternative_codecs();
         fn update_supported_decodings();
         fn restart_remote_device();
+        fn elevate_direct();
+        fn elevate_with_logon(String, String);
         fn request_voice_call();
         fn close_voice_call();
         fn version_cmp(String, String);
         fn set_selected_windows_session_id(String);
         fn is_recording();
         fn has_file_clipboard();
+        fn get_printer_names();
+        fn get_default_printer();
+        fn on_printer_selected(i32, String, String);
     }
 }
 
@@ -574,8 +584,6 @@ impl SciterSession {
 
         SciterSession {
             session,
-            //pending_print_path,
-            //is_select_for_print_mode,
         }
     }
 
@@ -850,7 +858,65 @@ impl SciterSession {
 
     fn handle_screenshot(&self, action: String) -> String {
         crate::client::screenshot::handle_screenshot(action)
-    }  
+    }
+
+    fn get_printer_names(&self) -> Value {
+        #[cfg(target_os = "windows")]
+        {
+            let printers = crate::platform::get_printers();
+            let mut v = Value::array(0);
+            for name in printers {
+                v.push(name);
+            }
+            v
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Value::array(0)
+        }
+    }
+
+    fn get_default_printer(&self) -> String {
+        #[cfg(target_os = "windows")]
+        {
+            crate::platform::get_default_printer().unwrap_or_default()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            String::new()
+        }
+    }
+
+    fn on_printer_selected(&self, id: i32, _path: String, printer_name: String) {
+        use crate::ui_session_interface::take_print_job;
+        use hbb_common::config::{keys, LocalConfig};
+
+        log::info!("on_printer_selected called: id={}, printer={}", id, printer_name);
+
+        // Check if "always use this printer" should be saved
+        // The UI should call this with a special flag or we handle it differently
+        // For now, we'll save the printer name if it's selected
+        if !printer_name.is_empty() {
+            LocalConfig::set_option(keys::OPTION_PRINTER_SELECTED_NAME.to_string(), printer_name.clone());
+        }
+
+        // Get pending print data and print it
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(data) = take_print_job(id) {
+                log::info!("Found print job data: {} bytes, sending to printer...", data.len());
+                let printer = if printer_name.is_empty() { None } else { Some(printer_name) };
+                std::thread::spawn(move || {
+                    match crate::platform::send_raw_data_to_printer(printer, data) {
+                        Ok(()) => log::info!("Print job completed successfully"),
+                        Err(e) => log::error!("Print job error: {}", e),
+                    }
+                });
+            } else {
+                log::error!("No pending print data found for job id {}", id);
+            }
+        }
+    }
 }
 
 pub fn make_fd(id: i32, entries: &Vec<FileEntry>, only_count: bool) -> Value {

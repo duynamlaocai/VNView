@@ -12,7 +12,9 @@ use self::tcp::{TcpTurn, MaybeTlsStream, ConnectionID};
 use tokio::net::TcpStream;
 use tokio_rustls::rustls::ClientConfig as TlsClientConfig;
 use tokio_rustls::rustls::ServerName;
+use tokio_socks::tcp::Socks5Stream;
 
+use std::io;
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -64,6 +66,13 @@ pub struct TlsConfig {
     pub domain: ServerName,
 }
 
+#[derive(Debug, Clone)]
+pub struct Socks5ProxyConfig {
+    pub proxy: String,
+    pub username: String,
+    pub password: String,
+}
+
 // ClientConfig is a bag of config parameters for Client.
 pub struct ClientConfig {
     pub stun_serv_addr: String, // STUN server address (e.g. "stun.abc.com:3478")
@@ -76,6 +85,7 @@ pub struct ClientConfig {
     pub rto_in_ms: u16,
     pub conn: Arc<dyn Conn + Send + Sync>,
     pub vnet: Option<Arc<Net>>,
+    pub socks5_proxy: Option<Socks5ProxyConfig>,
 }
 
 struct ClientInternal {
@@ -86,6 +96,7 @@ struct ClientInternal {
     password: String,
     realm: Arc<std::sync::Mutex<Realm>>,
     tls_config: Option<TlsConfig>,
+    socks5_proxy: Option<Socks5ProxyConfig>,
     nonce: Arc<Mutex<TextAttribute>>,
     integrity: MessageIntegrity,
     software: Software,
@@ -217,6 +228,7 @@ impl ClientInternal {
             password: config.password,
             realm: Arc::new(std::sync::Mutex::new(Realm::new(ATTR_REALM, config.realm))),
             tls_config: config.tls_config,
+            socks5_proxy: config.socks5_proxy,
             nonce: Arc::new(Mutex::new(TextAttribute::new(ATTR_NONCE, "".to_string()))),
             software: Software::new(ATTR_SOFTWARE, config.software),
             tr_map: Arc::new(Mutex::new(TransactionMap::new())),
@@ -251,6 +263,7 @@ impl ClientInternal {
         let tls_config = self.tls_config.clone();
         let realm = self.realm.clone();
         let nonce = self.nonce.clone();
+        let socks5_proxy = self.socks5_proxy.clone();
         let (tx, rx) = mpsc::channel(1);
         self.on_connection_bound = Some(rx);
 
@@ -284,7 +297,8 @@ impl ClientInternal {
                     realm_str,
                     tls_config.clone(),
                     (*nonce.clone().lock().await).clone(),
-                    tx.clone()
+                    tx.clone(),
+                    socks5_proxy.clone(),
                 )
                 .await
                 {
@@ -298,7 +312,7 @@ impl ClientInternal {
     }
 
     async fn wait_new_connection(&mut self) -> Option<MaybeTlsStream> {
-        Some(self.on_connection_bound.as_mut()?.recv().await.unwrap())
+        self.on_connection_bound.as_mut()?.recv().await
     }
 
     // handle_inbound handles data received.
@@ -321,6 +335,7 @@ impl ClientInternal {
         tls_config: Option<TlsConfig>,
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
+        socks5_proxy: Option<Socks5ProxyConfig>,
     ) -> Result<()> {
         // +-------------------+-------------------------------+
         // |   Return Values   |                               |
@@ -341,7 +356,7 @@ impl ClientInternal {
         //  - Non-STUN message from the STUN server
 
         if is_message(data) {
-            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound).await
+            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound, socks5_proxy).await
         } else if ChannelData::is_channel_data(data) {
             ClientInternal::handle_channel_data(binding_mgr, read_ch_tx, data).await
         } else if !stun_serv_str.is_empty() && from.to_string() == *stun_serv_str {
@@ -365,6 +380,7 @@ impl ClientInternal {
         tls_config: Option<TlsConfig>,
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
+        socks5_proxy: Option<Socks5ProxyConfig>,
     ) -> Result<()> {
         let mut msg = Message::new();
         msg.raw = data.to_vec();
@@ -393,13 +409,34 @@ impl ClientInternal {
             } else if msg.typ.method == METHOD_CONNECTION_ATTEMPT {
                 let mut connection_id = ConnectionID::default();
                 connection_id.get_from(&msg)?;
-            
-                let tcp_stream = TcpStream::connect(from.clone()).await?;
-                let tcp_turn = Arc::new(if let Some(tls) = tls_config.as_ref() {
+
+                let tcp_stream = if let Some(ref proxy) = socks5_proxy {
+                    let target = from.to_string();
+                    let socks_stream = if proxy.username.trim().is_empty() {
+                        Socks5Stream::connect(proxy.proxy.as_str(), target.as_str()).await
+                            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
+                    } else {
+                        Socks5Stream::connect_with_password(
+                            proxy.proxy.as_str(),
+                            target.as_str(),
+                            &proxy.username,
+                            &proxy.password,
+                        ).await
+                            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
+                    };
+                    socks_stream.into_inner()
+                } else {
+                    TcpStream::connect(from.clone()).await?
+                };
+                let mut tcp_turn = if let Some(tls) = tls_config.as_ref() {
                     TcpTurn::new_tls(tls.client_config.clone(), tcp_stream, tls.domain.clone()).await?
                 } else {
                     TcpTurn::from(tcp_stream)
-                });
+                };
+                if socks5_proxy.is_some() {
+                    tcp_turn.set_peer_addr(from);
+                }
+                let tcp_turn = Arc::new(tcp_turn);
                 let cfg = ClientConfig {
                     stun_serv_addr: from.to_string(),
                     turn_serv_addr: from.to_string(),
@@ -411,6 +448,7 @@ impl ClientInternal {
                     rto_in_ms: 0,
                     conn: tcp_turn.clone(),
                     vnet: None,
+                    socks5_proxy: socks5_proxy,
                 };
                 let mut client = ClientInternal::new(cfg).await?;
         

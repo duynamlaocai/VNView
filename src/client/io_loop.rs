@@ -8,7 +8,7 @@ use crate::{
         QualityStatus, MILLI1, SEC30,
     },
     common::get_default_sound_input,
-    ui_session_interface::{InvokeUiSession, Session},
+    ui_session_interface::{store_print_job, InvokeUiSession, Session},
 };
 #[cfg(feature = "unix-file-copy-paste")]
 use crate::{clipboard::try_empty_clipboard_files, clipboard_file::unix_file_clip};
@@ -155,6 +155,10 @@ impl<T: InvokeUiSession> Remote<T> {
         
         let mut last_recv_time = Instant::now();
         let mut received = false;
+
+        self.handler.update_direct(None);
+        self.handler.update_received(false);
+
         let conn_type = if self.handler.is_file_transfer() {
             ConnType::FILE_TRANSFER
         } else if self.handler.is_view_camera() {
@@ -546,11 +550,6 @@ impl<T: InvokeUiSession> Remote<T> {
         match data {
             Data::Close => {
 				self.send_close_reason(peer, "").await;
-                //let mut misc = Misc::new();
-                //misc.set_close_reason("".to_owned());
-                //let mut msg = Message::new();
-                //msg.set_misc(misc);
-                //allow_err!(peer.send(&msg).await);
                 return false;
             }
             Data::Login((os_username, os_password, password, remember)) => {
@@ -1056,6 +1055,10 @@ impl<T: InvokeUiSession> Remote<T> {
                 );
             }
             for job in self.write_jobs.iter() {
+                // Skip printer jobs - they don't need progress updates in UI
+                if job.r#type == fs::JobType::Printer {
+                    continue;
+                }
                 Self::update_job_status(
                     job,
                     elapsed,
@@ -1647,27 +1650,39 @@ impl<T: InvokeUiSession> Remote<T> {
                                             "Receive print job done, data len: {:?}",
                                             printer_data.as_ref().map(|d| d.len()).unwrap_or(0)
                                         );
-                                        /*#[cfg(target_os = "windows")]
+                                        #[cfg(target_os = "windows")]
                                         if let Some(data) = printer_data {
-                                            let printer_name = self
-                                                .handler
-                                                .printer_names
-                                                .write()
-                                                .unwrap()
-                                                .remove(&d.id);
-                                            // Spawn a new thread to handle the print job.
-                                            // Or print job will block the ui thread.
-                                            std::thread::spawn(move || {
-                                                if let Err(e) =
-                                                    crate::platform::send_raw_data_to_printer(
-                                                        printer_name,
-                                                        data,
-                                                    )
-                                                {
-                                                    log::error!("Print job error: {}", e);
-                                                }
-                                            });
-                                        }*/
+                                            use hbb_common::config::{keys};
+
+                                            // Check if auto-print is enabled
+                                            let auto_print = LocalConfig::get_option(
+                                                keys::OPTION_PRINTER_ALLOW_AUTO_PRINT
+                                            ) == "Y";
+                                            let saved_printer = LocalConfig::get_option(
+                                                keys::OPTION_PRINTER_SELECTED_NAME
+                                            );
+
+                                            if auto_print && !saved_printer.is_empty() {
+                                                // Auto-print to saved printer
+                                                let printer_name = saved_printer;
+                                                std::thread::spawn(move || {
+                                                    if let Err(e) =
+                                                        crate::platform::send_raw_data_to_printer(
+                                                            Some(printer_name),
+                                                            data,
+                                                        )
+                                                    {
+                                                        log::error!("Print job error: {}", e);
+                                                    }
+                                                });
+                                            } else {
+                                                // Show printer selection dialog
+                                                let job_id = d.id;
+                                                let path = format!("print_job_{}.xps", job_id);
+                                                store_print_job(job_id, data);
+                                                self.handler.printer_request(job_id, path);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1855,7 +1870,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         self.handler.msgbox(
                             "custom-nocancel-success",
                             "Successful",
-                            "Elevate successfully",
+                            "Elevated successfully.",
                             "",
                         );
                     }
@@ -1907,35 +1922,22 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(file_action::Union::Send(_s)) => match _s.file_type.enum_value() {
                         #[cfg(target_os = "windows")]
                         Ok(file_transfer_send_request::FileType::Printer) => {
-                            #[cfg(feature = "flutter")]
-                            let action = LocalConfig::get_option(
-                                config::keys::OPTION_PRINTER_INCOMING_JOB_ACTION,
-                            );
-                            #[cfg(not(feature = "flutter"))]
-                            let action = "";
-                            if action == "dismiss" {
-                                // Just ignore the incoming print job.
-                            } else {
-                                let _id = fs::get_next_job_id();
-                                #[cfg(feature = "flutter")]
-                                let allow_auto_print = LocalConfig::get_bool_option(
-                                    config::keys::OPTION_PRINTER_ALLOW_AUTO_PRINT,
-                                );
-                                #[cfg(not(feature = "flutter"))]
-                                let allow_auto_print = false;
-                                if allow_auto_print {
-                                    let _printer_name = if action == "" {
-                                        "".to_string()
-                                    } else {
-                                        LocalConfig::get_option(
-                                            config::keys::OPTION_PRINTER_SELECTED_NAME,
-                                        )
-                                    };
-                                    //self.handler.printer_response(id, _s.path, printer_name);
-                                } else {
-                                    //self.handler.printer_request(id, _s.path);
-                                }
-                            }
+                            log::info!("Received printer SendRequest: id={}, path={}", _s.id, _s.path);
+                            // Create a write job to receive the printer data
+                            // The job uses a memory buffer instead of a file
+                            let to = fs::DataSource::MemoryCursor(std::io::Cursor::new(Vec::new()));
+                            self.write_jobs.push(fs::TransferJob::new_write(
+                                _s.id,
+                                fs::JobType::Printer,
+                                _s.path.clone(),
+                                to,
+                                _s.file_num,
+                                _s.include_hidden,
+                                true, // is_remote
+                                Vec::new(),
+                                false, // no overwrite detection needed
+                            ));
+                            log::info!("Created printer write job: id={}", _s.id);
                         }
                         _ => {}
                     },

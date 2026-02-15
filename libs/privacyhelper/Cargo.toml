@@ -7,7 +7,7 @@ edition = "2021"
 sha2 = "0.10"
 winapi = { version = "0.3", features = ["memoryapi", "libloaderapi", "processthreadsapi", "psapi", "winbase", "errhandlingapi", "synchapi", "handleapi"] }
 
-[target.'cfg(target_os="windows")'.build-dependencies]
-static_vcruntime = "2.0"
+#[target.'cfg(target_os="windows")'.build-dependencies]
+#static_vcruntime = "2.0"
 
 

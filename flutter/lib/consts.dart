@@ -143,6 +143,7 @@ const String kOptionStopService = "stop-service";
 const String kOptionDirectxCapture = "enable-directx-capture";
 const String kOptionAllowRemoteCmModification = "allow-remote-cm-modification";
 const String kOptionEnableTrustedDevices = "enable-trusted-devices";
+const String kOptionCustomApiUrl = "custom-api-url";
 
 // buildin opitons
 const String kOptionHideServerSetting = "hide-server-settings";

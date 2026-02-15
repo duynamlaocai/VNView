@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -89,6 +90,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _hideProxy = false;
   var _hideNetwork = false;
   var _enableTrustedDevices = false;
+  var _useHopToDeskNetwork = true;
+  var _customApiUrl = "";
 
   _SettingsState() {
     _enableAbr = option2bool(
@@ -118,6 +121,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     _hideNetwork =
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) == 'Y';
     _enableTrustedDevices = mainGetBoolOptionSync(kOptionEnableTrustedDevices);
+    _customApiUrl = bind.mainGetOptionSync(key: kOptionCustomApiUrl);
+    _useHopToDeskNetwork = _customApiUrl.isEmpty;
   }
 
   @override
@@ -321,7 +326,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     ];
     final List<AbstractSettingsTile> shareScreenTiles = [
       SettingsTile.switchTile(
-        title: Text(translate('Deny LAN discovery')),
+        title: Text(translate('Deny LAN Discovery')),
         initialValue: _denyLANDiscovery,
         onToggle: isOptionFixed(kOptionEnableLanDiscovery)
             ? null
@@ -739,6 +744,83 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             tiles: shareScreenTiles,
           ),
         if (!bind.isIncomingOnly()) defaultDisplaySection(),
+        SettingsSection(
+            title: Text(translate("Network")),
+            tiles: [
+              SettingsTile.switchTile(
+                title: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(translate("Use HopToDesk Network")),
+                            Offstage(
+                                offstage: _useHopToDeskNetwork,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      translate("Using Custom Network URL:"),
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                    Text(
+                                      _customApiUrl,
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  ],
+                                )),
+                          ])),
+                      Offstage(
+                          offstage: _useHopToDeskNetwork,
+                          child: IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                Icons.edit,
+                                size: 20,
+                              ),
+                              onPressed: () async {
+                                final url =
+                                    await changeCustomApiUrl(_customApiUrl);
+                                if (url != null) {
+                                  setState(() {
+                                    _customApiUrl = url;
+                                    _useHopToDeskNetwork = url.isEmpty;
+                                  });
+                                }
+                              }))
+                    ]),
+                initialValue: _useHopToDeskNetwork,
+                onToggle: (v) async {
+                  if (v) {
+                    // Toggling ON = use default HopToDesk Network
+                    await bind.mainSetOption(
+                        key: kOptionCustomApiUrl, value: '');
+                    setState(() {
+                      _useHopToDeskNetwork = true;
+                      _customApiUrl = '';
+                    });
+                  } else {
+                    // Toggling OFF = enter custom URL
+                    final url = await changeCustomApiUrl('');
+                    if (url != null && url.isNotEmpty) {
+                      setState(() {
+                        _customApiUrl = url;
+                        _useHopToDeskNetwork = false;
+                      });
+                    } else {
+                      // User cancelled, keep toggle ON
+                      setState(() {});
+                    }
+                  }
+                },
+              ),
+            ],
+          ),
         if (isAndroid &&
             !disabledSettings &&
             !outgoingOnly &&
@@ -1170,4 +1252,109 @@ SettingsTile _getPopupDialogRadioEntry({
       child: Obx(() => Text(translate(valueText.value))),
     ),
   );
+}
+
+Future<String?> changeCustomApiUrl(String currentUrl) async {
+  final controller = TextEditingController(text: currentUrl);
+  final result =
+      await gFFI.dialogManager.show<String>((setState, close, context) {
+    var errorText = '';
+    var isValidating = false;
+    return CustomAlertDialog(
+      title: Text(translate("Custom Network URL")),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(translate("Enter your custom network settings URL:")),
+          const SizedBox(height: 8.0),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                    maxLines: null,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                        hintText: 'https://',
+                        isCollapsed: true,
+                        suffix: IconButton(
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.clear, size: 16),
+                            onPressed: () => controller.clear()),
+                        errorText: errorText.isEmpty ? null : errorText),
+                    controller: controller,
+                    autofocus: true),
+              ),
+            ],
+          ),
+          if (isValidating) ...[
+            const SizedBox(height: 8.0),
+            const LinearProgressIndicator(),
+          ],
+        ],
+      ),
+      actions: [
+        dialogButton("Cancel", onPressed: close, isOutline: true),
+        dialogButton("OK",
+            onPressed: isValidating
+                ? null
+                : () async {
+                    final url = controller.text.trim();
+                    if (url.isEmpty) {
+                      close();
+                      return;
+                    }
+
+                    final uri = Uri.tryParse(url);
+                    if (uri == null ||
+                        !uri.hasScheme ||
+                        !uri.hasAuthority ||
+                        (!uri.scheme.startsWith('http'))) {
+                      setState(() {
+                        errorText = translate("Invalid URL");
+                      });
+                      return;
+                    }
+
+                    setState(() {
+                      isValidating = true;
+                      errorText = '';
+                    });
+
+                    try {
+                      final httpClient = HttpClient();
+                      httpClient.connectionTimeout =
+                          const Duration(seconds: 10);
+                      final request = await httpClient.getUrl(uri);
+                      final response = await request.close();
+                      final body =
+                          await response.transform(utf8.decoder).join();
+                      httpClient.close();
+
+                      final json = jsonDecode(body);
+                      if (json is Map &&
+                          json.containsKey('turnservers') &&
+                          json.containsKey('rendezvous')) {
+                        await bind.mainSetOption(
+                            key: kOptionCustomApiUrl, value: url);
+                        close(url);
+                      } else {
+                        setState(() {
+                          isValidating = false;
+                          errorText =
+                              "The custom network URL did not return a correct response.";
+                        });
+                      }
+                    } catch (e) {
+                      setState(() {
+                        isValidating = false;
+                        errorText =
+                            "The custom network URL provided was not valid, please try again.";
+                      });
+                    }
+                  }),
+      ],
+      onCancel: close,
+    );
+  });
+  return result;
 }

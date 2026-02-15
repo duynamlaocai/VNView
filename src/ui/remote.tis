@@ -1,6 +1,7 @@
 var cursor_img = $(img#cursor);
 is_file_transfer = handler.is_file_transfer();
 var is_port_forward = handler.is_port_forward();
+var is_view_camera = handler.is_view_camera();
 var input_blocked = false;
 var display_width = 0;
 var display_height = 0;
@@ -58,7 +59,7 @@ function checkAutoPan(mouse_x, mouse_y) {
         return;
     }
     
-    if (is_file_transfer || is_port_forward) {
+    if (is_file_transfer || is_port_forward || is_view_camera) {
         stopAutoPan();
         return;
     }
@@ -241,11 +242,11 @@ function adaptDisplay() {
 // https://sciter.com/docs/content/sciter/Event.htm
 
 var entered = false;
-if (!is_file_transfer && !is_port_forward) {
+if (!is_file_transfer && !is_port_forward && !is_view_camera) {
     self.onKey = function(evt) {
         if (!entered) return false;
         // so that arrow key not move scrollbar
-        return true; 
+        return true;
     }
 }
 
@@ -305,7 +306,7 @@ function accWheel(v, is_x) {
 function handler.onMouse(evt)
 {
     is_mouse_event_triggered = true;
-    if (is_file_transfer || is_port_forward) return false;
+    if (is_file_transfer || is_port_forward || is_view_camera) return false;
     if (view.windowState == View.WINDOW_FULL_SCREEN && !dragging) {
         var dy = evt.y - scroll_body.scroll(#top);
         if (dy <= 1) {
@@ -702,4 +703,21 @@ handler.setPermission = function(name, enabled) {
 handler.closeSuccess = function() {
     // handler.msgbox("success", "Successful", "Ready to go.");
 	handler.msgbox("", "", "");
+}
+
+handler.printerRequest = function(id, path) {
+    // Dialog styling: narrower width, taller height for better appearance
+    msgbox("select-printer", translate("Remote Print Job"), "", "", function(res) {
+        if (res) {
+            var printerName = res.printer || "";
+            var alwaysUse = res.always_use_printer || false;
+
+            // Save "always use" preference if checked
+            if (alwaysUse && printerName) {
+                handler.set_option("printer-auto-print", "Y");
+            }
+
+            handler.on_printer_selected(id, path, printerName);
+        }
+    }, 180, 320, false);
 }

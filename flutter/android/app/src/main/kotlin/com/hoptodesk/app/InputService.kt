@@ -420,22 +420,26 @@ class InputService : AccessibilityService() {
         }
 
         if (Build.VERSION.SDK_INT >= 33) {
-            getInputMethod()?.let { inputMethod ->
-                inputMethod.getCurrentInputConnection()?.let { inputConnection ->
-                    if (textToCommit != null) {
-                        textToCommit?.let { text ->
-                            inputConnection.commitText(text, 1, null)
-                        }
-                    } else {
-                        ke?.let { event ->
-                            inputConnection.sendKeyEvent(event)
-                            if (keyEvent.getPress()) {
-                                val actionUpEvent = KeyEventAndroid(KeyEventAndroid.ACTION_UP, event.keyCode)
-                                inputConnection.sendKeyEvent(actionUpEvent)
+            try {
+                getInputMethod()?.let { inputMethod ->
+                    inputMethod.getCurrentInputConnection()?.let { inputConnection ->
+                        if (textToCommit != null) {
+                            textToCommit?.let { text ->
+                                inputConnection.commitText(text, 1, null)
+                            }
+                        } else {
+                            ke?.let { event ->
+                                inputConnection.sendKeyEvent(event)
+                                if (keyEvent.getPress()) {
+                                    val actionUpEvent = KeyEventAndroid(KeyEventAndroid.ACTION_UP, event.keyCode)
+                                    inputConnection.sendKeyEvent(actionUpEvent)
+                                }
                             }
                         }
                     }
                 }
+            } catch (e: Exception) {
+                Log.e(logTag, "InputMethod error: ${e.message}")
             }
         } else {
             val handler = Handler(Looper.getMainLooper())

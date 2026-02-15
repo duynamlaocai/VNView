@@ -614,10 +614,10 @@ Future<void> stopService() async {
 	showClientDialog(
 	  client,
 	  client.isFileTransfer
-	      ? "Transfer file"
+	      ? "Transfer File"
 	      : client.isViewCamera
-	          ? "View camera"
-	          : "Share screen",
+	          ? "View Camera"
+	          : "Share Screen",
 	  'Do you accept?',
 	  'android_new_connection_tip',
 	  () => sendLoginResponse(client, false),

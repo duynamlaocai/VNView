@@ -91,6 +91,12 @@ impl TcpTurn {
         })
     }
 
+    /// Override the peer address (used when stream is proxied via SOCKS5,
+    /// where the raw TcpStream's peer_addr is the proxy, not the target).
+    pub fn set_peer_addr(&mut self, addr: SocketAddr) {
+        self.peer_addr = Some(addr);
+    }
+
     pub async fn into_stream(&self) -> MaybeTlsStream {
         self.reader.write().await.take().unwrap().unsplit(self.writer.write().await.take().unwrap())
     }

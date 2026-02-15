@@ -130,8 +130,22 @@ impl Default for UserStatus {
 
 impl OidcSession {
     fn new() -> Self {
+        let client = {
+            let mut builder = Client::builder();
+            if let Some(conf) = Config::get_socks() {
+                let proxy_url = if !conf.username.is_empty() {
+                    format!("socks5://{}:{}@{}", conf.username, conf.password, conf.proxy)
+                } else {
+                    format!("socks5://{}", conf.proxy)
+                };
+                if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+                    builder = builder.proxy(proxy);
+                }
+            }
+            builder.build().unwrap_or_else(|_| Client::new())
+        };
         Self {
-            client: Client::new(),
+            client,
             state_msg: REQUESTING_ACCOUNT_AUTH,
             failed_msg: "".to_owned(),
             code_url: None,

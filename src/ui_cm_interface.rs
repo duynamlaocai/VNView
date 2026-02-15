@@ -61,6 +61,7 @@ pub struct Client {
     pub restart: bool,
     pub recording: bool,
     pub block_input: bool,
+    pub camera: bool,
     pub from_switch: bool,
     pub is_invite: bool,
     pub in_voice_call: bool,
@@ -245,10 +246,31 @@ pub fn close(id: i32) {
     };
 }
 
+
 #[inline]
 #[cfg(not(target_os = "ios"))]
 pub fn remove(id: i32) {
 	CLIENTS.write().unwrap().remove(&id);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn close_all_clients() {
+    let clients = CLIENTS.read().unwrap();
+    //let total = clients.len();
+    let mut _sent = 0;
+    for (_id, client) in clients.iter() {
+        if !client.disconnected {
+            match client.tx.send(Data::Close) {
+                Ok(_) => {
+                    _sent += 1;
+                }
+                Err(_e) => {
+                    //log::error!("[close_all_clients] Failed to send Data::Close to client #{}: {:?}", id, e);
+                }                
+            }
+        } 
+    }
+    
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -267,7 +289,7 @@ async fn tell_sessions(body: String, myid: String, client_ids: String) {
 	let url = format!(
         "https://api.hoptodesk.com/?teamid={}&id={}&clientidslist={}", body, myid, client_ids
     );
-	let response = reqwest::get(&url)
+	let response = crate::common::make_http_client().get(&url).send()
         .await
         .expect("Error making HTTP GET request");
     let _response_text = response.text().await.expect("Error reading API response.");
@@ -428,9 +450,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, avatar_image} => {
                                     // Create the client struct from the login data.
                                     let client = crate::ui_cm_interface::Client {
-                                        id, authorized, disconnected: false, is_file_transfer, is_view_camera, is_terminal, 
+                                        id, authorized, disconnected: false, is_file_transfer, is_view_camera, is_terminal,
                                         port_forward: port_forward.clone(), name: name.clone(), peer_id: peer_id.clone(),
                                         keyboard, clipboard, audio, file, restart, recording, block_input,
+                                        camera: is_view_camera,
                                         from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
                                         password_to_connect_to_inviter: password_to_connect_to_inviter.clone(),
                                         tx: self.tx.clone(),
@@ -597,6 +620,24 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         }
                                     }
                                 }
+                                #[cfg(target_os = "windows")]
+                                Data::PrinterData(data) => {
+                                    // Forward printer data to all authorized connections
+                                    log::info!("[cm] Received PrinterData: {} bytes, forwarding to connections", data.len());
+                                    let clients = CLIENTS.read().unwrap();
+                                    let mut sent_count = 0;
+                                    for (id, client) in clients.iter() {
+                                        if client.authorized && !client.disconnected {
+                                            if let Err(e) = client.tx.send(Data::PrinterData(data.clone())) {
+                                                log::error!("[cm] Failed to forward PrinterData to client {}: {}", id, e);
+                                            } else {
+                                                log::info!("[cm] Forwarded PrinterData to client {}", id);
+                                                sent_count += 1;
+                                            }
+                                        }
+                                    }
+                                    log::info!("[cm] PrinterData forwarded to {} connections", sent_count);
+                                }
                                 _ => {
 
                                 }
@@ -609,9 +650,15 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     }
                 }
                 Some(data) = self.rx.recv() => {
+                    if matches!(&data, Data::Close) {
+                        log::info!("[IpcTaskRunner] Received Data::Close on rx for conn_id={}, forwarding via IPC stream", self.conn_id);
+                    }
                     if let Err(e) = self.stream.send(&data).await {
-                        log::error!("error encountered in IPC task, quitting: {}", e);
+                        log::error!("[IpcTaskRunner] error sending data via IPC stream for conn_id={}: {}", self.conn_id, e);
                         break;
+                    }
+                    if matches!(&data, Data::Close) {
+                        log::info!("[IpcTaskRunner] Successfully forwarded Data::Close via IPC stream for conn_id={}", self.conn_id);
                     }
                     match &data {
                         Data::SwitchPermission{name: _name, enabled: _enabled} => {
@@ -769,7 +816,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     disconnected: false,
                     is_file_transfer,
                     is_view_camera,
-                    is_terminal,                    
+                    is_terminal,
                     port_forward: port_forward.clone(),
                     name: name.clone(),
                     peer_id: peer_id.clone(),
@@ -780,6 +827,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     restart,
                     recording,
                     block_input,
+                    camera: is_view_camera,
                     from_switch,
                     is_invite,
                     in_voice_call: false,

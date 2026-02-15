@@ -121,7 +121,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Light Theme", "Light theme"),
         ("Follow System", "Follow system"),
         ("Unlock Security Settings", "Unlock security settings"),
-        ("Enable Audio", "Enable audio"),
+        ("Enable Audio", "Enable Audio"),
         ("Unlock Network Settings", "Unlock network settings"),
         ("Direct IP Access", "Direct IP access"),
         ("Audio Input Device", "Audio input device"),

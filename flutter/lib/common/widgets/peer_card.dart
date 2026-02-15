@@ -517,7 +517,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _transferFileAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      translate('Transfer file'),
+      translate('Transfer File'),
       isFileTransfer: true,
     );
   }

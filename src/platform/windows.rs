@@ -2923,3 +2923,700 @@ pub mod reg_display_settings {
 pub fn rbexe() -> String {
     format!("RuntimeBroker_{}.exe", crate::get_app_name().replace(" ", "").to_lowercase())
 }
+
+// ============================================================================
+// Remote Printing Support
+// ============================================================================
+
+/// Get list of available printers on this Windows machine
+pub fn get_printers() -> Vec<String> {
+    use std::ptr;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PRINTER_INFO_2W {
+        pServerName: *mut u16,
+        pPrinterName: *mut u16,
+        pShareName: *mut u16,
+        pPortName: *mut u16,
+        pDriverName: *mut u16,
+        pComment: *mut u16,
+        pLocation: *mut u16,
+        pDevMode: *mut c_void,
+        pSepFile: *mut u16,
+        pPrintProcessor: *mut u16,
+        pDatatype: *mut u16,
+        pParameters: *mut u16,
+        pSecurityDescriptor: *mut c_void,
+        Attributes: u32,
+        Priority: u32,
+        DefaultPriority: u32,
+        StartTime: u32,
+        UntilTime: u32,
+        Status: u32,
+        cJobs: u32,
+        AveragePPM: u32,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn EnumPrintersW(
+            Flags: u32,
+            Name: *const u16,
+            Level: u32,
+            pPrinterEnum: *mut u8,
+            cbBuf: u32,
+            pcbNeeded: *mut u32,
+            pcReturned: *mut u32,
+        ) -> i32;
+    }
+
+    const PRINTER_ENUM_LOCAL: u32 = 0x00000002;
+    const PRINTER_ENUM_CONNECTIONS: u32 = 0x00000004;
+
+    let mut printers = Vec::new();
+
+    unsafe {
+        let mut needed: u32 = 0;
+        let mut returned: u32 = 0;
+
+        // First call to get required buffer size
+        EnumPrintersW(
+            PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS,
+            ptr::null(),
+            2,
+            ptr::null_mut(),
+            0,
+            &mut needed,
+            &mut returned,
+        );
+
+        if needed == 0 {
+            return printers;
+        }
+
+        // Allocate buffer and get printer info
+        let mut buffer: Vec<u8> = vec![0; needed as usize];
+        let result = EnumPrintersW(
+            PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS,
+            ptr::null(),
+            2,
+            buffer.as_mut_ptr(),
+            needed,
+            &mut needed,
+            &mut returned,
+        );
+
+        if result == 0 {
+            log::error!("EnumPrintersW failed: {}", io::Error::last_os_error());
+            return printers;
+        }
+
+        // Parse results
+        let printer_info = buffer.as_ptr() as *const PRINTER_INFO_2W;
+        for i in 0..returned as isize {
+            let info = &*printer_info.offset(i);
+            if !info.pPrinterName.is_null() {
+                let name = wide_string_to_string(info.pPrinterName);
+                if !name.is_empty() {
+                    printers.push(name);
+                }
+            }
+        }
+    }
+
+    log::info!("Found {} printers", printers.len());
+    printers
+}
+
+/// Get the default printer name
+pub fn get_default_printer() -> Option<String> {
+    #[link(name = "winspool")]
+    extern "system" {
+        fn GetDefaultPrinterW(pszBuffer: *mut u16, pcchBuffer: *mut u32) -> i32;
+    }
+
+    unsafe {
+        let mut size: u32 = 0;
+        GetDefaultPrinterW(std::ptr::null_mut(), &mut size);
+
+        if size == 0 {
+            return None;
+        }
+
+        let mut buffer: Vec<u16> = vec![0; size as usize];
+        if GetDefaultPrinterW(buffer.as_mut_ptr(), &mut size) != 0 {
+            Some(wide_string_to_string(buffer.as_ptr()))
+        } else {
+            None
+        }
+    }
+}
+
+/// Send raw data (EMF/XPS/PDF) to a printer
+/// If printer_name is None, uses the default printer
+pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<()> {
+    use std::ptr;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct DOC_INFO_1W {
+        pDocName: *const u16,
+        pOutputFile: *const u16,
+        pDatatype: *const u16,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
+        fn StartDocPrinterW(hPrinter: HANDLE, Level: u32, pDocInfo: *const DOC_INFO_1W) -> u32;
+        fn StartPagePrinter(hPrinter: HANDLE) -> i32;
+        fn WritePrinter(hPrinter: HANDLE, pBuf: *const c_void, cbBuf: u32, pcWritten: *mut u32) -> i32;
+        fn EndPagePrinter(hPrinter: HANDLE) -> i32;
+        fn EndDocPrinter(hPrinter: HANDLE) -> i32;
+        fn ClosePrinter(hPrinter: HANDLE) -> i32;
+    }
+
+    let target_printer = match printer_name {
+        Some(name) if !name.is_empty() => name,
+        _ => get_default_printer().ok_or_else(|| anyhow!("No default printer found"))?,
+    };
+
+    log::info!("Sending {} bytes to printer: {}", data.len(), target_printer);
+
+    let printer_name_wide = wide_string(&target_printer);
+    let doc_name = wide_string("HopToDesk Remote Print Job");
+    let datatype = wide_string("RAW");
+
+    unsafe {
+        let mut printer_handle: HANDLE = ptr::null_mut();
+
+        // Open printer
+        if OpenPrinterW(printer_name_wide.as_ptr(), &mut printer_handle, ptr::null()) == 0 {
+            bail!("Failed to open printer '{}': {}", target_printer, io::Error::last_os_error());
+        }
+
+        // Prepare document info
+        let doc_info = DOC_INFO_1W {
+            pDocName: doc_name.as_ptr(),
+            pOutputFile: ptr::null(),
+            pDatatype: datatype.as_ptr(),
+        };
+
+        // Start document
+        let job_id = StartDocPrinterW(printer_handle, 1, &doc_info);
+        if job_id == 0 {
+            let err = io::Error::last_os_error();
+            ClosePrinter(printer_handle);
+            bail!("Failed to start document: {}", err);
+        }
+
+        // Start page
+        if StartPagePrinter(printer_handle) == 0 {
+            let err = io::Error::last_os_error();
+            EndDocPrinter(printer_handle);
+            ClosePrinter(printer_handle);
+            bail!("Failed to start page: {}", err);
+        }
+
+        // Write data
+        let mut written: u32 = 0;
+        let write_result = WritePrinter(
+            printer_handle,
+            data.as_ptr() as *const c_void,
+            data.len() as u32,
+            &mut written,
+        );
+
+        if write_result == 0 {
+            let err = io::Error::last_os_error();
+            EndPagePrinter(printer_handle);
+            EndDocPrinter(printer_handle);
+            ClosePrinter(printer_handle);
+            bail!("Failed to write to printer: {}", err);
+        }
+
+        if written != data.len() as u32 {
+            log::warn!("Only wrote {} of {} bytes to printer", written, data.len());
+        }
+
+        // End page
+        if EndPagePrinter(printer_handle) == 0 {
+            log::warn!("EndPagePrinter failed: {}", io::Error::last_os_error());
+        }
+
+        // End document
+        if EndDocPrinter(printer_handle) == 0 {
+            log::warn!("EndDocPrinter failed: {}", io::Error::last_os_error());
+        }
+
+        // Close printer
+        ClosePrinter(printer_handle);
+
+        log::info!("Successfully sent print job (ID: {}) to printer", job_id);
+    }
+
+    Ok(())
+}
+
+/// Helper function to convert wide string pointer to Rust String
+fn wide_string_to_string(ptr: *const u16) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    unsafe {
+        let mut len = 0;
+        while *ptr.offset(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len as usize);
+        String::from_utf16_lossy(slice)
+    }
+}
+
+// ============================================================================
+// Named Pipe Print Server (for capturing print jobs on remote machine)
+// ============================================================================
+
+pub const PRINTER_PIPE_NAME: &str = r"\\.\pipe\HopToDeskPrinter";
+pub const VIRTUAL_PRINTER_NAME: &str = "HopToDesk Printer";
+
+/// Callback type for when a print job is received
+pub type PrintJobCallback = Box<dyn Fn(Vec<u8>) + Send + Sync>;
+
+/// Start a named pipe server to receive print jobs
+/// Returns a handle that can be used to stop the server
+pub fn start_print_pipe_server<F>(callback: F) -> ResultType<std::sync::mpsc::Sender<()>>
+where
+    F: Fn(Vec<u8>) + Send + Sync + 'static,
+{
+    use std::sync::mpsc;
+    use winapi::um::fileapi::{ReadFile, FlushFileBuffers};
+
+    // Named pipe functions - declared here as they may not be in all winapi versions
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateNamedPipeW(
+            lpName: *const u16,
+            dwOpenMode: u32,
+            dwPipeMode: u32,
+            nMaxInstances: u32,
+            nOutBufferSize: u32,
+            nInBufferSize: u32,
+            nDefaultTimeOut: u32,
+            lpSecurityAttributes: *mut c_void,
+        ) -> HANDLE;
+        fn ConnectNamedPipe(hNamedPipe: HANDLE, lpOverlapped: *mut c_void) -> i32;
+        fn DisconnectNamedPipe(hNamedPipe: HANDLE) -> i32;
+    }
+
+    // Pipe constants
+    const PIPE_ACCESS_INBOUND: u32 = 0x00000001;
+    const PIPE_TYPE_BYTE: u32 = 0x00000000;
+    const PIPE_READMODE_BYTE: u32 = 0x00000000;
+    const PIPE_WAIT: u32 = 0x00000000;
+    const PIPE_BUFFER_SIZE: u32 = 65536;
+    const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+    const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x00080000;
+
+    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+
+    std::thread::spawn(move || {
+        let pipe_name = wide_string(PRINTER_PIPE_NAME);
+
+        loop {
+            // Check if we should stop
+            if stop_rx.try_recv().is_ok() {
+                log::info!("Print pipe server stopping");
+                break;
+            }
+
+            unsafe {
+                // Create named pipe
+                let pipe_handle = CreateNamedPipeW(
+                    pipe_name.as_ptr(),
+                    PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                    1,  // Max instances
+                    PIPE_BUFFER_SIZE,
+                    PIPE_BUFFER_SIZE,
+                    0,  // Default timeout
+                    std::ptr::null_mut(),
+                );
+
+                if pipe_handle == INVALID_HANDLE_VALUE {
+                    log::error!("Failed to create named pipe: {}", io::Error::last_os_error());
+                    std::thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+
+                log::info!("Print pipe server waiting for connection...");
+
+                // Wait for client connection
+                if ConnectNamedPipe(pipe_handle, std::ptr::null_mut()) == 0 {
+                    let error = io::Error::last_os_error();
+                    // ERROR_PIPE_CONNECTED (535) means client connected before we called ConnectNamedPipe
+                    if error.raw_os_error() != Some(535) {
+                        log::error!("ConnectNamedPipe failed: {}", error);
+                        CloseHandle(pipe_handle);
+                        continue;
+                    }
+                }
+
+                log::info!("Print client connected");
+
+                // Read all data from pipe
+                let mut all_data = Vec::new();
+                let mut buffer = vec![0u8; PIPE_BUFFER_SIZE as usize];
+
+                loop {
+                    let mut bytes_read: u32 = 0;
+                    let result = ReadFile(
+                        pipe_handle,
+                        buffer.as_mut_ptr() as *mut c_void,
+                        PIPE_BUFFER_SIZE,
+                        &mut bytes_read,
+                        std::ptr::null_mut(),
+                    );
+
+                    if result == 0 || bytes_read == 0 {
+                        break;
+                    }
+
+                    all_data.extend_from_slice(&buffer[..bytes_read as usize]);
+                }
+
+                log::info!("Received print job: {} bytes", all_data.len());
+
+                // Call the callback with received data
+                if !all_data.is_empty() {
+                    callback(all_data);
+                }
+
+                // Cleanup
+                FlushFileBuffers(pipe_handle);
+                DisconnectNamedPipe(pipe_handle);
+                CloseHandle(pipe_handle);
+            }
+        }
+    });
+
+    Ok(stop_tx)
+}
+
+/// Check if the HopToDesk virtual printer is installed
+pub fn is_virtual_printer_installed() -> bool {
+    get_printers().iter().any(|p| p == VIRTUAL_PRINTER_NAME)
+}
+
+/// Get list of available printer drivers
+pub fn get_printer_drivers() -> Vec<String> {
+    use std::ptr;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct DRIVER_INFO_1W {
+        pName: *mut u16,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn EnumPrinterDriversW(
+            pName: *const u16,
+            pEnvironment: *const u16,
+            Level: u32,
+            pDriverInfo: *mut u8,
+            cbBuf: u32,
+            pcbNeeded: *mut u32,
+            pcReturned: *mut u32,
+        ) -> i32;
+    }
+
+    let mut drivers = Vec::new();
+
+    unsafe {
+        let mut needed: u32 = 0;
+        let mut returned: u32 = 0;
+
+        // First call to get required buffer size
+        EnumPrinterDriversW(
+            ptr::null(),
+            ptr::null(),
+            1,
+            ptr::null_mut(),
+            0,
+            &mut needed,
+            &mut returned,
+        );
+
+        if needed == 0 {
+            return drivers;
+        }
+
+        // Allocate buffer and get driver info
+        let mut buffer: Vec<u8> = vec![0; needed as usize];
+        let result = EnumPrinterDriversW(
+            ptr::null(),
+            ptr::null(),
+            1,
+            buffer.as_mut_ptr(),
+            needed,
+            &mut needed,
+            &mut returned,
+        );
+
+        if result == 0 {
+            log::error!("EnumPrinterDriversW failed: {}", io::Error::last_os_error());
+            return drivers;
+        }
+
+        // Parse results
+        let driver_info = buffer.as_ptr() as *const DRIVER_INFO_1W;
+        for i in 0..returned as isize {
+            let info = &*driver_info.offset(i);
+            if !info.pName.is_null() {
+                let name = wide_string_to_string(info.pName);
+                if !name.is_empty() {
+                    drivers.push(name);
+                }
+            }
+        }
+    }
+
+    log::info!("Found {} printer drivers", drivers.len());
+    drivers
+}
+
+/// Find a suitable printer driver for the virtual printer
+fn find_suitable_driver() -> Option<String> {
+    let drivers = get_printer_drivers();
+
+    // Preferred drivers in order of preference
+    let preferred = [
+        "Microsoft Print To PDF",
+        "Microsoft XPS Document Writer v4",
+        "Generic / Text Only",
+    ];
+
+    for pref in &preferred {
+        if drivers.iter().any(|d| d == *pref) {
+            log::info!("Using printer driver: {}", pref);
+            return Some(pref.to_string());
+        }
+    }
+
+    // If none of the preferred drivers found, use any available driver
+    if let Some(driver) = drivers.first() {
+        log::info!("Using fallback printer driver: {}", driver);
+        return Some(driver.clone());
+    }
+
+    None
+}
+
+/// Install the HopToDesk virtual printer
+/// This creates a printer that redirects output to our named pipe
+pub fn install_virtual_printer() -> ResultType<()> {
+    // Check if already installed
+    if is_virtual_printer_installed() {
+        log::info!("Virtual printer already installed");
+        return Ok(());
+    }
+
+    // Find a suitable driver
+    let driver = find_suitable_driver()
+        .ok_or_else(|| anyhow!("No suitable printer driver found"))?;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PRINTER_INFO_2W {
+        pServerName: *mut u16,
+        pPrinterName: *mut u16,
+        pShareName: *mut u16,
+        pPortName: *mut u16,
+        pDriverName: *mut u16,
+        pComment: *mut u16,
+        pLocation: *mut u16,
+        pDevMode: *mut c_void,
+        pSepFile: *mut u16,
+        pPrintProcessor: *mut u16,
+        pDatatype: *mut u16,
+        pParameters: *mut u16,
+        pSecurityDescriptor: *mut c_void,
+        Attributes: u32,
+        Priority: u32,
+        DefaultPriority: u32,
+        StartTime: u32,
+        UntilTime: u32,
+        Status: u32,
+        cJobs: u32,
+        AveragePPM: u32,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn AddPrinterW(pName: *const u16, Level: u32, pPrinter: *const PRINTER_INFO_2W) -> HANDLE;
+        fn XcvDataW(
+            hXcv: HANDLE,
+            pszDataName: *const u16,
+            pInputData: *const u8,
+            cbInputData: u32,
+            pOutputData: *mut u8,
+            cbOutputData: u32,
+            pcbOutputNeeded: *mut u32,
+            pdwStatus: *mut u32,
+        ) -> i32;
+        fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
+        fn ClosePrinter(hPrinter: HANDLE) -> i32;
+    }
+
+    // First, add the local port using XcvData
+    // Open the XcvMonitor for Local Port
+    let xcv_name = wide_string(",XcvMonitor Local Port");
+    let mut xcv_handle: HANDLE = std::ptr::null_mut();
+
+    unsafe {
+        // Open XcvMonitor handle with admin access
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct PRINTER_DEFAULTS {
+            pDatatype: *mut u16,
+            pDevMode: *mut c_void,
+            DesiredAccess: u32,
+        }
+
+        const SERVER_ACCESS_ADMINISTER: u32 = 0x00000001;
+        let defaults = PRINTER_DEFAULTS {
+            pDatatype: std::ptr::null_mut(),
+            pDevMode: std::ptr::null_mut(),
+            DesiredAccess: SERVER_ACCESS_ADMINISTER,
+        };
+
+        if OpenPrinterW(xcv_name.as_ptr(), &mut xcv_handle, &defaults as *const _ as *const c_void) == 0 {
+            log::warn!("Failed to open XcvMonitor: {}. Trying alternative method.", io::Error::last_os_error());
+            // Fall back to using existing port or FILE: port
+        } else {
+            // Add the port using XcvData
+            let port_name = wide_string(PRINTER_PIPE_NAME);
+            let port_data: Vec<u8> = port_name.iter()
+                .flat_map(|&w| w.to_le_bytes())
+                .collect();
+
+            let mut output_needed: u32 = 0;
+            let mut status: u32 = 0;
+            let add_port_cmd = wide_string("AddPort");
+
+            let result = XcvDataW(
+                xcv_handle,
+                add_port_cmd.as_ptr(),
+                port_data.as_ptr(),
+                port_data.len() as u32,
+                std::ptr::null_mut(),
+                0,
+                &mut output_needed,
+                &mut status,
+            );
+
+            ClosePrinter(xcv_handle);
+
+            if result == 0 && status != 0 {
+                log::warn!("XcvData AddPort returned status: {}", status);
+            }
+        }
+
+        // Now add the printer
+        let mut printer_name = wide_string(VIRTUAL_PRINTER_NAME);
+        let mut port_name = wide_string(PRINTER_PIPE_NAME);
+        let mut driver_name = wide_string(&driver);
+        let mut print_processor = wide_string("winprint");
+        let mut datatype = wide_string("RAW");
+
+        let printer_info = PRINTER_INFO_2W {
+            pServerName: std::ptr::null_mut(),
+            pPrinterName: printer_name.as_mut_ptr(),
+            pShareName: std::ptr::null_mut(),
+            pPortName: port_name.as_mut_ptr(),
+            pDriverName: driver_name.as_mut_ptr(),
+            pComment: std::ptr::null_mut(),
+            pLocation: std::ptr::null_mut(),
+            pDevMode: std::ptr::null_mut(),
+            pSepFile: std::ptr::null_mut(),
+            pPrintProcessor: print_processor.as_mut_ptr(),
+            pDatatype: datatype.as_mut_ptr(),
+            pParameters: std::ptr::null_mut(),
+            pSecurityDescriptor: std::ptr::null_mut(),
+            Attributes: 0,
+            Priority: 0,
+            DefaultPriority: 0,
+            StartTime: 0,
+            UntilTime: 0,
+            Status: 0,
+            cJobs: 0,
+            AveragePPM: 0,
+        };
+
+        let printer_handle = AddPrinterW(std::ptr::null(), 2, &printer_info);
+        if printer_handle.is_null() {
+            let error = io::Error::last_os_error();
+            // Error code 1796 means port doesn't exist, try with FILE: port
+            if error.raw_os_error() == Some(1796) {
+                log::info!("Port not found, using FILE: port instead");
+                let mut file_port = wide_string("FILE:");
+                let printer_info_file = PRINTER_INFO_2W {
+                    pPortName: file_port.as_mut_ptr(),
+                    ..printer_info
+                };
+                let printer_handle2 = AddPrinterW(std::ptr::null(), 2, &printer_info_file);
+                if printer_handle2.is_null() {
+                    bail!("Failed to add printer with FILE: port: {}", io::Error::last_os_error());
+                }
+                ClosePrinter(printer_handle2);
+                log::info!("Virtual printer installed with FILE: port (user will select output location)");
+                return Ok(());
+            }
+            bail!("Failed to add printer: {}", error);
+        }
+
+        ClosePrinter(printer_handle);
+    }
+
+    log::info!("Virtual printer installed successfully");
+    Ok(())
+}
+
+/// Uninstall the HopToDesk virtual printer
+pub fn uninstall_virtual_printer() -> ResultType<()> {
+    if !is_virtual_printer_installed() {
+        return Ok(());
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
+        fn DeletePrinter(hPrinter: HANDLE) -> i32;
+        fn ClosePrinter(hPrinter: HANDLE) -> i32;
+    }
+
+    let printer_name = wide_string(VIRTUAL_PRINTER_NAME);
+
+    unsafe {
+        let mut printer_handle: HANDLE = std::ptr::null_mut();
+
+        if OpenPrinterW(printer_name.as_ptr(), &mut printer_handle, std::ptr::null()) == 0 {
+            log::warn!("Failed to open printer for deletion: {}", io::Error::last_os_error());
+            return Ok(());
+        }
+
+        if DeletePrinter(printer_handle) == 0 {
+            let error = io::Error::last_os_error();
+            ClosePrinter(printer_handle);
+            log::warn!("Failed to delete printer: {}", error);
+            return Ok(());
+        }
+
+        ClosePrinter(printer_handle);
+    }
+
+    log::info!("Virtual printer uninstalled");
+    Ok(())
+}

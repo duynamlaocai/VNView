@@ -305,6 +305,8 @@ pub enum Data {
     },
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
+    #[cfg(target_os = "windows")]
+    PrinterData(Vec<u8>),
 }
 
 #[tokio::main(flavor = "current_thread")]

@@ -1873,10 +1873,11 @@ void change2fa({Function()? callback}) async {
     return CustomAlertDialog(
       title: Text(translate("enable-2fa-title")),
       content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SelectableText(translate("enable-2fa-desc"),
-                  style: TextStyle(fontSize: 12))
+                  style: TextStyle(fontSize: 12),
+                  textAlign: TextAlign.center)
               .marginOnly(bottom: 12),
           SizedBox(
               width: 160,
@@ -1888,7 +1889,7 @@ void change2fa({Function()? callback}) async {
                 size: 160,
                 gapless: false,
               )).marginOnly(bottom: 6),
-          SelectableText(secret ?? '', style: TextStyle(fontSize: 12))
+          SelectableText(secret ?? '', style: TextStyle(fontSize: 10))
               .marginOnly(bottom: 12),
           Row(children: [Expanded(child: codeField)]),
         ],

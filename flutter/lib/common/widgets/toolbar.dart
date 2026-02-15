@@ -168,7 +168,7 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
   if (isDefaultConn && isDesktop) {
     v.add(
       TTextMenu(
-          child: Text(translate('Transfer file')),
+          child: Text(translate('Transfer File')),
           onPressed: () =>
               connectWithToken(isFileTransfer: true, isTcpTunneling: false)),
     );

@@ -59,10 +59,10 @@ impl FrameRaw {
     }
 
     fn update(&mut self, data: *mut u8, len: usize) {
-        if !self.enable {
+        if !self.enable || data.is_null() || len == 0 {
             return;
         }
-        
+
         // SAFE: Copy while Java buffer is valid (during JNI call)
         self.data.resize(len, 0);
         unsafe {
@@ -121,7 +121,9 @@ pub extern "system" fn Java_ffi_FFI_onVideoFrameUpdate(
     let jb = JByteBuffer::from(buffer);
     if let Ok(data) = env.get_direct_buffer_address(&jb) {
         if let Ok(len) = env.get_direct_buffer_capacity(&jb) {
-            VIDEO_RAW.lock().unwrap().update(data, len);
+            if let Ok(mut raw) = VIDEO_RAW.lock() {
+                raw.update(data, len);
+            }
         }
     }
 }
@@ -135,7 +137,9 @@ pub extern "system" fn Java_ffi_FFI_onAudioFrameUpdate(
     let jb = JByteBuffer::from(buffer);
     if let Ok(data) = env.get_direct_buffer_address(&jb) {
         if let Ok(len) = env.get_direct_buffer_capacity(&jb) {
-            AUDIO_RAW.lock().unwrap().update(data, len);
+            if let Ok(mut raw) = AUDIO_RAW.lock() {
+                raw.update(data, len);
+            }
         }
     }
 }
@@ -173,9 +177,13 @@ pub extern "system" fn Java_ffi_FFI_setFrameRawEnable(
         let name: String = name.into();
         let value = value.eq(&1);
         if name.eq("video") {
-            VIDEO_RAW.lock().unwrap().set_enable(value);
+            if let Ok(mut raw) = VIDEO_RAW.lock() {
+                raw.set_enable(value);
+            }
         } else if name.eq("audio") {
-            AUDIO_RAW.lock().unwrap().set_enable(value);
+            if let Ok(mut raw) = AUDIO_RAW.lock() {
+                raw.set_enable(value);
+            }
         }
     };
 }

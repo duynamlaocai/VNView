@@ -38,7 +38,7 @@ class MsgboxComponent: Reactor.Component {
         if (this.type == "connecting") {
             return <svg viewBox="0 0 300 300"><g fill={color}><path d="m221.76 89.414h-143.51c-1.432 0-2.594 1.162-2.594 2.594v95.963c0 1.432 1.162 2.594 2.594 2.594h143.51c1.432 0 2.594-1.162 2.594-2.594v-95.964c0-1.431-1.162-2.593-2.594-2.593z"/><path d="m150 0c-82.839 0-150 67.161-150 150s67.156 150 150 150 150-67.163 150-150-67.164-150-150-150zm92.508 187.97c0 11.458-9.29 20.749-20.749 20.749h-47.144v11.588h23.801c4.298 0 7.781 3.483 7.781 7.781s-3.483 7.781-7.781 7.781h-96.826c-4.298 0-7.781-3.483-7.781-7.781s3.483-7.781 7.781-7.781h23.801v-11.588h-47.145c-11.458 0-20.749-9.29-20.749-20.749v-95.963c0-11.458 9.29-20.749 20.749-20.749h143.51c11.458 0 20.749 9.29 20.749 20.749v95.963z"/></g><path d="m169.62 154.35c-5.0276-5.0336-11.97-8.1508-19.624-8.1508-7.6551 0-14.597 3.1172-19.624 8.1508l-11.077-11.091c7.8656-7.8752 18.725-12.754 30.701-12.754s22.835 4.8788 30.701 12.754l-11.077 11.091zm-32.184 7.0728 12.56 12.576 12.56-12.576c-3.2147-3.2172-7.6555-5.208-12.56-5.208-4.9054 0-9.3457 1.9908-12.56 5.208zm12.56-39.731c14.403 0 27.464 5.8656 36.923 15.338l11.078-11.091c-12.298-12.314-29.276-19.94-48-19.94-18.724 0-35.703 7.626-48 19.94l11.077 11.091c9.4592-9.4728 22.52-15.338 36.923-15.338z" fill="#fff"/></svg>;
         }
-        if (this.type == "success") {
+        if (this.type == "success" || this.type == "custom-nocancel-success") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color} /><path fill="#fff" d="M235.472 392.08l-121.04-94.296 34.416-44.168 74.328 57.904 122.672-177.016 46.032 31.888z"/></svg>;
         }
         if (this.type.indexOf("error") >= 0 || this.type == "re-input-password" || this.type == "input-2fa" || this.type == "session-re-login" || this.type == "session-login-re-password") {
@@ -87,6 +87,49 @@ class MsgboxComponent: Reactor.Component {
         </div>;
     }
 
+    function getPrinterSelectContent() {
+        // Get list of printers from handler (returns Value array directly)
+        var printers = [];
+        var defaultPrinter = "";
+        try {
+            printers = handler.get_printer_names();
+            defaultPrinter = handler.get_default_printer();
+        } catch(e) {
+            stdout.println("Failed to get printers: " + e);
+        }
+
+        // Filter out HopToDesk Printer (virtual printer used for remote printing)
+        // and move default printer to front of list
+        var sortedPrinters = [];
+        for (var i = 0; i < printers.length; i++) {
+            var name = printers[i];
+            // Skip the virtual printer
+            if (name == "HopToDesk Printer") continue;
+
+            if (name == defaultPrinter) {
+                sortedPrinters.unshift(name);
+            } else {
+                sortedPrinters.push(name);
+            }
+        }
+
+        var options = sortedPrinters.map(function(name) {
+            return <option value={name}>{name}</option>;
+        });
+
+        return <div .form>
+            <div style="margin-bottom: 10px;">{translate('Select printer for remote print job')}</div>
+            <div style="margin-bottom: 10px;">
+                <select name="printer" style="width: 100%;">
+                    {options}
+                </select>
+            </div>
+            <div>
+                <button|checkbox(always_use_printer)>{translate('Always use this printer')}</button>
+            </div>
+        </div>;
+    }
+
     function getContent() {
         if (this.type == "input-password") {
             return this.getInputPasswordContent();
@@ -102,15 +145,17 @@ class MsgboxComponent: Reactor.Component {
               <PasswordComponent value={this.content} />
               <div><button|checkbox(autoLogin) {ts} style="width: *; word-wrap: break-word; overflow-wrap: break-word; white-space: normal; height: auto; overflow: hidden;">{translate('Auto Login')}</button></div>
               </div>;
+        } else if (this.type == "select-printer") {
+            return this.getPrinterSelectContent();
         }
         return this.content;
     }
 
     function getColor() {
         if (this.type == "input-password" || this.type == "input-2fa" || this.type == "custom-os-password" || this.type == "session-login" || this.type == "session-login-password") {
-            return "#AD448E";
+            return "#2C8CFF";
         }
-        if (this.type == "success") {
+        if (this.type == "success" || this.type == "custom-nocancel-success") {
             return "#32bea6";
         }
         if (this.type.indexOf("error") >= 0 || this.type == "re-input-password" || this.type == "session-re-login" || this.type == "session-login-re-password") {
@@ -157,11 +202,11 @@ class MsgboxComponent: Reactor.Component {
         self.timer(3ms, msgboxTimerFunc);
         return (<div><div style="position: absolute; size:*; background:black; opacity:0.5;" />
         <div style="size: *; position: absolute;">
-            <div style={"border: #393E46 solid 1px; background: color(bg); margin: *; width:" + (this.width) + "px; min-height:" + (this.height) + "px"}>
-            <div .caption style={"background: #393E46"}>
+            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); width:" + (this.width) + "px; min-height:" + (this.height) + "px"}>
+            <div .caption style={"background: linear-gradient(135deg, #4a4f57, #2f3338)"}>
                 {translate(this.title)}
             </div>
-            <div style="padding: 1em 2em; size: *;">
+            <div style="padding: 1.5em 2em; size: *;">
                 <div style="height: *; flow: horizontal">
                     {icon && <div style="height: *; margin: * 0; padding-right: 2em;" .msgbox-icon>{icon}</div>}
                     <div style={this.contentStyle || "size: *; margin: * 0;"} #content />
@@ -171,11 +216,11 @@ class MsgboxComponent: Reactor.Component {
                     <progress #progress style={"color:" + color + "; display: " + (show_progress ? "inline-block" : "none")} />
                     {hasCancel || this.hasRetry ? <button .button #cancel .outline>{translate(this.hasRetry ? "OK" : "Cancel")}</button> : ""}
                     {this.hasSkip() ? <button .button #skip .outline title={translate('Skip')}>{translate('Skip')}</button> : ""}
-                    {hasOk || this.hasRetry ? <button .button #submit>{translate(this.hasRetry ? "Retry" : "OK")}</button> : ""}
+                    {hasOk || this.hasRetry ? <button .button #submit>{translate(this.hasRetry ? "Retry" : (this.type == "select-printer" ? "Print" : "OK"))}</button> : ""}
                     {hasClose ? <button .button #cancel .outline title={translate('Close')}>{translate('Close')}</button> : ""}
 					{hasNo ? <button .button #cancel .outline title={translate('No')}>{translate('No')}</button> : ""}
                     {hasYes ? <button .button #submit title={translate('Yes')}>{translate("Yes")}</button> : ""}
-                    {this.getScreenshotButtons()}    
+                    {this.getScreenshotButtons()}
                 </div>
             </div>
             </div>

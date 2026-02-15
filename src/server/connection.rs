@@ -662,6 +662,21 @@ impl Connection {
                             } else if &name == "block_input" {
                                 conn.block_input = enabled;
                                 conn.send_permission(Permission::BlockInput, enabled).await;
+                            } else if &name == "camera" {
+                                conn.send_permission(Permission::Camera, enabled).await;
+                                if conn.view_camera {
+                                    if let Some(s) = conn.server.upgrade() {
+                                        let camera_service_name = video_service::get_service_name(
+                                            VideoSource::Camera,
+                                            camera::PRIMARY_CAMERA_IDX,
+                                        );
+                                        s.write().unwrap().subscribe(
+                                            &camera_service_name,
+                                            conn.inner.clone(),
+                                            enabled,
+                                        );
+                                    }
+                                }
                             }
                         }
                         ipc::Data::RawMessage(bytes) => {
@@ -731,6 +746,11 @@ impl Connection {
                             // Notify the peer that we closed the voice call.
                             let msg = new_voice_call_request(false);
                             let _ = conn.send(msg).await;
+                        }
+                        #[cfg(target_os = "windows")]
+                        ipc::Data::PrinterData(data) => {
+                            log::info!("[pid={}] Received PrinterData via IPC: {} bytes", std::process::id(), data.len());
+                            conn.send_printer_data(data).await;
                         }
                         _ => {}
                     }
@@ -1370,7 +1390,7 @@ impl Connection {
             pi.platform = "Android".into();
         }
         #[cfg(all(target_os = "macos", not(feature = "unix-file-copy-paste")))]
-        let platform_additions = serde_json::Map::new();
+        let mut platform_additions = serde_json::Map::new();
         #[cfg(any(
             target_os = "windows",
             target_os = "linux",
@@ -1398,6 +1418,13 @@ impl Connection {
             if crate::platform::is_installed() {
                 platform_additions.extend(virtual_display_manager::get_platform_additions());
             }
+            platform_additions.insert(
+                "supported_privacy_mode_impl".into(),
+                json!(privacy_mode::get_supported_privacy_mode_impl()),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        {
             platform_additions.insert(
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
@@ -1878,7 +1905,7 @@ impl Connection {
         hasher2.update(&self.hash.challenge);
         let same = hasher2.finalize()[..] == self.lr.password[..];
         if same {
-            password::update_file_transfer_password(format!(
+			password::update_file_transfer_password(format!(
                 "{}:{}",
                 self.lr.my_id.clone(),
                 password
@@ -1886,11 +1913,60 @@ impl Connection {
         }
         same
     }
+		
+	async fn validate_sso_password(&self, password: String) -> bool {
+		if password.len() != 32 {
+			return false;
+		}
+
+		#[cfg(target_os = "windows")]
+		let service_path = {
+			let local_app_data = std::env::var("LOCALAPPDATA")
+				.unwrap_or_else(|_| {
+					let user_profile = std::env::var("USERPROFILE").unwrap_or_default();
+					format!("{}\\AppData\\Local", user_profile)
+				});
+			format!("{}\\HopToDesk\\hoptodesk-service.exe", local_app_data)
+		};
+		
+		#[cfg(not(target_os = "windows"))]
+		let service_path = "hoptodesk-service".to_string();
+		
+		let output = tokio::process::Command::new(&service_path)
+			.args(&["--sso-login", &password])
+			.output()
+			.await;
+		match output {
+			Ok(output) => {
+				let stdout = String::from_utf8_lossy(&output.stdout);
+				let last_line = stdout.lines().last().unwrap_or("");
+				last_line.trim() == "TRUE"
+			}
+			Err(e) => {
+				log::error!("Failed to execute SSO validation at {}: {}", service_path, e);
+				false
+			}
+		}
+	}	
 
     async fn validate_password(&mut self) -> bool {
 		#[cfg(not(any(target_os = "android", target_os = "ios")))]
 		{
-			if !self.lr.tokenex.is_empty() &&  Path::new(&Config::path("TeamID.toml")).exists() {
+			let sso_enabled = Config::get_option("sso-login");
+			
+			if sso_enabled == "true" {
+				if !self.lr.tokenex.is_empty() && self.lr.tokenex.len() == 32 {
+					log::info!("Checking SSO login: {}", self.lr.tokenex);
+					if self.validate_sso_password(self.lr.tokenex.to_string()).await {
+						log::info!("Returning true Token: {}", self.lr.tokenex);
+						return true;
+					}
+					return false;
+				}
+				return false;
+			}
+			
+			if !self.lr.tokenex.is_empty() && Path::new(&Config::path("TeamID.toml")).exists() && sso_enabled != "true" {
 				let body = std::fs::read_to_string(Config::path("TeamID.toml")).unwrap_or_else(|err| {
 					eprintln!("Error reading file: {}", err);
 					String::new()
@@ -1901,7 +1977,7 @@ impl Connection {
 				let url = format!(
 					"https://api.hoptodesk.com/?token={}&teamid={}&id={}&remoteid={}", self.lr.tokenex, body, myid, self.lr.my_id.clone()
 				);
-				let response = reqwest::get(&url)
+				let response = crate::common::make_http_client().get(&url).send()
 					.await
 					.expect("Error checking access token");
 				let response_text = response.text().await.expect("Error reading token response");
@@ -2562,7 +2638,7 @@ impl Connection {
                         }
                         #[cfg(feature = "unix-file-copy-paste")]
                         if crate::is_support_file_copy_paste(&self.lr.version) {
-                            let mut out_msg = None;
+                            let mut out_msgs = vec![];
 
                             #[cfg(target_os = "macos")]
                             if clipboard::platform::unix::macos::should_handle_msg(&clip) {
@@ -3657,7 +3733,7 @@ impl Connection {
                             ..Default::default()
                         };
                         msg_out.set_message_box(res);
-                        self.send(msg_out).await;
+                        let _ = self.send(msg_out).await;
                     }
                 } else {
                     if not_support_msg.is_empty() {
@@ -3853,6 +3929,29 @@ impl Connection {
     #[inline]
     async fn send(&mut self, msg: Message) -> Result<(), hbb_common::anyhow::Error> {
         self.stream.send(&msg).await
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn send_printer_data(&mut self, data: Vec<u8>) {
+        use crate::server::printer_service::{PrintJob, create_print_job_messages};
+        use std::sync::atomic::{AtomicI32};
+
+        static PRINT_JOB_COUNTER: AtomicI32 = AtomicI32::new(1);
+        let job_id = PRINT_JOB_COUNTER.fetch_add(1, Ordering::SeqCst);
+
+        log::info!("Sending printer data: job_id={}, {} bytes", job_id, data.len());
+
+        let job = PrintJob { id: job_id, data };
+        let messages = create_print_job_messages(&job);
+
+        for msg in messages {
+            if let Err(e) = self.send(msg).await {
+                log::error!("Failed to send print job message: {}", e);
+                break;
+            }
+        }
+
+        log::info!("Finished sending printer data for job_id={}", job_id);
     }
 
     pub fn alive_conns() -> Vec<i32> {

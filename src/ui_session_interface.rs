@@ -50,6 +50,21 @@ use crate::common::GrabState;
 use crate::keyboard;
 use crate::{client::Data, client::Interface};
 
+// Storage for pending print jobs during printer selection dialog
+lazy_static::lazy_static! {
+    static ref PENDING_PRINT_JOBS: Mutex<HashMap<i32, Vec<u8>>> = Mutex::new(HashMap::new());
+}
+
+/// Store print data for later retrieval after user selects printer
+pub fn store_print_job(id: i32, data: Vec<u8>) {
+    PENDING_PRINT_JOBS.lock().unwrap().insert(id, data);
+}
+
+/// Retrieve and remove print data after printer is selected
+pub fn take_print_job(id: i32) -> Option<Vec<u8>> {
+    PENDING_PRINT_JOBS.lock().unwrap().remove(&id)
+}
+
 const CHANGE_RESOLUTION_VALID_TIMEOUT_SECS: u64 = 15;
 
 #[derive(Clone, Default)]
@@ -1672,6 +1687,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn update_record_status(&self, start: bool);
     fn update_empty_dirs(&self, _res: ReadEmptyDirsResponse) {}
     fn handle_screenshot_resp(&self, sid: String, msg: String);
+    fn printer_request(&self, _id: i32, _path: String) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {

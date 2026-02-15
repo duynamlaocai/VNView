@@ -21,6 +21,22 @@ use hbb_common::{config::{Config},};
 #[cfg(windows)]
 use nt_version;
 
+#[cfg(windows)]
+use winapi::{
+    um::{
+        winbase::CreateFileMappingA,
+        memoryapi::MapViewOfFile,
+        handleapi::INVALID_HANDLE_VALUE,
+        winnt::{PAGE_READWRITE},
+        errhandlingapi::GetLastError,
+    },
+};
+#[cfg(windows)]
+const FILE_MAP_ALL_ACCESS: u32 = 0xF001F;
+
+#[cfg(windows)]
+static PNG_DATA: &[u8] = include_bytes!("../res/PrivacyMode.png");
+
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 fn main() {
     if !common::global_init() {
@@ -46,54 +62,6 @@ fn main() {
 		let exe_path = env::current_exe().expect("Failed to get current executable path");
 		let cu_key: HKEY = HKEY_CURRENT_USER as HKEY;
 	
-		/*
-		let rule_name = "HopToDesk";
-		let exe_path = env::current_exe().expect("Failed to get current executable path");
-		let exe_path_new = env::current_exe().expect("Failed to retrieve current .exe path").to_string_lossy().into_owned();
-		let root_key: HKEY = HKEY_CLASSES_ROOT as HKEY;
-		let cu_key: HKEY = HKEY_CURRENT_USER as HKEY;
-
-		let args: Vec<String> = env::args().collect();
-
-		if args.len() > 1 && args[1] == "--fw" {
-			let exe_path_str = exe_path.to_str().expect("Failed to convert executable path to string");
-			let _ = add_firewall_rule_com(exe_path_str, rule_name);
-			set_registry_string_value(&root_key, "hoptodesk", "URL Protocol", "").unwrap();
-			set_registry_string_value(&root_key, "hoptodesk", "", "URL:hoptodesk Protocol").unwrap();
-			set_registry_string_value(
-				&root_key,
-				"hoptodesk\\shell\\open\\command",
-				"",
-				&format!(r#""{}" "--connect" "%1""#, exe_path_str),
-			).unwrap();	
-			std::process::exit(0);
-		}
-
-		if args.len() > 1 && args[1] == "--ph" {
-			let software_classes_key = format!("Software\\Classes\\{}", rule_name);
-			set_registry_string_value(&cu_key, &software_classes_key, "URL Protocol", "").unwrap();
-			set_registry_string_value(&cu_key, &software_classes_key, "", "URL:hoptodesk Protocol").unwrap();
-			set_registry_string_value(
-				&cu_key,
-				&format!("{}\\shell\\open\\command", software_classes_key),
-				"",
-				&format!(r#""{}" "--connect" "%1""#, exe_path.to_str().expect("Failed to convert executable path to string")),
-			).unwrap();
-			
-			std::process::exit(0);
-		}
-		
-		let output_str = get_firewall_rule_com(rule_name).unwrap_or_default();
-		if output_str.contains(rule_name) && output_str.contains(&exe_path_new) {
-		    //println!("Firewall rule already exists.");
-		} else {
-		    let _ = crate::platform::windows::run_uac_hide(
-		        exe_path.to_str().expect("Failed to convert executable path to string"), 
-		        "--fw"
-		    );
-		    thread::sleep(Duration::from_secs(1));
-		}*/
-
 		let software_classes_key = format!("Software\\Classes\\{}", rule_name);
 		set_registry_string_value(&cu_key, &software_classes_key, "URL Protocol", "").unwrap();
 		set_registry_string_value(&cu_key, &software_classes_key, "", "URL:hoptodesk Protocol").unwrap();
@@ -162,7 +130,34 @@ fn main() {
 			}
 
 	}
-	
+
+	#[cfg(windows)]
+    unsafe {
+        let size = PNG_DATA.len();
+        let handle = CreateFileMappingA(
+            INVALID_HANDLE_VALUE,
+            ptr::null_mut(),  // NULL security attributes for local sharing
+            PAGE_READWRITE,
+            0,
+            size as u32,
+            b"Local\\PrivacyModeImage\0".as_ptr() as *const i8,
+        );
+        
+        if handle.is_null() {
+            eprintln!("Failed to create file mapping, error: {}", GetLastError());
+            return;
+        }
+        
+        let ptr = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
+        if ptr.is_null() {
+            eprintln!("Failed to map view, error: {}", GetLastError());
+            return;
+        }
+        
+        ptr::copy_nonoverlapping(PNG_DATA.as_ptr(), ptr as *mut u8, size);
+    }
+
+
 	
     if !common::global_init() {
         return;

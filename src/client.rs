@@ -216,7 +216,8 @@ impl Peer {
                 if let Ok(pa) = peer_sock_addr.parse() {
                     peer_addr = pa
                 } else {
-                    bail!("Unable to connect to the remote partner.");
+                    //bail!("Unable to connect to the remote partner.");
+					log::warn!("cant connect directly with addr {}, will try relay", peer_addr);
                 }
             }
         }
@@ -261,6 +262,10 @@ impl Peer {
             if connect_timeout < MIN {
                 connect_timeout = MIN;
             }
+            // Cap timeout to prevent excessive waits when signal server is slow
+            if connect_timeout > CONNECT_TIMEOUT {
+                connect_timeout = CONNECT_TIMEOUT;
+            }
         }
         log::info!("peer address: {}, timeout: {}", peer_id, connect_timeout);
 
@@ -285,8 +290,6 @@ impl Client {
     )> {
         match Self::_start(peer, conn_type).await {
             Err(err) => {
-                // Refresh API
-                hbb_common::api::erase_api().await;
                 let err_str = err.to_string();
                 if err_str.starts_with("Failed") {
                     bail!(err_str + ": Please try later");
@@ -328,6 +331,10 @@ impl Client {
 		} else {
 			match Self::get_peer_info(peer_id).await {
 				Ok((peer, sender)) => {
+					if peer.id_pk.is_empty() {
+						log::info!("Peer {} not found (id_pk empty), skipping connection attempts", peer_id);
+						bail!("Unable to connect to the remote partner.");
+					}
 					let (mut conn, relay, direct) =
 						Self::_connect_both(peer_id, &peer, sender, conn_type).await?;
 					let (security_numbers, avatar_image) =
@@ -422,7 +429,7 @@ async fn _connect_both(
             .as_secs()
             .to_string();
         let start = std::time::Instant::now();
-        log::info!("get peer info via signal {}", rendezvous_server);
+        //log::info!("get peer info via signal {}", rendezvous_server);
         let (my_addr, _, websocket_client) =
             crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id)
                 .await?;
@@ -443,8 +450,8 @@ async fn _connect_both(
                 ))
                 .await?;
             use hbb_common::protobuf::Enum;
-            match timeout(RENDEZVOUS_TIMEOUT, receiver.next()).await? {
-                Some(r) => {
+            match timeout(RENDEZVOUS_TIMEOUT, receiver.next()).await {
+                Ok(Some(r)) => {
                     let msg = r?;
                     if let WsMessage::Text(m) = msg {
                         if let Ok(listening) =
@@ -462,7 +469,11 @@ async fn _connect_both(
                         }
                     }
                 }
-                None => log::info!("timed out connection to signal server"),
+                Ok(None) => {
+                    log::info!("#{} signal server connection closed", _i);
+                    break;
+                }
+                Err(_) => log::info!("#{} punch attempt timed out, retrying...", _i),
             }
         }
         if peer_addr.port() == 0 {
@@ -475,7 +486,7 @@ async fn _connect_both(
                     peer_addr = pa
                 } else {
                     log::info!("cant connect to {} with addr {}", peer, peer_addr);
-                    bail!("Unable to connect to the remote partner.");
+                    //bail!("Unable to connect to the remote partner.");
                 }
             }
         }
@@ -534,42 +545,70 @@ async fn _connect_both(
 
     async fn connect_directly(peer_id: &str, peer: &Peer) -> ResultType<Stream> {
         let connect_timeout = peer.connect_timeout(peer_id).await;
-        let peer_addr = match peer.peer_lan_ipv4 {
-            Some(v) => v,
-            None => peer.peer_addr,
-        };
 
-        log::info!("Start connecting to peer directly: {}", peer.local_addr);
-        match socket_client::connect_tcp(peer_addr, connect_timeout).await {
-            Ok(conn) => {
-                log::info!("Connected successfully to {} directly!", peer.local_addr);
-                Ok(conn)
+        // Collect all unique addresses to try, prioritizing LAN (fastest path)
+        let mut addrs_to_try: Vec<SocketAddr> = Vec::new();
+        if let Some(lan_addr) = peer.peer_lan_ipv4 {
+            if lan_addr.port() != 0 {
+                addrs_to_try.push(lan_addr);
             }
-            Err(err) => {
-                log::warn!(
-                    "First attempt to connect to {} directly failed with timeout {}: {}",
-                    peer.local_addr,
-                    connect_timeout,
-                    err
+        }
+        if peer.peer_addr.port() != 0 && !addrs_to_try.contains(&peer.peer_addr) {
+            addrs_to_try.push(peer.peer_addr);
+        }
+        if peer.peer_public_addr.port() != 0 && !addrs_to_try.contains(&peer.peer_public_addr) {
+            let same_network = match turn_client::get_public_ip().await {
+                Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
+                None => false,
+            };
+            if same_network {
+                log::info!(
+                    "Same public IP detected, skipping public address to avoid NAT loopback"
                 );
+            } else {
+                addrs_to_try.push(peer.peer_public_addr);
+            }
+        }
 
-                let any_addr = Config::get_any_listen_addr(true);
-                log::info!("start connecting peer directly: {}", any_addr);
-                match socket_client::connect_tcp(peer_addr, connect_timeout).await {
-                    Ok(stream) => {
-                        log::info!("connect successfully to {} directly!", any_addr);
-                        Ok(stream)
+        if addrs_to_try.is_empty() {
+            bail!("No valid peer addresses available for direct connection");
+        }
+
+        /*log::info!(
+            "Attempting direct connection to {} address(es): {:?} (timeout: {}ms)",
+            addrs_to_try.len(),
+            addrs_to_try,
+            connect_timeout
+        );*/
+
+        if addrs_to_try.len() == 1 {
+            // Single address: simple direct attempt
+            let addr = addrs_to_try[0];
+            return socket_client::connect_tcp(addr, connect_timeout).await;
+        }
+
+        // Multiple addresses: try all concurrently, return first success
+        use futures::future::{select_ok, FutureExt};
+        let connect_futures: Vec<_> = addrs_to_try
+            .iter()
+            .map(|&addr| {
+                async move {
+                    let result = socket_client::connect_tcp(addr, connect_timeout).await;
+                    match &result {
+                        Ok(_) => log::info!("Connected successfully to {} directly!", addr),
+                        Err(e) => log::warn!("Direct connection to {} failed: {}", addr, e),
                     }
-                    Err(err) => {
-                        log::warn!(
-                            "Second attempt to connect to {} directly failed with timeout {}: {}",
-                            any_addr,
-                            connect_timeout,
-                            err
-                        );
-                        Err(err)
-                    }
+                    result
                 }
+                .boxed()
+            })
+            .collect();
+
+        match select_ok(connect_futures).await {
+            Ok((conn, _remaining)) => Ok(conn),
+            Err(err) => {
+                log::warn!("All {} direct connection attempts failed", addrs_to_try.len());
+                Err(err)
             }
         }
     }
@@ -1174,10 +1213,7 @@ impl AudioHandler {
         let device = AUDIO_HOST
             .default_output_device()
             .with_context(|| "Failed to get default output device")?;
-        log::info!(
-            "Using default output device: \"{}\"",
-            device.name().unwrap_or("".to_owned())
-        );
+        //log::info!("Using default output device: \"{}\"",device.name().unwrap_or("".to_owned()));
         let config = device.default_output_config().map_err(|e| anyhow!(e))?;
         let sample_format = config.sample_format();
         log::info!("Default output format: {:?}", config);
@@ -1663,6 +1699,18 @@ impl LoginConfigHandler {
         self.remember = !config.password.is_empty();
         self.config = config;
 
+
+		use std::env::args;
+
+		let args: Vec<String> = args().collect();
+
+		if args.len() > 2 && args[1] == "--connect" { 
+			let full_arg = &args[2];
+			if full_arg.starts_with("hoptodesk://file-transfer/") {
+				self.conn_type = ConnType::FILE_TRANSFER;
+			}			
+		}
+		
         let conn_token = conn_token
             .map(|x| serde_json::from_str::<ConnToken>(&x).ok())
             .flatten();
@@ -2449,7 +2497,7 @@ impl LoginConfigHandler {
         }
 
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        let tokenex = "".to_string();
+        let mut tokenex = "".to_string();
         let mut display_name = get_builtin_option(config::keys::OPTION_DISPLAY_NAME);
         if display_name.is_empty() {
             display_name =
@@ -2473,7 +2521,26 @@ impl LoginConfigHandler {
             crate::get_hwid()
         } else {
             Bytes::new()
-        };        
+        };
+
+		use std::env::args;
+
+		let args: Vec<String> = args().collect();
+
+		if args.len() > 2 && args[1] == "--connect" { 
+			let full_arg = &args[2];
+			
+			let parts: Vec<&str> = full_arg.split('/').collect();
+			
+			if parts.len() >= 5 {
+				let token = parts[4];
+				if token.len() == 32 {
+					tokenex = token.to_string();
+				}
+			}
+		}
+	 
+			 
 
 		let mut lr = LoginRequest {
             username: self.id.clone(),
@@ -3390,6 +3457,7 @@ pub trait Interface: Send + Clone + 'static + Sized {
     /// Send message data to remote peer.
     fn send(&self, data: Data);
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str);
+    fn show_printer_dialog(&self, _data: Vec<u8>) {}
     fn handle_login_error(&self, err: &str) -> bool;
     fn handle_peer_info(&self, pi: PeerInfo);
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>);
@@ -3428,6 +3496,11 @@ pub trait Interface: Send + Clone + 'static + Sized {
         let lc = self.get_lch();
         if lc.read().unwrap().get_switch_uuid.is_some() {
             log::info!("Connection closed due to switch sides - this is expected");
+            return;
+        }
+        
+        if err.contains("No valid peer addresses") {
+            self.msgbox("connecting", "Connecting...", "Connection in progress. Please wait.", "");
             return;
         }
         
@@ -3633,6 +3706,45 @@ lazy_static::lazy_static! {
 /// * `text` - The text of the message.
 #[inline]
 pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
+    if msgtype != "error" {
+        return false;
+    }
+
+    let text_lower = text.to_lowercase();
+
+    if title == "Login Error" && text_lower == "offline" {
+        return true;
+    }
+
+    if title != "Connection Error" {
+        return false;
+    }
+
+    if text.contains("10054") || text.contains("104") {
+        return true;
+    }
+
+    if text_lower.contains("try later") {
+        return true;
+    }
+
+    if text_lower.starts_with("both connections failed") {
+        return true;
+    }
+
+    // Default: retry unless the error indicates a permanent condition.
+    !text_lower.contains("offline")
+        && !text_lower.contains("not exist")
+        && !text_lower.contains("handshake")
+        && !text_lower.contains("failed")
+        && !text_lower.contains("resolve")
+        && !text_lower.contains("mismatch")
+        && !text_lower.contains("manually")
+        && !text_lower.contains("as expected")
+        && !text_lower.contains("closed the session")
+        && !text_lower.contains("not allowed")
+}
+/*pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
 	msgtype == "error"
         && title == "Connection Error"
         && (text.contains("10054")
@@ -3647,7 +3759,7 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
                 && !text.to_lowercase().contains("as expected")
                 && !text.to_lowercase().contains("closed the session")
                 && !text.to_lowercase().contains("not allowed")))
-}
+}*/
 
 #[inline]
 fn get_pk(pk: &[u8]) -> Option<[u8; 32]> {

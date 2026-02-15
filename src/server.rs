@@ -67,6 +67,8 @@ mod connection;
 pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
+#[cfg(windows)]
+pub mod printer_service;
 mod service;
 mod video_qos;
 pub mod video_service;
@@ -88,6 +90,7 @@ lazy_static::lazy_static! {
     // Now we use this [`CLIENT_SERVER`] to do following operations:
     // - record local audio, and send to remote
     pub static ref CLIENT_SERVER: ServerPtr = new();
+    static ref INCOMING_SERVER: Mutex<Option<ServerPtr>> = Mutex::new(None);
 }
 
 pub struct Server {
@@ -98,6 +101,23 @@ pub struct Server {
 
 pub type ServerPtr = Arc<RwLock<Server>>;
 pub type ServerPtrWeak = Weak<RwLock<Server>>;
+
+pub fn set_incoming_server(server: &ServerPtr) {
+    *INCOMING_SERVER.lock().unwrap() = Some(server.clone());
+}
+
+/// Send close_reason to all connected remote peers before the process exits,
+/// so they do not attempt to reconnect.
+pub fn graceful_shutdown_server() {
+    if let Some(server) = INCOMING_SERVER.lock().unwrap().as_ref() {
+        let count = server.read().unwrap().connections.len();
+        if count > 0 {
+            log::info!("[graceful_shutdown_server] Closing {} connection(s)", count);
+            server.write().unwrap().close_connections();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    }
+}
 
 pub fn new() -> ServerPtr {
     let mut server = Server {
@@ -590,6 +610,18 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         #[cfg(feature = "hwcodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         scrap::hwcodec::start_check_process();
+        // Start remote printing service if enabled in config
+        #[cfg(target_os = "windows")]
+        {
+            use hbb_common::config::Config;
+            let enable_printing = Config::get_option("enable-remote-printing");
+            if enable_printing == "Y" {
+                if let Err(e) = crate::platform::install_virtual_printer() {
+                    log::error!("Failed to install virtual printer: {}", e);
+                }
+                crate::server::printer_service::start_remote_printing();
+            }
+        }
         crate::RendezvousMediator::start_all().await;
     } else {
         match crate::ipc::connect(1000, "").await {
@@ -758,4 +790,31 @@ pub async fn stop_main_window_process() {
             log::error!("kill failed: {}", e);
         }
     }
+}
+
+/// Send printer data to active connections via IPC
+/// Called by printer_service when a print job is captured
+#[cfg(target_os = "windows")]
+pub fn on_printer_data(data: Vec<u8>) {
+    log::info!("on_printer_data: {} bytes", data.len());
+
+    // Send to connection manager via IPC
+    // The cm will then forward to all active connections
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            match crate::ipc::connect(1000, "_cm").await {
+                Ok(mut conn) => {
+                    if let Err(e) = conn.send(&crate::ipc::Data::PrinterData(data)).await {
+                        log::error!("Failed to send PrinterData to cm: {}", e);
+                    } else {
+                        log::info!("Successfully sent PrinterData to cm");
+                    }
+                }
+                Err(e) => {
+                    log::error!("Failed to connect to cm for PrinterData: {}", e);
+                }
+            }
+        });
+    });
 }

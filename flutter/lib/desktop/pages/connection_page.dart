@@ -503,7 +503,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   Button(
                     isOutline: true,
                     onTap: () => onConnect(isFileTransfer: true),
-                    text: "Transfer file",
+                    text: "Transfer File",
                   ),
                   const SizedBox(
                     width: 17,

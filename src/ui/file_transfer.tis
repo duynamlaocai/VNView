@@ -1,4 +1,5 @@
 var remote_home_dir;
+var file_drag = null;
 
 var svg_add_folder = <svg viewBox="0 0 443.29 443.29">
 <path d="m277.06 332.47h27.706v-55.412h55.412v-27.706h-55.412v-55.412h-27.706v55.412h-55.412v27.706h55.412z"/>
@@ -310,6 +311,31 @@ class JobTable: Reactor.Component {
   }
 }
 
+// Drag-and-drop helpers
+function getDropTargetView(xView, yView, sourceView) {
+  if (!file_transfer) return null;
+  var views = [file_transfer.local_folder_view, file_transfer.remote_folder_view];
+  for (var i = 0; i < views.length; i++) {
+    var v = views[i];
+    if (v === sourceView) continue;
+    var tbl = v.table;
+    if (!tbl) continue;
+    var (l, t, r, b) = tbl.box(#rect, #border, #view);
+    if (xView >= l && xView <= r && yView >= t && yView <= b) {
+      return v;
+    }
+  }
+  return null;
+}
+
+function clearDragFeedback() {
+  if (!file_transfer) return;
+  var views = [file_transfer.local_folder_view, file_transfer.remote_folder_view];
+  for (var i = 0; i < views.length; i++) {
+    if (views[i].table) views[i].table.attributes["drag-over"] = undefined;
+  }
+}
+
 class FolderView : Reactor.Component {
     this var fd = {};
     this var history = [];
@@ -397,7 +423,9 @@ class FolderView : Reactor.Component {
 
     function get_updated() {
       this.table.sortRows(false);
-      if (this.fd && this.fd.path) this.select_dir.value = this.fd.path;
+      if (this.fd && this.fd.path && this.select_dir.value != this.fd.path) {
+        this.select_dir.value = this.fd.path;
+      }
     }
 
     function renderTable() {
@@ -449,6 +477,37 @@ class FolderView : Reactor.Component {
         me.goto(path, true);
       }
       this.get_updated();
+
+      // Drag-and-drop: callbacks invoked by Grid's onMouse drag detection
+      this.table.onDragStart = function(evt) {
+        var rows = me.getCurrentRows();
+        if (!rows || rows.length == 0) {
+          this._isDragging = false;
+          return;
+        }
+        file_drag = { source: me, rows: rows };
+      };
+
+      this.table.onDragMove = function(evt) {
+        if (!file_drag) return;
+        clearDragFeedback();
+        var target = getDropTargetView(evt.xView, evt.yView, me);
+        if (target) {
+          target.table.attributes["drag-over"] = "";
+        }
+      };
+
+      this.table.onDragEnd = function(evt) {
+        if (!file_drag) return;
+        var target = getDropTargetView(evt.xView, evt.yView, me);
+        if (target) {
+          for (var i = 0; i < file_drag.rows.length; i++) {
+            file_transfer.job_table.send(file_drag.rows[i][0], me.is_remote);
+          }
+        }
+        clearDragFeedback();
+        file_drag = null;
+      };
     }
 
     function goto(path, push) {
@@ -615,6 +674,7 @@ class FolderView : Reactor.Component {
     }
 
     event keydown $(.select-dir) (evt, me) {
+      last_key_time = getTime();
       if (isEnterKey(evt)) {
         this.goto(me.value, true);
       }

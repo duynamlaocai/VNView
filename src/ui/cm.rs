@@ -33,6 +33,7 @@ impl InvokeUiCM for SciterHandler {
                 client.restart,
                 client.recording,
                 client.block_input,
+                client.camera,
                 security_numbers,
                 avatar_image,
                 client.from_switch,
@@ -150,6 +151,12 @@ impl SciterConnectionManager {
     }
 
     fn quit(&self) {
+        log::info!("[CM quit] Closing all client connections before quit");
+        crate::ui_cm_interface::close_all_clients();
+        // Allow time for Data::Close to propagate through IPC to server connections
+        log::info!("[CM quit] Sleeping 150ms to let Data::Close propagate");
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        log::info!("[CM quit] Calling quit_gui()");
         crate::platform::quit_gui();
     }
 

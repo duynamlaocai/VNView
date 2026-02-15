@@ -635,7 +635,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                       client.clipboard = enabled;
                     });
                   },
-                  translate('Enable clipboard'),
+                  translate('Enable Clipboard'),
                 ),
                 buildPermissionIcon(
                   client.audio,

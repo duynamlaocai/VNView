@@ -99,6 +99,7 @@ function editOSPassword(login=false) {
 
 var recording = false;
 var privacyon = handler.get_toggle_option("privacy-mode") || false;
+var portable_service_running = false;
 
 	
 class Header: Reactor.Component {
@@ -149,19 +150,19 @@ class Header: Reactor.Component {
                 <div style="flow:horizontal;border-spacing: 0.5em;">{screens}</div>
                 {this.renderGlobalScreens()}
             </div>
-            <span #chat title={translate("Chat")}>{svg_chat}</span>
-            <span #action title={translate("Control Actions")}>{svg_action}</span>
+            {is_view_camera ? "" : <span #chat title={translate("Chat")}>{svg_chat}</span>}
+            {is_view_camera ? "" : <span #action title={translate("Control Actions")}>{svg_action}</span>}
             <span #display title={translate("Display Settings")}>{svg_display}</span>
-            <span #keyboard title={translate("Keyboard Settings")}>{svg_keyboard}</span>
-            {recording_enabled ? <span #recording title={translate("Recording")}>{recording ? svg_recording_on : svg_recording_off}</span> : ""}
+            {is_view_camera ? "" : <span #keyboard title={translate("Keyboard Settings")}>{svg_keyboard}</span>}
+            {!is_view_camera && recording_enabled ? <span #recording title={translate("Recording")}>{recording ? svg_recording_on : svg_recording_off}</span> : ""}
             {code ? <span #securitycode title={translate("Security Code")}>{svg_security_code}</span> : ""}
-			<span #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</span>
-            <span #remote-print style="display:none" title={translate('Remote Print')}>{svg_printer}</span>
-			{handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
-			{keyboard_enabled && pi.platform == "Windows" ? <span #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</span> : ""}
-            {this.renderKeyboardPop()}
+			{is_view_camera ? "" : <span #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</span>}
+            {is_view_camera ? "" : <span #remote-print style="display:none" title={translate('Remote Print')}>{svg_printer}</span>}
+			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
+			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <span #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</span> : ""}
+            {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
-            {this.renderActionPop()}
+            {is_view_camera ? "" : this.renderActionPop()}
         </div>;
     }
 
@@ -222,12 +223,14 @@ class Header: Reactor.Component {
     }
 
     function renderActionPop() {
+        var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera();
         return <popup>
             <menu.context #action-options>
+                {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}<EditOsPassword /></li> : ""}
                 <li #tunnel>{translate('TCP Tunneling')}</li> 
                 <div .separator />
-                {keyboard_enabled && (pi.platform == "Linux" || pi.sas_enabled) ? <li #ctrl-alt-del>{translate('Insert')} Ctrl + Alt + Del</li> : ""}
+                {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert')} Ctrl + Alt + Del</li> : ""}
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
@@ -356,10 +359,53 @@ class Header: Reactor.Component {
             translate("Are you sure you want to switch sides") + "?",
             "",
             function(res=null) {
-                if (res != null) handler.switch_sides_handler();
-				view.close();
+                if (res != null) {
+                    handler.switch_sides_handler();
+                    view.close();
+                }
             }
         );
+    }
+
+    event click $(#request-elevation) {
+        msgbox("custom-elevation", translate('Request Elevation'),
+            <div .form>
+                <div style="margin-bottom: 12px;">
+                    {translate('Ask the remote user for authentication')}
+                    <div style="font-size: 0.85em; color: #888; margin-top: 4px;">{translate('Choose this if the remote account is administrator')}</div>
+                </div>
+                <div style="margin-bottom: 8px;">
+                    <button|checkbox(use_logon) #elevation-use-logon .custom-event>{translate('Transmit the username and password of administrator')}</button>
+                </div>
+                <div #elevation-logon-fields style="display: none;">
+                    <div style="margin-bottom: 8px; padding: 6px 8px; background: #f0f0f0; border: 1px solid #ccc; border-radius: 4px; font-size: 0.85em;">
+                        {translate('still_click_uac_tip')}
+                    </div>
+                    <div style="margin-bottom: 4px;">{translate('Username')}</div>
+                    <input|text(username) .outline-focus placeholder={translate('eg: admin')} style="width: *; margin-bottom: 8px;" />
+                    <div style="margin-bottom: 4px;">{translate('Password')}</div>
+                    <input|password(password) style="width: *;" />
+                </div>
+            </div>,
+            "", function(res=null) {
+                if (!res) return;
+                if (res.id === "elevation-use-logon") {
+                    var fields = $(#elevation-logon-fields);
+                    if (fields) {
+                        fields.style.set { display: res.checked ? "block" : "none" };
+                    }
+                    return;
+                }
+                if (res.use_logon) {
+                    var u = (res.username || "").trim();
+                    var p = (res.password || "").trim();
+                    if (!u) return translate('Empty Username');
+                    if (!p) return translate('Empty Password');
+                    handler.elevate_with_logon(u, p);
+                } else {
+                    handler.elevate_direct();
+                }
+            }, 360);
     }
 
     event click $(#os-password) (evt) {
@@ -740,5 +786,10 @@ handler.setConnectionType = function(secured, direct, security_numbers, avatar_i
 
 handler.updateRecordStatus = function(status) {
     recording = status;
+    header.update();
+}
+
+handler.portableServiceRunning = function(running) {
+    portable_service_running = running;
     header.update();
 }

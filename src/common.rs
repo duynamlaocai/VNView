@@ -953,10 +953,26 @@ pub fn get_audit_server(api: String, custom: String, typ: String) -> String {
 }
 */
 
+/// Build an HTTP client that routes through the SOCKS5 proxy when configured.
+pub fn make_http_client() -> reqwest::Client {
+    let mut builder = reqwest::Client::builder();
+    if let Some(conf) = config::Config::get_socks() {
+        let proxy_url = if !conf.username.is_empty() {
+            format!("socks5://{}:{}@{}", conf.username, conf.password, conf.proxy)
+        } else {
+            format!("socks5://{}", conf.proxy)
+        };
+        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+            builder = builder.proxy(proxy);
+        }
+    }
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
 pub async fn post_request(url: String, body: String, header: &str) -> ResultType<String> {
     #[cfg(not(target_os = "linux"))]
     {
-        let mut req = reqwest::Client::new().post(url);
+        let mut req = make_http_client().post(url);
         if !header.is_empty() {
             let tmp: Vec<&str> = header.split(": ").collect();
             if tmp.len() == 2 {
@@ -985,6 +1001,17 @@ pub async fn post_request(url: String, body: String, header: &str) -> ResultType
             data.push("-H");
             data.push(header);
         }
+        // Add SOCKS5 proxy to curl if configured
+        let socks_arg;
+        if let Some(conf) = config::Config::get_socks() {
+            socks_arg = if !conf.username.is_empty() {
+                format!("socks5://{}:{}@{}", conf.username, conf.password, conf.proxy)
+            } else {
+                format!("socks5://{}", conf.proxy)
+            };
+            data.push("--proxy");
+            data.push(&socks_arg);
+        }
         let output = async_process::Command::new("curl")
             .args(&data)
             .output()
@@ -1003,7 +1030,7 @@ pub async fn post_request_sync(url: String, body: String, header: &str) -> Resul
 }
 
 pub async fn get_request(url: String, header: &str) -> ResultType<String> {
-	let mut req = reqwest::Client::new().get(url);
+	let mut req = make_http_client().get(url);
 	if !header.is_empty() {
 		let tmp: Vec<&str> = header.split(": ").collect();
 		if tmp.len() == 2 {

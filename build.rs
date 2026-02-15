@@ -103,7 +103,7 @@ fn main() {
         }
 
         // Run packfolder to create target/resources.rc
-		if cfg!(target_arch = "arm") || cfg!(target_arch = "aarch64") {
+		if cfg!(target_arch = "arm") {
 
 		} else {
 			Command::new(path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis", "-v", "resources", "-binary",]).output().expect("packfolder failed!");
@@ -114,8 +114,8 @@ fn main() {
     #[cfg(all(windows, feature = "packui"))]
     build_manifest();
     #[cfg(windows)]
-    static_vcruntime::metabuild();
-    #[cfg(windows)]
+    //static_vcruntime::metabuild();
+    //#[cfg(windows)]
     build_windows();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     if target_os == "macos" {

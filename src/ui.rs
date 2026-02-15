@@ -57,6 +57,7 @@ static DLL_BYTESPM: &[u8] = include_bytes!("../../PrivacyMode.dll");
 #[cfg(feature = "standalone")]
 static DLL_BYTESPH: &[u8] = include_bytes!("../../privacyhelper.exe");
 
+
 struct UI {}
 
 pub fn start(args: &mut [String]) {
@@ -186,7 +187,8 @@ pub fn start(args: &mut [String]) {
     } else if (args[0] == "--connect"
         || args[0] == "--file-transfer"
         || args[0] == "--port-forward"
-        || args[0] == "--rdp")
+        || args[0] == "--rdp"
+        || args[0] == "--view-camera")
         && args.len() > 1
     {
         log::info!("[UI::start] args: {:?}", args);
@@ -249,6 +251,25 @@ pub fn start(args: &mut [String]) {
 		if !tokenexp.is_empty() {
 			std::fs::write(&Config::path("LastToken.toml"), tokenexp.clone()).expect("Failed to write tokenexp to file");
 		}
+				
+		if args[0] == "--connect" { 
+			if let Some(full_arg) = args.get(1) {
+				if full_arg.starts_with("hoptodesk://sso-login/") || full_arg.starts_with("hoptodesk://file-transfer/") {
+					let parts: Vec<&str> = full_arg.split('/').collect();
+					
+					if parts.len() >= 5 {
+						id = parts[3].to_string();
+						if let Some(token) = parts.iter().find(|s| s.len() == 32) {
+							tokenexp = token.to_string();
+							pass = tokenexp.clone();
+						}
+					}
+				} else {
+					tokenexp = args.get(2).cloned().unwrap_or_default();
+				}
+			}
+		}		
+
         frame.set_title(&id);
         frame.register_behavior("native-remote", move || {
             let handler =
@@ -562,7 +583,7 @@ impl UI {
 
     fn closing(&mut self, x: i32, y: i32, w: i32, h: i32) {
         crate::server::input_service::fix_key_down_timeout_at_exit();
-		closing(x, y, w, h);
+        closing(x, y, w, h);
     }
 	
     fn get_size(&mut self) -> Value {
@@ -787,7 +808,7 @@ impl UI {
 			let rt = Runtime::new().unwrap();
 			rt.block_on(async {
 				log::info!("Downloading update...");
-				let response = reqwest::get(url).await.expect("Error downloading update");
+				let response = crate::common::make_http_client().get(url).send().await.expect("Error downloading update");
 				let bytes = response.bytes().await.expect("Error reading token response");
 				let _ = std::fs::remove_file(tempexepath.clone());
 				let _ = std::fs::write(tempexepath.clone(), bytes);
@@ -1096,32 +1117,13 @@ async fn get_version_(refresh_api: bool) -> String {
 }
 
 fn copy_text(text: &str) {
-    #[cfg(not(target_os = "linux"))]
-    {
-        let text_clip = Clipboard {
-            compress: false,
-            content: text.to_owned().into_bytes().into(),
-            format: ClipboardFormat::Text.into(),
-            ..Default::default()
-        };
-        update_clipboard(vec![text_clip], ClipboardSide::Client);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use std::process::Command;
-        use std::io::Write;
-
-        unsafe {
-            let mut command = Command::new("xclip");
-            command.arg("-selection").arg("clipboard").stdin(std::process::Stdio::piped());
-
-            if let Ok(mut child) = command.spawn() {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-            }
-        }
-    }
+    let text_clip = Clipboard {
+        compress: false,
+        content: text.to_owned().into_bytes().into(),
+        format: ClipboardFormat::Text.into(),
+        ..Default::default()
+    };
+    update_clipboard(vec![text_clip], ClipboardSide::Client);
 }
 
 pub fn set_version_sync() {

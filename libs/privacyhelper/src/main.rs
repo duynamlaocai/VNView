@@ -24,8 +24,9 @@ use winapi::um::synchapi::WaitForSingleObject;
 use winapi::um::processthreadsapi::{CreateProcessA, STARTUPINFOA, PROCESS_INFORMATION};
 use winapi::um::winbase::CREATE_NO_WINDOW;
 use sha2::{Sha256, Digest};
+
 //Only PrivacyMode.dll allowed to load
-const EXPECTED_DLL_HASH: &str = "996983c652f0736bae759a20b2145991ffdf83b87b4e2b7adc638b2ab7353800";
+const EXPECTED_DLL_HASH: &str = "3163008b75b95adb05bea61e095026beb94ef17ae8ec4e2608bc1eb64c55f83d";
 
 fn get_dll_path() -> Result<PathBuf, String> {
     let exe_path = env::current_exe()

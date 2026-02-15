@@ -46,17 +46,17 @@ body {
 
 button.button {
     height: 2em;
-    border-radius: 0.5em;
+    border-radius: 8px;
     background: color(button);
     color: color(bg);
     border-color: color(button);
     min-width: 40px;
-	padding-left: 20px;
-	padding-right: 20px;
-	padding-top: 5px;
-	padding-bottom: 5px;
-	font-weight: 600;
-	font-size: 1.1em;
+    padding-left: 20px;
+    padding-right: 20px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    font-weight: 600;
+    font-size: 1.1em;
 }
 
 button[type=checkbox], button[type=checkbox]:active {
@@ -114,11 +114,11 @@ textarea:empty {
   .prev { display:none; }
   .next { display:none; }
   .base, .next-page, .prev-page { background: white;}
-  .slider { background: #bbb; border: white solid 4px; }
+  .slider { background: #ccc; border: white solid 5px; border-radius: 8px; }
   .base:disabled { background: transparent; }
-  .slider:hover  { background: grey; }
-  .slider:active { background: grey; }
-  .base { size: 16px; } 
+  .slider:hover  { background: #aaa; }
+  .slider:active { background: #999; }
+  .base { size: 14px; }
   .corner { background: white; }
 }
 
@@ -263,39 +263,62 @@ div.chatbox {
 }
 
 div.chatbox div.send svg {
-  size: 16px;
+  size: 14px;
+  color: white;
 }
 
 div.chatbox div.send span:active {
-  opacity: 0.5;
+  opacity: 0.7;
 }
 
 div.chatbox div.send span {
   display: inline-block;
-  padding: 6px;
+  padding: 8px;
+  background: color(button);
+  border-radius: 50%;
+  cursor: pointer;
+  margin-left: 8px;
+}
+
+div.chatbox div.send span:hover {
+  background: color(accent);
 }
 
 div.chatbox .msgs {
   border: none;
   size: *;
-  border-bottom: color(border) 1px solid;
+  border-bottom: none;
   overflow-x: hidden;
   overflow-y: scroll-indicator;
-  border-spacing: 1em;
+  border-spacing: 0.8em;
   padding: 1em;
+  background: color(bg);
 }
 
 div.chatbox div.send {
   flow: horizontal;
-  height: 30px;
-  padding: 5px;
+  height: auto;
+  padding: 10px 12px;
+  background: color(gray-bg);
+  border-top: color(border) 1px solid;
 }
 
 div.chatbox div.send input {
-  height: 20px !important;
+  height: 32px !important;
+  border-radius: 16px;
+  border: color(border) 1px solid;
+  padding-left: 12px;
+  font-size: 1em;
+  background: color(bg);
 }
 
 div.chatbox div.name {
+  color: color(button);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+div.chatbox div.right-side div.name {
   color: color(dark-green);
 }
 
@@ -304,7 +327,12 @@ div.chatbox div.right-side div {
 }
 
 div.chatbox div.text {
-    margin-top: 0.5em;
+  margin-top: 0.3em;
+  line-height: 1.4em;
+}
+
+div.chatbox div.msg {
+  padding: 6px 0;
 }
 
 @media platform != "OSX" {
@@ -410,9 +438,8 @@ menu li.line-through {
 }
 
 div#msgbox .msgbox-icon svg {
-  size: 80px;
-  background: white;
-
+  size: 56px;
+  background: none;
 }
 
 div#msgbox .form {
@@ -421,13 +448,13 @@ div#msgbox .form {
 
 div#msgbox .caption {
   @ELLIPSIS;
-  height: 2em;
-  line-height: 1em;
+  height: 2.6em;
+  line-height: 2.6em;
   text-align: center;
-  color: white; 
+  color: white;
   font-size: 1.2em;
   font-weight: bold;
-  padding-top: 15px;
+  padding: 0 1em;
 }
 
 div#msgbox .form .text {
@@ -435,9 +462,9 @@ div#msgbox .form .text {
 }
 
 div#msgbox button.button {
-  margin-left: 1.6em;
-	font-family: 'opensans-semb';
-	font-weight: 500;
+  margin-left: 1em;
+  font-family: 'opensans-semb';
+  font-weight: 500;
 }
 
 div#msgbox div.password {

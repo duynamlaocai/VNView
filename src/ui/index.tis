@@ -3,7 +3,7 @@ if (is_osx) view.windowBlurbehind = #light;
 //stdout.println("is_xfce: ", is_xfce);
 				
 // html min-width, min-height not working on mac, below works for all
-view.windowMinSize = (scaleIt(560), scaleIt(410));
+view.windowMinSize = (scaleIt(560), scaleIt(415));
 view.windowMaxSize = (scaleIt(3840), scaleIt(2400));
 
 function setQS() {
@@ -143,7 +143,6 @@ class AudioInputs: Reactor.Component {
     }
 
     function render() {
-        if (!this.show) return <li />;
         var inputs = handler.get_sound_inputs();
         if (is_win) inputs = ["System Sound"].concat(inputs);
         if (!inputs.length) return <li style="display:hidden" />;
@@ -342,6 +341,7 @@ class MyIdMenu: Reactor.Component {
                 <li #whitelist style="display:none" title={translate('whitelist_tip')}>{translate('IP Whitelisting')}</li>
                 <li #socks5-server title={translate('SOCKS5 Proxy')}>{translate('SOCKS5 Proxy')}</li>
                 <div .separator />
+				<li #enable-remote-printing style="display:none" title={translate('Enable Remote Printing')}><span>{svg_checkmark}</span>{translate("Enable Remote Printing")}</li>
 				<li #enable-wol title={translate('Enable Wake On LAN')}><span>{svg_checkmark}</span>{translate("Enable Wake On LAN")}</li>
                 <li #stop-service title={translate('Allow Incoming Connections')} class={service_stopped ? "line-through" : "selected"}><span>{svg_checkmark}</span>{translate("Allow Incoming Connections")}</li>
                 <li #tfa title={translate('enable-2fa-title')} class={!handler.has_valid_2fa() ? "" : "selected"}><span>{svg_checkmark}</span>{translate('enable-2fa-title')}</li>
@@ -375,7 +375,6 @@ class MyIdMenu: Reactor.Component {
 	}	
 
     function showSettingMenu() {
-        audioInputMenu.update({ show: true });
         this.toggleMenuState();
         if (direct_server) direct_server.update();
         var menu = this.$(menu#config-options);
@@ -389,18 +388,24 @@ class MyIdMenu: Reactor.Component {
     event click $(li#logout) () {
         logout();
     }
-*/	
+*/
 
     function toggleMenuState() {
 		for (var el in $$(menu#config-options>li)) {
 			if (el.id && el.id.indexOf("enable-") == 0) {
-				var enabled = handler.get_option(el.id) != "N";
+				// Remote printing defaults to OFF (must be explicitly "Y" to enable)
+				var enabled;
+				if (el.id == "enable-remote-printing") {
+					enabled = handler.get_option(el.id) == "Y";
+				} else {
+					enabled = handler.get_option(el.id) != "N";
+				}
                 if (enabled) {
 					el.attributes["title"] = translate(el.value) + " " + "(On)";
 				} else {
 					el.attributes["title"] = translate(el.value) + " " + "(Off)";
 				}
-				
+
 				el.attributes.toggleClass("selected", enabled);
                 el.attributes.toggleClass("line-through", !enabled);
             } else if (el.id && el.id === "stop-service") {
@@ -653,6 +658,9 @@ class MyIdMenu: Reactor.Component {
             this.showGen2FA()
         } else if (me.id == "about") {
             this.showAbout()
+        } else if (me.id == "enable-remote-printing") {
+            var enable_remote_printing = handler.get_option("enable-remote-printing") ? "N" : "Y"
+            handler.set_option("enable-remote-printing", enable_remote_printing);
         } else if (me.id == "enable-wol") {
             var enable_wol = handler.get_option("enable-wol") ? "N" : "Y"
             handler.set_option("enable-wol", enable_wol);
@@ -1096,6 +1104,21 @@ class PasswordArea: Reactor.Component {
         var me = this;
         self.timer(1ms, function() { me.toggleMenuState() });
         var isunattended = handler.get_option("unattended-access");
+		var is_sso = handler.get_option("sso-login");
+		if (is_sso) {
+			return
+			<div .your-desktop>
+				<div>{translate('Password')}</div>
+				<span></span>
+				
+				
+				<label style="display: flex; align-items: center; justify-content: flex-end; flex-direction: row-reverse;">
+				  <center><span id="unattendedlabel" style="display: flex; align-items: center;">SSO Mode</span></center>
+				</label>
+				
+				<span></span>
+			</div>;
+		}
 		if (isunattended) {
 			return
 			<div .your-desktop>
@@ -1399,8 +1422,6 @@ function self.ready() {
 		var el = $(#installtip);
 		el.style.set{display: "none"};
 	}
-
-	
 }
 
 function showGen2FA() {

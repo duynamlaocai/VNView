@@ -5,9 +5,10 @@ use hbb_common::{
     allow_err,
     anyhow::anyhow,
     bail,
-    config::{Config},
+    config::Config,
     log, ResultType,
 };
+use tokio_socks::tcp::Socks5Stream;
 use tokio_tungstenite::Connector::NativeTls;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -48,41 +49,52 @@ pub(crate) async fn create_websocket_(
         split.insert(0, "ws");
     }
 
-    
-	//log::info!("Checking port of Signal server: {}, {} ", split[1], RENDEZVOUS_PORT);
-    let host = split[1]; //crate::check_port(split[1], RENDEZVOUS_PORT);
+    let host = split[1];
 
-    log::info!("Resolving Signal server {}", host);
-    let addr = host
-        .to_socket_addrs()?
-        .next()
-		.ok_or_else(|| {
-			let error_msg = anyhow!("Cannot resolve dns for the host");
-			log::info!("Error: {}", error_msg); // Print the error message to the console
-			error_msg // Return the error
-		})?;
-	
-	
-    //.ok_or(anyhow!("Cannot resolve dns for the host"))?;
-    //log::info!("Parsed address, connecting: {:?}", &addr);
+    use hbb_common::tokio;
+    use std::time::Duration;
 
+    // Establish TCP connection - either directly or through SOCKS5 proxy
+    let socket = if let Some(conf) = Config::get_socks() {
+        log::info!("Connecting to signal server via SOCKS5 proxy: {}", host);
+        let socks_stream = if conf.username.trim().is_empty() {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                Socks5Stream::connect(conf.proxy.as_str(), host),
+            )
+            .await?
+            .map_err(|e| anyhow!("SOCKS5 connection failed: {}", e))?
+        } else {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                Socks5Stream::connect_with_password(
+                    conf.proxy.as_str(),
+                    host,
+                    &conf.username,
+                    &conf.password,
+                ),
+            )
+            .await?
+            .map_err(|e| anyhow!("SOCKS5 connection failed: {}", e))?
+        };
+        // After SOCKS5 handshake, the underlying TcpStream is a tunnel to the target
+        socks_stream.into_inner()
+    } else {
+        log::info!("Resolving Signal server {}", host);
+        let addr = host
+            .to_socket_addrs()?
+            .next()
+            .ok_or_else(|| {
+                let error_msg = anyhow!("Cannot resolve dns for the host");
+                log::info!("Error: {}", error_msg);
+                error_msg
+            })?;
 
-	//let socket = TcpStream::connect(addr).await?;
+        tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
+            .await?
+            .map_err(|_| anyhow!("TCP connection timed out"))?
+    };
 
-	use hbb_common::{
-		tokio::{self},
-
-	};
-	use std::{
-		time::Duration,
-	};
-
-	let socket = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
-			.await?
-			.map_err(|_| anyhow!("TCP connection timed out"))?;
-
-		
-    //log::info!("TCPConnect: {:?}", socket);
 	let local_ip = socket.local_addr().unwrap().ip();
     let mut peer_id = Config::get_id();
     if let Some(my_peer_id) = my_peer_id {
@@ -99,7 +111,10 @@ pub(crate) async fn create_websocket_(
             .build()?,
     ));
 	log::info!("Connecting to signal server: {}://{}", scheme, host);
-    let (websocket, _) = tokio_tungstenite::connect_async_tls_with_config(&uri, None, true, tls_opts).await?;
+    // Use the established TCP connection (direct or proxied) for the WebSocket handshake
+    let (websocket, _) = tokio_tungstenite::client_async_tls_with_config(
+        &uri, socket, None, tls_opts,
+    ).await?;
 
     log::info!("Websocket connected succesfully");
     return Ok((local_ip, format!("{}://{}", scheme, host), websocket));

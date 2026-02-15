@@ -26,6 +26,7 @@ ring = "0.16.20"
 md-5 = "0.10.1"
 thiserror = "1.0"
 tokio-rustls = "0.24"
+tokio-socks = { git = "https://github.com/rustdesk-org/tokio-socks" }
 
 [dev-dependencies]
 tokio-test = "0.4.0" # must match the min version of the `tokio` crate above

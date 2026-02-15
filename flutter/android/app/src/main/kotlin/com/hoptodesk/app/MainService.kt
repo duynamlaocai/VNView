@@ -200,6 +200,7 @@ class MainService : Service() {
 
     companion object {
         private var _isReady = false // media permission ready status
+        @Volatile
         private var _isStart = false // screen capture start status
         private var _isAudioStart = false // audio capture start status
         val isReady: Boolean
@@ -359,11 +360,15 @@ class MainService : Service() {
     }
 
     private fun requestMediaProjection() {
-        val intent = Intent(this, PermissionRequestTransparentActivity::class.java).apply {
-            action = ACT_REQUEST_MEDIA_PROJECTION
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        try {
+            val intent = Intent(this, PermissionRequestTransparentActivity::class.java).apply {
+                action = ACT_REQUEST_MEDIA_PROJECTION
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(logTag, "requestMediaProjection failed: $e")
         }
-        startActivity(intent)
     }
 
     @SuppressLint("WrongConstant")
@@ -459,8 +464,8 @@ class MainService : Service() {
     @Synchronized
     fun stopCapture() {
         Log.d(logTag, "Stop Capture")
-        FFI.setFrameRawEnable("video",false)
         _isStart = false
+        FFI.setFrameRawEnable("video",false)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         // release video
         if (reuseVirtualDisplay) {
@@ -471,6 +476,8 @@ class MainService : Service() {
         } else {
             virtualDisplay?.release()
         }
+        // Remove listener before close to prevent callbacks from accessing freed image buffers
+        imageReader?.setOnImageAvailableListener(null, null)
         // suface needs to be release after `imageReader.close()` to imageReader access released surface
         // https://github.com/rustdesk/rustdesk/issues/4118#issuecomment-1515666629
         imageReader?.close()
