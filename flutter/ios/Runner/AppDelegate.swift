@@ -1,6 +1,14 @@
 import UIKit
 import Flutter
 
+/// Top-level C-compatible function for the Rust log callback.
+/// Must be a free function (not a closure) for @convention(c) compatibility.
+private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
+    if let msg = msg {
+        NSLog("[Rust] %s", String(cString: msg))
+    }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   override func application(
@@ -9,9 +17,42 @@ import Flutter
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     dummyMethodToEnforceBundling();
+
+    // Register NSLog callback so Rust code can write to the iOS system log.
+    // (env_logger's stderr output is not visible in release/TestFlight builds.)
+    ios_set_log_callback(rustLogBridge)
+
+    let controller = window?.rootViewController as! FlutterViewController
+
+    // Set up the broadcast picker method channel (Flutter → native)
+    let broadcastChannel = FlutterMethodChannel(name: "com.hoptodesk.app/broadcast_picker", binaryMessenger: controller.binaryMessenger)
+    broadcastChannel.setMethodCallHandler { (call, result) in
+        switch call.method {
+        case "show_broadcast_picker":
+            BroadcastPickerHelper.shared.showPicker()
+            result(nil)
+        case "stop_broadcast":
+            BroadcastManager.shared.requestStopBroadcast()
+            result(nil)
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+
+    // Initialize BroadcastManager and give it the channel for native → Flutter events
+    BroadcastManager.shared.flutterChannel = broadcastChannel
+
+    // Set up the hidden broadcast picker for programmatic triggering
+    BroadcastPickerHelper.shared.setup()
+
+    // Register RPSystemBroadcastPickerView as a Flutter platform view (legacy, kept for compat)
+    let factory = BroadcastPickerViewFactory(messenger: controller.binaryMessenger)
+    registrar(forPlugin: "BroadcastPickerView")!
+        .register(factory, withId: "broadcast_picker_view")
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
-    
+
   public func dummyMethodToEnforceBundling() {
       dummy_method_to_enforce_bundling();
     session_get_rgba(nil, 0);

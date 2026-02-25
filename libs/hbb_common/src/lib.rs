@@ -61,6 +61,7 @@ pub use whoami;
 #[cfg(target_os = "linux")]
 pub use users;
 pub use libloading;
+pub use socket2;
 #[cfg(target_os = "linux")]
 pub use x11;
 

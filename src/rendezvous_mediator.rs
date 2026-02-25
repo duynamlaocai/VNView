@@ -63,10 +63,11 @@ impl RendezvousMediator {
         tokio::spawn(async move {
             direct_server(server_cloned).await;
         });
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         let start_lan_listening = true;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let start_lan_listening = crate::platform::is_installed();
+        #[cfg(not(target_os = "ios"))]
         if start_lan_listening {
             std::thread::spawn(move || {
                 allow_err!(super::lan::start_listening());
@@ -153,16 +154,21 @@ impl RendezvousMediator {
         if let Ok(mut file) = fs::File::open(&Config::path("TeamID.toml")) {
             let mut teamid = String::new();
             let myid = Config::get_id();
-            file.read_to_string(&mut teamid)?;
-            let _res = crate::common::make_http_client()
-                .get(&format!(
-                    "https://api.hoptodesk.com/?teamid={}&id={}",
-                    teamid, myid
-                ))
-                .send()
-                .await?
-                .text()
-                .await?;
+            if let Err(e) = file.read_to_string(&mut teamid) {
+                log::warn!("Failed to read TeamID.toml: {}", e);
+            } else {
+                match crate::common::make_http_client()
+                    .get(&format!(
+                        "https://api.hoptodesk.com/?teamid={}&id={}",
+                        teamid, myid
+                    ))
+                    .send()
+                    .await
+                {
+                    Ok(resp) => { let _ = resp.text().await; }
+                    Err(e) => log::warn!("Initial team check-in failed: {}", e),
+                }
+            }
         }
         tokio::pin!(socket_packets);
         loop {
@@ -179,7 +185,7 @@ impl RendezvousMediator {
                     }
                     last_timer = now;
                     if let Some(last_healthcheck_sent) = last_healthcheck_sent {
-                        if now_utc - last_healthcheck_sent > chrono::Duration::seconds(10) {
+                        if now_utc - last_healthcheck_sent > chrono::Duration::seconds(30) {
                             log::info!("Server is unresponding, disconnect.");
                             break;
                         }
@@ -199,15 +205,24 @@ impl RendezvousMediator {
                         if let Ok(mut file) = fs::File::open(&Config::path("TeamID.toml")) {
                             let mut teamid = String::new();
                             let myid = Config::get_id();
-                            file.read_to_string(&mut teamid)?;
-							let _res = crate::common::make_http_client().get(&format!("https://api.hoptodesk.com/?teamid={}&id={}", teamid, myid)).send().await?.text().await?;
-
-                            match crate::ipc::connect(1000, "_cm").await {
-                                Ok(mut conn) => if let Err(e) = conn.send(&crate::ipc::Data::ListSessions{ id: teamid }).await {
-                                    log::error!("Failed to list sessions: {}", e);
+                            if let Err(e) = file.read_to_string(&mut teamid) {
+                                log::warn!("Failed to read TeamID.toml: {}", e);
+                            } else {
+                                match crate::common::make_http_client()
+                                    .get(&format!("https://api.hoptodesk.com/?teamid={}&id={}", teamid, myid))
+                                    .send()
+                                    .await
+                                {
+                                    Ok(resp) => { let _ = resp.text().await; }
+                                    Err(e) => log::warn!("Periodic team check-in failed: {}", e),
                                 }
-                                Err(_e) => {}
-                                //Err(e) => log::error!("Can't connect to IPC: {}", e)
+
+                                match crate::ipc::connect(1000, "_cm").await {
+                                    Ok(mut conn) => if let Err(e) = conn.send(&crate::ipc::Data::ListSessions{ id: teamid }).await {
+                                        log::error!("Failed to list sessions: {}", e);
+                                    }
+                                    Err(_e) => {}
+                                }
                             }
                         }
                         last_log = now;
@@ -225,9 +240,11 @@ impl RendezvousMediator {
                             if data.len() == 2 {
                                 if data[0] == "closeoutgoing" {
                                     invalid = false;
+                                    #[cfg(not(target_os = "ios"))]
                                     ui_interface::close_remote(data[1]);
                                 } else if data[0] == "closeincoming" {
                                     invalid = false;
+                                    #[cfg(not(target_os = "ios"))]
                                     match crate::ipc::connect(1000, "_cm").await {
                                         Ok(mut conn) => if let Err(e) = conn.send(&crate::ipc::Data::CloseIncoming { id: data[1].to_owned() }).await {
                                             log::error!("Failed to send to ipc: {}", e);

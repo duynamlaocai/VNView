@@ -15,7 +15,28 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AF2548DF2E83AA40009BBEE5 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF2548DE2E83AA40009BBEE5 /* SystemConfiguration.framework */; };
 		C5678348E08E565F424B13A5 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 25E069BDBEF2890938537ABB /* Pods_Runner.framework */; };
+		/* New: Runner target Swift files */
+		BE10A0012F00000100000001 /* BroadcastManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000001 /* BroadcastManager.swift */; };
+		BE10A0012F00000100000002 /* BroadcastPickerViewFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000002 /* BroadcastPickerViewFactory.swift */; };
+		BE10A0012F00000100000003 /* SampleBufferIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000010 /* SampleBufferIPC.swift */; };
+		/* New: Extension target files */
+		BE10A0012F00000100000004 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000020 /* SampleHandler.swift */; };
+		BE10A0012F00000100000005 /* SampleBufferIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000010 /* SampleBufferIPC.swift */; };
+		BE10A0012F00000100000006 /* ReplayKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000030 /* ReplayKit.framework */; };
+		BE10A0012F00000100000008 /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000031 /* Accelerate.framework */; };
+		/* New: Embed extension in Runner */
+		BE10A0012F00000100000007 /* BroadcastUploadExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000040 /* BroadcastUploadExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		BE10A0012F00000200000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BE10A0012F00000300000001;
+			remoteInfo = BroadcastUploadExtension;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
@@ -26,6 +47,17 @@
 			files = (
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BE10A0012F00000400000001 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BE10A0012F00000100000007 /* BroadcastUploadExtension.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -51,6 +83,17 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AF2548DE2E83AA40009BBEE5 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		C66E40D850585BD073A0EF7D /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
+		/* New file references */
+		BE10A0012F00000000000001 /* BroadcastManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastManager.swift; sourceTree = "<group>"; };
+		BE10A0012F00000000000002 /* BroadcastPickerViewFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastPickerViewFactory.swift; sourceTree = "<group>"; };
+		BE10A0012F00000000000003 /* ffi.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ffi.h; sourceTree = "<group>"; };
+		BE10A0012F00000000000010 /* SampleBufferIPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleBufferIPC.swift; sourceTree = "<group>"; };
+		BE10A0012F00000000000020 /* SampleHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
+		BE10A0012F00000000000021 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BE10A0012F00000000000022 /* BroadcastUploadExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BroadcastUploadExtension.entitlements; sourceTree = "<group>"; };
+		BE10A0012F00000000000030 /* ReplayKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ReplayKit.framework; path = System/Library/Frameworks/ReplayKit.framework; sourceTree = SDKROOT; };
+		BE10A0012F00000000000031 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		BE10A0012F00000000000040 /* BroadcastUploadExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastUploadExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -60,6 +103,15 @@
 			files = (
 				AF2548DF2E83AA40009BBEE5 /* SystemConfiguration.framework in Frameworks */,
 				C5678348E08E565F424B13A5 /* Pods_Runner.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BE10A0012F00000500000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BE10A0012F00000100000006 /* ReplayKit.framework in Frameworks */,
+				BE10A0012F00000100000008 /* Accelerate.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -82,6 +134,8 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				BE10A0012F00000600000001 /* Shared */,
+				BE10A0012F00000600000002 /* BroadcastUploadExtension */,
 				97C146EF1CF9000F007C117D /* Products */,
 				FC03317C0FF27D4E19FBA24E /* Pods */,
 				F213315C743C5EC601AD8123 /* Frameworks */,
@@ -92,6 +146,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				BE10A0012F00000000000040 /* BroadcastUploadExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -108,8 +163,29 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				BE10A0012F00000000000001 /* BroadcastManager.swift */,
+				BE10A0012F00000000000002 /* BroadcastPickerViewFactory.swift */,
+				BE10A0012F00000000000003 /* ffi.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		BE10A0012F00000600000001 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				BE10A0012F00000000000010 /* SampleBufferIPC.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		BE10A0012F00000600000002 /* BroadcastUploadExtension */ = {
+			isa = PBXGroup;
+			children = (
+				BE10A0012F00000000000020 /* SampleHandler.swift */,
+				BE10A0012F00000000000021 /* Info.plist */,
+				BE10A0012F00000000000022 /* BroadcastUploadExtension.entitlements */,
+			);
+			path = BroadcastUploadExtension;
 			sourceTree = "<group>";
 		};
 		F213315C743C5EC601AD8123 /* Frameworks */ = {
@@ -118,6 +194,8 @@
 				AF2548DE2E83AA40009BBEE5 /* SystemConfiguration.framework */,
 				0A3A301029F021DD0095DDA5 /* liblibhoptodesk.a */,
 				25E069BDBEF2890938537ABB /* Pods_Runner.framework */,
+				BE10A0012F00000000000030 /* ReplayKit.framework */,
+				BE10A0012F00000000000031 /* Accelerate.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -145,17 +223,36 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
-				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
+				BE10A0012F00000400000001 /* Embed App Extensions */,
 				649B29BA4C122652F1215682 /* [CP] Embed Pods Frameworks */,
+				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				BE10A0012F00000700000001 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		BE10A0012F00000300000001 /* BroadcastUploadExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BE10A0012F00000800000001 /* Build configuration list for PBXNativeTarget "BroadcastUploadExtension" */;
+			buildPhases = (
+				BE10A0012F00000500000002 /* Sources */,
+				BE10A0012F00000500000001 /* Frameworks */,
+				BE10A0012F00000500000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BroadcastUploadExtension;
+			productName = BroadcastUploadExtension;
+			productReference = BE10A0012F00000000000040 /* BroadcastUploadExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -169,6 +266,9 @@
 					97C146ED1CF9000F007C117D = {
 						CreatedOnToolsVersion = 7.3.1;
 						LastSwiftMigration = 1100;
+					};
+					BE10A0012F00000300000001 = {
+						CreatedOnToolsVersion = 15.1;
 					};
 				};
 			};
@@ -186,6 +286,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				BE10A0012F00000300000001 /* BroadcastUploadExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -199,6 +300,13 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BE10A0012F00000500000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,10 +392,30 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
+				BE10A0012F00000100000001 /* BroadcastManager.swift in Sources */,
+				BE10A0012F00000100000002 /* BroadcastPickerViewFactory.swift in Sources */,
+				BE10A0012F00000100000003 /* SampleBufferIPC.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BE10A0012F00000500000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BE10A0012F00000100000004 /* SampleHandler.swift in Sources */,
+				BE10A0012F00000100000005 /* SampleBufferIPC.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BE10A0012F00000700000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BE10A0012F00000300000001 /* BroadcastUploadExtension */;
+			targetProxy = BE10A0012F00000200000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		97C146FA1CF9000F007C117D /* Main.storyboard */ = {
@@ -501,6 +629,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -550,6 +679,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -740,6 +870,90 @@
 			};
 			name = Release;
 		};
+		/* BroadcastUploadExtension build configs */
+		BE10A0012F00000900000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastUploadExtension/BroadcastUploadExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3VXM3YR3QV;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastUploadExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "HopToDesk Screen Share";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoptodesk.app.BroadcastUploadExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BE10A0012F00000900000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastUploadExtension/BroadcastUploadExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3VXM3YR3QV;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastUploadExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "HopToDesk Screen Share";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoptodesk.app.BroadcastUploadExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BE10A0012F00000900000003 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastUploadExtension/BroadcastUploadExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3VXM3YR3QV;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastUploadExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "HopToDesk Screen Share";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoptodesk.app.BroadcastUploadExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -759,6 +973,16 @@
 				97C147061CF9000F007C117D /* Debug */,
 				97C147071CF9000F007C117D /* Release */,
 				249021D4217E4FDB00AE95B9 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BE10A0012F00000800000001 /* Build configuration list for PBXNativeTarget "BroadcastUploadExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BE10A0012F00000900000001 /* Debug */,
+				BE10A0012F00000900000002 /* Release */,
+				BE10A0012F00000900000003 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -167,7 +167,8 @@ impl EncoderApi for VpxEncoder {
                     yuvfmt: Self::get_yuvfmt(config.width, config.height, i444),
                 })
             }
-            _ => Err(anyhow!("encoder type mismatch")),
+            #[allow(unreachable_patterns)]
+			_ => Err(anyhow!("encoder type mismatch")),
         }
     }
 
@@ -370,7 +371,7 @@ impl Drop for VpxEncoder {
         unsafe {
             let result = vpx_codec_destroy(&mut self.ctx);
             if result != VPX_CODEC_OK {
-                panic!("failed to destroy vpx codec");
+                log::error!("failed to destroy vpx encoder codec: {:?}", result);
             }
         }
     }
@@ -509,7 +510,7 @@ impl Drop for VpxDecoder {
         unsafe {
             let result = vpx_codec_destroy(&mut self.ctx);
             if result != VPX_CODEC_OK {
-                panic!("failed to destroy vpx codec");
+                log::error!("failed to destroy vpx decoder codec: {:?}", result);
             }
         }
     }

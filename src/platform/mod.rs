@@ -84,6 +84,17 @@ pub fn get_active_username() -> String {
     "android".into()
 }
 
+// iOS
+#[cfg(target_os = "ios")]
+pub fn get_active_username() -> String {
+    "ios".into()
+}
+
+#[cfg(target_os = "ios")]
+pub fn resolutions(_name: &str) -> Vec<hbb_common::message_proto::Resolution> {
+    vec![]
+}
+
 #[cfg(target_os = "android")]
 pub const PA_SAMPLE_RATE: u32 = 48000;
 

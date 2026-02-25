@@ -179,8 +179,11 @@ function adjustBorder() {
 }
 
 var svg_checkmark = <svg viewBox="0 0 492 492"><path d="M484 105l-16-17a27 27 0 00-38 0L204 315 62 173c-5-5-12-7-19-7s-14 2-19 7L8 189a27 27 0 000 38l160 160v1l16 16c5 5 12 8 19 8 8 0 14-3 20-8l16-16v-1l245-244a27 27 0 000-38z"/></svg>;
-var svg_edit = <svg #edit title={translate('Edit')} tabindex="0" viewBox="0 0 384 384">
-    <path d="M0 304v80h80l236-236-80-80zM378 56L328 6c-8-8-22-8-30 0l-39 39 80 80 39-39c8-8 8-22 0-30z"/>
+var svg_edit_pw = <svg #edit title={translate('Change password settings')} tabindex="0" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+</svg>;
+var svg_edit = <svg #edit title={translate('Edit')} tabindex="0" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
 </svg>;
 var svg_settings = <svg viewBox="0 0 32 32" width="32" height="32"><path fill="#ffffff" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M 10.324219 4.318359 C 10.751953 2.560547 13.248047 2.560547 13.675781 4.318359 C 13.804688 4.851562 14.182617 5.293945 14.689453 5.504883 C 15.199219 5.71582 15.779297 5.668945 16.248047 5.381836 C 17.791992 4.444336 19.558594 6.208008 18.618164 7.751953 C 18.331055 8.223633 18.287109 8.800781 18.498047 9.310547 C 18.708984 9.817383 19.148438 10.195312 19.681641 10.324219 C 21.439453 10.751953 21.439453 13.248047 19.681641 13.675781 C 19.148438 13.804688 18.706055 14.182617 18.495117 14.689453 C 18.28418 15.199219 18.331055 15.779297 18.618164 16.248047 C 19.555664 17.791992 17.791992 19.558594 16.248047 18.618164 C 15.776367 18.331055 15.199219 18.287109 14.689453 18.498047 C 14.182617 18.708984 13.804688 19.148438 13.675781 19.681641 C 13.248047 21.439453 10.751953 21.439453 10.324219 19.681641 C 10.195312 19.148438 9.817383 18.706055 9.310547 18.495117 C 8.800781 18.28418 8.220703 18.331055 7.751953 18.618164 C 6.208008 19.555664 4.441406 17.791992 5.381836 16.248047 C 5.668945 15.776367 5.712891 15.199219 5.501953 14.689453 C 5.291016 14.182617 4.851562 13.804688 4.318359 13.675781 C 2.560547 13.248047 2.560547 10.751953 4.318359 10.324219 C 4.851562 10.195312 5.293945 9.817383 5.504883 9.310547 C 5.71582 8.800781 5.668945 8.220703 5.381836 7.751953 C 4.444336 6.208008 6.208008 4.441406 7.751953 5.381836 C 8.753906 5.991211 10.048828 5.452148 10.324219 4.318359 Z M 10.324219 4.318359 " transform="scale(1.33333)" class="colorfff svgShape colorStroke000 svgStroke"></path><path fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M 15 12 C 15 13.658203 13.658203 15 12 15 C 10.341797 15 9 13.658203 9 12 C 9 10.341797 10.341797 9 12 9 C 13.658203 9 15 10.341797 15 12 Z M 15 12 " transform="scale(1.33333)" class="colorStroke000 svgStroke"></path></svg>
 var svg_eye = <svg viewBox="0 0 469.33 469.33">
@@ -518,3 +521,83 @@ class MultipleSessionComponent extends Reactor.Component {
         </div>;
     }
 }
+
+/******************** start of macOS popup workaround ************************/
+// Sciter's native <popup> element creates a separate NSWindow which is broken
+// on Apple Silicon macOS. On macOS, we render menus without <popup> wrappers
+// and show them as in-window fixed-position overlays instead.
+var _osxPopupMenu = null;
+
+function showPopupMenu(anchor, menu) {
+    if (!is_osx) {
+        anchor.popup(menu);
+        return;
+    }
+    closePopupMenu();
+    if (!menu) return;
+    _osxPopupMenu = menu;
+
+    // Get anchor position in view coordinates
+    var (ax, ay, aw, ah) = anchor.box(#rectw, #border, #view);
+
+    // Activate menu (hidden) so we can measure it
+    menu.attributes.addClass("osx-popup-active");
+    menu.style.set { visibility: "hidden" };
+
+    // Measure menu and viewport
+    var mw = menu.box(#width, #border);
+    var mh = menu.box(#height, #border);
+    var vw = $(body).box(#width, #border);
+    var vh = $(body).box(#height, #border);
+
+    // Position: prefer below anchor, fall back to above
+    var left = ax;
+    var top = ay + ah + 2;
+    if (left + mw > vw) left = vw - mw - 4;
+    if (left < 0) left = 0;
+    if (top + mh > vh) top = ay - mh - 2;
+    if (top < 0) top = 0;
+
+    // Create backdrop to capture outside clicks
+    $(body).$append(<div .osx-popup-backdrop />);
+    var backdrop = $(body).$(.osx-popup-backdrop);
+    if (backdrop) {
+        backdrop.on("mousedown", function() {
+            closePopupMenu();
+            return true;
+        });
+    }
+
+    // Show menu at calculated position
+    menu.style.set {
+        visibility: "visible",
+        left: left + "px",
+        top: top + "px",
+    };
+}
+
+function closePopupMenu() {
+    // Remove backdrop
+    var backdrop = $(.osx-popup-backdrop);
+    if (backdrop) try { backdrop.detach(); } catch(e) {}
+    // Deactivate menu
+    if (_osxPopupMenu) {
+        try {
+            _osxPopupMenu.attributes.removeClass("osx-popup-active");
+            _osxPopupMenu.style.set {
+                visibility: undefined,
+                left: undefined,
+                top: undefined,
+            };
+        } catch(e) {}
+        _osxPopupMenu = null;
+    }
+}
+
+// Auto-close popup when a menu item is clicked (on macOS only)
+if (is_osx) {
+    self.on("click", "menu.context.osx-popup-active li", function() {
+        self.timer(1ms, closePopupMenu);
+    });
+}
+/******************** end of macOS popup workaround **************************/

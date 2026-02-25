@@ -764,8 +764,8 @@ impl Config {
         if serial_obsolute {
             let ss: Vec<String> = Self::get_option("rendezvous-servers")
                 .split(",")
-                .filter(|x| x.contains("."))
-                .map(|x| x.to_owned())
+                .filter(|x| !x.trim().is_empty())
+                .map(|x| x.trim().to_owned())
                 .collect();
             if !ss.is_empty() {
                 return Some(ss);
@@ -1784,7 +1784,7 @@ impl UserDefaultConfig {
             #[cfg(any(target_os = "android", target_os = "ios"))]
             keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),
+            keys::OPTION_VIEW_STYLE => self.get_string(key, "shrink", vec!["adaptive"]),
             keys::OPTION_SCROLL_STYLE => {
                 self.get_string(key, "scrollauto", vec!["scrolledge", "scrollbar"])
             }

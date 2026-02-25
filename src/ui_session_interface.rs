@@ -1878,6 +1878,22 @@ impl<T: InvokeUiSession> Session<T> {
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        winapi::um::ole2::OleInitialize(std::ptr::null_mut());
+    }
+    #[cfg(target_os = "windows")]
+    let _ole_guard = crate::SimpleCallOnReturn {
+        b: true,
+        f: Box::new(|| unsafe {
+            // OleUninitialize is not exported by winapi 0.3.9's ole2 module,
+            // so we declare it directly via FFI.
+            extern "system" {
+                fn OleUninitialize();
+            }
+            OleUninitialize();
+        }),
+    };
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (sender, receiver) = mpsc::unbounded_channel::<Data>();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

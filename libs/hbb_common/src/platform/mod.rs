@@ -62,8 +62,7 @@ extern "C" fn breakdown_signal_handler(sig: i32) {
         .ok();
     }
     unsafe {
-        #[allow(static_mut_refs)]
-        if let Some(callback) = &GLOBAL_CALLBACK {
+        if let Some(ref callback) = *std::ptr::addr_of!(GLOBAL_CALLBACK) {
             callback()
         }
     }

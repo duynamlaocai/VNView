@@ -1,17 +1,17 @@
-use crate::{
-    privacy_mode::PrivacyModeState,
-    ui_interface::{get_local_option, set_local_option},
-};
+use crate::privacy_mode::PrivacyModeState;
+#[cfg(not(target_os = "ios"))]
+use crate::ui_interface::{get_local_option, set_local_option};
 use bytes::Bytes;
+#[cfg(not(target_os = "ios"))]
 use parity_tokio_ipc::{
     Connection as Conn, ConnectionClient as ConnClient, Endpoint, Incoming, SecurityAttributes,
 };
 use serde_derive::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::collections::HashMap;
+#[cfg(not(target_os = "ios"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(windows))]
+#[cfg(not(target_os = "ios"))]
 use std::{fs::File, io::prelude::*};
 
 #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
@@ -19,6 +19,7 @@ use std::{fs::File, io::prelude::*};
 use crate::plugin::ipc::Plugin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use clipboard::ClipboardFile;
+#[cfg(not(target_os = "ios"))]
 use hbb_common::{
     api,
     allow_err, bail, bytes,
@@ -34,11 +35,19 @@ use hbb_common::{
     tokio_util::codec::Framed,
     ResultType,
 };
+#[cfg(target_os = "ios")]
+use hbb_common::{
+    bytes,
+    config::{self, Config, Config2},
+};
 
+#[cfg(not(target_os = "ios"))]
 use crate::{common::is_server, privacy_mode, rendezvous_mediator::RendezvousMediator};
 
 // IPC actions here.
+#[cfg(not(target_os = "ios"))]
 pub const IPC_ACTION_CLOSE: &str = "close";
+#[cfg(not(target_os = "ios"))]
 pub static EXIT_RECV_CLOSE: AtomicBool = AtomicBool::new(true);
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -309,6 +318,8 @@ pub enum Data {
     PrinterData(Vec<u8>),
 }
 
+// ── IPC transport layer ── (not available on iOS) ──────────────────────
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn start(postfix: &str) -> ResultType<()> {
     let mut incoming = new_listener(postfix).await?;
@@ -341,6 +352,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
     let path = Config::ipc_path(postfix);
     #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
@@ -373,8 +385,10 @@ pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub struct CheckIfRestart(String, Option<Vec<String>>, String, String);
 
+#[cfg(not(target_os = "ios"))]
 impl CheckIfRestart {
     pub async fn new() -> Self {
         Self(
@@ -403,6 +417,7 @@ impl CheckIfRestart {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn handle(data: Data, stream: &mut Connection) {
     match data {
         Data::SystemInfo(_) => {
@@ -718,6 +733,7 @@ async fn handle(data: Data, stream: &mut Connection) {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
     let path = Config::ipc_path(postfix);
     let client = timeout(ms_timeout, Endpoint::connect(&path)).await??;
@@ -801,6 +817,7 @@ pub async fn start_pa() {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[inline]
 #[cfg(not(windows))]
 fn get_pid_file(postfix: &str) -> String {
@@ -837,6 +854,7 @@ async fn check_pid(postfix: &str) {
     std::fs::remove_file(&Config::ipc_path(postfix)).ok();
 }
 
+#[cfg(not(target_os = "ios"))]
 #[inline]
 #[cfg(not(windows))]
 fn write_pid(postfix: &str) {
@@ -849,12 +867,15 @@ fn write_pid(postfix: &str) {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub struct ConnectionTmpl<T> {
     inner: Framed<T, BytesCodec>,
 }
 
+#[cfg(not(target_os = "ios"))]
 pub type Connection = ConnectionTmpl<Conn>;
 
+#[cfg(not(target_os = "ios"))]
 impl<T> ConnectionTmpl<T>
 where
     T: AsyncRead + AsyncWrite + std::marker::Unpin,
@@ -920,11 +941,13 @@ where
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_config(name: &str) -> ResultType<Option<String>> {
     get_config_async(name, 1_000).await
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<String>> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::Config((name.to_owned(), None))).await?;
@@ -936,17 +959,20 @@ async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<Stri
     return Ok(None);
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn set_config_async(name: &str, value: String) -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send_config(name, value).await?;
     Ok(())
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn set_data(data: &Data) -> ResultType<()> {
     set_data_async(data).await
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn set_data_async(data: &Data) -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send(data).await?;
@@ -954,19 +980,23 @@ async fn set_data_async(data: &Data) -> ResultType<()> {
 }
 
 // New public async function
+#[cfg(not(target_os = "ios"))]
 pub async fn send_ipc_message(data: &Data) -> ResultType<()> {
     set_data_async(data).await
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn set_config(name: &str, value: String) -> ResultType<()> {
     set_config_async(name, value).await
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn update_temporary_password() -> ResultType<()> {
     set_config("temporary-password", "".to_owned())
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn get_permanent_password() -> String {
     if let Ok(Some(v)) = get_config("permanent-password") {
         Config::set_permanent_password(&v);
@@ -976,17 +1006,20 @@ pub fn get_permanent_password() -> String {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn get_fingerprint() -> String {
     get_config("fingerprint")
         .unwrap_or_default()
         .unwrap_or_default()
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn set_permanent_password(v: String) -> ResultType<()> {
     Config::set_permanent_password(&v);
     set_config("permanent-password", v)
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn set_password_for_file_transfer(v: String, id: String) -> ResultType<()> {
     set_config("password-file-transfer", format!("{}:{}", id, v))
 }
@@ -1053,6 +1086,7 @@ pub fn clear_trusted_devices() {
     allow_err!(set_data(&Data::ClearTrustedDevices));
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn get_id() -> String {
     if let Ok(Some(v)) = get_config("id") {
         // update salt also, so that next time reinstallation not causing first-time auto-login failure
@@ -1069,6 +1103,7 @@ pub fn get_id() -> String {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_rendezvous_server(ms_timeout: u64) -> Option<String> {
     if let Ok(Some(v)) = get_config_async("rendezvous_server", ms_timeout).await {
         Some(v)
@@ -1077,6 +1112,7 @@ pub async fn get_rendezvous_server(ms_timeout: u64) -> Option<String> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn get_options_(ms_timeout: u64) -> ResultType<HashMap<String, String>> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::Options(None)).await?;
@@ -1088,15 +1124,18 @@ async fn get_options_(ms_timeout: u64) -> ResultType<HashMap<String, String>> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_options_async() -> HashMap<String, String> {
     get_options_(1000).await.unwrap_or(Config::get_options())
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_options() -> HashMap<String, String> {
     get_options_async().await
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_option_async(key: &str) -> String {
     if let Some(v) = get_options_async().await.get(key) {
         v.clone()
@@ -1105,6 +1144,7 @@ pub async fn get_option_async(key: &str) -> String {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn set_option(key: &str, value: &str) {
     let mut options = get_options();
     if value.is_empty() {
@@ -1115,11 +1155,13 @@ pub fn set_option(key: &str, value: &str) {
     set_options(options).ok();
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn set_options(value: HashMap<String, String>) -> ResultType<()> {
     set_options_async(value).await
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn set_options_async(value: HashMap<String, String>) -> ResultType<()> {
     if let Ok(mut c) = connect(1000, "").await {
         c.send(&Data::Options(Some(value.clone()))).await?;
@@ -1130,6 +1172,7 @@ pub async fn set_options_async(value: HashMap<String, String>) -> ResultType<()>
     Ok(())
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn set_option_async(key: &str, value: &str) {
     let mut options = get_options_async().await;
     if value.is_empty() {
@@ -1140,6 +1183,7 @@ pub async fn set_option_async(key: &str, value: &str) {
     set_options_async(options).await.ok();
 }
 
+#[cfg(not(target_os = "ios"))]
 #[inline]
 async fn get_nat_type_(ms_timeout: u64) -> ResultType<i32> {
     let mut c = connect(ms_timeout, "").await?;
@@ -1152,12 +1196,14 @@ async fn get_nat_type_(ms_timeout: u64) -> ResultType<i32> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_nat_type(ms_timeout: u64) -> i32 {
     get_nat_type_(ms_timeout)
         .await
         .unwrap_or(Config::get_nat_type())
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_rendezvous_servers(ms_timeout: u64) -> Vec<String> {
     if let Ok(Some(v)) = get_config_async("rendezvous_servers", ms_timeout).await {
         return v.split(',').map(|x| x.to_owned()).collect();
@@ -1165,6 +1211,7 @@ pub async fn get_rendezvous_servers(ms_timeout: u64) -> Vec<String> {
     return Config::get_rendezvous_servers().await.unwrap_or_default();
 }
 
+#[cfg(not(target_os = "ios"))]
 #[inline]
 async fn get_socks_(ms_timeout: u64) -> ResultType<Option<config::Socks5Server>> {
     let mut c = connect(ms_timeout, "").await?;
@@ -1177,15 +1224,18 @@ async fn get_socks_(ms_timeout: u64) -> ResultType<Option<config::Socks5Server>>
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub async fn get_socks_async(ms_timeout: u64) -> Option<config::Socks5Server> {
     get_socks_(ms_timeout).await.unwrap_or(Config::get_socks())
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_socks() -> Option<config::Socks5Server> {
     get_socks_async(1_000).await
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn set_socks(value: config::Socks5Server) -> ResultType<()> {
     Config::set_socks(if value.proxy.is_empty() {
@@ -1209,6 +1259,7 @@ pub async fn test_rendezvous_server() -> ResultType<()> {
 }
 */
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn send_url_scheme(url: String) -> ResultType<()> {
     connect(1_000, "_url")
@@ -1219,6 +1270,7 @@ pub async fn send_url_scheme(url: String) -> ResultType<()> {
 }
 
 // Emit `close` events to ipc.
+#[cfg(not(target_os = "ios"))]
 pub fn close_all_instances() -> ResultType<bool> {
     match crate::ipc::send_url_scheme(IPC_ACTION_CLOSE.to_owned()) {
         Ok(_) => Ok(true),
@@ -1226,6 +1278,7 @@ pub fn close_all_instances() -> ResultType<bool> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn connect_to_user_session(usid: Option<u32>) -> ResultType<()> {
     let mut stream = crate::ipc::connect(1000, crate::POSTFIX_SERVICE).await?;
@@ -1233,6 +1286,7 @@ pub async fn connect_to_user_session(usid: Option<u32>) -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn notify_server_to_check_hwcodec() -> ResultType<()> {
     connect(1_000, "").await?.send(&&Data::CheckHwcodec).await?;
@@ -1289,6 +1343,7 @@ pub fn client_get_hwcodec_config_thread(wait_sec: u64) {
 }
 
 #[cfg(feature = "hwcodec")]
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn hwcodec_process() {
     let s = scrap::hwcodec::check_available_hwcodec();
@@ -1316,12 +1371,14 @@ pub async fn hwcodec_process() {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_wayland_screencast_restore_token(key: String) -> ResultType<String> {
     let v = handle_wayland_screencast_restore_token(key, "get".to_owned()).await?;
     Ok(v.unwrap_or_default())
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<bool> {
     if let Some(v) = handle_wayland_screencast_restore_token(key, "clear".to_owned()).await? {
@@ -1330,6 +1387,7 @@ pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<b
     return Ok(false);
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn handle_wayland_screencast_restore_token(
     key: String,
     value: String,

@@ -901,9 +901,9 @@ class _PeerSortDropdownState extends State<PeerSortDropdown> {
           child: Obx(() => Center(
                 child: SizedBox(
                   height: 36,
-                  child: getRadio(
+                  child: getRadio<String>(
                       Text(translate(e), style: style), e, peerSort.value,
-                      dense: true, (String? v) async {
+                      dense: true, (v) async {
                     if (v != null) {
                       peerSort.value = v;
                       await bind.setLocalFlutterOption(

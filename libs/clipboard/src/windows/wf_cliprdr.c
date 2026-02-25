@@ -370,9 +370,13 @@ static HRESULT STDMETHODCALLTYPE CliprdrStream_Read(IStream *This, void *pv, ULO
 
 	if (clipboard->req_fdata)
 	{
-		CopyMemory(pv, clipboard->req_fdata, clipboard->req_fsize);
+		ULONG copy_size = clipboard->req_fsize;
+		if (copy_size > cb)
+			copy_size = cb;
+		CopyMemory(pv, clipboard->req_fdata, copy_size);
 		free(clipboard->req_fdata);
 		clipboard->req_fdata = NULL;
+		clipboard->req_fsize = copy_size;
 	}
 
 	*pcbRead = clipboard->req_fsize;
@@ -595,9 +599,14 @@ static CliprdrStream *CliprdrStream_New(UINT32 connID, ULONG index, void *pData,
 					success = TRUE;
 				}
 
-				if (clipboard->req_fdata != NULL)
+				if (clipboard->req_fdata != NULL && clipboard->req_fsize >= sizeof(LONGLONG))
 				{
 					instance->m_lSize.QuadPart = *((LONGLONG *)clipboard->req_fdata);
+					free(clipboard->req_fdata);
+					clipboard->req_fdata = NULL;
+				}
+				else if (clipboard->req_fdata != NULL)
+				{
 					free(clipboard->req_fdata);
 					clipboard->req_fdata = NULL;
 				}
@@ -763,8 +772,15 @@ static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FO
 		 * is the number of FILEDESCRIPTOR's */
 		// dsc = (FILEGROUPDESCRIPTOR *)GlobalLock(clipboard->hmem);
 		dsc = (FILEGROUPDESCRIPTORW *)GlobalLock(clipboard->hmem);
+		if (!dsc)
+		{
+			GlobalUnlock(clipboard->hmem);
+			GlobalFree(clipboard->hmem);
+			clipboard->hmem = NULL;
+			pMedium->hGlobal = NULL;
+			return E_OUTOFMEMORY;
+		}
 		instance->m_nStreams = dsc->cItems;
-		GlobalUnlock(clipboard->hmem);
 
 		if (instance->m_nStreams > 0)
 		{
@@ -780,11 +796,16 @@ static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FO
 							(IStream *)CliprdrStream_New(instance->m_connID, i, clipboard, &dsc->fgd[i]);
 
 						if (!instance->m_pStream[i])
+						{
+							GlobalUnlock(clipboard->hmem);
 							return E_OUTOFMEMORY;
+						}
 					}
 				}
 			}
 		}
+
+		GlobalUnlock(clipboard->hmem);
 
 		if (!instance->m_pStream)
 		{
@@ -972,23 +993,16 @@ static CliprdrDataObject *CliprdrDataObject_New(UINT32 connID, FORMATETC *fmtetc
 
 	return instance;
 error:
-	if (iDataObject && iDataObject->lpVtbl)
-	{
-		free(iDataObject->lpVtbl);
-	}
+	/* CliprdrDataObject_Delete handles freeing lpVtbl, m_pFormatEtc,
+	 * m_pStgMedium, m_pStream, and the instance itself. */
 	if (instance)
 	{
-		if (instance->m_pFormatEtc)
-		{
-			free(instance->m_pFormatEtc);
-		}
-
-		if (instance->m_pStgMedium)
-		{
-			free(instance->m_pStgMedium);
-		}
-
 		CliprdrDataObject_Delete(instance);
+	}
+	else if (iDataObject && iDataObject->lpVtbl)
+	{
+		/* instance was never allocated, but iDataObject->lpVtbl was */
+		free(iDataObject->lpVtbl);
 	}
 	return NULL;
 }
@@ -1327,25 +1341,30 @@ static UINT32 get_remote_format_id(wfClipboard *clipboard, UINT32 local_format)
 	return local_format;
 }
 
-static void map_ensure_capacity(wfClipboard *clipboard)
+static BOOL map_ensure_capacity(wfClipboard *clipboard)
 {
 	if (!clipboard)
-		return;
+		return FALSE;
 
 	if (clipboard->map_size >= clipboard->map_capacity)
 	{
 		size_t new_size;
+		size_t old_capacity;
 		formatMapping *new_map;
+		old_capacity = clipboard->map_capacity;
 		new_size = clipboard->map_capacity * 2;
 		new_map =
 			(formatMapping *)realloc(clipboard->format_mappings, sizeof(formatMapping) * new_size);
 
 		if (!new_map)
-			return;
+			return FALSE;
 
+		/* Zero-initialize the newly allocated entries to prevent use of uninitialized pointers */
+		memset(new_map + old_capacity, 0, sizeof(formatMapping) * (new_size - old_capacity));
 		clipboard->format_mappings = new_map;
 		clipboard->map_capacity = new_size;
 	}
+	return TRUE;
 }
 
 static BOOL clear_format_map(wfClipboard *clipboard)
@@ -1358,7 +1377,7 @@ static BOOL clear_format_map(wfClipboard *clipboard)
 
 	if (clipboard->format_mappings)
 	{
-		for (i = 0; i < clipboard->map_capacity; i++)
+		for (i = 0; i < clipboard->map_size; i++)
 		{
 			map = &clipboard->format_mappings[i];
 			map->remote_format_id = 0;
@@ -1458,6 +1477,8 @@ static UINT cliprdr_send_format_list(wfClipboard *clipboard, UINT32 connID)
 		}
 
 		numFormats = (UINT32)count;
+		if (numFormats < 2)
+			numFormats = 2;
 		formats = (CLIPRDR_FORMAT *)calloc(numFormats, sizeof(CLIPRDR_FORMAT));
 
 		if (!formats)
@@ -1700,9 +1721,7 @@ static UINT cliprdr_send_response_filecontents(
 
 	if (!clipboard || !clipboard->context || !clipboard->context->ClientFileContentsResponse)
 	{
-		data = NULL;
-		size = 0;
-		msgFlags = CB_RESPONSE_FAIL;
+		return ERROR_INTERNAL_ERROR;
 	}
 
 	fileContentsResponse.connID = connID;
@@ -2293,9 +2312,13 @@ static UINT wf_cliprdr_monitor_ready(CliprdrClientContext *context,
 									 const CLIPRDR_MONITOR_READY *monitorReady)
 {
 	UINT rc;
-	wfClipboard *clipboard = (wfClipboard *)context->Custom;
+	wfClipboard *clipboard;
 
 	if (!context || !monitorReady)
+		return ERROR_INTERNAL_ERROR;
+
+	clipboard = (wfClipboard *)context->Custom;
+	if (!clipboard)
 		return ERROR_INTERNAL_ERROR;
 
 	clipboard->sync = TRUE;
@@ -2319,9 +2342,13 @@ static UINT wf_cliprdr_server_capabilities(CliprdrClientContext *context,
 {
 	UINT32 index;
 	CLIPRDR_CAPABILITY_SET *capabilitySet;
-	wfClipboard *clipboard = (wfClipboard *)context->Custom;
+	wfClipboard *clipboard;
 
 	if (!context || !capabilities)
+		return ERROR_INTERNAL_ERROR;
+
+	clipboard = (wfClipboard *)context->Custom;
+	if (!clipboard)
 		return ERROR_INTERNAL_ERROR;
 
 	for (index = 0; index < capabilities->cCapabilitiesSets; index++)
@@ -2369,6 +2396,13 @@ static UINT wf_cliprdr_server_format_list(CliprdrClientContext *context,
 
 	for (i = 0; i < formatList->numFormats; i++)
 	{
+		/* Ensure capacity BEFORE writing to format_mappings[i] */
+		if (!map_ensure_capacity(clipboard))
+		{
+			rc = ERROR_INTERNAL_ERROR;
+			goto exit_format_list;
+		}
+
 		format = &(formatList->formats[i]);
 		mapping = &(clipboard->format_mappings[i]);
 		mapping->remote_format_id = format->formatId;
@@ -2393,7 +2427,6 @@ static UINT wf_cliprdr_server_format_list(CliprdrClientContext *context,
 		}
 
 		clipboard->map_size++;
-		map_ensure_capacity(clipboard);
 	}
 
 	if (file_transferring(clipboard))
@@ -2403,8 +2436,10 @@ static UINT wf_cliprdr_server_format_list(CliprdrClientContext *context,
 			UINT32 *p_conn_id = (UINT32 *)calloc(1, sizeof(UINT32));
 			if (p_conn_id) {
 				*p_conn_id = formatList->connID;
-				if (PostMessage(clipboard->hwnd, WM_CLIPRDR_MESSAGE, OLE_SETCLIPBOARD, p_conn_id))
+				if (PostMessage(clipboard->hwnd, WM_CLIPRDR_MESSAGE, OLE_SETCLIPBOARD, (LPARAM)p_conn_id))
 					rc = CHANNEL_RC_OK;
+				else
+					free(p_conn_id);
 			}
 		}
 		else
@@ -2437,17 +2472,20 @@ static UINT wf_cliprdr_server_format_list(CliprdrClientContext *context,
 						{
 							format_ids->formats[i] = clipboard->format_mappings[i].local_format_id;
 						}
-						if (PostMessage(clipboard->hwnd, WM_CLIPRDR_MESSAGE, DELAYED_RENDERING, format_ids))
+						if (PostMessage(clipboard->hwnd, WM_CLIPRDR_MESSAGE, DELAYED_RENDERING, (LPARAM)format_ids))
 						{
 							rc = CHANNEL_RC_OK;
 						}
 						else
 						{
+							free(format_ids->formats);
+							free(format_ids);
 							rc = ERROR_INTERNAL_ERROR;
 						}
 					}
 					else
 					{
+						free(format_ids);
 						rc = ERROR_INTERNAL_ERROR;
 					}
 				}
@@ -2466,6 +2504,7 @@ static UINT wf_cliprdr_server_format_list(CliprdrClientContext *context,
 		}
 	}
 
+exit_format_list:
 	return rc;
 }
 
@@ -2564,7 +2603,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 	HANDLE hClipdata = NULL;
 	UINT32 requestedFormatId;
 	CLIPRDR_FORMAT_DATA_RESPONSE response;
-	wfClipboard *clipboard;
+	wfClipboard *clipboard = NULL;
 
 	if (!context || !formatDataRequest)
 	{
@@ -2612,6 +2651,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 
 		if (FAILED(result))
 		{
+			IDataObject_Release(dataObj);
 			rc = ERROR_INTERNAL_ERROR;
 			goto exit;
 		}
@@ -2641,7 +2681,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 		{
 			char *p;
 			for (p = (char *)((char *)dropFiles + dropFiles->pFiles); (len = strlen(p)) > 0;
-				 p += len + 1, clipboard->nFiles++)
+				 p += len + 1)
 			{
 				int cchWideChar;
 				cchWideChar = MultiByteToWideChar(CP_ACP, MB_COMPOSITE, p, len, NULL, 0);
@@ -2657,6 +2697,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 					rc = ERROR_INTERNAL_ERROR;
 					GlobalUnlock(stg_medium.hGlobal);
 					ReleaseStgMedium(&stg_medium);
+					IDataObject_Release(dataObj);
 					goto exit;
 				}
 			}
@@ -2667,7 +2708,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 	resp:
 		// size will not overflow, because size type is size_t (unsigned __int64)
 		size = 4 + clipboard->nFiles * sizeof(FILEDESCRIPTORW);
-		groupDsc = (FILEGROUPDESCRIPTORW *)malloc(size);
+		groupDsc = (FILEGROUPDESCRIPTORW *)calloc(1, size);
 
 		if (groupDsc)
 		{
@@ -2703,6 +2744,13 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 			else
 			{
 				globlemem = (char *)GlobalLock(hClipdata);
+				if (!globlemem)
+				{
+					GlobalUnlock(hClipdata);
+					CloseClipboard();
+					rc = ERROR_INTERNAL_ERROR;
+					goto exit;
+				}
 				size = (int)GlobalSize(hClipdata);
 				buff = malloc(size);
 				if (buff)
@@ -2725,20 +2773,23 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 	}
 
 exit:
-	if (rc == ERROR_SUCCESS)
+	if (clipboard && clipboard->context && clipboard->context->ClientFormatDataResponse && formatDataRequest)
 	{
-		response.msgFlags = CB_RESPONSE_OK;
-	}
-	else
-	{
-		response.msgFlags = CB_RESPONSE_FAIL;
-	}
-	response.connID = formatDataRequest->connID;
-	response.dataLen = size;
-	response.requestedFormatData = (BYTE *)buff;
-	if (ERROR_SUCCESS != clipboard->context->ClientFormatDataResponse(clipboard->context, &response))
-	{
-		// CAUTION: if failed to send, server will wait a long time, default 30 seconds.
+		if (rc == ERROR_SUCCESS)
+		{
+			response.msgFlags = CB_RESPONSE_OK;
+		}
+		else
+		{
+			response.msgFlags = CB_RESPONSE_FAIL;
+		}
+		response.connID = formatDataRequest->connID;
+		response.dataLen = size;
+		response.requestedFormatData = (BYTE *)buff;
+		if (ERROR_SUCCESS != clipboard->context->ClientFormatDataResponse(clipboard->context, &response))
+		{
+			// CAUTION: if failed to send, server will wait a long time, default 30 seconds.
+		}
 	}
 
 	if (buff)
@@ -2760,7 +2811,7 @@ wf_cliprdr_server_format_data_response(CliprdrClientContext *context,
 	UINT rc = ERROR_INTERNAL_ERROR;
 	BYTE *data;
 	HANDLE hMem;
-	wfClipboard *clipboard;
+	wfClipboard *clipboard = NULL;
 
 	do
 	{
@@ -2801,7 +2852,10 @@ wf_cliprdr_server_format_data_response(CliprdrClientContext *context,
 			break;
 		}
 
-		CopyMemory(data, formatDataResponse->requestedFormatData, formatDataResponse->dataLen);
+		if (formatDataResponse->requestedFormatData && formatDataResponse->dataLen > 0)
+		{
+			CopyMemory(data, formatDataResponse->requestedFormatData, formatDataResponse->dataLen);
+		}
 
 		if (!GlobalUnlock(hMem) && GetLastError())
 		{
@@ -2814,18 +2868,29 @@ wf_cliprdr_server_format_data_response(CliprdrClientContext *context,
 		rc = CHANNEL_RC_OK;
 	} while (0);
 
-	if (!SetEvent(clipboard->formatDataRespEvent))
+	if (clipboard)
 	{
-		// If failed to set event, set flag to indicate the event is received.
-		DEBUG_CLIPRDR("wf_cliprdr_server_format_data_response(), SetEvent failed with 0x%x", GetLastError());
-		clipboard->formatDataRespReceived = TRUE;
-		rc = ERROR_INTERNAL_ERROR;
+		if (!SetEvent(clipboard->formatDataRespEvent))
+		{
+			// If failed to set event, set flag to indicate the event is received.
+			DEBUG_CLIPRDR("wf_cliprdr_server_format_data_response(), SetEvent failed with 0x%x", GetLastError());
+			clipboard->formatDataRespReceived = TRUE;
+			rc = ERROR_INTERNAL_ERROR;
+		}
 	}
 	return rc;
 }
 
 /**
  * Function description
+ *
+ * Serves file content requests from the remote side. When the local user copies
+ * files and the remote tries to paste, this function provides the file data.
+ *
+ * Strategy: prefer direct filesystem reads (CreateFile/ReadFile) over COM IStream.
+ * The filesystem path is simpler, doesn't require COM apartment message pumping,
+ * and avoids stale COM proxy issues. IStream is only used as a fallback when
+ * we don't have direct filesystem access to the file (e.g., virtual shell items).
  *
  * @return 0 on success, otherwise a Win32 error code
  */
@@ -2836,19 +2901,17 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 	DWORD uSize = 0;
 	BYTE *pData = NULL;
 	HRESULT hRet = S_OK;
-	FORMATETC vFormatEtc;
-	LPDATAOBJECT pDataObj = NULL;
-	STGMEDIUM vStgMedium;
-	BOOL bIsStreamFile = TRUE;
-	static LPSTREAM pStreamStc = NULL;
-	static UINT32 uStreamIdStc = 0;
-	wfClipboard *clipboard;
+	wfClipboard *clipboard = NULL;
 	UINT rc = ERROR_INTERNAL_ERROR;
 	UINT sRc;
 	UINT32 cbRequested;
+	BOOL bHandled = FALSE;
+
+	DEBUG_CLIPRDR("server_file_contents_request: enter");
 
 	if (!context || !fileContentsRequest)
 	{
+		DEBUG_CLIPRDR("server_file_contents_request: null context or request");
 		rc = ERROR_INTERNAL_ERROR;
 		goto exit;
 	}
@@ -2857,31 +2920,20 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 
 	if (!clipboard)
 	{
+		DEBUG_CLIPRDR("server_file_contents_request: null clipboard");
 		rc = ERROR_INTERNAL_ERROR;
 		goto exit;
 	}
 
-	// If the clipboard is set by the instance, or the file descriptor is from remote,
+	DEBUG_CLIPRDR("server_file_contents_request: conn_id=%u, stream_id=%u, list_index=%u, dw_flags=%u, cb_requested=%u, nFiles=%u",
+		fileContentsRequest->connID, fileContentsRequest->streamId,
+		fileContentsRequest->listIndex, fileContentsRequest->dwFlags,
+		fileContentsRequest->cbRequested, (unsigned int)clipboard->nFiles);
+
+	// If the clipboard is set by the instance or the file descriptor is from remote,
 	// we should not process the request.
-	// Because this may be the following cases:
-	// 1. `A` -> `B`, `C`
-	// 2. Copy in `A`
-	// 3. Copy in `B`
-	// 4. Paste in `C`
-	// In this case, `C` should not get the file content from `A`. The clipboard is set by `B`.
-	//
-	// Or
-	// 1. `B` -> `A` -> `C`
-	// 2. Copy in `A`
-	// 2. Copy in `B`
-	// 3. Paste in `C`
-	// In this case, `C` should not get the file content from `A`. The clipboard is set by `B`.
-	//
-	// We can simply notify `C` to clear the clipboard when `A` received copy message from `B`,
-	// if connections are in the same process.
-	// But if connections are in different processes, it is not easy to notify the other process.
-	// So we just ignore the request from `C` in this case.
 	if (is_set_by_instance(clipboard) || is_file_descriptor_from_remote()) {
+		DEBUG_CLIPRDR("server_file_contents_request: clipboard set by instance or descriptor from remote, rejecting");
 		rc = ERROR_INTERNAL_ERROR;
 		goto exit;
 	}
@@ -2890,164 +2942,240 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 	if (fileContentsRequest->dwFlags == FILECONTENTS_SIZE)
 		cbRequested = sizeof(UINT64);
 
+	if (cbRequested == 0)
+		cbRequested = 1; /* avoid calloc(1,0) ambiguity */
+
 	pData = (BYTE *)calloc(1, cbRequested);
 
 	if (!pData)
 	{
+		DEBUG_CLIPRDR("server_file_contents_request: calloc(%u) failed", cbRequested);
 		rc = ERROR_INTERNAL_ERROR;
 		goto exit;
 	}
 
-	hRet = OleGetClipboard(&pDataObj);
-
-	if (FAILED(hRet))
+	/*
+	 * ===== PREFERRED PATH: Direct filesystem read =====
+	 *
+	 * When clipboard->nFiles > 0 and the file_names array is populated
+	 * (set by wf_cliprdr_server_format_data_request for FileGroupDescriptorW),
+	 * read the file directly from disk. This avoids COM IStream issues entirely.
+	 */
+	if (clipboard->nFiles > 0 &&
+		clipboard->file_names &&
+		clipboard->fileDescriptor &&
+		fileContentsRequest->listIndex < (UINT32)clipboard->nFiles &&
+		clipboard->file_names[fileContentsRequest->listIndex] != NULL)
 	{
-		printf("filecontents: get ole clipboard failed.\n");
-		rc = ERROR_INTERNAL_ERROR;
-		goto exit;
-	}
+		DEBUG_CLIPRDR("server_file_contents_request: using filesystem path for list_index=%u", fileContentsRequest->listIndex);
 
-	ZeroMemory(&vFormatEtc, sizeof(FORMATETC));
-	ZeroMemory(&vStgMedium, sizeof(STGMEDIUM));
-	vFormatEtc.cfFormat = RegisterClipboardFormat(CFSTR_FILECONTENTS);
-	vFormatEtc.tymed = TYMED_ISTREAM;
-	vFormatEtc.dwAspect = 1;
-	vFormatEtc.lindex = fileContentsRequest->listIndex;
-	vFormatEtc.ptd = NULL;
-
-	if ((uStreamIdStc != fileContentsRequest->streamId) || !pStreamStc)
-	{
-		LPENUMFORMATETC pEnumFormatEtc;
-		ULONG CeltFetched;
-		FORMATETC vFormatEtc2;
-
-		if (pStreamStc)
-		{
-			IStream_Release(pStreamStc);
-			pStreamStc = NULL;
-		}
-
-		bIsStreamFile = FALSE;
-		hRet = IDataObject_EnumFormatEtc(pDataObj, DATADIR_GET, &pEnumFormatEtc);
-
-		if (hRet == S_OK)
-		{
-			do
-			{
-				hRet = IEnumFORMATETC_Next(pEnumFormatEtc, 1, &vFormatEtc2, &CeltFetched);
-
-				if (hRet == S_OK)
-				{
-					if (vFormatEtc2.cfFormat == RegisterClipboardFormat(CFSTR_FILECONTENTS))
-					{
-						hRet = IDataObject_GetData(pDataObj, &vFormatEtc, &vStgMedium);
-
-						if (hRet == S_OK)
-						{
-							pStreamStc = vStgMedium.pstm;
-							uStreamIdStc = fileContentsRequest->streamId;
-							bIsStreamFile = TRUE;
-						}
-
-						break;
-					}
-				}
-			} while (hRet == S_OK);
-		}
-	}
-
-	if (bIsStreamFile == TRUE)
-	{
 		if (fileContentsRequest->dwFlags == FILECONTENTS_SIZE)
 		{
-			STATSTG vStatStg;
-			ZeroMemory(&vStatStg, sizeof(STATSTG));
-			hRet = IStream_Stat(pStreamStc, &vStatStg, STATFLAG_NONAME);
-
-			if (hRet == S_OK)
+			if (clipboard->fileDescriptor[fileContentsRequest->listIndex])
 			{
-				*((UINT32 *)&pData[0]) = vStatStg.cbSize.LowPart;
-				*((UINT32 *)&pData[4]) = vStatStg.cbSize.HighPart;
+				*((UINT32 *)&pData[0]) =
+					clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeLow;
+				*((UINT32 *)&pData[4]) =
+					clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeHigh;
 				uSize = cbRequested;
+				bHandled = TRUE;
+				DEBUG_CLIPRDR("server_file_contents_request: filesystem SIZE ok, size_low=%u, size_high=%u",
+					clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeLow,
+					clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeHigh);
 			}
-		}
-		else if (fileContentsRequest->dwFlags == FILECONTENTS_RANGE)
-		{
-			LARGE_INTEGER dlibMove;
-			ULARGE_INTEGER dlibNewPosition;
-
-			if (clipboard->nFiles > 0 &&
-				fileContentsRequest->listIndex == (UINT32)clipboard->first_file_index &&
-				fileContentsRequest->nPositionLow == 0 &&
-				fileContentsRequest->nPositionHigh == 0) {
-				clipboard->context->HandleClipboardFiles(fileContentsRequest->connID, clipboard->nFiles, clipboard->file_names);
-			}
-
-			dlibMove.HighPart = fileContentsRequest->nPositionHigh;
-			dlibMove.LowPart = fileContentsRequest->nPositionLow;
-			hRet = IStream_Seek(pStreamStc, dlibMove, STREAM_SEEK_SET, &dlibNewPosition);
-
-			if (SUCCEEDED(hRet))
-				hRet = IStream_Read(pStreamStc, pData, cbRequested, (PULONG)&uSize);
-		}
-	}
-	else
-	{
-		if (fileContentsRequest->dwFlags == FILECONTENTS_SIZE)
-		{
-			if (clipboard->nFiles <= fileContentsRequest->listIndex)
+			else
 			{
-				rc = ERROR_INTERNAL_ERROR;
-				goto exit;
+				DEBUG_CLIPRDR("server_file_contents_request: fileDescriptor[%u] is NULL", fileContentsRequest->listIndex);
 			}
-			*((UINT32 *)&pData[0]) =
-				clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeLow;
-			*((UINT32 *)&pData[4]) =
-				clipboard->fileDescriptor[fileContentsRequest->listIndex]->nFileSizeHigh;
-			uSize = cbRequested;
 		}
 		else if (fileContentsRequest->dwFlags == FILECONTENTS_RANGE)
 		{
 			BOOL bRet;
-			if (clipboard->nFiles <= fileContentsRequest->listIndex)
-			{
-				rc = ERROR_INTERNAL_ERROR;
-				goto exit;
-			}
 
 			if (clipboard->nFiles > 0 &&
 				fileContentsRequest->listIndex == (UINT32)clipboard->first_file_index &&
 				fileContentsRequest->nPositionLow == 0 &&
 				fileContentsRequest->nPositionHigh == 0) {
-				clipboard->context->HandleClipboardFiles(fileContentsRequest->connID, clipboard->nFiles, clipboard->file_names);
+				if (clipboard->context && clipboard->context->HandleClipboardFiles)
+					clipboard->context->HandleClipboardFiles(fileContentsRequest->connID, clipboard->nFiles, clipboard->file_names);
 			}
+
 			bRet = wf_cliprdr_get_file_contents(
 				clipboard->file_names[fileContentsRequest->listIndex], pData,
 				fileContentsRequest->nPositionLow, fileContentsRequest->nPositionHigh, cbRequested,
 				&uSize);
 
-			if (bRet == FALSE)
+			if (bRet)
 			{
-				printf("get file contents failed.\n");
-				uSize = 0;
-				rc = ERROR_INTERNAL_ERROR;
-				goto exit;
+				bHandled = TRUE;
+				DEBUG_CLIPRDR("server_file_contents_request: filesystem RANGE ok, read %u bytes", uSize);
+			}
+			else
+			{
+				DEBUG_CLIPRDR("server_file_contents_request: filesystem RANGE failed, will try IStream fallback");
 			}
 		}
 	}
 
-	rc = CHANNEL_RC_OK;
-exit:
-
-	if (pDataObj)
-		IDataObject_Release(pDataObj);
-
-	// https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-idataobject-getdata#:~:text=value%20of%20its-,pUnkForRelease,-member.%20If%20pUnkForRelease
-	if (pStreamStc && vStgMedium.pUnkForRelease == NULL)
+	/*
+	 * ===== FALLBACK PATH: COM IStream =====
+	 *
+	 * Only used when the filesystem path above didn't handle the request
+	 * (e.g., virtual shell items, or file_names not populated yet).
+	 * NOTE: We do NOT cache streams across calls. Each call gets a fresh stream
+	 * and releases it at the end. This avoids stale COM proxy crashes that occur
+	 * when streams are cached but the parent data object or COM apartment state
+	 * changes between calls.
+	 */
+	if (!bHandled)
 	{
-		IStream_Release(pStreamStc);
-		pStreamStc = NULL;
+		LPDATAOBJECT pDataObj = NULL;
+		LPSTREAM pStream = NULL;
+		STGMEDIUM vStgMedium;
+		FORMATETC vFormatEtc;
+
+		DEBUG_CLIPRDR("server_file_contents_request: trying IStream fallback path");
+
+		hRet = OleGetClipboard(&pDataObj);
+		if (FAILED(hRet))
+		{
+			DEBUG_CLIPRDR("server_file_contents_request: OleGetClipboard failed with 0x%08lX", hRet);
+			rc = ERROR_INTERNAL_ERROR;
+			goto exit;
+		}
+
+		ZeroMemory(&vFormatEtc, sizeof(FORMATETC));
+		ZeroMemory(&vStgMedium, sizeof(STGMEDIUM));
+		vFormatEtc.cfFormat = RegisterClipboardFormat(CFSTR_FILECONTENTS);
+		vFormatEtc.tymed = TYMED_ISTREAM;
+		vFormatEtc.dwAspect = 1;
+		vFormatEtc.lindex = fileContentsRequest->listIndex;
+		vFormatEtc.ptd = NULL;
+
+		/* Try to get an IStream for this file */
+		{
+			LPENUMFORMATETC pEnumFormatEtc = NULL;
+			ULONG CeltFetched;
+			FORMATETC vFormatEtc2;
+
+			hRet = IDataObject_EnumFormatEtc(pDataObj, DATADIR_GET, &pEnumFormatEtc);
+			if (hRet == S_OK && pEnumFormatEtc)
+			{
+				do
+				{
+					hRet = IEnumFORMATETC_Next(pEnumFormatEtc, 1, &vFormatEtc2, &CeltFetched);
+					if (hRet == S_OK)
+					{
+						if (vFormatEtc2.cfFormat == RegisterClipboardFormat(CFSTR_FILECONTENTS))
+						{
+							hRet = IDataObject_GetData(pDataObj, &vFormatEtc, &vStgMedium);
+							if (hRet == S_OK && vStgMedium.pstm)
+							{
+								pStream = vStgMedium.pstm;
+								DEBUG_CLIPRDR("server_file_contents_request: IStream obtained");
+							}
+							else
+							{
+								DEBUG_CLIPRDR("server_file_contents_request: IDataObject_GetData for FILECONTENTS failed: 0x%08lX", hRet);
+							}
+							break;
+						}
+					}
+				} while (hRet == S_OK);
+
+				IEnumFORMATETC_Release(pEnumFormatEtc);
+			}
+			else
+			{
+				DEBUG_CLIPRDR("server_file_contents_request: EnumFormatEtc failed: 0x%08lX", hRet);
+			}
+		}
+
+		if (pStream)
+		{
+			if (fileContentsRequest->dwFlags == FILECONTENTS_SIZE)
+			{
+				STATSTG vStatStg;
+				ZeroMemory(&vStatStg, sizeof(STATSTG));
+				hRet = IStream_Stat(pStream, &vStatStg, STATFLAG_NONAME);
+				if (hRet == S_OK)
+				{
+					*((UINT32 *)&pData[0]) = vStatStg.cbSize.LowPart;
+					*((UINT32 *)&pData[4]) = vStatStg.cbSize.HighPart;
+					uSize = cbRequested;
+					bHandled = TRUE;
+					DEBUG_CLIPRDR("server_file_contents_request: IStream SIZE ok");
+				}
+				else
+				{
+					DEBUG_CLIPRDR("server_file_contents_request: IStream_Stat failed: 0x%08lX", hRet);
+				}
+			}
+			else if (fileContentsRequest->dwFlags == FILECONTENTS_RANGE)
+			{
+				LARGE_INTEGER dlibMove;
+				ULARGE_INTEGER dlibNewPosition;
+
+				if (clipboard->nFiles > 0 &&
+					fileContentsRequest->listIndex == (UINT32)clipboard->first_file_index &&
+					fileContentsRequest->nPositionLow == 0 &&
+					fileContentsRequest->nPositionHigh == 0) {
+					if (clipboard->context && clipboard->context->HandleClipboardFiles)
+						clipboard->context->HandleClipboardFiles(fileContentsRequest->connID, clipboard->nFiles, clipboard->file_names);
+				}
+
+				dlibMove.HighPart = fileContentsRequest->nPositionHigh;
+				dlibMove.LowPart = fileContentsRequest->nPositionLow;
+				hRet = IStream_Seek(pStream, dlibMove, STREAM_SEEK_SET, &dlibNewPosition);
+				if (SUCCEEDED(hRet))
+				{
+					hRet = IStream_Read(pStream, pData, cbRequested, (PULONG)&uSize);
+					if (SUCCEEDED(hRet))
+					{
+						bHandled = TRUE;
+						DEBUG_CLIPRDR("server_file_contents_request: IStream RANGE ok, read %u bytes", uSize);
+					}
+					else
+					{
+						DEBUG_CLIPRDR("server_file_contents_request: IStream_Read failed: 0x%08lX", hRet);
+					}
+				}
+				else
+				{
+					DEBUG_CLIPRDR("server_file_contents_request: IStream_Seek failed: 0x%08lX", hRet);
+				}
+			}
+
+			/* Always release the stream - do NOT cache it across calls.
+			 * Caching streams from OLE clipboard data objects is fragile because:
+			 * 1) The parent data object may be released, invalidating the stream
+			 * 2) The COM apartment may not have a message pump for proper marshaling
+			 * 3) Intermediate OleGetClipboard calls can change internal COM state */
+			if (vStgMedium.pUnkForRelease)
+			{
+				ReleaseStgMedium(&vStgMedium);
+			}
+			else
+			{
+				IStream_Release(pStream);
+			}
+			pStream = NULL;
+		}
+		else
+		{
+			DEBUG_CLIPRDR("server_file_contents_request: no IStream available from clipboard");
+		}
+
+		if (pDataObj)
+			IDataObject_Release(pDataObj);
 	}
+
+	if (bHandled)
+		rc = CHANNEL_RC_OK;
+	else
+		DEBUG_CLIPRDR("server_file_contents_request: request not handled, returning error");
+
+exit:
 
 	if (rc != CHANNEL_RC_OK)
 	{
@@ -3063,23 +3191,24 @@ exit:
 		}
 	}
 
-	sRc =
-		cliprdr_send_response_filecontents(
-			clipboard,
-			fileContentsRequest->connID,
-			rc == CHANNEL_RC_OK ? CB_RESPONSE_OK : CB_RESPONSE_FAIL,
-			fileContentsRequest->streamId,
-			uSize,
-			pData);
+	if (clipboard && fileContentsRequest)
+	{
+		sRc =
+			cliprdr_send_response_filecontents(
+				clipboard,
+				fileContentsRequest->connID,
+				rc == CHANNEL_RC_OK ? CB_RESPONSE_OK : CB_RESPONSE_FAIL,
+				fileContentsRequest->streamId,
+				uSize,
+				pData);
+	}
 
 	if (pData)
 	{
 		free(pData);
 	}
 
-	// if (sRc != CHANNEL_RC_OK)
-	//     return sRc;
-
+	DEBUG_CLIPRDR("server_file_contents_request: exit, rc=%u, uSize=%u", rc, uSize);
 	return rc;
 }
 
@@ -3092,7 +3221,7 @@ static UINT
 wf_cliprdr_server_file_contents_response(CliprdrClientContext *context,
 										 const CLIPRDR_FILE_CONTENTS_RESPONSE *fileContentsResponse)
 {
-	wfClipboard *clipboard;
+	wfClipboard *clipboard = NULL;
 	UINT rc = ERROR_INTERNAL_ERROR;
 
 	do
@@ -3126,17 +3255,23 @@ wf_cliprdr_server_file_contents_response(CliprdrClientContext *context,
 			break;
 		}
 
-		CopyMemory(clipboard->req_fdata, fileContentsResponse->requestedData,
-				   fileContentsResponse->cbRequested);
+		if (fileContentsResponse->requestedData && fileContentsResponse->cbRequested > 0)
+		{
+			CopyMemory(clipboard->req_fdata, fileContentsResponse->requestedData,
+					   fileContentsResponse->cbRequested);
+		}
 
 		rc = CHANNEL_RC_OK;
 	} while (0);
 
-	if (!SetEvent(clipboard->req_fevent))
+	if (clipboard)
 	{
-		// If failed to set event, set flag to indicate the event is received.
-		DEBUG_CLIPRDR("wf_cliprdr_server_file_contents_response(), SetEvent failed with 0x%x", GetLastError());
-		clipboard->req_f_received = TRUE;
+		if (!SetEvent(clipboard->req_fevent))
+		{
+			// If failed to set event, set flag to indicate the event is received.
+			DEBUG_CLIPRDR("wf_cliprdr_server_file_contents_response(), SetEvent failed with 0x%x", GetLastError());
+			clipboard->req_f_received = TRUE;
+		}
 	}
 	return rc;
 }

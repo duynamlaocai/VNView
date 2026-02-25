@@ -20,7 +20,9 @@ use crate::{
     display_service, ipc, privacy_mode, video_service, VERSION,
 };
 #[cfg(any(target_os = "android", target_os = "ios"))]
-use crate::{common::DEVICE_NAME, flutter::connection_manager::start_channel};
+use crate::flutter::connection_manager::start_channel;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use crate::common::DEVICE_NAME;
 //use cidr_utils::cidr::IpCidr;
 #[cfg(target_os = "linux")]
 use hbb_common::platform::linux::run_cmds;
@@ -43,8 +45,9 @@ use hbb_common::{
     },
     tokio_util::codec::{BytesCodec, Framed},
 };
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "android")]
 use scrap::android::{call_main_service_key_event, call_main_service_pointer_input};
+#[cfg(not(target_os = "ios"))]
 use scrap::camera;
 use serde_derive::Serialize;
 use serde_json::{json, value::Value};
@@ -71,6 +74,10 @@ lazy_static::lazy_static! {
     static ref ALIVE_CONNS: Arc::<Mutex<Vec<i32>>> = Default::default();
 	pub static ref AUTHED_CONNS: Arc::<Mutex<Vec<(i32, AuthConnType, SessionKey)>>> = Default::default();
     static ref SWITCH_SIDES_UUID: Arc::<Mutex<HashMap<String, (Instant, uuid::Uuid)>>> = Default::default();
+}
+
+#[cfg(not(target_os = "ios"))]
+lazy_static::lazy_static! {
     static ref WAKELOCK_SENDER: Arc::<Mutex<std::sync::mpsc::Sender<(usize, usize)>>> = Arc::new(Mutex::new(start_wakelock_thread()));
 }
 
@@ -458,7 +465,7 @@ impl Connection {
             sleep(1.).await;
             return;
         }
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         start_channel(rx_to_cm, tx_from_cm);
         #[cfg(target_os = "android")]
         conn.send_permission(Permission::Keyboard, conn.keyboard)
@@ -1335,6 +1342,7 @@ impl Connection {
                         Config::get_id(),
                         self.ip,
                     );
+                    #[cfg(not(target_os = "ios"))]
                     tokio::spawn(async move {
                         if let Err(err) =
                             crate::auth_2fa::send_2fa_code_to_telegram(&text, bot).await
@@ -1362,6 +1370,11 @@ impl Connection {
             auth_conn_type,
             self.session_key(),
         ));
+        if auth_conn_type == AuthConnType::Remote || auth_conn_type == AuthConnType::FileTransfer {
+            let stype = if auth_conn_type == AuthConnType::FileTransfer { "file_transfer" } else { "screen" };
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            crate::dashboard::set_in_session(true, stype, &self.ip);
+        }
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -1379,10 +1392,15 @@ impl Connection {
             ..Default::default()
         };
 
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             pi.hostname = crate::whoami_hostname();
             pi.platform = hbb_common::whoami::platform().to_string();
+        }
+        #[cfg(target_os = "ios")]
+        {
+            pi.hostname = crate::common::hostname();
+            pi.platform = "iOS".to_string();
         }
         #[cfg(target_os = "android")]
         {
@@ -1565,11 +1583,33 @@ impl Connection {
 
             try_activate_screen();
 
+            // On iOS, the display dimensions come from the broadcast extension which may
+            // not have reported its screen size yet. Wait up to 5 seconds for valid dimensions.
+            #[cfg(target_os = "ios")]
+            {
+                let wait_start = std::time::Instant::now();
+                while wait_start.elapsed() < std::time::Duration::from_secs(5) {
+                    let size = scrap::ios::ffi::get_screen_size();
+                    if size.0 > 0 && size.1 > 0 {
+                        log::info!("[connection] iOS screen size ready: {}x{} (waited {:?})", size.0, size.1, wait_start.elapsed());
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            }
+
             match super::display_service::update_get_sync_displays_on_login().await {
                 Err(err) => {
+                    #[cfg(target_os = "ios")]
+                    scrap::ios::ffi::diag_video_svc_error(&format!("login_displays: {}", err));
+                    log::error!("[connection] update_get_sync_displays_on_login failed: {}", err);
                     res.set_error(format!("{}", err));
                 }
                 Ok(displays) => {
+                    for (i, d) in displays.iter().enumerate() {
+                        log::info!("[connection] send_logon_response display[{}]: {}x{} origin=({},{})",
+                            i, d.width, d.height, d.x, d.y);
+                    }
                     // For compatibility with old versions, we need to send the displays to the peer.
                     // But the displays may be updated later, before creating the video capturer.
                     #[cfg(target_os = "macos")]
@@ -2403,7 +2443,7 @@ impl Connection {
                     if self.is_authed_view_camera_conn() {
                         return true;
                     }
-                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    #[cfg(target_os = "android")]
                     if let Err(e) = call_main_service_pointer_input("mouse", me.mask, me.x, me.y) {
                         log::debug!("call_main_service_pointer_input fail:{}", e);
                     }
@@ -2440,7 +2480,7 @@ impl Connection {
                     if self.is_authed_view_camera_conn() {
                         return true;
                     }
-                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    #[cfg(target_os = "android")]
                     if let Err(e) = match pde.union {
                         Some(pointer_device_event::Union::TouchEvent(touch)) => match touch.union {
                             Some(touch_event::Union::PanStart(pan_start)) => {
@@ -4443,6 +4483,7 @@ impl FileRemoveLogControl {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
     use crate::platform::{get_wakelock, WakeLock};
     let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
@@ -4649,6 +4690,7 @@ mod raii {
                 .lock()
                 .unwrap()
                 .push((conn_id, conn_type, session_key));
+            #[cfg(not(target_os = "ios"))]
             Self::check_wake_lock();
             use std::sync::Once;
             static _ONCE: Once = Once::new();
@@ -4664,6 +4706,7 @@ mod raii {
             Self(conn_id, conn_type)
         }
 
+        #[cfg(not(target_os = "ios"))]
         fn check_wake_lock() {
             let conn_count = AUTHED_CONNS.lock().unwrap().len();
             let remote_count = AUTHED_CONNS
@@ -4792,6 +4835,7 @@ mod raii {
                 #[cfg(target_os = "linux")]
                 scrap::wayland::pipewire::try_close_session();
             }
+            #[cfg(not(target_os = "ios"))]
             Self::check_wake_lock();
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {

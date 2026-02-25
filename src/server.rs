@@ -23,6 +23,7 @@ use hbb_common::{
     tokio::{self, net::TcpListener},
     timeout, ResultType, Stream,
 };
+#[cfg(not(target_os = "ios"))]
 use scrap::camera;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use service::ServiceTmpl;
@@ -30,6 +31,24 @@ use service::{EmptyExtraFieldService, GenericService, Service, Subscriber};
 use video_service::VideoSource;
 
 use crate::ipc::Data;
+
+// Stub camera module for iOS
+#[cfg(target_os = "ios")]
+mod camera {
+    pub const PRIMARY_CAMERA_IDX: usize = 0;
+    pub fn primary_camera_exists() -> bool { false }
+    pub struct Cameras;
+    impl Cameras {
+        pub fn all_info() -> Option<Vec<hbb_common::message_proto::DisplayInfo>> { None }
+        pub fn get_camera_resolution(_idx: usize) -> hbb_common::ResultType<hbb_common::message_proto::Resolution> {
+            hbb_common::anyhow::bail!("Camera not supported on iOS")
+        }
+        pub fn get_sync_cameras() -> Vec<hbb_common::message_proto::DisplayInfo> { vec![] }
+        pub fn get_capturer(_idx: usize) -> hbb_common::ResultType<Box<dyn scrap::TraitCapturer>> {
+            hbb_common::anyhow::bail!("Camera capture not supported on iOS")
+        }
+    }
+}
 
 pub mod audio_service;
 //#[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -125,10 +144,14 @@ pub fn new() -> ServerPtr {
         services: HashMap::new(),
         id_count: hbb_common::rand::random::<i32>() % 1000 + 1000, // ensure positive
     };
+    #[cfg(not(target_os = "ios"))]
     server.add_service(Box::new(audio_service::new()));
+    // display_service monitors for display changes and pushes updated PeerInfo
+    // to remote peers. Needed on iOS so the remote learns the real screen size
+    // once the broadcast extension starts (initial size may be 0x0).
+    server.add_service(Box::new(display_service::new()));
     #[cfg(not(target_os = "ios"))]
     {
-        server.add_service(Box::new(display_service::new()));
         server.add_service(Box::new(clipboard_service::new(
             clipboard_service::NAME.to_owned(),
         )));
@@ -201,7 +224,6 @@ fn process_client_public_key_message(pk_msg: PublicKey, our_sk_b: &box_::SecretK
         let mut key = [0u8; secretbox::KEYBYTES];
         key[..].copy_from_slice(&symmetric_key);
         *security_numbers = hbb_common::password_security::compute_security_code(&our_sk_b,&their_pk_b,);
-        log::info!("Security Code: {security_numbers}");
         Ok(Some(secretbox::Key(key)))
     } else if pk_msg.asymmetric_value.is_empty() {
         log::info!("pk might mismatch in client, fall back to non-secure");
@@ -776,6 +798,7 @@ async fn sync_and_watch_config_dir() {
     log::warn!("skipped config sync");
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn stop_main_window_process() {
     // this may also kill another --server process,

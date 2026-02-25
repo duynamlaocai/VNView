@@ -221,6 +221,21 @@ fn get_displays_msg() -> Option<Message> {
 }
 
 fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
+    #[cfg(target_os = "ios")]
+    scrap::ios::ffi::nslog("[display_service] run() started");
+    log::info!("[display_service] run() started");
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        if let Ok(displays) = try_get_displays() {
+            for (i, d) in displays.iter().enumerate() {
+                #[cfg(target_os = "ios")]
+                scrap::ios::ffi::nslog(&format!("[display_service] initial display[{}]: {}x{} origin=({},{}) name={}",
+                    i, d.width(), d.height(), d.origin().0, d.origin().1, d.name()));
+                log::info!("[display_service] initial display[{}]: {}x{} origin=({},{}) name={}",
+                    i, d.width(), d.height(), d.origin().0, d.origin().1, d.name());
+            }
+        }
+    }
     while sp.ok() {
         sp.snapshot(|sps| {
             if !TEMP_IGNORE_DISPLAYS_CHANGED.load(Ordering::Relaxed) {
@@ -234,6 +249,8 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
 
         if let Some(msg_out) = check_get_displays_changed_msg() {
             sp.send(msg_out);
+            #[cfg(target_os = "ios")]
+            scrap::ios::ffi::nslog("[display_service] Displays changed — sending update to peers");
             log::info!("Displays changed");
         }
         std::thread::sleep(Duration::from_millis(300));

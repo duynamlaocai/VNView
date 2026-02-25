@@ -449,11 +449,15 @@ class FolderView : Reactor.Component {
         <tbody> 
           {rows}
         </tbody>
-        <popup>
-          <menu.context id={id}>
-            <li #switch-hidden class={this.show_hidden ? "selected" : ""}><span>{svg_checkmark}</span>{translate('Show Hidden Files')}</li>
-          </menu>
-        </popup>
+        {is_osx
+          ? <menu.context id={id}>
+              <li #switch-hidden class={this.show_hidden ? "selected" : ""}><span>{svg_checkmark}</span>{translate('Show Hidden Files')}</li>
+            </menu>
+          : <popup>
+              <menu.context id={id}>
+                <li #switch-hidden class={this.show_hidden ? "selected" : ""}><span>{svg_checkmark}</span>{translate('Show Hidden Files')}</li>
+              </menu>
+            </popup>}
       </table>;
     }
 
@@ -477,37 +481,170 @@ class FolderView : Reactor.Component {
         me.goto(path, true);
       }
       this.get_updated();
+      this.setupDragDrop();
+    }
 
-      // Drag-and-drop: callbacks invoked by Grid's onMouse drag detection
-      this.table.onDragStart = function(evt) {
-        var rows = me.getCurrentRows();
-        if (!rows || rows.length == 0) {
-          this._isDragging = false;
+    // Drag detection via document-level mouse subscription (ddm2.tis pattern).
+    // Uses the sinking phase so events are seen BEFORE tbody's select-multiple
+    // behavior can consume them.
+    function setupDragDrop() {
+      var me = this;
+      var startX = 0, startY = 0;
+      var pending = false;
+      var DRAG_THRESHOLD = 5;
+      var _SINKING = Event.SINKING || 0x8000;
+
+      self.subscribe(function(evt) {
+        // Sinking phase of MOUSE_DOWN - record start position
+        if (evt.type == (Event.MOUSE_DOWN | _SINKING)) {
+          var row = evt.target.$p(tbody>tr);
+          if (!row) return;
+          var table = row.$p(table);
+          if (table !== me.table) return;
+          if (row[1] && row[1].text == "..") return;
+          startX = evt.xView;
+          startY = evt.yView;
+          pending = true;
           return;
         }
-        file_drag = { source: me, rows: rows };
-      };
-
-      this.table.onDragMove = function(evt) {
-        if (!file_drag) return;
-        clearDragFeedback();
-        var target = getDropTargetView(evt.xView, evt.yView, me);
-        if (target) {
-          target.table.attributes["drag-over"] = "";
-        }
-      };
-
-      this.table.onDragEnd = function(evt) {
-        if (!file_drag) return;
-        var target = getDropTargetView(evt.xView, evt.yView, me);
-        if (target) {
-          for (var i = 0; i < file_drag.rows.length; i++) {
-            file_transfer.job_table.send(file_drag.rows[i][0], me.is_remote);
+        // Sinking phase of MOUSE_MOVE - check drag threshold
+        if (evt.type == (Event.MOUSE_MOVE | _SINKING)) {
+          if (!pending) return;
+          var dx = evt.xView - startX;
+          var dy = evt.yView - startY;
+          if (Math.sqrt(dx*dx + dy*dy) > DRAG_THRESHOLD) {
+            pending = false;
+            me.doDragDrop(evt.xView, evt.yView);
           }
+          return;
         }
-        clearDragFeedback();
-        file_drag = null;
+        // Sinking phase of MOUSE_UP - cancel pending
+        if (evt.type == (Event.MOUSE_UP | _SINKING)) {
+          pending = false;
+          return;
+        }
+      }, Event.MOUSE);
+    }
+
+    // Execute the drag operation: capture mouse, run modal loop, process drop.
+    function doDragDrop(mouseX, mouseY) {
+      var me = this;
+      var rows = this.getCurrentRows();
+      if (!rows || rows.length == 0) return;
+
+      file_drag = { source: me, rows: rows };
+      var dropTarget = null;
+      var _SINKING = Event.SINKING || 0x8000;
+
+      // Create ghost image from the current row
+      var currentRow = me.table.getCurrentRow();
+      var ghostImage = null;
+      var ghostW = 0, ghostH = 0;
+      var offsetX = 0, offsetY = 0;
+      var dragX = mouseX, dragY = mouseY;
+      var container = self.$(body) || self;
+      var fileCount = rows.length;
+
+      if (currentRow) {
+        ghostW = currentRow.box(#width, #border);
+        ghostH = currentRow.box(#height, #border);
+        // Limit ghost width to reasonable size
+        if (ghostW > 300) ghostW = 300;
+        try {
+          ghostImage = new Image(ghostW, ghostH, currentRow);
+        } catch(e) {
+          ghostImage = null;
+        }
+        // Offset so ghost appears near cursor
+        var (rl, rt, rr, rb) = currentRow.box(#rect, #border, #view);
+        offsetX = mouseX - rl;
+        offsetY = mouseY - rt;
+      }
+
+      // Set up ghost painting overlay
+      if (ghostImage) {
+        container.paintForeground = function(gfx) {
+          var x = dragX - offsetX;
+          var y = dragY - offsetY;
+          // Draw stacked effect for multiple files
+          if (fileCount > 1) {
+            gfx.blendImage(ghostImage, x + 4, y + 4, ghostW, ghostH, 0.3);
+            gfx.blendImage(ghostImage, x + 2, y + 2, ghostW, ghostH, 0.45);
+          }
+          // Draw main ghost
+          gfx.blendImage(ghostImage, x, y, ghostW, ghostH, 0.7);
+        };
+        container.refresh();
+      }
+
+      // Track mouse position during the modal drag loop
+      var dragMoveHandler = function(evt) {
+        if (evt.type == Event.MOUSE_MOVE
+            || evt.type == (Event.MOUSE_MOVE | _SINKING)) {
+          dragX = evt.xView;
+          dragY = evt.yView;
+          clearDragFeedback();
+          dropTarget = getDropTargetView(evt.xView, evt.yView, me);
+          if (dropTarget) {
+            dropTarget.table.attributes["drag-over"] = "";
+          }
+          if (ghostImage) container.refresh();
+        }
       };
+      self.subscribe(dragMoveHandler, Event.MOUSE);
+
+      // Capture all mouse events and block until mouse button is released
+      me.table.capture(#strict);
+      view.doEvent(#untilMouseUp);
+      me.table.capture(false);
+
+      self.unsubscribe(dragMoveHandler);
+
+      // Clean up ghost image
+      container.paintForeground = undefined;
+      container.refresh();
+
+      // Process the drop
+      if (dropTarget) {
+        for (var i = 0; i < rows.length; i++) {
+          file_transfer.job_table.send(rows[i][0], me.is_remote);
+        }
+      }
+
+      clearDragFeedback();
+      file_drag = null;
+    }
+
+    // OS file drop: accept files dragged from the OS file manager
+    // onto the remote panel to upload them (per shell-file-drop.htm).
+    event dragaccept $(table.folder-view) (evt) {
+      if (evt.draggingDataType == #file && this.is_remote)
+        return true;
+      return false;
+    }
+
+    event dragenter $(table.folder-view) (evt) {
+      if (this.is_remote) {
+        this.table.attributes["drag-over"] = "";
+        return true;
+      }
+    }
+
+    event dragleave $(table.folder-view) (evt) {
+      this.table.attributes["drag-over"] = undefined;
+      return true;
+    }
+
+    event drop $(table.folder-view) (evt) {
+      this.table.attributes["drag-over"] = undefined;
+      if (this.is_remote && evt.draggingDataType == #file) {
+        var files = evt.dragging;
+        if (typeof files != #array) files = [files];
+        for (var i = 0; i < files.length; i++) {
+          file_transfer.job_table.send(files[i], false); // send local file to remote
+        }
+      }
+      return true;
     }
 
     function goto(path, push) {

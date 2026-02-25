@@ -36,6 +36,9 @@ impl Capturer {
 
 impl crate::TraitCapturer for Capturer {
     fn frame<'a>(&'a mut self, _timeout: Duration) -> io::Result<Frame<'a>> {
+        if self.width() == 0 || self.height() == 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         if get_video_raw(&mut self.rgba, &mut self.saved_raw_data).is_some() {
             Ok(Frame::PixelBuffer(PixelBuffer::new(
                 &self.rgba,

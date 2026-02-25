@@ -60,7 +60,17 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let tray_menu = Menu::new();
     let quit_i = MenuItem::new(translate("Exit".to_owned()), true, None);
     let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
-    tray_menu.append_items(&[&open_i, &quit_i]).ok();
+    let has_dashboard = crate::dashboard::is_linked();
+    let ticket_i = if has_dashboard {
+        Some(MenuItem::new(translate("Submit Ticket".to_owned()), true, None))
+    } else {
+        None
+    };
+    if let Some(ref ti) = ticket_i {
+        tray_menu.append_items(&[&open_i, ti, &quit_i]).ok();
+    } else {
+        tray_menu.append_items(&[&open_i, &quit_i]).ok();
+    }
     let tooltip = |count: usize| {
         if count == 0 {
             format!(
@@ -163,6 +173,10 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                 //}
             } else if event.id == open_i.id() {
 				open_func();
+            } else if let Some(ref ti) = ticket_i {
+                if event.id == ti.id() {
+                    crate::run_me(vec!["--ticket"]).ok();
+                }
             }
         }
 

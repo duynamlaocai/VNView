@@ -1,42 +1,42 @@
 html {
-    var(accent): #0071ff;
+    var(accent): #0052CC;
     var(button): #2C8CFF;
-    var(gray-bg): #eee;
-	var(gray-bg-grad): #ffffff;	
+    var(gray-bg): #F1F5F9;
+    var(gray-bg-grad): #F8FAFC;
     var(bg): white;
-    var(border): #ccc;
-    var(hover-border): #999;
-    var(text): #222;
-    var(placeholder): #aaa;
-    var(lighter-text): #888;
-    var(light-text): #666;
-    var(menu-hover): #D7E4F2;
-    var(dark-red): #A72145;
-    var(dark-yellow): #FBC732;
-    var(dark-blue): #2E2459;
-    var(green-blue): #197260;
-    var(gray-blue): #2B3439;
-    var(blue-green): #4299bf;
-    var(light-green): #D4EAB7;
-    var(dark-green): #5CB85C;
-    var(blood-red): #F82600;
-	var(topbox): #ECF4FF;
-	var(bottombox): #AFD4FE;
+    var(border): #E2E8F0;
+    var(hover-border): #94A3B8;
+    var(text): #1E293B;
+    var(placeholder): #94A3B8;
+    var(lighter-text): #64748B;
+    var(light-text): #475569;
+    var(menu-hover): #EFF6FF;
+    var(dark-red): #DC2626;
+    var(dark-yellow): #F59E0B;
+    var(dark-blue): #1E3A5F;
+    var(green-blue): #0F766E;
+    var(gray-blue): #1E293B;
+    var(blue-green): #0891B2;
+    var(light-green): #DCFCE7;
+    var(dark-green): #22C55E;
+    var(blood-red): #EF4444;
+    var(topbox): #F8FAFC;
+    var(bottombox): #93C5FD;
 }
 
 html.darktheme {
-    var(bg): #252525;
-    var(gray-bg): #141414;
-	var(gray-bg-grad): #141414;
-    var(menu-hover): #2D3033;
-    var(border): #555;
+    var(bg): #0F172A;
+    var(gray-bg): #1E293B;
+    var(gray-bg-grad): #1E293B;
+    var(menu-hover): #334155;
+    var(border): #334155;
 
-    var(text): white;
-    var(light-text): #999;
-    var(lighter-text): #777;
-    var(placeholder): #555;
-	var(topbox): #2D3033;
-	var(bottombox): #777;
+    var(text): #F1F5F9;
+    var(light-text): #94A3B8;
+    var(lighter-text): #64748B;
+    var(placeholder): #475569;
+    var(topbox): #1E293B;
+    var(bottombox): #64748B;
 }
 
 body {
@@ -45,10 +45,10 @@ body {
 }
 
 button.button {
-    height: 2em;
-    border-radius: 8px;
+    height: 2.2em;
+    border-radius: 10px;
     background: color(button);
-    color: color(bg);
+    color: white;
     border-color: color(button);
     min-width: 40px;
     padding-left: 20px;
@@ -113,13 +113,13 @@ textarea:empty {
 {
   .prev { display:none; }
   .next { display:none; }
-  .base, .next-page, .prev-page { background: white;}
-  .slider { background: #ccc; border: white solid 5px; border-radius: 8px; }
+  .base, .next-page, .prev-page { background: transparent;}
+  .slider { background: #CBD5E1; border: transparent solid 4px; border-radius: 10px; }
   .base:disabled { background: transparent; }
-  .slider:hover  { background: #aaa; }
-  .slider:active { background: #999; }
-  .base { size: 14px; }
-  .corner { background: white; }
+  .slider:hover  { background: #94A3B8; }
+  .slider:active { background: #64748B; }
+  .base { size: 12px; }
+  .corner { background: transparent; }
 }
 
 @mixin ELLIPSIS {
@@ -141,10 +141,14 @@ div.password svg {
 }
 
 .your-desktop input {
-	font-weight: 600;
-	color: #2D81D4;
-	font-size: 2em;//1em for RPI
-	letter-spacing: 2px;
+	font-weight: 700;
+	color: #1E293B;
+	font-size: 1.6em;
+	letter-spacing: 1px;
+}
+
+html.darktheme .your-desktop input {
+	color: #F1F5F9;
 }
 
 input {
@@ -153,10 +157,14 @@ input {
 
 div.password input {
     font-family: Consolas, Menlo, Monaco, 'Courier New';
-    font-size: 1.2em;
+    font-size: 1.1em;
 	font-weight: 600;
-	color: #2D81D4;
+	color: #475569;
 	background-color: color(topbox);
+}
+
+html.darktheme div.password input {
+	color: #94A3B8;
 }
 
 svg {
@@ -183,7 +191,7 @@ header div.window-icon {
 
 @media platform != "OSX" {
 header {
-  background: white;
+  background: color(bg);
   height: 30px;
 }
 
@@ -407,7 +415,7 @@ menu li:hover {
 }
 menu li.line-through {
   text-decoration-line: none;
-  color: black;
+  color: color(text);
 }
 
 #tags {
@@ -479,13 +487,21 @@ div#msgbox div.password svg {
   color: color(text);
 }
 
+div#msgbox div.set-password {
+  margin-bottom: 1em;
+  border-spacing: 10px;
+}
+
 div#msgbox div.set-password > div {
-  flow: horizontal;
+  flow: vertical;
+  border-spacing: 4px;
 }
 
 div#msgbox div.set-password > div > span {
-  width: 30%;
-  line-height: 2em;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: #64748B;
+  line-height: 1.4em;
 }
 
 div#msgbox div.set-password div.password {
@@ -494,6 +510,16 @@ div#msgbox div.set-password div.password {
 
 div#msgbox div.set-password div > input {
   width: *;
+  padding: 8px 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 1em;
+  background: #F8F9FA;
+}
+
+div#msgbox div.set-password div > input:focus {
+  border-color: #0D6EFD;
+  background: white;
 }
 
 div#msgbox div.set-password input {
@@ -514,12 +540,45 @@ div.security_number_block {
 
 button.button#connect{
 	font-family: 'opensans-semb';
-    font-size: 1.2em;
+    font-size: 1.1em;
     color: white;
-	font-weight: 500;
+	font-weight: 600;
+	border-radius: 10px;
 }
 
 
 #installtip {
-	color: color(text);	
+	color: color(text);
+}
+
+/* macOS custom popup menu workaround for Apple Silicon compatibility.
+   Sciter's native <popup> element creates a separate NSWindow which is
+   broken on ARM64 macOS. This replaces it with in-window fixed overlays. */
+@media platform == "OSX" {
+    menu.context {
+        display: none;
+    }
+    menu.context.osx-popup-active {
+        display: block;
+        position: fixed;
+        z-index: 10001;
+        background: color(bg);
+        border: 1px solid color(border);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        border-radius: 6px;
+        padding: 4px 0;
+        min-width: 180px;
+    }
+    menu.context.osx-popup-active li {
+        padding: 4px 24px 4px 24px;
+    }
+    .osx-popup-backdrop {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 10000;
+        background: transparent;
+    }
 }

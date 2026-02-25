@@ -356,7 +356,6 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.light,
     hoverColor: Color.fromARGB(255, 224, 224, 224),    
-    backgroundColor: Color(0xFFFFFFFF),
     scaffoldBackgroundColor: Color(0xFFEEEEEE),
     dialogBackgroundColor: Colors.white,
     dialogTheme: DialogTheme(

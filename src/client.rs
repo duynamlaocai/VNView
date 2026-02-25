@@ -20,7 +20,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     //io,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     ops::Deref,
     str::FromStr,
     sync::{
@@ -191,7 +191,8 @@ pub fn get_key_state(key: enigo::Key) -> bool {
 
 #[derive(Clone)]
 struct Peer {
-    local_addr: SocketAddr,
+    #[allow(dead_code)]
+	local_addr: SocketAddr,
     peer_addr: SocketAddr,
     peer_public_addr: SocketAddr,
     peer_nat_type: NatType,
@@ -205,14 +206,20 @@ impl Peer {
     fn from_peer_id(peer_id: &str) -> ResultType<Self> {
         let local_addr = socket_client::get_lan_ipv4()?;
         let id_pk = Vec::new();
-        let mut peer_addr = Config::get_any_listen_addr(true);
+        let is_ipv6 = hbb_common::is_ipv6_str(peer_id);
+        let mut peer_addr = Config::get_any_listen_addr(!is_ipv6);
         let peer_public_addr = peer_addr;
         let peer_nat_type = NatType::UNKNOWN_NAT;
         if peer_addr.port() == 0 {
             if let Ok(pa) = peer_id.parse() {
                 peer_addr = pa;
             } else {
-                let peer_sock_addr = format!("{}:21118", peer_id);
+                // For IPv6 addresses, wrap in brackets for proper SocketAddr parsing
+                let peer_sock_addr = if is_ipv6 {
+                    format!("[{}]:21118", peer_id.trim_matches(|c| c == '[' || c == ']'))
+                } else {
+                    format!("{}:21118", peer_id)
+                };
                 if let Ok(pa) = peer_sock_addr.parse() {
                     peer_addr = pa
                 } else {
@@ -234,12 +241,31 @@ impl Peer {
         })
     }
 
+    /// Check if the peer is on the same LAN by comparing local IPs.
+    /// When both sides have private IPs in the same /24 subnet, the connection
+    /// is local and doesn't need NAT traversal timeouts.
+    fn is_local(&self) -> bool {
+        if let Some(lan_addr) = self.peer_lan_ipv4 {
+            if let (IpAddr::V4(my_ip), IpAddr::V4(peer_ip)) =
+                (self.local_addr.ip(), lan_addr.ip())
+            {
+                let my = my_ip.octets();
+                let peer = peer_ip.octets();
+                return my[0] == peer[0] && my[1] == peer[1] && my[2] == peer[2];
+            }
+        }
+        false
+    }
+
     async fn connect_timeout(&self, peer_id: &str) -> u64 {
         let direct_failures = PeerConfig::load(peer_id).direct_failures;
         let mut connect_timeout = 0;
         const MIN: u64 = 1000;
-        if self.peer_nat_type == NatType::SYMMETRIC {
+        if self.is_local() || self.peer_nat_type == NatType::SYMMETRIC {
             connect_timeout = MIN;
+            if self.is_local() {
+                log::info!("LAN peer detected, using fast timeout ({}ms)", MIN);
+            }
         } else {
             if self.peer_nat_type == NatType::ASYMMETRIC {
                 let mut my_nat_type = self.my_nat_type;
@@ -318,8 +344,8 @@ impl Client {
             bail!("Incoming only mode");
         }
 
-		let is_ip = hbb_common::is_ipv4_str(peer_id);
-		log::info!("Checking peer_id '{}' - is_ipv4: {}", peer_id, is_ip);
+		let is_ip = hbb_common::is_ip_str(peer_id);
+		log::info!("Checking peer_id '{}' - is_ip: {}", peer_id, is_ip);
 
 		if is_ip {
 			log::info!("peer_id is an IP address, connecting directly without fetching peer info");
@@ -369,7 +395,6 @@ async fn _connect_both(
     tokio::pin!(direct_fut);
     tokio::pin!(turn_fut);
 
-    // Race both, but keep trying even if one fails
     let mut direct_done = false;
     let mut turn_done = false;
     let mut direct_result = None;
@@ -385,7 +410,6 @@ async fn _connect_both(
                     let _ = sender.close().await;
                     return direct_result.unwrap().map(|s| (s, None, true));
                 }
-                // Direct failed, continue waiting for TURN
                 if turn_done {
                     break;
                 }
@@ -396,7 +420,6 @@ async fn _connect_both(
                 if turn_result.as_ref().unwrap().is_ok() {
                     return turn_result.unwrap().map(|(s, r)| (s, Some(r), false));
                 }
-                // TURN failed, check if direct is done
                 if direct_done {
                     break;
                 }
@@ -404,17 +427,14 @@ async fn _connect_both(
         }
     }
 
-    // Both failed - format errors only
-    let direct_err = direct_result.as_ref().unwrap().as_ref().err().map(|e| e.to_string()).unwrap_or_default();
-    let turn_err = turn_result.as_ref().unwrap().as_ref().err().map(|e| e.to_string()).unwrap_or_default();
-    
+    let direct_err = direct_result.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.to_string()).unwrap_or_default();
+    let turn_err = turn_result.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.to_string()).unwrap_or_default();
+
     Err(hbb_common::anyhow::anyhow!(
         "Both connections failed. Direct: {}, Relay: {}",
         direct_err, turn_err
     ))
 }
-
-
 
     async fn get_peer_info(peer: &str) -> ResultType<(Peer, WsSender)> {
         log::info!("Start get_peer_info");
@@ -454,10 +474,13 @@ async fn _connect_both(
                 Ok(Some(r)) => {
                     let msg = r?;
                     if let WsMessage::Text(m) = msg {
+                        log::info!("#{} signal response: {}", _i, &m[..m.len().min(500)]);
                         if let Ok(listening) =
                             serde_json::from_str::<rendezvous_messages::Listening>(&m)
                         {
                             if let Ok(raw_pk) = crate::decode64(listening.pk) {
+                                log::info!("#{} peer found: addr={}, public={}, lan={:?}, nat={}, pk_len={}",
+                                    _i, listening.addr, listening.public_addr, listening.lan_ipv4, listening.nat_type, raw_pk.len());
                                 id_pk = raw_pk;
                                 peer_addr = listening.addr;
                                 peer_public_addr = listening.public_addr;
@@ -465,8 +488,14 @@ async fn _connect_both(
                                 peer_nat_type =
                                     NatType::from_i32(listening.nat_type).unwrap_or(peer_nat_type);
                                 break;
+                            } else {
+                                log::warn!("#{} failed to decode peer pk", _i);
                             }
+                        } else {
+                            log::warn!("#{} signal response not a Listening msg", _i);
                         }
+                    } else {
+                        log::warn!("#{} signal response not text: {:?}", _i, msg);
                     }
                 }
                 Ok(None) => {
@@ -557,29 +586,29 @@ async fn _connect_both(
             addrs_to_try.push(peer.peer_addr);
         }
         if peer.peer_public_addr.port() != 0 && !addrs_to_try.contains(&peer.peer_public_addr) {
-            let same_network = match turn_client::get_public_ip().await {
-                Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
-                None => false,
-            };
-            if same_network {
-                log::info!(
-                    "Same public IP detected, skipping public address to avoid NAT loopback"
-                );
+            if peer.is_local() {
+                log::info!("LAN peer, skipping public address");
             } else {
-                addrs_to_try.push(peer.peer_public_addr);
+                #[cfg(not(target_os = "ios"))]
+                let same_network = match turn_client::get_public_ip().await {
+                    Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
+                    None => false,
+                };
+                #[cfg(target_os = "ios")]
+                let same_network = false;
+                if same_network {
+                    log::info!(
+                        "Same public IP detected, skipping public address to avoid NAT loopback"
+                    );
+                } else {
+                    addrs_to_try.push(peer.peer_public_addr);
+                }
             }
         }
 
         if addrs_to_try.is_empty() {
             bail!("No valid peer addresses available for direct connection");
         }
-
-        /*log::info!(
-            "Attempting direct connection to {} address(es): {:?} (timeout: {}ms)",
-            addrs_to_try.len(),
-            addrs_to_try,
-            connect_timeout
-        );*/
 
         if addrs_to_try.len() == 1 {
             // Single address: simple direct attempt
@@ -680,9 +709,6 @@ async fn _connect_both(
         let mut security_numbers = String::new();
         let avatar_image = String::new();
         
-        // Server should always send a SignedId message first, so we start 
-        // by receiving that, to clear the connection backlog before getting the initial public key
-        // (in case that requires us to get another response from the server) 
         let signed_id = match timeout(CONNECT_TIMEOUT, conn.next()).await? {
             Some(res) => {
                 let bytes = res?;
@@ -732,7 +758,7 @@ async fn _connect_both(
                         timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
                         conn.set_key(key);
                         security_numbers = hbb_common::password_security::compute_security_code(&out_sk_b, &their_pk_b,);
-                        log::info!("Connection is secured: {}, and Security Code is: {}", conn.is_secured(), security_numbers);
+                        log::info!("Connection is secured: {}", conn.is_secured());
                     } else {
 						log::error!("Handshake failed: sign failure");
                         conn.send(&Message::new()).await?;
@@ -3887,17 +3913,14 @@ pub mod peer_online {
     }
 
     async fn create_online_stream() -> ResultType<Stream> {
-        let (rendezvous_server, _servers, _contained) =
-            crate::get_rendezvous_server(READ_TIMEOUT).await;
-        let tmp: Vec<&str> = rendezvous_server.split(":").collect();
-        if tmp.len() != 2 {
+        let rendezvous_server = match crate::get_rendezvous_server(READ_TIMEOUT).await {
+            Some(server) => server,
+            None => bail!("Failed to get rendezvous server"),
+        };
+        let online_server = crate::increase_port(&rendezvous_server, -1);
+        if online_server == rendezvous_server {
             bail!("Invalid server address: {}", rendezvous_server);
         }
-        let port: u16 = tmp[1].parse()?;
-        if port == 0 {
-            bail!("Invalid server address: {}", rendezvous_server);
-        }
-        let online_server = format!("{}:{}", tmp[0], port - 1);
         connect_tcp(online_server, CONNECT_TIMEOUT).await
     }
 

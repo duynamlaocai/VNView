@@ -53,6 +53,8 @@
   <true/>
   <key>NSCameraUsageDescription</key>
   <string>This app needs camera access to scan QR codes</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>HopToDesk needs microphone access to enable audio during remote desktop sessions.</string>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>This app needs photo library access to get QR codes from image</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

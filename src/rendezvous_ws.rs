@@ -95,6 +95,28 @@ pub(crate) async fn create_websocket_(
             .map_err(|_| anyhow!("TCP connection timed out"))?
     };
 
+    {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            use std::os::unix::io::{FromRawFd, IntoRawFd};
+            let raw_fd = socket.as_raw_fd();
+            let sock2 = unsafe { hbb_common::socket2::Socket::from_raw_fd(raw_fd) };
+            let _ = sock2.set_keepalive(Some(Duration::from_secs(30)));
+            let _ = sock2.into_raw_fd(); // release ownership back to TcpStream
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawSocket;
+            use std::os::windows::io::{FromRawSocket, IntoRawSocket};
+            let raw_socket = socket.as_raw_socket();
+            let sock2 = unsafe { hbb_common::socket2::Socket::from_raw_socket(raw_socket) };
+            let _ = sock2.set_keepalive(Some(Duration::from_secs(30)));
+            let _ = sock2.into_raw_socket(); // release ownership back to TcpStream
+        }
+    }
+
+
 	let local_ip = socket.local_addr().unwrap().ip();
     let mut peer_id = Config::get_id();
     if let Some(my_peer_id) = my_peer_id {

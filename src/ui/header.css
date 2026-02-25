@@ -3,12 +3,12 @@ header div {
 }
 
 header #screens {
-  background: white;
-  border: #A9A9A9 1px solid;
+  background: color(bg);
+  border: color(border) 1px solid;
   height: 22px;
-  border-radius: 4px;
+  border-radius: 6px;
   flow: horizontal;
-  border-spacing: 0.5em; 
+  border-spacing: 0.5em;
   padding-right: 1em;
   position: relative;
 }
@@ -19,6 +19,7 @@ header #screen {
   width: 18px;
   height: 14px;
   border: color(border) solid 1px;
+  border-radius: 3px;
   font-size: 11px;
   color: color(light-text);
 }
@@ -45,20 +46,24 @@ header .remote-id {
   padding-left: 30px;
   padding-right: 4em;
   margin: * 0;
+  color: color(lighter-text);
+  font-size: 0.9em;
 }
 
 header span:hover {
-  background: #f7f7f7;
+  background: color(gray-bg);
+  border-radius: 4px;
 }
 
 @media platform != "OSX" {
 header span:hover {
-  background: #d9d9d9;
+  background: color(gray-bg);
+  border-radius: 4px;
 }
 }
 
 header #screen:hover {
-  background: #d9d9d9;
+  background: color(gray-bg);
 }
 
 header #secure:hover {
@@ -66,8 +71,8 @@ header #secure:hover {
 }
 
 header span:active, header #screen:active {
-  color: black;
-  background: color(gray-bg);
+  color: color(text);
+  background: color(border);
 }
 
 div#global-screens {
@@ -78,17 +83,20 @@ div#global-screens {
 div#global-screens > div {
   position: absolute;
   border: color(border) solid 1px;
+  border-radius: 3px;
   text-align: center;
   color: color(light-text);
 }
 
 header #screen.current, div#global-screens > div.current {
-  background: #666;
+  background: color(button);
   color: white;
+  border-color: color(button);
 }
 
 span#fullscreen.active {
   border: color(border) solid 1px;
+  border-radius: 4px;
 }
 
 button:disabled {

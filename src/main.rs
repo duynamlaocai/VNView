@@ -4,9 +4,11 @@
 )]
 
 use libhoptodesk::*;
+#[cfg(windows)]
+use std::ptr;
 #[cfg(feature = "standalone")]
 use {
-    std::{ptr, ffi::CString},
+    std::ffi::CString,
     winapi::um::{libloaderapi::{GetModuleHandleA, GetModuleFileNameA, FreeLibrary}, winreg::{RegCreateKeyExA, RegSetValueExA, HKEY_CURRENT_USER}},	
     crate::ui::get_dll_bytes,
 	winapi::shared::minwindef::HKEY,
@@ -109,14 +111,22 @@ fn main() {
 			if let Some(id_start) = exe_file_name.find('-') {
 				let id_part = &exe_file_name[id_start + 1..];
 				let mut id_end = 0;
+				let mut has_uppercase = false;
 				for (i, c) in id_part.chars().enumerate() {
-					if !(c.is_ascii_lowercase() || c.is_digit(10)) {
+					if c.is_ascii_uppercase() {
+						has_uppercase = true;
+					} else if !(c.is_ascii_lowercase() || c.is_digit(10)) {
 						break;
 					}
 					id_end = i + 1;
 				}
 
-				if id_end == 16 || id_end == 32 {
+				if has_uppercase && id_end == 16 {
+					// Invite code: 16 alphanumeric chars with at least one uppercase letter
+					let invite_code = &id_part[..id_end];
+					hbb_common::config::Config::set_option("invite_code".to_owned(), invite_code.to_string());
+				} else if !has_uppercase && (id_end == 16 || id_end == 32) {
+					// TeamID: 16 or 32 lowercase+digit chars (no uppercase)
 					let team_id = &id_part[..id_end];
 					let config_path = Config::path("TeamID.toml");
 					if let Some(parent_dir) = config_path.parent() {

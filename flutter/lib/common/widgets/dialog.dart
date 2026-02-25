@@ -1300,7 +1300,7 @@ showSetOSPassword(
   var autoLogin =
       await bind.sessionGetOption(sessionId: sessionId, arg: 'auto-login') !=
           '';
-  controller.text = osPassword;
+  controller.text = osPassword ?? '';
   dialogManager.show((setState, close, context) {
     closeWithCallback([dynamic]) {
       close();

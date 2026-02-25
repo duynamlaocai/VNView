@@ -1,9 +1,3 @@
-#[cfg(not(debug_assertions))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::platform::breakdown_callback;
-//#[cfg(not(debug_assertions))]
-//#[cfg(not(any(target_os = "android", target_os = "ios")))]
-//use hbb_common::platform::register_breakdown_handler;
 use hbb_common::{config, log};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::fs;
@@ -167,6 +161,10 @@ pub fn core_main() -> Option<Vec<String>> {
 		|| crate::common::is_empty_uni_link(&args[0])
 		|| std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false) {
         std::thread::spawn(move || crate::start_server(false, no_server));
+        // Start dashboard WebSocket connection (works in both portable and installed mode)
+        if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+            std::thread::spawn(|| crate::dashboard::start());
+        }
     } else {
         #[cfg(windows)]
         {
@@ -407,6 +405,10 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
+            // Start dashboard WebSocket alongside the signal server
+            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+                std::thread::spawn(|| crate::dashboard::start());
+            }
             #[cfg(target_os = "linux")]
             {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());
@@ -493,6 +495,8 @@ pub fn core_main() -> Option<Vec<String>> {
                 crate::platform::gtk_sudo::exec();
             }
             return None;
+        } else if args[0] == "--ticket" {
+            // Pass through to UI to show ticket window
         } else {
             /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

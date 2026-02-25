@@ -106,8 +106,10 @@ impl StateWindowFocus {
 struct Input {
     conn: i32,
     time: i64,
-    x: i32,
-    y: i32,
+    #[allow(dead_code)]
+	x: i32,
+    #[allow(dead_code)]
+	y: i32,
 }
 
 const KEY_CHAR_START: u64 = 9999;

@@ -690,17 +690,17 @@ impl TransferJob {
         }
         self.transferred += block.data.len() as u64;
         
-        // Immediate flush for files to prevent memory accumulation in OS buffers
+        // Flush/sync written data periodically to prevent OS buffer accumulation
+        // but avoid doing it on every single block as that kills small-file throughput.
         if let DataSource::FilePath(_) = &self.data_source {
             let file_num = block.file_num as usize;
             if file_num < self.files.len() {
                 let entry = &self.files[file_num];
-                // Always flush to prevent buffer accumulation, sync only on completion
                 if let Some(DataStream::FileStream(file)) = self.data_stream.as_mut() {
-                    file.flush().await?;
-                    // Full sync only when file is complete
-                    if self.finished_size >= entry.size {
-                        file.sync_all().await?;
+                    let file_complete = self.finished_size >= entry.size;
+                    // Only flush on file completion or every 512KB to reduce syscall overhead
+                    if file_complete || self.transferred % (512 * 1024) < block.data.len() as u64 {
+                        file.flush().await?;
                     }
                 }
             }
@@ -1147,47 +1147,64 @@ pub async fn handle_read_jobs(
 ) -> ResultType<String> {
     let mut job_log = Default::default();
     let mut finished = Vec::new();
-   
+
+    // Send up to MAX_BLOCKS_PER_TICK blocks per tick to improve throughput,
+    // especially for directories with many small files where per-file overhead
+    // dominates. Cap total bytes to bound memory usage.
+    const MAX_BLOCKS_PER_TICK: usize = 32;
+    const MAX_BYTES_PER_TICK: usize = 2 * 1024 * 1024; // 2 MB
+    let mut blocks_sent = 0usize;
+    let mut bytes_sent = 0usize;
+
     for job in jobs.iter_mut() {
         if job.is_last_job {
             continue;
         }
-        
-        match job.read(stream).await {
-            Err(err) => {
-                stream
-                    .send(&new_error(job.id(), err, job.file_num()))
-                    .await?;
-            }
-            Ok(Some(block)) => {
-                stream.send(&new_block(block)).await?;
-                tokio::task::yield_now().await;
-            }
-            Ok(None) => {
-                if job.job_completed() {
-                    if let Some(DataStream::FileStream(file)) = job.data_stream.as_mut() {
-                        file.sync_all().await?;
+
+        loop {
+            match job.read(stream).await {
+                Err(err) => {
+                    stream
+                        .send(&new_error(job.id(), err, job.file_num()))
+                        .await?;
+                    break;
+                }
+                Ok(Some(block)) => {
+                    bytes_sent += block.data.len();
+                    stream.send(&new_block(block)).await?;
+                    blocks_sent += 1;
+                    if blocks_sent >= MAX_BLOCKS_PER_TICK || bytes_sent >= MAX_BYTES_PER_TICK {
+                        tokio::task::yield_now().await;
+                        break;
                     }
-                    
-                    job_log = serialize_transfer_job(job, true, false, "");
-                    finished.push(job.id());
-                    match job.job_error() {
-                        Some(err) => {
-                            job_log = serialize_transfer_job(job, false, false, &err);
-                            stream
-                                .send(&new_error(job.id(), err, job.file_num()))
-                                .await?
+                }
+                Ok(None) => {
+                    if job.job_completed() {
+                        if let Some(DataStream::FileStream(file)) = job.data_stream.as_mut() {
+                            file.sync_all().await?;
                         }
-                        None => stream.send(&new_done(job.id(), job.file_num())).await?,
+
+                        job_log = serialize_transfer_job(job, true, false, "");
+                        finished.push(job.id());
+                        match job.job_error() {
+                            Some(err) => {
+                                job_log = serialize_transfer_job(job, false, false, &err);
+                                stream
+                                    .send(&new_error(job.id(), err, job.file_num()))
+                                    .await?
+                            }
+                            None => stream.send(&new_done(job.id(), job.file_num())).await?,
+                        }
                     }
+                    break;
                 }
             }
         }
-        
-        // Process only one job at a time to minimize memory usage
+
+        // Still process one active job at a time, but send multiple blocks from it
         break;
     }
-    
+
     // Immediate cleanup to free memory
     for id in finished {
         if let Some(mut job) = remove_job(id, jobs) {
@@ -1196,7 +1213,7 @@ pub async fn handle_read_jobs(
             drop(job);
         }
     }
-    
+
     Ok(job_log)
 }
 

@@ -3,7 +3,8 @@ if (is_osx) view.windowBlurbehind = #light;
 //stdout.println("is_xfce: ", is_xfce);
 				
 // html min-width, min-height not working on mac, below works for all
-view.windowMinSize = (scaleIt(560), scaleIt(415));
+// Use smaller minimums so window can shrink on 4K monitors and snap cleanly
+view.windowMinSize = (scaleIt(400), scaleIt(330));
 view.windowMaxSize = (scaleIt(3840), scaleIt(2400));
 
 function setQS() {
@@ -320,15 +321,14 @@ class MyIdMenu: Reactor.Component {
     }
 
     function render() {
-        return <div #myid>
+        return <div #myid style={is_osx ? "overflow:hidden;height:0px;" : "display:none;"}>
             {this.renderPop()}
-            ID{svg_menu}
+            {svg_menu}
         </div>;
     }
 
     function renderPop() {
-        return <popup>
-            <menu.context #config-options title={translate('Menu')}>
+        var menu = <menu.context #config-options title={translate('Menu')}>
                 <li #enable-keyboard tabindex="0"><span>{svg_checkmark}</span>{translate('Enable Keyboard/Mouse')}</li>
                 <li #enable-clipboard title={translate('Enable Clipboard')}><span>{svg_checkmark}</span>{translate('Enable Clipboard')}</li>
                 <li #enable-file-transfer title={translate('Enable File Transfer')}><span>{svg_checkmark}</span>{translate('Enable File Transfer')}</li>
@@ -350,11 +350,15 @@ class MyIdMenu: Reactor.Component {
                 <li #allow-darktheme><span>{svg_checkmark}</span>{translate('Dark Theme')}</li>
                 <Languages />
                 <li #about title={translate('About')}>{translate('About')} {" "} {handler.get_app_name()}</li>
-            </menu>
-        </popup>;
+            </menu>;
+        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     event click $(svg#menu) (_, me) {
+        this.showSettingMenu();
+    }
+
+    event click $(svg#settings-gear) (_, me) {
         this.showSettingMenu();
     }
     
@@ -378,7 +382,8 @@ class MyIdMenu: Reactor.Component {
         this.toggleMenuState();
         if (direct_server) direct_server.update();
         var menu = this.$(menu#config-options);
-        this.$(svg#menu).popup(menu);
+        var anchor = self.$(svg#settings-gear) || this.$(svg#menu);
+        showPopupMenu(anchor, menu);
     }
 /*
     event click $(li#login) () {
@@ -525,7 +530,7 @@ class MyIdMenu: Reactor.Component {
             }, 240);
     }	
 
-    event click $(menu#config-options>li) (_, me) {
+    function handleMenuClick(me) {
         if (me.id && me.id.indexOf("enable-") == 0) {
             handler.set_option(me.id, handler.get_option(me.id) == "N" ? "" : "N");
         }
@@ -596,10 +601,11 @@ class MyIdMenu: Reactor.Component {
 									return msgbox("custom-error", translate("Custom Network Error"), translate("The custom network URL provided was not valid, please try again.") + "<br/>" + text_res , () => {});
 								}
 								
-								if (data instanceof Object && data.turnservers && data.rendezvous) {
-									let host = data.rendezvous.host;
-									let port = data.rendezvous.port.toInteger();
-									if (port == undefined || port < 0 || port > 65536) return msgbox("custom-error", translate("Custom Network Error"), "Port `" + data.rendezvous.port + "` is an invalid port.");
+								let rendezvous = data.rendezvous || data.rendezvousssl;
+								if (data instanceof Object && data.turnservers && rendezvous) {
+									let host = rendezvous.host;
+									let port = rendezvous.port.toInteger();
+									if (port == undefined || port < 0 || port > 65536) return msgbox("custom-error", translate("Custom Network Error"), "Port `" + rendezvous.port + "` is an invalid port.");
 									valid_url();
 								} else msgbox("custom-error", translate("Custom Network Error"), "The custom network URL provided did not return a correct response: (`" + text_res + "`).");
 							}, function(err, status) {
@@ -666,6 +672,10 @@ class MyIdMenu: Reactor.Component {
             handler.set_option("enable-wol", enable_wol);
         }
     }
+
+    event click $(menu#config-options>li) (_, me) {
+        this.handleMenuClick(me);
+    }
 }
 
 var is_edit_direct_access_port;
@@ -714,56 +724,73 @@ class App: Reactor.Component
 		
         return
             <div .app style={isquicksupport ? "width:250px" : ""}>
-                    <popup><menu.context #edit-password-context tabindex="0">
-                        <li #refresh-password title={translate('Refresh random password')}>{translate('Refresh random password')}</li>
-                        <li #set-password title={translate('Set your own password')}>{translate('Set your own password')}</li>
-                    </menu></popup>
-                    <div .left-pane>
-                    <div>
-                        <div .title>{translate('Your Desktop')}</div>
-                        <div .lighter-text>{translate('desk_tip')}</div>
-                        <div .your-desktop style="min-height: 70px">
-                            <MyIdMenu>{translate("ID")}<div tabindex="0">{svg_menu}</div></MyIdMenu>
-                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 2em; height: 1.5em; user-select: all; white-space: pre-wrap;" title={translate('ID (Click to Copy)')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="font-family: 'opensans-semb', Helvetica, Verdana; color: #2D81D4; font-size: 1em; padding-left: 0.5em;  border-radius: 15px; padding: 0; border: none; height: 3em; background-color: color(topbox); user-select: all; white-space: pre-wrap;">{translate("Generating ...")}</div>}
-							<div style="text-align: left; font-size: 13px; width: 100%;">
-							  <div style="display: inline-block; font-size: 13px; margin: 0 auto; margin-top: -10px">
-								{!isquicksupport && <button .button #invite-user title={translate('Invite')}>
-								  {translate('Invite')}
-								</button>}
-							  </div>							
-                        </div>
-                        </div>
-                        <PasswordArea />
+                    {is_osx
+                        ? <menu.context #edit-password-context tabindex="0">
+                            <li #refresh-password title={translate('Refresh random password')}>{translate('Refresh random password')}</li>
+                            <li #set-password title={translate('Set your own password')}>{translate('Set your own password')}</li>
+                          </menu>
+                        : <popup><menu.context #edit-password-context tabindex="0">
+                            <li #refresh-password title={translate('Refresh random password')}>{translate('Refresh random password')}</li>
+                            <li #set-password title={translate('Set your own password')}>{translate('Set your own password')}</li>
+                          </menu></popup>}
+                    <MyIdMenu />
+                    <div .top-bar>
+                        <div .brand-name>HopToDesk</div>
+                        {!isquicksupport && is_win && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
+                        {is_osx && !is_can_screen_recording ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
+                        {is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <button .button #mac-enable-perms-acc title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
+                        {!isquicksupport && (!is_win || handler.is_installed()) && (is_win || is_linux || (is_osx && is_can_screen_recording && handler.is_process_trusted(false))) && <button .button #invite-user title={translate('Send a connection invitation to another device by entering its ID')}>{translate('Invite')}</button>}
+                        <div style="width: *;" />
+                        {(!isquicksupport && handler.get_option("dashboard_user_id") != "") ?
+                            <svg #ticket-icon tabindex="0" title={translate("Open support tickets")} viewBox="0 0 24 24"><path fill="currentColor" d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
+                            : ""
+                        }
+                        <ConnectStatus @{this.connect_status} />
                     </div>
-
-                    {!is_win || handler.is_installed() ? "": <InstallMe />}
-                    {is_win && handler.is_installed() ? <EmptyMe />: ""}
-					<div #launch-update style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
-                    {is_can_screen_recording ? "": <CanScreenRecording />}
-                    {is_can_screen_recording && !handler.is_process_trusted(false) ? <TrustMe /> : ""}
-                    {!service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
-                    {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && !handler.is_installed() && handler.is_installed_daemon(false) ? <EmptyMe />: ""}
-                    {system_error ? <SystemError /> : ""}
-                    {!system_error && handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe /> : ""}
-                    {!system_error && handler.current_is_wayland() ? <EmptyMe /> : ""}
-                    {is_linux && !system_error && !handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe />: ""}
-                </div>
-                <div .right-pane id="right-pane" style="">
-                    <div .right-content>
-                        <div .top-line>
-                            <div .title>{translate('Control Remote Desktop')}</div>
-                        </div>
-						<div .card-connect>
-                            <ID @{this.remote_id} />
-                            <div .right-buttons>
-                                <button .button .outline #file-transfer title={translate('Transfer File')}>{translate('Transfer File')}</button>
-                                <button .button #connect title={translate('Connect')}>{translate('Connect')}</button>
+                    <div .main-content>
+                        <div .cards-row>
+                            <div .card-device>
+                                <div .card-header>{translate('This Device')}<div style="width:*;" /><svg #settings-gear tabindex="0" title={translate('Open settings to configure security, display, and connection options')} viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg></div>
+                                <div .card-body>
+                                    <div .id-section>
+                                        <div .id-label>{translate('Your ID')}</div>
+                                        <div .id-row>
+                                            {key_confirmed ? <div #idbox .idbox readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="font-size: 1em; color: #2D81D4;">{translate("Generating ...")}</div>}
+                                            {key_confirmed ? <div #copy-id .copy-pill title={translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy</div> : ""}
+                                            {key_confirmed && !isquicksupport ? <div #invite-pill .invite-pill title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Invite</div> : ""}
+                                        </div>
+                                    </div>
+                                    <PasswordArea />
+                                </div>
+                            </div>
+                            <div .card-remote style={isquicksupport ? "display:none" : ""}>
+                                <div .card-header>{translate('Remote Control')}</div>
+                                <div .card-body>
+                                    <div .id-label>{translate('Partner ID')}</div>
+                                    <ID @{this.remote_id} />
+                                    <div .connect-buttons>
+                                        <button .button #connect title={translate('Start a remote desktop session with the partner device')}>{translate('Connect')}</button>
+                                        <button .button .outline #file-transfer title={translate('Open a file transfer session to send or receive files')}>{translate('Transfer File')}</button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <MultipleSessions @{this.multipleSessions} />
+                        <div .sessions-area id="right-pane" style={isquicksupport ? "display:none" : ""}>
+							<MultipleSessions @{this.multipleSessions} />
+							<center><img .footer-featured src="" /></center>
+                        </div>
+                                                    
+                        <div #launch-update style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
+                        {!is_osx && !is_can_screen_recording ? <CanScreenRecording /> : ""}
+                        {!is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <TrustMe /> : ""}
+                        {!service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
+                        {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && !handler.is_installed() && handler.is_installed_daemon(false) ? <EmptyMe />: ""}
+                        {system_error ? <SystemError /> : ""}
+                        {!system_error && handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe /> : ""}
+                        {!system_error && handler.current_is_wayland() ? <EmptyMe /> : ""}
+                        {is_linux && !system_error && !handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe />: ""}
+
                     </div>
-                    <ConnectStatus @{this.connect_status} />
-                </div>
                 <div #overlay style="position: absolute;size:*;background:black;opacity:0.5;display:none" />
             </div>;
     }
@@ -773,11 +800,50 @@ class App: Reactor.Component
 		handler.copy_text(el.value);
 	}
 
+	event click $(#copy-id) {
+		var el = $(#idbox);
+		handler.copy_text(el.value);
+	}
+
+	event click $(svg#settings-gear) {
+		showSettings();
+	}
+
+	event click $(menu#config-options>li) (_, me) {
+		myIdMenu.handleMenuClick(me);
+	}
+
 	event click $(button#connect) {
         this.newRemote("connect");
     }
 
+    event click $(button#mac-enable-perms) {
+        handler.is_can_screen_recording(true);
+        watch_screen_recording();
+    }
+
+    event click $(button#mac-enable-perms-acc) {
+        handler.is_process_trusted(true);
+        watch_trust();
+    }
+
+    event click $(div#invite-pill) {
+        showInviteDialog();
+    }
+
     event click $(button#invite-user) {
+        showInviteDialog();
+    }
+
+    event click $(#ticket-icon) {
+        if (handler.get_option("dashboard_user_id") != "") {
+            handler.open_ticket_portal();
+        } else {
+            msgbox("custom-error", translate("Tickets"), translate("Tickets can only be created if this device is linked to a dashboard user."));
+        }
+    }
+
+    function showInviteDialog() {
         msgbox("custom-invite", translate("Invite A Device"),
             "<div .form>" +
             "<div>" + translate("Input an ID to send a connection invitation for this device:") + "</div>" +
@@ -818,6 +884,10 @@ class App: Reactor.Component
         );
     }
 
+    event click $(button#install-btn) {
+        handler.goto_install();
+    }
+
     event click $(button#file-transfer) {
         this.newRemote("file-transfer");
     }
@@ -847,15 +917,9 @@ class InstallMe: Reactor.Component {
 
 class EmptyMe: Reactor.Component {
     function render() {
-        return <div .install-me style="min-width: 170px; background-color: #ECF4FF; position: absolute; margin-top: -4px; font-family: 'opensans-semb';height:10%">
-            <span />
-            <div style="font-size: 30px; color: #2D81D4; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; font-weight: 800;"><center>HopToDesk</center></div>
-            <div></div>
+        return <div .empty-brand>
+            <img .empty-featured src="" />
         </div>;
-    }
-
-    event click $(#install-me) {
-        handler.goto_install();
     }
 }
 
@@ -1107,48 +1171,48 @@ class PasswordArea: Reactor.Component {
 		var is_sso = handler.get_option("sso-login");
 		if (is_sso) {
 			return
-			<div .your-desktop>
-				<div>{translate('Password')}</div>
-				<span></span>
-				
-				
-				<label style="display: flex; align-items: center; justify-content: flex-end; flex-direction: row-reverse;">
-				  <center><span id="unattendedlabel" style="display: flex; align-items: center;">SSO Mode</span></center>
-				</label>
-				
-				<span></span>
+			<div .password-area>
+				<div .pw-label>{translate('Password')}</div>
+				<div .sso-badge>SSO Mode</div>
 			</div>;
 		}
+		var iswol = handler.get_option("wol-enabled");
 		if (isunattended) {
 			return
-			<div .your-desktop>
-				<div>{translate('Password')}</div>
+			<div .password-area>
+				<div .pw-label>{translate('Password')}</div>
 				<div .password style="flow:horizontal">
 					{this.renderPop()}
 					<PasswordEyeArea />
-					{svg_edit}
+					{svg_edit_pw}
 				</div>
-				<span></span><div style="text-align: center; font-size: 13px">
-				<label style="display: flex; align-items: center; justify-content: flex-end; flex-direction: row-reverse;">
-				  <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" style="margin-right: 8px; background-color: #FFFFFF" checked />
+				<div .toggle-group>
+				<div .toggle-row title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 				  <span id="unattendedlabel">{translate('Unattended Access')}</span>
-				</label>
+				  <label .toggle-switch>
+				    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked />
+				    <span .toggle-slider />
+				  </label>
+				</div>
 				</div>
 			</div>;
 		} else {
 			return
-			<div .your-desktop>
-				<div>{translate('Password')}</div>
+			<div .password-area>
+				<div .pw-label>{translate('Password')}</div>
 				<div .password style="flow:horizontal">
 					{this.renderPop()}
 					<PasswordEyeArea />
-					{svg_edit}
+					{svg_edit_pw}
 				</div>
-				<span></span><div style="text-align: center; font-size: 13px">
-				<label style="display: flex; align-items: center; justify-content: flex-end; flex-direction: row-reverse;">
-				  <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" style="margin-right: 8px; background-color: #FFFFFF" />
+				<div .toggle-group>
+				<div .toggle-row title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 				  <span id="unattendedlabel">{translate('Unattended Access')}</span>
-				</label>
+				  <label .toggle-switch>
+				    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" />
+				    <span .toggle-slider />
+				  </label>
+				</div>
 				</div>
 			</div>;
 		}
@@ -1159,7 +1223,7 @@ class PasswordArea: Reactor.Component {
         var method = handler.get_option('verification-method');
         var approve_mode= handler.get_option('approve-mode');
         var show_password = approve_mode != 'click';
-        return <popup><menu.context #edit-password-context>
+        var menu = <menu.context #edit-password-context>
             <li #approve-mode-password><span>{svg_checkmark}</span>{translate('Accept sessions via password')}</li>
             <li #approve-mode-click><span>{svg_checkmark}</span>{translate('Accept sessions via click')}</li>
             <li #approve-mode-both><span>{svg_checkmark}</span>{translate('Accept sessions via both')}</li>
@@ -1172,7 +1236,8 @@ class PasswordArea: Reactor.Component {
             { !show_password ? '' : <TemporaryPasswordLengthMenu /> }
             <div .separator />
             <li #tfa><span>{svg_checkmark}</span>{translate('enable-2fa-title')}</li>
-        </menu></popup>;
+        </menu>;
+        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     function toggleMenuState() {
@@ -1220,7 +1285,7 @@ class PasswordArea: Reactor.Component {
 				var show_password = approve_mode != 'click';
 				if(show_password && temporaryPasswordLengthMenu) temporaryPasswordLengthMenu.update({show: true });
 				var menu = $(menu#edit-password-context);
-				me.popup(menu);
+				showPopupMenu(me, menu);
 		  }
 		}
 	}
@@ -1252,14 +1317,21 @@ class PasswordArea: Reactor.Component {
         var v = me.id;
 		if (me.state.checked) {
 			handler.set_option("unattended-access", "true");
-			$(#unattendedlabel).style.set{color: color(text)};
+			$(#unattendedlabel).style.set{color: "#333"};
 		} else {
 			handler.set_option("unattended-access", "");
-			$(#unattendedlabel).style.set{color: color(placeholder)};
+			$(#unattendedlabel).style.set{color: "#94A3B8"};
 		}
     }
-    
-    
+
+    event click $(#wolcheckbox) (_, me) {
+		if (me.state.checked) {
+			handler.set_option("wol-enabled", "true");
+		} else {
+			handler.set_option("wol-enabled", "");
+		}
+    }
+
     event click $(menu#edit-password-context>li) (_, me) {
         if (me.id.indexOf('use-') == 0) {
             handler.set_option('verification-method', me.id);
@@ -1394,7 +1466,7 @@ function self.ready() {
             view.move(r[0], r[1], r[2], r[3]);
         }
     } else {
-		centerize(scaleIt(800), scaleIt(620));
+		centerize(scaleIt(800), scaleIt(655));
     }
 
 	if (isquicksupport) {
@@ -1402,9 +1474,9 @@ function self.ready() {
 		if (pixelsPerInch >= 120) {
 			var el = $(#right-pane);
 			el.style.set{display: "none"};
-			centerize(scaleIt(180), scaleIt(650));
+			centerize(scaleIt(180), scaleIt(130));
 		} else {
-			centerize(scaleIt(200), scaleIt(630));
+			centerize(scaleIt(200), scaleIt(130));
 		}
 		
 		view.windowResizable = false;

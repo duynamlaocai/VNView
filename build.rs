@@ -106,7 +106,7 @@ fn main() {
 		if cfg!(target_arch = "arm") {
 
 		} else {
-			Command::new(path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis", "-v", "resources", "-binary",]).output().expect("packfolder failed!");
+			Command::new(path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis;*.jpg;*.png", "-v", "resources", "-binary",]).output().expect("packfolder failed!");
 		}
     }
 

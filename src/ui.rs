@@ -113,6 +113,17 @@ pub fn start(args: &mut [String]) {
     crate::platform::delegate::make_menubar(frame.get_host(), args.is_empty());
     #[cfg(windows)]
     crate::platform::try_set_window_foreground(frame.get_hwnd() as _);
+    #[cfg(windows)]
+    unsafe {
+        use winapi::um::winuser::{GetWindowLongW, SetWindowLongW, GWL_STYLE,
+            WS_THICKFRAME, WS_MAXIMIZEBOX};
+        let hwnd = frame.get_hwnd() as winapi::shared::windef::HWND;
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let new_style = style | WS_THICKFRAME as i32 | WS_MAXIMIZEBOX as i32;
+        if new_style != style {
+            SetWindowLongW(hwnd, GWL_STYLE, new_style);
+        }
+    }
     let page;
     if args.len() > 1 && args[0] == "--play" {
         args[0] = "--connect".to_owned();
@@ -160,6 +171,10 @@ pub fn start(args: &mut [String]) {
             Box::new(cm::SciterConnectionManager::new())
         });
         page = "cm.html";
+    } else if args[0] == "--ticket" {
+        frame.event_handler(UI {});
+        frame.sciter_handler(UIHostHandler {});
+        page = "ticket.html";
     } else if args[0] == "--invite" && args.len() >= 3 {
         let peer_id_to_invite = args[1].clone();
         let self_id = args[2].clone();
@@ -961,6 +976,88 @@ impl UI {
             hbb_common::allow_err!(s.send(crate::ipc::Data::Invite(remote_id, self_id, password)));
         }
     }
+
+    fn submit_ticket(&self, email: String, subject: String, description: String, priority: String) -> String {
+        match crate::dashboard::submit_ticket(&email, &subject, &description, &priority) {
+            Ok(ticket_id) => {
+                serde_json::json!({"success": true, "ticket_id": ticket_id}).to_string()
+            }
+            Err(e) => {
+                serde_json::json!({"success": false, "error": e.to_string()}).to_string()
+            }
+        }
+    }
+
+    fn get_my_tickets(&self) -> String {
+        match crate::dashboard::get_my_tickets() {
+            Ok(tickets) => tickets.to_string(),
+            Err(e) => {
+                log::error!("get_my_tickets failed: {}", e);
+                "[]".to_string()
+            }
+        }
+    }
+
+    fn get_conversation(&self, ticket_id: String) -> String {
+        let tid: i64 = ticket_id.parse().unwrap_or(0);
+        match crate::dashboard::get_conversation(tid) {
+            Ok(messages) => messages.to_string(),
+            Err(e) => {
+                log::error!("get_conversation failed: {}", e);
+                "[]".to_string()
+            }
+        }
+    }
+
+    fn get_attachments(&self, ticket_id: String) -> String {
+        let tid: i64 = ticket_id.parse().unwrap_or(0);
+        match crate::dashboard::get_attachments(tid) {
+            Ok(attachments) => attachments.to_string(),
+            Err(e) => {
+                log::error!("get_attachments failed: {}", e);
+                "[]".to_string()
+            }
+        }
+    }
+
+    fn add_reply(&self, ticket_id: String, message: String) -> String {
+        let tid: i64 = ticket_id.parse().unwrap_or(0);
+        match crate::dashboard::add_reply(tid, &message) {
+            Ok(()) => serde_json::json!({"success": true}).to_string(),
+            Err(e) => serde_json::json!({"success": false, "error": e.to_string()}).to_string(),
+        }
+    }
+
+    fn upload_attachment(&self, ticket_id: String, file_path: String) -> String {
+        let tid: i64 = ticket_id.parse().unwrap_or(0);
+        match crate::dashboard::upload_attachment(tid, &file_path) {
+            Ok(()) => serde_json::json!({"success": true}).to_string(),
+            Err(e) => serde_json::json!({"success": false, "error": e.to_string()}).to_string(),
+        }
+    }
+
+    fn pick_file(&self) -> String {
+        "".to_string()
+    }
+
+    fn get_ticket_reply_counter(&self) -> String {
+        crate::dashboard::get_ticket_reply_counter().to_string()
+    }
+
+    fn open_ticket_portal(&self) -> String {
+        match crate::run_me(vec!["--ticket"]) {
+            Ok(_) => "ok".to_string(),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    fn get_file_size(&self, path: String) -> String {
+        let path = crate::dashboard::percent_decode_path(&path);
+        match std::fs::metadata(&path) {
+            Ok(m) => m.len().to_string(),
+            Err(_) => "0".to_string(),
+        }
+    }
 }
 
 impl sciter::EventHandler for UI {
@@ -1065,6 +1162,16 @@ impl sciter::EventHandler for UI {
         fn get_custom_api_url();
         fn set_custom_api_url(String);
         fn send_peer_invite(String, String, String);
+        fn submit_ticket(String, String, String, String);
+        fn get_my_tickets();
+        fn get_conversation(String);
+        fn get_attachments(String);
+        fn add_reply(String, String);
+        fn upload_attachment(String, String);
+        fn pick_file();
+        fn get_ticket_reply_counter();
+        fn open_ticket_portal();
+        fn get_file_size(String);
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.45.8"
+version = "1.45.9"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -110,7 +110,8 @@ winapi = { version = "0.3", features = [
     "tlhelp32",
 	"shellapi",
 	"minwinbase",
-	"securitybaseapi"] }
+	"securitybaseapi",
+	"ole2"] }
 windows = { version = "0.61.1", features = [
     "Win32",
     "Win32_System",
@@ -155,10 +156,10 @@ ttf-parser = "0.25"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # https://github.com/rustdesk/rustdesk-server-pro/issues/189, using native-tls for better tls support
-reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "native-tls", "gzip"], default-features=false }
+reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "native-tls", "gzip", "multipart"], default-features=false }
 
 [target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
-reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip"], default-features=false }
+reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip", "multipart"], default-features=false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libxdo-sys = "0.11"
@@ -217,10 +218,9 @@ hound = "3.5"
 [package.metadata.bundle]
 name = "HopToDesk"
 identifier = "com.hoptodesk.hoptodesk"
-icon = ["res/32x32.png", "res/128x128.png", "res/128x128@2x.png"]
+icon = ["res/mac-32x32.png", "res/mac-128x128.png", "res/mac-128x128@2x.png"]
 deb_depends = ["libgtk-3-0", "libxcb-randr0", "libxdo3", "libxfixes3", "libxcb-shape0", "libxcb-xfixes0", "libasound2", "libsystemd0", "curl", "libva-drm2", "libva-x11-2", "libvdpau1", "libgstreamer-plugins-base1.0-0", "libpam0g"]
 osx_minimum_system_version = "10.14"
-#osx_frameworks = ["libsciter"]
 resources = ["res/mac-tray.png"]
 
 [profile.dev]

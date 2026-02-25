@@ -27,6 +27,7 @@ const kUseBothPasswords = "use-both-passwords";
 
 class ServerModel with ChangeNotifier {
   bool _isStart = false; // Android MainService status
+  bool _isBroadcasting = false; // iOS ReplayKit broadcast active
   bool _mediaOk = false;
   bool _inputOk = false;
   bool _audioOk = false;
@@ -54,6 +55,8 @@ class ServerModel with ChangeNotifier {
   bool _runApiLoop = false;
   
   bool get isStart => _isStart;
+
+  bool get isBroadcasting => _isBroadcasting;
 
   bool get mediaOk => _mediaOk;
 
@@ -461,6 +464,7 @@ toggleService() async {
 
 Future<void> stopService() async {
   _isStart = false;
+  _isBroadcasting = false;
   closeAll();
   await parent.target?.invokeMethod("stop_service");
   await bind.mainStopService();
@@ -470,6 +474,14 @@ Future<void> stopService() async {
     WakelockPlus.disable();
   }
 }
+
+  /// Update the iOS broadcast state (called from method channel handler)
+  void setBroadcasting(bool value) {
+    if (_isBroadcasting != value) {
+      _isBroadcasting = value;
+      notifyListeners();
+    }
+  }
   
   Future<bool> setPermanentPassword(String newPW) async {
     await bind.mainSetPermanentPassword(password: newPW);
@@ -582,7 +594,7 @@ Future<void> stopService() async {
       }
       scrollToBottom();
       notifyListeners();
-      if (isAndroid && !client.authorized) showLoginDialog(client);
+      if ((isAndroid || isIOS) && !client.authorized) showLoginDialog(client);
       if (isAndroid) androidUpdatekeepScreenOn();
     } catch (e) {
       debugPrint("Failed to call loginRequest,error:$e");

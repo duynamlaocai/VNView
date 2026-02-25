@@ -13,13 +13,13 @@ var svg_secure = <svg viewBox="0 0 347.97 347.97">
 </svg>;
 var svg_insecure = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615c-59.442 0-104.976-16.082-143.489-51.539-38.504 35.457-84.04 51.539-143.479 51.539 0 92.337-20.177 224.612 143.479 278.324 163.661-53.717 143.489-185.992 143.489-278.324z" fill="none" stroke="red" stroke-width="14.827"/><g fill="red"><path d="M238.802 115.023l-111.573 114.68-8.6-8.367L230.2 106.656z"/><path d="M125.559 108.093l114.68 111.572-8.368 8.601-114.68-111.572z"/></g></svg>;
 var svg_insecure_relay = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615c-59.442 0-104.976-16.082-143.489-51.539-38.504 35.457-84.04 51.539-143.479 51.539 0 92.337-20.177 224.612 143.479 278.324 163.661-53.717 143.489-185.992 143.489-278.324z" fill="none" stroke="red" stroke-width="14.827"/><g fill="red"><path d="M231.442 247.498l-7.754-10.205c-17.268 12.441-38.391 17.705-59.478 14.822-21.087-2.883-39.613-13.569-52.166-30.088-25.916-34.101-17.997-82.738 17.65-108.42 32.871-23.685 78.02-19.704 105.172 7.802l-32.052 7.987 3.082 12.369 48.722-12.142-11.712-46.998-12.822 3.196 4.496 18.039c-31.933-24.008-78.103-25.342-112.642-.458-31.361 22.596-44.3 60.436-35.754 94.723 2.77 11.115 7.801 21.862 15.192 31.588 30.19 39.727 88.538 47.705 130.066 17.785z"/></g></svg>;
-var svg_secure_relay = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615c-59.442 0-104.976-16.082-143.489-51.539-38.504 35.457-84.04 51.539-143.479 51.539 0 92.337-20.177 224.612 143.479 278.324 163.661-53.717 143.489-185.992 143.489-278.324z" fill="#3f7d46" stroke="#3f7d46" stroke-width="14.827"/><g fill="red"><path d="M231.442 247.498l-7.754-10.205c-17.268 12.441-38.391 17.705-59.478 14.822-21.087-2.883-39.613-13.569-52.166-30.088-25.916-34.101-17.997-82.738 17.65-108.42 32.871-23.685 78.02-19.704 105.172 7.802l-32.052 7.987 3.082 12.369 48.722-12.142-11.712-46.998-12.822 3.196 4.496 18.039c-31.933-24.008-78.103-25.342-112.642-.458-31.361 22.596-44.3 60.436-35.754 94.723 2.77 11.115 7.801 21.862 15.192 31.588 30.19 39.727 88.538 47.705 130.066 17.785z" fill="#fff"/></g></svg>;
-var svg_recording_off = <svg t="1663505560063" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5393" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4zM640 725.333333c0 25.6-17.066667 42.666667-42.666667 42.666667H128c-25.6 0-42.666667-17.066667-42.666667-42.666667V298.666667c0-25.6 17.066667-42.666667 42.666667-42.666667h469.333333c25.6 0 42.666667 17.066667 42.666667 42.666667v426.666666z m298.666667-81.066666L755.2 512 938.666667 379.733333v264.533334z" p-id="5394" fill="#8a8a8a"></path></svg>;
-var svg_recording_on = <svg t="1663505598640" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5644" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4z" p-id="5645" fill="#2C8CFF"></path></svg>;
+var svg_secure_relay = <svg width="800px" height="800px" viewBox="0 0 24 24"><path d="M12,2 Q8.3,3.2 4.58,3.83 A2,2,0,0,0,3.07,5.92 L3.49,11.43 A12,12,0,0,0,10.73,21.54 L11.61,21.92 A0.91,0.91,0,0,0,12.39,21.92 L13.27,21.54 A12,12,0,0,0,20.51,11.43 L20.93,5.92 A2,2,0,0,0,19.42,3.83 Q15.7,3.2 12,2 Z" style="fill:#32BEA6"/><polyline points="8,12.5 11,15.5 16.5,9.5" style="fill:none;stroke:#ffffff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></svg>;
+var svg_recording_off = <svg viewBox="0 0 1024 1024" version="1.1" p-id="5393" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4zM640 725.333333c0 25.6-17.066667 42.666667-42.666667 42.666667H128c-25.6 0-42.666667-17.066667-42.666667-42.666667V298.666667c0-25.6 17.066667-42.666667 42.666667-42.666667h469.333333c25.6 0 42.666667 17.066667 42.666667 42.666667v426.666666z m298.666667-81.066666L755.2 512 938.666667 379.733333v264.533334z" p-id="5394" fill="#8a8a8a"></path></svg>;
+var svg_recording_on = <svg viewBox="0 0 1024 1024" version="1.1" p-id="5644" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4z" p-id="5645" fill="#2C8CFF"></path></svg>;
 var svg_security_code = <svg viewBox="0 0 240.000000 240.000000" preserveAspectRatio="xMidYMid meet"><g transform="translate(0.000000,240.000000) scale(0.100000,-0.100000)"fill="#555555" stroke="none"><path d="M1083 2186 c-181 -44 -334 -202 -372 -384 -6 -29 -11 -131 -11 -225 l0 -173 -58 -12 c-111 -23 -197 -101 -228 -208 -12 -44 -14 -113 -12 -406 l3 -353 28 -57 c32 -64 80 -111 146 -142 45 -21 57 -21 621 -21 564 0 576 0 621 21 66 31 114 78 146 142 l28 57 3 353 c2 293 0 362 -12 406 -31 107 -117 185 -228 208 l-58 12 0 173 c0 94 -5 196 -11 225 -19 92 -67 177 -138 249 -126 126 -299 176 -468 135z m251 -220 c62 -31 109 -80 140 -145 19 -41 21 -68 24 -233 l4 -188 -301 0 -301 0 0 168 c0 188 10 242 59 309 84 116 243 154 375 89z m411 -778 c53 -24 55 -40 55 -388 0 -348 -2 -364 -55 -388 -37 -17 -1053 -17 -1090 0 -53 24 -55 39 -55 390 1 345 2 357 51 384 33 18 1054 20 1094 2z"/><path d="M1146 993 c-38 -10 -96 -56 -119 -92 -33 -54 -31 -152 5 -204 45 -66 93 -92 168 -92 78 0 123 23 166 87 24 36 29 53 29 108 0 55 -5 72 -29 108 -16 23 -44 51 -62 63 -34 20 -121 33 -158 22z"/></g></svg>;
-var svg_printer = <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-printer"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>;
+var svg_printer = <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-printer"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>;
 var svg_filetransfer = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 10h-16l5.5 -6" /><path d="M4 14h16l-5.5 6" /></svg>;
-var svg_switchsides =<svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024"><path d="M960 101.84l-896.002.002c-35.344 0-64 28.656-64 64v576c0 35.36 28.656 64 64 64h160c20.496 0 32-26.32 32-31.984v-.016c0-5.824-10.88-32.416-32-32.416h-120.96c-21.376 0-38.72-17.344-38.72-38.72V206.002c0-21.391 17.328-38.72 38.72-38.72l818.272-1.007c21.376 0 38.72 17.328 38.72 38.72V702.69c0 21.376-17.344 38.72-38.72 38.72H518.142l75.984-68.912c9.344-8.944 12.369-23.408 3.025-32.336l-5.472-8.064c-9.376-8.945-24.496-8.945-33.84 0L428.111 750.53c-.192.16-.368.224-.528.368l-8.48 8.096c-4.672 4.431-7.008 10.335-6.976 16.223-.032 5.904 2.288 11.777 6.977 16.288l8.48 8.096c.16.16.368.192.528.336L555.84 915.44c9.344 8.944 24.464 8.944 33.84 0l5.472-8.065c9.344-8.944 6.32-23.44-3.025-32.368l-77.135-69.168H960c35.343 0 64-28.64 64-64v-576c0-35.344-28.657-64-64-64z"/></svg>; 
+var svg_switchsides =<svg width="24px" height="24px" viewBox="0 0 1024 1024"><path d="M960 101.84l-896.002.002c-35.344 0-64 28.656-64 64v576c0 35.36 28.656 64 64 64h160c20.496 0 32-26.32 32-31.984v-.016c0-5.824-10.88-32.416-32-32.416h-120.96c-21.376 0-38.72-17.344-38.72-38.72V206.002c0-21.391 17.328-38.72 38.72-38.72l818.272-1.007c21.376 0 38.72 17.328 38.72 38.72V702.69c0 21.376-17.344 38.72-38.72 38.72H518.142l75.984-68.912c9.344-8.944 12.369-23.408 3.025-32.336l-5.472-8.064c-9.376-8.945-24.496-8.945-33.84 0L428.111 750.53c-.192.16-.368.224-.528.368l-8.48 8.096c-4.672 4.431-7.008 10.335-6.976 16.223-.032 5.904 2.288 11.777 6.977 16.288l8.48 8.096c.16.16.368.192.528.336L555.84 915.44c9.344 8.944 24.464 8.944 33.84 0l5.472-8.065c9.344-8.944 6.32-23.44-3.025-32.368l-77.135-69.168H960c35.343 0 64-28.64 64-64v-576c0-35.344-28.657-64-64-64z"/></svg>; 
 var svg_privacymodeoff = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
 var svg_privacymodeon = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
 
@@ -70,7 +70,7 @@ var old_window_state = View.WINDOW_SHOWN;
 var is_edit_os_password;
 class EditOsPassword: Reactor.Component {
     function render() {
-        return <span style="margin-left: 12px; padding: 0 6px; display: inline-block;" .link>{svg_edit}</span>;
+        return <span style="margin-left: 12px; padding: 0 6px; display: inline-block;" .link>{svg_edit_pw}</span>;
     }
 
     function onMouse(evt) {
@@ -143,7 +143,7 @@ class Header: Reactor.Component {
 		var code = this.security_numbers;
 		privacyon = handler.get_toggle_option("privacy-mode");
         return <div style={style}>
-            {is_osx || is_xfce ? "" : <span #fullscreen>{svg_fullscreen}</span>}
+            {is_osx || is_xfce ? "" : <span #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</span>}
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
                 <div .remote-id>{get_id()}</div>
@@ -169,13 +169,12 @@ class Header: Reactor.Component {
     function renderKeyboardPop(){
         const is_map_mode_supported = handler.is_keyboard_mode_supported("map");
         const is_translate_mode_supported = handler.is_keyboard_mode_supported("translate");
-        return <popup>
-            <menu.context #keyboard-options>
+        var menu = <menu.context #keyboard-options>
                 <li #legacy><span>{svg_checkmark}</span>{translate('Legacy mode')}</li>
                 { is_map_mode_supported && <li #map><span>{svg_checkmark}</span>{translate('Map mode')}</li> }
                 { is_translate_mode_supported && <li #translate><span>{svg_checkmark}</span>{translate('Translate mode')}</li> }
-            </menu>
-        </popup>;
+            </menu>;
+        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     function renderDisplayPop() {
@@ -189,17 +188,16 @@ class Header: Reactor.Component {
             }
         }
 
-        return <popup>
-            <menu.context #display-options>
-                <li #adjust-window style="display:none" title={translate("Adjust Window")}>{translate('Adjust Window')}</li> 
+        var menu = <menu.context #display-options>
+                <li #adjust-window style="display:none" title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
                 <div #adjust-window .separator style="display:none"/>
-                <li #original type="view-style" title={translate("Original")}><span>{svg_checkmark}</span>{translate('Original')}</li> 
-                <li #shrink type="view-style" title={translate("Shrink")}><span>{svg_checkmark}</span>{translate('Shrink')}</li> 
-                <li #stretch type="view-style" title={translate("Stretch")}><span>{svg_checkmark}</span>{translate('Stretch')}</li> 
+                <li #original type="view-style" title={translate("Original")}><span>{svg_checkmark}</span>{translate('Original')}</li>
+                <li #shrink type="view-style" title={translate("Shrink")}><span>{svg_checkmark}</span>{translate('Shrink')}</li>
+                <li #stretch type="view-style" title={translate("Stretch")}><span>{svg_checkmark}</span>{translate('Stretch')}</li>
                 <div .separator />
-                <li #best type="image-quality" title={translate("Good image quality")}><span>{svg_checkmark}</span>{translate('Good image quality')}</li> 
-                <li #balanced type="image-quality" title={translate("Balanced")}><span>{svg_checkmark}</span>{translate('Balanced')}</li> 
-                <li #low type="image-quality" title={translate("Optimize reaction time")}><span>{svg_checkmark}</span>{translate('Optimize reaction time')}</li> 
+                <li #best type="image-quality" title={translate("Good image quality")}><span>{svg_checkmark}</span>{translate('Good image quality')}</li>
+                <li #balanced type="image-quality" title={translate("Balanced")}><span>{svg_checkmark}</span>{translate('Balanced')}</li>
+                <li #low type="image-quality" title={translate("Optimize reaction time")}><span>{svg_checkmark}</span>{translate('Optimize reaction time')}</li>
                 <li #custom type="image-quality" title={translate("Custom")}><span>{svg_checkmark}</span>{translate('Custom')}</li>
                 {show_codec ? <div>
                 <div .separator />
@@ -214,21 +212,20 @@ class Header: Reactor.Component {
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span>{svg_checkmark}</span>{translate('Show remote cursor')}</li>}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span>{svg_checkmark}</span>{translate('Mute')}</li> : ""}
                 {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span>{svg_checkmark}</span>{translate('Enable file copy and paste')}</li> : ""}
-                {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span>{svg_checkmark}</span>{translate('Disable clipboard')}</li> : ""} 
-                {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span>{svg_checkmark}</span>{translate('Lock after session end')}</li> : ""} 
+                {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span>{svg_checkmark}</span>{translate('Disable clipboard')}</li> : ""}
+                {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span>{svg_checkmark}</span>{translate('Lock after session end')}</li> : ""}
 				{keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key  .toggle-option title={translate("Swap control-command key")}><span>{svg_checkmark}</span>{translate('Swap control-command key')}</li> : ""}
                 {handler.version_cmp(pi.version, '1.2.4') >= 0 ? <li #i444><span>{svg_checkmark}</span>{translate('True color (4:4:4)')}</li> : ""}
-            </menu>
-        </popup>;
+            </menu>;
+        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     function renderActionPop() {
         var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera();
-        return <popup>
-            <menu.context #action-options>
+        var menu = <menu.context #action-options>
                 {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}<EditOsPassword /></li> : ""}
-                <li #tunnel>{translate('TCP Tunneling')}</li> 
+                <li #tunnel>{translate('TCP Tunneling')}</li>
                 <div .separator />
                 {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert')} Ctrl + Alt + Del</li> : ""}
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
@@ -236,8 +233,8 @@ class Header: Reactor.Component {
                 {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
                 {handler.is_screenshot_supported() ? <li #take-screenshot>{translate('Take screenshot')}</li> : "" }
                 <li #refresh>{translate('Refresh')}</li>
-            </menu>
-        </popup>;
+            </menu>;
+        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     function renderGlobalScreens() {
@@ -304,17 +301,17 @@ class Header: Reactor.Component {
     
     event click $(#action) (_, me) {
         var menu = $(menu#action-options);
-        me.popup(menu);
+        showPopupMenu(me, menu);
     }
 
     event click $(#display) (_, me) {
         var menu = $(menu#display-options);
-        me.popup(menu);
+        showPopupMenu(me, menu);
     }
 
     event click $(#keyboard) (_, me) {
         var menu = $(menu#keyboard-options);
-        me.popup(menu);
+        showPopupMenu(me, menu);
     }
 
     event click $(span#recording) (_, me) {
@@ -773,6 +770,14 @@ function startChat() {
     if (html) params.html = html;
     else params.url = self.url("chatbox.html");
     chatbox = view.window(params);
+}
+
+var _base_msgbox_retry = handler.msgbox_retry;
+handler.msgbox_retry = function(type, title, text, link, hasRetry) {
+    if (type == "error" && !hasRetry && chatbox) {
+        chatbox.windowState = View.WINDOW_HIDDEN;
+    }
+    _base_msgbox_retry(type, title, text, link, hasRetry);
 }
 
 handler.setConnectionType = function(secured, direct, security_numbers, avatar_image) {

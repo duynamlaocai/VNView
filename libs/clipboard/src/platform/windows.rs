@@ -29,11 +29,11 @@ const CHANNEL_RC_NO_MEMORY: u32 = 12;
 /// used by FreeRDP to represent errors.
 const ERROR_INTERNAL_ERROR: u32 = 0x54F;
 
-pub type size_t = ::std::os::raw::c_ulonglong;
+pub type size_t = usize;
 pub type __vcrt_bool = bool;
 pub type wchar_t = ::std::os::raw::c_ushort;
 
-pub type POINTER_64_INT = ::std::os::raw::c_ulonglong;
+pub type POINTER_64_INT = usize;
 pub type INT8 = ::std::os::raw::c_schar;
 pub type PINT8 = *mut ::std::os::raw::c_schar;
 pub type INT16 = ::std::os::raw::c_short;
@@ -56,16 +56,16 @@ pub type ULONG32 = ::std::os::raw::c_uint;
 pub type PULONG32 = *mut ::std::os::raw::c_uint;
 pub type DWORD32 = ::std::os::raw::c_uint;
 pub type PDWORD32 = *mut ::std::os::raw::c_uint;
-pub type INT_PTR = ::std::os::raw::c_longlong;
-pub type PINT_PTR = *mut ::std::os::raw::c_longlong;
-pub type UINT_PTR = ::std::os::raw::c_ulonglong;
-pub type PUINT_PTR = *mut ::std::os::raw::c_ulonglong;
-pub type LONG_PTR = ::std::os::raw::c_longlong;
-pub type PLONG_PTR = *mut ::std::os::raw::c_longlong;
-pub type ULONG_PTR = ::std::os::raw::c_ulonglong;
-pub type PULONG_PTR = *mut ::std::os::raw::c_ulonglong;
-pub type SHANDLE_PTR = ::std::os::raw::c_longlong;
-pub type HANDLE_PTR = ::std::os::raw::c_ulonglong;
+pub type INT_PTR = isize;
+pub type PINT_PTR = *mut isize;
+pub type UINT_PTR = usize;
+pub type PUINT_PTR = *mut usize;
+pub type LONG_PTR = isize;
+pub type PLONG_PTR = *mut isize;
+pub type ULONG_PTR = usize;
+pub type PULONG_PTR = *mut usize;
+pub type SHANDLE_PTR = isize;
+pub type HANDLE_PTR = usize;
 pub type UHALF_PTR = ::std::os::raw::c_uint;
 pub type PUHALF_PTR = *mut ::std::os::raw::c_uint;
 pub type HALF_PTR = ::std::os::raw::c_int;
@@ -589,7 +589,7 @@ impl Drop for CliprdrClientContext {
             if FALSE == uninit_cliprdr(&mut *self) {
                 println!("Failed to uninit cliprdr");
             } else {
-                println!("Succeeded to uninit cliprdr");
+                //println!("Succeeded to uninit cliprdr");
             }
         }
     }
@@ -710,7 +710,8 @@ pub fn server_clip_file(
             have_clip_data_id,
             clip_data_id,
         } => {
-            log::debug!("server_file_contents_request called");
+            log::debug!("server_file_contents_request called, conn_id {}, stream_id {}, list_index {}, dw_flags {}, cb_requested {}",
+                conn_id, stream_id, list_index, dw_flags, cb_requested);
             ret = server_file_contents_request(
                 context,
                 conn_id,
@@ -988,8 +989,14 @@ pub fn create_cliprdr_context(
 
 extern "C" fn notify_callback(conn_id: UINT32, msg: *const NOTIFICATION_MESSAGE) -> UINT {
     log::debug!("notify_callback called");
+    if msg.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let data = unsafe {
         let msg = &*msg;
+        if msg.msg.is_null() {
+            return ERR_CODE_INVALID_PARAMETER;
+        }
         let details = if msg.details.is_null() {
             Ok("")
         } else {
@@ -1036,7 +1043,7 @@ extern "C" fn handle_clipboard_files(
     n_files: size_t,
     file_names: *mut *mut WCHAR,
 ) -> UINT {
-    if n_files == 0 {
+    if n_files == 0 || file_names.is_null() {
         return 0;
     }
 
@@ -1090,6 +1097,9 @@ extern "C" fn client_format_list(
     _context: *mut CliprdrClientContext,
     clip_format_list: *const CLIPRDR_FORMAT_LIST,
 ) -> UINT {
+    if clip_format_list.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let conn_id;
     let mut format_list: Vec<(i32, String)> = Vec::new();
     unsafe {
@@ -1144,6 +1154,9 @@ extern "C" fn client_format_list_response(
     _context: *mut CliprdrClientContext,
     format_list_response: *const CLIPRDR_FORMAT_LIST_RESPONSE,
 ) -> UINT {
+    if format_list_response.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let conn_id;
     let msg_flags;
     unsafe {
@@ -1169,6 +1182,9 @@ extern "C" fn client_format_data_request(
     _context: *mut CliprdrClientContext,
     format_data_request: *const CLIPRDR_FORMAT_DATA_REQUEST,
 ) -> UINT {
+    if format_data_request.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let conn_id;
     let requested_format_id;
     unsafe {
@@ -1196,6 +1212,9 @@ extern "C" fn client_format_data_response(
     _context: *mut CliprdrClientContext,
     format_data_response: *const CLIPRDR_FORMAT_DATA_RESPONSE,
 ) -> UINT {
+    if format_data_response.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let conn_id;
     let msg_flags;
     let format_data;
@@ -1234,6 +1253,9 @@ extern "C" fn client_file_contents_request(
     _context: *mut CliprdrClientContext,
     file_contents_request: *const CLIPRDR_FILE_CONTENTS_REQUEST,
 ) -> UINT {
+    if file_contents_request.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     // TODO: support huge file?
     // if (!cliprdr->hasHugeFileSupport)
     // {
@@ -1288,6 +1310,9 @@ extern "C" fn client_file_contents_response(
     _context: *mut CliprdrClientContext,
     file_contents_response: *const CLIPRDR_FILE_CONTENTS_RESPONSE,
 ) -> UINT {
+    if file_contents_response.is_null() {
+        return ERR_CODE_INVALID_PARAMETER;
+    }
     let conn_id;
     let msg_flags;
     let stream_id;

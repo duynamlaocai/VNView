@@ -108,6 +108,15 @@ table.has_current tbody tr:checked td {
   color: highlighttext;
 }
 
+/* Drag-and-drop drop target feedback */
+table[drag-over] {
+  border: 2px dashed #2C8CFF;
+}
+
+table[drag-over] > tbody {
+  background: #E8F4FF;
+}
+
 table td
 {
   padding: 5px 8px;
@@ -334,4 +343,204 @@ table#port-forward tr.value td {
   padding-left: 1em;
   font-size: 1.5em;
   color: black;
+}
+
+/* -- RDP Mode Layout Override ---------------------- */
+
+div#file-transfer.rdp-mode {
+  flow: vertical;
+  padding: 16px;
+}
+
+/* -- RDP Toolbar UI -------------------------------- */
+
+.rdp-status {
+  padding: 12px 16px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+
+.rdp-status.initializing {
+  background: color(gray-bg);
+  color: color(light-text);
+}
+
+.rdp-status.waiting {
+  background: #FFF8E1;
+  color: #795548;
+}
+
+.rdp-status.connected {
+  background: #E8F5E9;
+  color: #2E7D32;
+}
+
+.rdp-status.error {
+  background: #FFEBEE;
+  color: #C62828;
+}
+
+.rdp-status-left {
+  flow: horizontal;
+  vertical-align: middle;
+}
+
+.rdp-status-dot {
+  size: 10px;
+  border-radius: 50%;
+  margin-right: 10px;
+  margin-top: 5px;
+}
+
+.rdp-status-dot.waiting {
+  background: #FBC02D;
+}
+
+.rdp-status-dot.connected {
+  background: #4CAF50;
+}
+
+.rdp-status-dot.error {
+  background: #EF5350;
+}
+
+.rdp-status-spinner {
+  size: 12px;
+  margin-right: 10px;
+  margin-top: 4px;
+  border: 2px solid color(border);
+  border-top-color: color(button);
+  border-radius: 50%;
+}
+
+.rdp-status-text {
+  flow: vertical;
+}
+
+.rdp-status-main {
+  font-size: 1.1em;
+  font-weight: 600;
+  display: block;
+}
+
+.rdp-status-sub {
+  font-size: 0.85em;
+  opacity: 0.7;
+  display: block;
+  margin-top: 2px;
+}
+
+.rdp-toolbar {
+  flow: horizontal;
+  padding: 16px;
+  background: color(bg);
+  border: 1px solid color(border);
+  border-radius: 6px;
+  margin-bottom: 12px;
+  vertical-align: middle;
+}
+
+.rdp-toolbar-info {
+  width: *;
+}
+
+.rdp-info-row {
+  flow: horizontal;
+  vertical-align: middle;
+}
+
+.rdp-label {
+  color: color(light-text);
+  font-size: 0.95em;
+  margin-right: 6px;
+}
+
+.rdp-value {
+  font-size: 1.1em;
+  font-weight: 600;
+  color: color(text);
+  margin-right: 8px;
+}
+
+.rdp-via {
+  font-size: 0.85em;
+  color: color(lighter-text);
+  padding: 2px 8px;
+  background: color(gray-bg);
+  border-radius: 4px;
+}
+
+.rdp-toolbar-actions {
+  vertical-align: middle;
+}
+
+/* -- RDP Settings Panel --------------------------- */
+
+.rdp-settings {
+  border: 1px solid color(border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.rdp-settings-header {
+  flow: horizontal;
+  padding: 10px 16px;
+  background: color(gray-bg);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.rdp-settings-header:hover {
+  background: color(menu-hover);
+}
+
+.rdp-settings-header > span:first-child {
+  width: *;
+  font-weight: 600;
+  color: color(text);
+}
+
+.rdp-settings-toggle {
+  color: color(lighter-text);
+  font-size: 0.8em;
+}
+
+.rdp-settings-body {
+  padding: 16px;
+  background: color(bg);
+  border-top: 1px solid color(border);
+}
+
+.rdp-settings-row {
+  flow: horizontal;
+  margin-bottom: 10px;
+  vertical-align: middle;
+}
+
+.rdp-settings-row > label {
+  width: 100px;
+  text-align: right;
+  margin-right: 10px;
+  color: color(light-text);
+  line-height: 2em;
+}
+
+.rdp-settings-row > input[type=text],
+.rdp-settings-row > input[type=password] {
+  width: *;
+  font-size: 1em;
+}
+
+.rdp-settings-row > div.password {
+  width: *;
+}
+
+.rdp-settings-row > div.password > input {
+  width: *;
+  font-size: 1em;
+}
+
+.rdp-settings-actions {
+  text-align: right;
+  margin-top: 8px;
 }

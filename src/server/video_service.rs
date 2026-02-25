@@ -188,8 +188,18 @@ pub fn new(source: VideoSource, idx: usize) -> GenericService {
         idx,
         source,
     };
-    GenericService::run(&vs, run);
+    GenericService::run(&vs, run_wrapper);
     vs.sp
+}
+
+/// Wrapper around run() to capture all errors for iOS diagnostics
+fn run_wrapper(vs: VideoService) -> ResultType<()> {
+    let result = run(vs);
+    #[cfg(target_os = "ios")]
+    if let Err(ref e) = result {
+        scrap::ios::ffi::diag_video_svc_error(&format!("run: {}", e));
+    }
+    result
 }
 
 // Capturer object is expensive, avoiding to create it frequently.
@@ -339,6 +349,16 @@ fn get_capturer_monitor(
     }
     let display = displays.remove(current);
 
+    // On iOS (and Android), the screen size may not be available yet if the broadcast
+    // extension hasn't started or hasn't sent its first frame. Wait and retry rather
+    // than creating an encoder with 0x0 dimensions which would fail.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    if display.width() == 0 || display.height() == 0 {
+        #[cfg(target_os = "ios")]
+        scrap::ios::ffi::nslog("[video_service] Display has 0x0 dimensions, waiting for screen capture to start");
+        bail!("Display has 0x0 dimensions, waiting for screen capture to start");
+    }
+
     #[cfg(target_os = "linux")]
     if let Display::X11(inner) = &display {
         if let Err(err) = inner.get_shm_status() {
@@ -462,6 +482,9 @@ fn get_capturer(
 }
 
 fn run(vs: VideoService) -> ResultType<()> {
+    #[cfg(target_os = "ios")]
+    scrap::ios::ffi::diag_video_svc_started();
+    log::info!("[video_service] run() started for display_idx={}, source={:?}", vs.idx, vs.source);
     let mut _raii = Raii::new(vs.sp.name());
     // Wayland only support one video capturer for now. It is ok to call ensure_inited() here.
     //
@@ -485,7 +508,14 @@ fn run(vs: VideoService) -> ResultType<()> {
 
     let display_idx = vs.idx;
     let sp = vs.sp;
-    let mut c = get_capturer(vs.source, display_idx, last_portable_service_running)?;
+    let mut c = match get_capturer(vs.source, display_idx, last_portable_service_running) {
+        Ok(c) => c,
+        Err(e) => {
+            #[cfg(target_os = "ios")]
+            scrap::ios::ffi::diag_video_svc_error(&format!("get_capturer: {}", e));
+            return Err(e);
+        }
+    };
     #[cfg(windows)]
     if !scrap::codec::enable_directx_capture() && !c.is_gdi() {
         //log::info!("disable dxgi with option, fall back to gdi");
@@ -513,6 +543,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         Ok(result) => result,
         Err(err) => {
             log::error!("Failed to create encoder: {err:?}, fallback to VP9");
+            #[cfg(target_os = "ios")]
+            scrap::ios::ffi::diag_video_svc_error(&format!("encoder1: {}", err));
             Encoder::set_fallback(&EncoderCfg::VPX(VpxEncoderConfig {
                 width: c.width as _,
                 height: c.height as _,
@@ -520,7 +552,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                 codec: VpxVideoCodecId::VP9,
                 keyframe_interval: None,
             }));
-            setup_encoder(
+            match setup_encoder(
                 &c,
                 sp.name(),
                 quality,
@@ -529,7 +561,14 @@ fn run(vs: VideoService) -> ResultType<()> {
                 last_portable_service_running,
                 vs.source,
                 display_idx,
-            )?
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    #[cfg(target_os = "ios")]
+                    scrap::ios::ffi::diag_video_svc_error(&format!("encoder2: {}", e));
+                    return Err(e);
+                }
+            }
         }
     };
     #[cfg(feature = "vram")]

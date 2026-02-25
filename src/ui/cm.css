@@ -34,11 +34,11 @@ div.chaticon:hover svg {
 }
 
 div.chaticon:active {
-    background: white;
+    background: color(bg);
 }
 
 div.right-panel {
-    background: white;
+    background: color(bg);
     border-left: color(border) 1px solid;
     size: *;
 }
@@ -105,7 +105,7 @@ div.permissions icon {
 }
 
 div.permissions > div.disabled {
-    background: #ddd;
+    background: color(border);
 }
 
 div.permissions > div:active {
@@ -183,7 +183,7 @@ div.buttons button {
 }
 
 button.elevate {
-    background:green;
+    background: #22C55E;
 }
 
 button.elevate:active {
@@ -207,14 +207,14 @@ button.elevate>span>span>span {
 
 button#disconnect {
     width: 160px;
-    background: #FF3333;
+    background: #EF4444;
     font-size: 1.2em;
     border: none;
     border-radius: 8px;
 }
 
 button#disconnect:hover {
-    background: #E62E2E;
+    background: #DC2626;
 }
 
 button#accept {
@@ -342,7 +342,7 @@ div.tab-arrows {
     position: absolute;
     right: 2px;
     font-weight: bold;
-    background: white;
+    background: color(bg);
 }
 
 div.tab-arrows span {
@@ -360,5 +360,5 @@ div.tab-arrows span:hover {
 
 div.tab-arrows span:active {
     opacity: 1;
-    background-color: #ddd;
+    background-color: color(border);
 }

@@ -27,17 +27,16 @@ class AddressBook: Reactor.Component
         }
         var peers = this.getPeers();
         var me = this;
-        return <div .app #ab style="size:*">
-            <popup>
-                <menu.context #ab-context>
+        var abMenu = <menu.context #ab-context>
                     <li #add-id>{translate('Add ID')}</li>
                     <li #add-tag>{translate('Add Tag')}</li>
                     <li #unselect-tags>{translate('Unselect all tags')}</li>
-                </menu>
-                <menu.context #tag-context>
+                </menu>;
+        var tagMenu = <menu.context #tag-context>
                     <li #remove-tag>{translate('Remove')}</li>
-                </menu>
-            </popup>
+                </menu>;
+        return <div .app #ab style="size:*">
+            {is_osx ? [abMenu, tagMenu] : <popup>{abMenu}{tagMenu}</popup>}
             <div .left-pane>
                 <div style="padding: 0; padding-bottom: 1em" #tags-label>{translate('Tags')}{svg_menu}</div>
                 <div #tags>
@@ -54,10 +53,10 @@ class AddressBook: Reactor.Component
         </div>;
     }
 
-    event mouseup $(#tags span) (evt, me) { 
+    event mouseup $(#tags span) (evt, me) {
         if(evt.propButton) {
             current_menu_tag = me.text;
-            me.popup($(#tag-context));
+            showPopupMenu(me, $(#tag-context));
             return true;
         }
     }
@@ -71,7 +70,7 @@ class AddressBook: Reactor.Component
     }
 
     event click $(#tags-label svg#menu) (_, me) {
-        me.popup($(#ab-context));
+        showPopupMenu(me, $(#ab-context));
     }
     
     event click $(#add-id) (_, __) {
@@ -328,29 +327,34 @@ class SessionList: Reactor.Component {
     function render() {
         var sessions = this.getSessions();
         if (sessions.length == 0) {
-            return <div style="margin: *; font-size: 1.6em; width: 100px; text-align: center;">{translate("Empty")}</div>;
+            var tip = "empty_recent_tip";
+            if (this.type == "fav") tip = "empty_favorite_tip";
+            else if (this.type == "lan") tip = "empty_lan_tip";
+            return <div style="margin: *; text-align: center; padding: 20px;">
+                <div style="font-size: 0.9em; color: #94A3B8;">{translate(tip)}</div>
+            </div>;
         }
         var me = this;
         sessions = sessions.map(function(x) { return me.getSession(x); });
-        return <div .recent-sessions-content key={sessions.length}>
-            <popup>
-                <menu.context #remote-context>
+        var remoteMenu = <menu.context #remote-context>
                     <li #connect>{translate('Connect')}</li>
                     <li #transfer>{translate('Transfer File')}</li>
                     <li #viewcamera>{translate('View Camera')}</li>
                     <li #tunnel>{translate('TCP Tunneling')}</li>
                     <li #rdp>RDP<EditRdpPort /></li>
-                    <li #wol>{translate('WOL')}</li>					
+                    <li #wol>{translate('WOL')}</li>
                     <div .separator />
                     {this.type != "lan" && <li #rename>{translate('Rename')}</li>}
                     {this.type != "fav" && <li #remove>{translate('Remove')}</li>}
+					<li #copy-id>{translate('Copy ID')}</li>
                     {is_win && <li #shortcut>{translate('Create Desktop Shortcut')}</li>}
                     <li #forget-password>{translate('Forget Password')}</li>
                     {(!this.type || this.type == "fav") && <li #add-fav>{translate('Add to Favorites')}</li>}
                     {(!this.type || this.type == "fav") && <li #remove-fav>{translate('Remove from Favorites')}</li>}
                     {this.type == "ab" && <li #edit-tag>{translate('Edit Tag')}</li>}
-                </menu>
-            </popup>
+                </menu>;
+        return <div .recent-sessions-content key={sessions.length}>
+            {is_osx ? remoteMenu : <popup>{remoteMenu}</popup>}
             {sessions}
         </div>;
     }
@@ -362,6 +366,19 @@ class SessionList: Reactor.Component {
         var platform = s[3] || s.platform || "";
         var alias = s[4] || s.alias || "";
         var isFav = handler.get_fav().indexOf(id) >= 0;
+		var displayname = '';
+		var displaynamefull = '';
+		
+		if (username == 'android' || username == 'ios') {
+			displayname = hostname;
+		} else {
+			displayname = username + "@" + hostname;
+		}
+		displaynamefull = displayname;
+		if (displayname.length > 24) {
+			displayname = displayname.substring(0, 24) + "..";
+		}
+		
         if (this.style == "list") {
             return <div .remote-session-link .remote-session-list id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: color(bottombox); border-radius: 15px; height: 60px !important;"}>
                 <div .platform>
@@ -370,7 +387,7 @@ class SessionList: Reactor.Component {
                 <div .name>
                     <div>
                         <div #alias .ellipsis>{alias ? alias : formatId(id)}</div>
-                        <div style="color: #393e46; font-weight: 600" .username .ellipsis>{username}@{hostname}</div>
+                        <div style="color: #393e46; font-weight: 600;" title={displaynamefull} .username .ellipsis>{displayname}</div>
                     </div>
                 </div>
                 <div .fav-heart>{heartSvg(isFav)}</div>
@@ -383,7 +400,7 @@ class SessionList: Reactor.Component {
             <div .fav-heart>{heartSvg(isFav)}</div>
             <div .platform style="color: black">
                 {platform && platformSvg(platform, "white")}
-                <div style="color: #393e46; font-weight: 600" .username .ellipsis>{username}@{hostname}</div>
+                <div style="color: #393e46; font-weight: 600;" title={displaynamefull} .username .ellipsis>{displayname}</div>
             </div>
             <div .text>
                 <div #alias .ellipsis>{alias ? alias : formatId(id)}</div>
@@ -444,7 +461,7 @@ class SessionList: Reactor.Component {
             }
           }
         }
-        me.popup(menu);
+        showPopupMenu(me, menu);
     }
 
     event click $(menu#remote-context li) (evt, me) {
@@ -471,13 +488,29 @@ class SessionList: Reactor.Component {
                 }
             } else if (this.type == "lan") {
                 handler.remove_discovered(id);
+                // Also remove from favorites if present
+                var favs = handler.get_fav();
+                var fi = favs.indexOf(id);
+                if (fi >= 0) {
+                    favs.splice(fi, 1);
+                    handler.store_fav(favs);
+                }
                 app.update();
             } else {
-            handler.remove_peer(id);
+                handler.remove_peer(id);
+                // Also remove from favorites if present
+                var favs = handler.get_fav();
+                var fi = favs.indexOf(id);
+                if (fi >= 0) {
+                    favs.splice(fi, 1);
+                    handler.store_fav(favs);
+                }
                 app.update();
             }
         } else if (action == "forget-password") {
             handler.forget_password(id);
+        } else if (action == "copy-id") {
+            view.clipboard(#put, id);			
         } else if (action == "shortcut") {
             handler.create_shortcut(id);
         } else if (action == "rdp") {
@@ -571,9 +604,9 @@ class MultipleSessions: Reactor.Component {
                         <span #fav class={type == "fav" ? 'active' : 'inactive'}>{translate('Favorites')}</span>
                         <span #lan class={type == "lan" ? 'active' : 'inactive'}>{translate('Discovered')}</span>
                     </div>
-                    {!this.hidden && <SearchBar type={type} />}
+                    <SearchBar type={type} />
                 </div>
-                {!this.hidden && 
+                {!this.hidden &&
                 ((type == "fav" && <Favorites />) ||
                 (type == "lan" && <LanPeers />) ||
                 (type == "ab" && <AddressBook />) ||
@@ -586,7 +619,7 @@ class MultipleSessions: Reactor.Component {
         this.hidden = true;
         this.update();
         var me = this;
-        self.timer(60ms, function() {
+        self.timer(30ms, function() {
             me.hidden = false;
             me.update();
 	    self.timer(30ms, function() { me.onSize(); });

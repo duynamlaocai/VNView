@@ -21,9 +21,10 @@ use crate::rendezvous_messages::{self, ToJson};
 
 lazy_static::lazy_static! {
     static ref PUBLIC_IP: Arc<Mutex<Option<(IpAddr, SocketAddr, Instant)>>> = Default::default();
+    static ref TURN_SERVERS_CACHE: Arc<Mutex<Option<(Vec<TurnConfig>, Instant)>>> = Default::default();
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TurnConfig {
     addr: String,
     username: String,
@@ -31,7 +32,11 @@ pub struct TurnConfig {
     tls_config: Option<TlsConfig>,
 }
 
-async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
+pub struct ServerConfigs {
+    pub turn_servers: Vec<TurnConfig>,
+}
+
+async fn get_server_configs() -> Option<ServerConfigs> {
     let mut root_cert_store = rustls::RootCertStore::empty();
     root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
         OwnedTrustAnchor::from_subject_spki_name_constraints(
@@ -49,38 +54,37 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
             .with_no_client_auth(),
     );
     let map = hbb_common::api::call_api().await.ok()?;
-    let mut servers = Vec::new();
+    let mut turn_servers = Vec::new();
     let mut seen_addrs = std::collections::HashSet::new();
-    
+
     // Check if turnservers exists, if not add a dummy server
     if let Some(turnservers) = map["turnservers"].as_array() {
         for server in turnservers {
-            let addr = format!("{}:{}", server["host"].as_str()?, server["port"].as_str()?);
-			
+            let host = server["host"].as_str()?;
+            let port = server["port"].as_str()?;
+            let addr = if host.contains(':') {
+                // IPv6 address: wrap in brackets for valid socket address
+                format!("[{}]:{}", host, port)
+            } else {
+                format!("{}:{}", host, port)
+            };
+
 			if seen_addrs.contains(&addr) {
-				let truncated_ip = addr.split('.').take(3).collect::<Vec<&str>>().join(".");
-				log::warn!("[turn] Skipping duplicate TURN server: {}", truncated_ip);
+				log::warn!("[turn] Skipping duplicate server");
 				continue;
 			}
-			
+
             seen_addrs.insert(addr.clone());
-            
+
             if server["protocol"].as_str()? == "turn" {
-                servers.push(TurnConfig {
+                turn_servers.push(TurnConfig {
                     addr,
                     username: server["username"].as_str()?.to_string(),
                     password: server["password"].as_str()?.to_string(),
                     tls_config: None,
                 });
-            } else if server["protocol"].as_str()? == "stun" {
-                servers.push(TurnConfig {
-                    addr,
-                    username: server["username"].as_str()?.to_string(),
-                    password: server["password"].as_str()?.to_string(),
-                    tls_config: None,
-                });			
             } else if server["protocol"].as_str()? == "turn-tls" {
-                servers.push(TurnConfig {
+                turn_servers.push(TurnConfig {
                     addr: addr.clone(),
                     username: server["username"].as_str()?.to_string(),
                     password: server["password"].as_str()?.to_string(),
@@ -92,16 +96,38 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
             }
         }
     } else {
-        servers.push(TurnConfig {
+        turn_servers.push(TurnConfig {
             addr: "127.0.0.1:3478".to_string(),
             username: "".to_string(),
             password: "".to_string(),
             tls_config: None,
         });
     }
-    
-    log::info!("[turn] Loaded {} TURN servers", servers.len());
-    Some(servers)
+
+    if !turn_servers.is_empty() {
+        log::info!("[turn] Loaded {} TURN servers", turn_servers.len());
+    }
+    Some(ServerConfigs { turn_servers })
+}
+
+async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
+    {
+        let cached = TURN_SERVERS_CACHE.lock().unwrap();
+        if let Some((servers, cached_at)) = cached.as_ref() {
+            if cached_at.elapsed() < Duration::from_secs(60) {
+                return Some(servers.clone());
+            }
+        }
+    }
+
+    let configs = get_server_configs().await?;
+    if configs.turn_servers.is_empty() {
+        None
+    } else {
+        let mut cached = TURN_SERVERS_CACHE.lock().unwrap();
+        *cached = Some((configs.turn_servers.clone(), Instant::now()));
+        Some(configs.turn_servers)
+    }
 }
 
 pub async fn connect_over_turn_servers(
@@ -188,6 +214,7 @@ pub async fn connect_over_turn_servers(
     bail!("Failed to connect via relay server: all {} candidates failed!", srv_len)
 }
 
+
 async fn create_relay_connection(
     config: TurnConfig,
     peer_id: &str,
@@ -238,7 +265,6 @@ async fn establish_over_relay(
     }
 }
 
-#[cfg(not(any(target_os = "ios")))]
 pub async fn get_public_ip() -> Option<SocketAddr> {
     {
         let mut cached = PUBLIC_IP.lock().unwrap();
@@ -254,43 +280,35 @@ pub async fn get_public_ip() -> Option<SocketAddr> {
         }
         *cached = None;
     }
-    let servers = get_turn_servers().await?;
-    let len = servers.len();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(len);
-    for config in servers {
-        let tx = tx.clone();
-        tokio::spawn(async move {
-            //let turn_addr = config.addr.clone();
-            if let Ok(turn_client) = TurnClient::new(config).await {
-                if let Ok(addr) = turn_client.get_public_ip().await {
-                    //tx.send(Some(addr)).await;
-                    match tx.send(Some(addr)).await {
-                        Ok(()) => {}
-                        Err(_) => {}
-                    }
 
-                    return;
+    if let Some(turn_servers) = get_turn_servers().await {
+        let len = turn_servers.len();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(len);
+        for config in turn_servers {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                if let Ok(turn_client) = TurnClient::new(config).await {
+                    if let Ok(addr) = turn_client.get_public_ip().await {
+                        let _ = tx.send(Some(addr)).await;
+                        return;
+                    }
                 }
-            }
-            match tx.send(None).await {
-                Ok(()) => {}
-                Err(_) => {}
-            }
-            //tx.send(None).await;
-        });
-    }
-    for _ in 0..len {
-        if let Some(addr) = rx.recv().await {
-            if addr.is_some() {
+                let _ = tx.send(None).await;
+            });
+        }
+        for _ in 0..len {
+            if let Some(Some(addr)) = rx.recv().await {
                 if let Ok(local_ip) = socket_client::get_lan_ipv4() {
                     let mut cached = PUBLIC_IP.lock().unwrap();
-                    *cached = Some((local_ip, addr.unwrap(), Instant::now()));
+                    *cached = Some((local_ip, addr, Instant::now()));
                 }
-                return addr;
+                return Some(addr);
             }
         }
+        log::warn!("[turn] All TURN servers failed for public IP discovery");
     }
-    return None;
+
+    None
 }
 
 pub struct TurnClient {
@@ -359,7 +377,6 @@ impl TurnClient {
         Ok(Self { client, local_addr })
     }
 
-    #[cfg(not(any(target_os = "ios")))]
 	pub async fn get_public_ip(&self) -> ResultType<SocketAddr> {
         Ok(self.client.send_binding_request().await?)
     }

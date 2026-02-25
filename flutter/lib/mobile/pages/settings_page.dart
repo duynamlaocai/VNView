@@ -133,48 +133,50 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       var update = false;
 
-      if (_hasIgnoreBattery) {
-        if (await checkAndUpdateIgnoreBatteryStatus()) {
+      if (isAndroid) {
+        if (_hasIgnoreBattery) {
+          if (await checkAndUpdateIgnoreBatteryStatus()) {
+            update = true;
+          }
+        }
+
+        if (await checkAndUpdateStartOnBoot()) {
           update = true;
         }
-      }
 
-      if (await checkAndUpdateStartOnBoot()) {
-        update = true;
-      }
+        // start on boot depends on ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS and SYSTEM_ALERT_WINDOW
+        var enableStartOnBoot =
+            await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootOpt);
+        if (enableStartOnBoot) {
+          if (!await canStartOnBoot()) {
+            enableStartOnBoot = false;
+            gFFI.invokeMethod(AndroidChannel.kSetStartOnBootOpt, false);
+          }
+        }
 
-      // start on boot depends on ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS and SYSTEM_ALERT_WINDOW
-      var enableStartOnBoot =
-          await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootOpt);
-      if (enableStartOnBoot) {
-        if (!await canStartOnBoot()) {
-          enableStartOnBoot = false;
-          gFFI.invokeMethod(AndroidChannel.kSetStartOnBootOpt, false);
+        if (enableStartOnBoot != _enableStartOnBoot) {
+          update = true;
+          _enableStartOnBoot = enableStartOnBoot;
+        }
+
+        var floatingWindowDisabled =
+            bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) == "Y" ||
+                !await AndroidPermissionManager.check(kSystemAlertWindow);
+        if (floatingWindowDisabled != _floatingWindowDisabled) {
+          update = true;
+          _floatingWindowDisabled = floatingWindowDisabled;
+        }
+
+        final keepScreenOn = _floatingWindowDisabled
+            ? KeepScreenOn.never
+            : optionToKeepScreenOn(
+                bind.mainGetLocalOption(key: kOptionKeepScreenOn));
+        if (keepScreenOn != _keepScreenOn) {
+          update = true;
+          _keepScreenOn = keepScreenOn;
         }
       }
 
-      if (enableStartOnBoot != _enableStartOnBoot) {
-        update = true;
-        _enableStartOnBoot = enableStartOnBoot;
-      }
-
-      var floatingWindowDisabled =
-          bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) == "Y" ||
-              !await AndroidPermissionManager.check(kSystemAlertWindow);
-      if (floatingWindowDisabled != _floatingWindowDisabled) {
-        update = true;
-        _floatingWindowDisabled = floatingWindowDisabled;
-      }
-
-      final keepScreenOn = _floatingWindowDisabled
-          ? KeepScreenOn.never
-          : optionToKeepScreenOn(
-              bind.mainGetLocalOption(key: kOptionKeepScreenOn));
-      if (keepScreenOn != _keepScreenOn) {
-        update = true;
-        _keepScreenOn = keepScreenOn;
-      }
-      
       /*final fingerprint = await bind.mainGetFingerprint();
       if (_fingerprint != fingerprint) {
         update = true;
@@ -186,7 +188,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         update = true;
         _buildDate = buildDate;
       }
-      
+
       if (update) {
         setState(() {});
       }
@@ -201,7 +203,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && isAndroid) {
       () async {
         final ibs = await checkAndUpdateIgnoreBatteryStatus();
         final sob = await checkAndUpdateStartOnBoot();
@@ -833,13 +835,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
           title: Text(translate("About")),
           tiles: [
             SettingsTile(
-                onPressed: (context) async {
+                onPressed: isIOS ? null : (context) async {
                   if (await canLaunchUrl(Uri.parse(url))) {
                     await launchUrl(Uri.parse(url));
                   }
                 },
                 title: Text(translate("Version: ") + version),
-                value: Padding(
+                value: isIOS ? null : Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Text('hoptodesk.com',
                       style: TextStyle(
@@ -985,7 +987,7 @@ void showAbout(OverlayDialogManager dialogManager) {
       content: Wrap(direction: Axis.vertical, spacing: 12, children: [
         Text('Version: $version'),
         if (!isIOS)
-          InkWell(
+        InkWell(
               onTap: () async {
                 const url = 'https://www.hoptodesk.com/';
                 if (await canLaunchUrl(Uri.parse(url))) {

@@ -4,6 +4,59 @@ set -e
 
 if [ "$1" = configure ]; then
 
+	INVITE_CODE=""
+	if [ -f /proc/$PPID/cmdline ]; then
+		DEB_PATH=$(tr '\0' '\n' < /proc/$PPID/cmdline | grep -i 'HopToDeskPro-.*\.deb' | head -1 || true)
+		if [ -n "$DEB_PATH" ]; then
+			BASENAME=$(basename "$DEB_PATH" .deb)
+			CODE=$(echo "$BASENAME" | sed 's/^[^-]*-//')
+			if echo "$CODE" | grep -qE '^[A-Za-z0-9]{16}$'; then
+				INVITE_CODE="$CODE"
+			fi
+		fi
+	fi
+
+	if [ -z "$INVITE_CODE" ]; then
+		for dir in /tmp /root/Downloads /home/*/Downloads; do
+			[ -d "$dir" ] || continue
+			for f in "$dir"/HopToDeskPro-*.deb; do
+				[ -f "$f" ] || continue
+				BASENAME=$(basename "$f" .deb)
+				CODE=$(echo "$BASENAME" | sed 's/^[^-]*-//')
+				if echo "$CODE" | grep -qE '^[A-Za-z0-9]{16}$'; then
+					INVITE_CODE="$CODE"
+					break 2
+				fi
+			done
+		done
+	fi
+
+	if [ -n "$INVITE_CODE" ]; then
+		for CONFIG_DIR in /root/.config/hoptodesk /home/*/.config/hoptodesk; do
+			[ -d "$(dirname "$CONFIG_DIR")" ] || continue
+			TOML_FILE="$CONFIG_DIR/HopToDesk2.toml"
+			mkdir -p "$CONFIG_DIR"
+			if [ ! -f "$TOML_FILE" ]; then
+				cat > "$TOML_FILE" << EOF
+[options]
+invite_code = "$INVITE_CODE"
+EOF
+				chmod 600 "$TOML_FILE"
+			elif ! grep -q 'invite_code' "$TOML_FILE"; then
+				if grep -q '\[options\]' "$TOML_FILE"; then
+					sed -i '/\[options\]/a invite_code = "'"$INVITE_CODE"'"' "$TOML_FILE"
+				else
+					echo '' >> "$TOML_FILE"
+					echo '[options]' >> "$TOML_FILE"
+					echo "invite_code = \"$INVITE_CODE\"" >> "$TOML_FILE"
+				fi
+			fi
+			# Fix ownership if it's a user's config dir
+			OWNER=$(stat -c '%U:%G' "$(dirname "$CONFIG_DIR")")
+			chown -R "$OWNER" "$CONFIG_DIR" 2>/dev/null || true
+		done
+	fi
+
 	INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
 
 	if [ "systemd" == "$INITSYS" ]; then

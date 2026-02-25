@@ -6,17 +6,19 @@ body {
 
 div#video-wrapper {
     size: *;
-    background: #212121;
+    background: #0F172A;
 }
 
 div#quality-monitor {
     top: 20px;
     right: 20px;
-    background: #7571719c;
-    padding: 5px;
+    background: rgba(15, 23, 42, 0.85);
+    padding: 8px 12px;
     min-width: 150px;
-    color: azure;
-    border: 0.5px solid azure;
+    color: #F1F5F9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    font-size: 0.85em;
 }
 
 video#handler {

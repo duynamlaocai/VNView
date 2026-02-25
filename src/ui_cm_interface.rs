@@ -3,10 +3,8 @@ use crate::ipc::ClipboardNonFile;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::ipc::Connection;
 #[cfg(not(any(target_os = "ios")))]
-use crate::{
-    clipboard::ClipboardSide,
-    ipc::{self, Data},
-};
+use crate::clipboard::ClipboardSide;
+use crate::ipc::{self, Data};
 #[cfg(target_os = "windows")]
 use clipboard::ContextSend;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -68,7 +66,6 @@ pub struct Client {
     pub incoming_voice_call: bool,
     pub password_to_connect_to_inviter: String,
     #[serde(skip)]
-    #[cfg(not(any(target_os = "ios")))]
     pub tx: UnboundedSender<Data>,
 }
 
@@ -104,7 +101,6 @@ pub struct ConnectionManager<T: InvokeUiCM> {
     pub ui_handler: T,
 }
 
-#[cfg(not(any(target_os = "ios")))]
 pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn add_connection(&self, client: &Client, security_numbers: String, avatar_image: String);
     fn remove_connection(&self, id: i32, close: bool);
@@ -187,7 +183,6 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
         self.ui_handler.show_elevation(show);
     }
 
-    #[cfg(not(target_os = "ios"))]
     fn voice_call_started(&self, id: i32) {
         if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
             client.incoming_voice_call = false;
@@ -196,7 +191,6 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
         }
     }
 
-    #[cfg(not(target_os = "ios"))]
     fn voice_call_incoming(&self, id: i32) {
         if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
             client.incoming_voice_call = true;
@@ -205,7 +199,6 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
         }
     }
 
-    #[cfg(not(target_os = "ios"))]
     fn voice_call_closed(&self, id: i32, _reason: &str) {
         if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
             client.incoming_voice_call = false;
@@ -216,7 +209,6 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "ios")))]
 pub fn check_click_time(id: i32) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::ClickTime(0)));
@@ -224,13 +216,11 @@ pub fn check_click_time(id: i32) {
 }
 
 #[inline]
-#[cfg(not(target_os = "ios"))]
 pub fn get_click_time() -> i64 {
     CLICK_TIME.load(Ordering::SeqCst)
 }
 
 #[inline]
-#[cfg(not(any(target_os = "ios")))]
 pub fn authorize(id: i32) {
     if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
         client.authorized = true;
@@ -239,7 +229,6 @@ pub fn authorize(id: i32) {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "ios")))]
 pub fn close(id: i32) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::Close));
@@ -248,7 +237,6 @@ pub fn close(id: i32) {
 
 
 #[inline]
-#[cfg(not(target_os = "ios"))]
 pub fn remove(id: i32) {
 	CLIENTS.write().unwrap().remove(&id);
 }
@@ -337,7 +325,6 @@ fn list_sessions(_id: &str) {
 
 // server mode send chat to peer
 #[inline]
-#[cfg(not(any(target_os = "ios")))]
 pub fn send_chat(id: i32, text: String) {
 	let clients = CLIENTS.read().unwrap();
     if let Some(client) = clients.get(&id) {
@@ -346,7 +333,6 @@ pub fn send_chat(id: i32, text: String) {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "ios")))]
 pub fn switch_permission(id: i32, name: String, enabled: bool) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::SwitchPermission { name, enabled }));
@@ -379,7 +365,6 @@ pub fn get_clients_length() -> usize {
 
 #[inline]
 #[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "ios")))]
 pub fn switch_back(id: i32) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::SwitchSidesBack));
@@ -651,14 +636,14 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                 }
                 Some(data) = self.rx.recv() => {
                     if matches!(&data, Data::Close) {
-                        log::info!("[IpcTaskRunner] Received Data::Close on rx for conn_id={}, forwarding via IPC stream", self.conn_id);
+                        //log::info!("[IpcTaskRunner] Received Data::Close on rx for conn_id={}, forwarding via IPC stream", self.conn_id);
                     }
-                    if let Err(e) = self.stream.send(&data).await {
-                        log::error!("[IpcTaskRunner] error sending data via IPC stream for conn_id={}: {}", self.conn_id, e);
+                    if let Err(_e) = self.stream.send(&data).await {
+                        //log::error!("[IpcTaskRunner] error sending data via IPC stream for conn_id={}: {}", self.conn_id, e);
                         break;
                     }
                     if matches!(&data, Data::Close) {
-                        log::info!("[IpcTaskRunner] Successfully forwarded Data::Close via IPC stream for conn_id={}", self.conn_id);
+                        //log::info!("[IpcTaskRunner] Successfully forwarded Data::Close via IPC stream for conn_id={}", self.conn_id);
                     }
                     match &data {
                         Data::SwitchPermission{name: _name, enabled: _enabled} => {
@@ -775,7 +760,7 @@ pub async fn start_ipc<T: InvokeUiCM>(cm: ConnectionManager<T>) {
     crate::platform::quit_gui();
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn start_listen<T: InvokeUiCM>(
     cm: ConnectionManager<T>,
@@ -865,7 +850,6 @@ pub async fn start_listen<T: InvokeUiCM>(
     cm.remove_connection(current_id, true);
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn handle_fs(
     fs: ipc::FS,
     write_jobs: &mut Vec<fs::TransferJob>,
@@ -1048,7 +1032,6 @@ async fn handle_fs(
     }
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn read_empty_dirs(dir: &str, include_hidden: bool, tx: &UnboundedSender<Data>) {
     let path = dir.to_owned();
     let path_clone = dir.to_owned();
@@ -1068,7 +1051,6 @@ async fn read_empty_dirs(dir: &str, include_hidden: bool, tx: &UnboundedSender<D
     }
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn read_dir(dir: &str, include_hidden: bool, tx: &UnboundedSender<Data>) {
     let path = {
         if dir.is_empty() {
@@ -1086,7 +1068,6 @@ async fn read_dir(dir: &str, include_hidden: bool, tx: &UnboundedSender<Data>) {
     }
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn handle_result<F: std::fmt::Display, S: std::fmt::Display>(
     res: std::result::Result<std::result::Result<(), F>, S>,
     id: i32,
@@ -1106,7 +1087,6 @@ async fn handle_result<F: std::fmt::Display, S: std::fmt::Display>(
     }
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn remove_file(path: String, id: i32, file_num: i32, tx: &UnboundedSender<Data>) {
     handle_result(
         spawn_blocking(move || fs::remove_file(&path)).await,
@@ -1117,7 +1097,6 @@ async fn remove_file(path: String, id: i32, file_num: i32, tx: &UnboundedSender<
     .await;
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn create_dir(path: String, id: i32, tx: &UnboundedSender<Data>) {
     handle_result(
         spawn_blocking(move || fs::create_dir(&path)).await,
@@ -1128,7 +1107,6 @@ async fn create_dir(path: String, id: i32, tx: &UnboundedSender<Data>) {
     .await;
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn rename_file(path: String, new_name: String, id: i32, tx: &UnboundedSender<Data>) {
     handle_result(
         spawn_blocking(move || fs::rename_file(&path, &new_name)).await,
@@ -1139,7 +1117,6 @@ async fn rename_file(path: String, new_name: String, id: i32, tx: &UnboundedSend
     .await;
 }
 
-#[cfg(not(any(target_os = "ios")))]
 async fn remove_dir(path: String, id: i32, recursive: bool, tx: &UnboundedSender<Data>) {
     let path = fs::get_path(&path);
     handle_result(
@@ -1158,7 +1135,6 @@ async fn remove_dir(path: String, id: i32, recursive: bool, tx: &UnboundedSender
     .await;
 }
 
-#[cfg(not(target_os = "ios"))]
 pub fn send_raw(msg: hbb_common::message_proto::Message, tx: &hbb_common::tokio::sync::mpsc::UnboundedSender<crate::ipc::Data>) {
     match msg.write_to_bytes() {
         Ok(bytes) => {
@@ -1193,7 +1169,6 @@ pub fn can_elevate() -> bool {
     return false;
 }
 
-#[cfg(not(target_os = "ios"))]
 pub fn elevate_portable(_id: i32) {
     #[cfg(windows)]
     {
@@ -1234,7 +1209,6 @@ pub fn quit_cm() {
     crate::platform::quit_gui();
 }
 
-#[cfg(not(target_os = "ios"))]
 pub fn get_clients_lock() -> Result<std::sync::RwLockReadGuard<'static, HashMap<i32, Client>>, String> {
     CLIENTS.read().map_err(|e| format!("Failed to acquire read lock on CLIENTS: {:?}", e))
 }

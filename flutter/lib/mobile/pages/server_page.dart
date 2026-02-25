@@ -153,7 +153,37 @@ class _ServerPageState extends State<ServerPage> {
     _updateTimer = periodic_immediate(const Duration(seconds: 3), () async {
       await gFFI.serverModel.fetchID();
     });
-    gFFI.serverModel.checkAndroidPermission();
+    if (isAndroid) {
+      gFFI.serverModel.checkAndroidPermission();
+    }
+    if (isIOS) {
+      _setupIOSBroadcastListener();
+    }
+  }
+
+  /// Listen for broadcast start/stop events from the native iOS layer.
+  /// When the ReplayKit broadcast extension starts, we get "broadcast_started"
+  /// and trigger startService() so the ID/password become visible.
+  void _setupIOSBroadcastListener() {
+    const channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
+    channel.setMethodCallHandler((call) async {
+      debugPrint("iOS broadcast event: ${call.method}");
+      switch (call.method) {
+        case "broadcast_started":
+          gFFI.serverModel.setBroadcasting(true);
+          if (!gFFI.serverModel.isStart) {
+            gFFI.serverModel.toggleService();
+          }
+          break;
+        case "broadcast_stopped":
+          gFFI.serverModel.setBroadcasting(false);
+          if (gFFI.serverModel.isStart) {
+            gFFI.serverModel.stopService();
+          }
+          break;
+      }
+      return null;
+    });
   }
 
   @override
@@ -179,7 +209,7 @@ class _ServerPageState extends State<ServerPage> {
                             ? ServerInfo()
                             : ServiceNotRunningNotification(),
                         const ConnectionManager(),
-                        const PermissionChecker(),
+                        if (!isIOS) const PermissionChecker(),
                         SizedBox.fromSize(size: const Size(0, 15.0)),
                       ],
                     ),
@@ -189,12 +219,14 @@ class _ServerPageState extends State<ServerPage> {
 }
 
 void checkService() async {
-  gFFI.invokeMethod("check_service");
-  // for Android 10/11, request MANAGE_EXTERNAL_STORAGE permission from system setting page
-  if (AndroidPermissionManager.isWaitingFile() && !gFFI.serverModel.fileOk) {
-    AndroidPermissionManager.complete(kManageExternalStorage,
-        await AndroidPermissionManager.check(kManageExternalStorage));
-    debugPrint("file permission finished");
+  if (isAndroid) {
+    gFFI.invokeMethod("check_service");
+    // for Android 10/11, request MANAGE_EXTERNAL_STORAGE permission from system setting page
+    if (AndroidPermissionManager.isWaitingFile() && !gFFI.serverModel.fileOk) {
+      AndroidPermissionManager.complete(kManageExternalStorage,
+          await AndroidPermissionManager.check(kManageExternalStorage));
+      debugPrint("file permission finished");
+    }
   }
 }
 
@@ -206,26 +238,65 @@ class ServiceNotRunningNotification extends StatelessWidget {
     final serverModel = Provider.of<ServerModel>(context);
 
     return PaddingCard(
-        title: translate("Service is not running"),
-        titleIcon:
-            const Icon(Icons.warning_amber_sharp, color: Colors.redAccent),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(translate("android_start_service_tip"),
-                    style:
-                        const TextStyle(fontSize: 12, color: MyTheme.darkGray))
+            const Icon(Icons.mobile_screen_share,
+                    size: 48, color: Colors.grey)
+                .marginOnly(bottom: 12),
+            Text(translate("Share Screen"),
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold))
                 .marginOnly(bottom: 8),
-            ElevatedButton.icon(
-                icon: const Icon(Icons.play_arrow),
-                onPressed: serverModel.toggleService,
-                label: Text(translate("Start Screen Share")))
+            Text(translate(isIOS ? "ios_screen_share_tip" : "android_start_service_tip"),
+                    textAlign: TextAlign.center,
+                    style:
+                        const TextStyle(fontSize: 13, color: MyTheme.darkGray))
+                .marginOnly(bottom: 16),
+            if (isIOS)
+              const IOSBroadcastPickerButton()
+            else
+              ElevatedButton.icon(
+                  icon: const Icon(Icons.play_arrow),
+                  onPressed: serverModel.toggleService,
+                  label: Text(translate("Start Screen Share")))
           ],
         ));
   }
 }
 
+/// Blue "Start Screen Share" button that triggers the native iOS broadcast
+/// picker via a method channel. The RPSystemBroadcastPickerView is hidden
+/// off-screen and its internal button is triggered programmatically.
+class IOSBroadcastPickerButton extends StatelessWidget {
+  static const _channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
+
+  const IOSBroadcastPickerButton({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        icon: const Icon(Icons.play_arrow, size: 28),
+        onPressed: () {
+          _channel.invokeMethod('show_broadcast_picker');
+        },
+        label: Text(translate("Start Screen Share"),
+            style: const TextStyle(fontSize: 16)),
+      ),
+    );
+  }
+}
+
 class ServerInfo extends StatelessWidget {
+  static const _channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
   final model = gFFI.serverModel;
   final emptyController = TextEditingController(text: "-");
 
@@ -273,7 +344,51 @@ class ServerInfo extends StatelessWidget {
       }
     }
 
-    return PaddingCard(
+    return Column(children: [
+      // Broadcasting status banner (iOS only, shown when broadcast is active)
+      if (isIOS && serverModel.isBroadcasting)
+        PaddingCard(
+          child: Row(
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: const BoxDecoration(
+                  color: Colors.red,
+                  shape: BoxShape.circle,
+                ),
+              ).marginOnly(right: 10),
+              Expanded(
+                child: Text(translate("Broadcasting your screen"),
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.red)),
+              ),
+              SizedBox(
+                height: 36,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.stop, size: 18),
+                  onPressed: () {
+                    _channel.invokeMethod('stop_broadcast');
+                    serverModel.stopService();
+                  },
+                  label: Text(translate("Stop"),
+                      style: const TextStyle(fontSize: 14)),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+      PaddingCard(
         title: translate('Your Device'),
         child: Column(
           // ID
@@ -329,9 +444,11 @@ class ServerInfo extends StatelessWidget {
                           })
                     ])
             ]).marginOnly(left: 40, bottom: 15),
-            ConnectionStateNotification()
+            ConnectionStateNotification(),
           ],
-        ));
+        ),
+      ),
+    ]);
   }
 }
 
@@ -346,6 +463,11 @@ class _PermissionCheckerState extends State<PermissionChecker> {
   @override
   Widget build(BuildContext context) {
     final serverModel = Provider.of<ServerModel>(context);
+    if (isIOS) {
+      // iOS uses ReplayKit Broadcast Extension for screen sharing;
+      // Android-style permission toggles are not applicable.
+      return const SizedBox.shrink();
+    }
     final hasAudioPermission = androidVersion >= 30;
     return PaddingCard(
         title: translate("Permissions"),
