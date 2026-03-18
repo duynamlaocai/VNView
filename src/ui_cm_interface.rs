@@ -605,7 +605,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         }
                                     }
                                 }
-                                #[cfg(target_os = "windows")]
+                                #[cfg(any(target_os = "windows", target_os = "macos"))]
                                 Data::PrinterData(data) => {
                                     // Forward printer data to all authorized connections
                                     log::info!("[cm] Received PrinterData: {} bytes, forwarding to connections", data.len());

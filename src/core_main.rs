@@ -117,8 +117,37 @@ pub fn core_main() -> Option<Vec<String>> {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
     }
+    // Auto-upgrade: if running a newer version than what's installed as the service,
+    // trigger the install flow to replace the old service binary.
+    #[cfg(windows)]
+    if args.is_empty() && !click_setup && !config::is_disable_installation() {
+        if crate::platform::is_installed() {
+            let installed_version = crate::platform::get_installed_version();
+            let cur = hbb_common::get_version_number(crate::VERSION);
+            let inst = hbb_common::get_version_number(&installed_version);
+            if cur > inst {
+                // Also check we're not already running from the installed path
+                let (_, _, _, installed_exe, _) = crate::platform::get_install_info();
+                let current_exe = std::env::current_exe().unwrap_or_default();
+                if current_exe != std::path::PathBuf::from(&installed_exe) {
+                    log::info!(
+                        "Auto-upgrade: running version {} > installed version {}, triggering install",
+                        crate::VERSION, installed_version
+                    );
+                    args.push("--install".to_owned());
+                    flutter_args.push("--install".to_string());
+                }
+            }
+        }
+    }
     if args.contains(&"--noinstall".to_string()) {
         args.clear();
+    }
+    // Attach to parent console early for --mcp stdio mode on Windows.
+    // Must happen before any Rust I/O so stdin/stdout handles are valid.
+    #[cfg(windows)]
+    if args.contains(&"--mcp".to_string()) {
+        crate::platform::attach_console_for_stdio();
     }
     if args.len() > 0 && args[0] == "--version" {
         println!("{}", crate::VERSION);
@@ -164,6 +193,15 @@ pub fn core_main() -> Option<Vec<String>> {
         // Start dashboard WebSocket connection (works in both portable and installed mode)
         if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
             std::thread::spawn(|| crate::dashboard::start());
+        }
+        // Start local MCP WebSocket server (localhost-only, auth token required)
+        // Not needed on Linux where HopToDesk typically runs as a headless service
+        #[cfg(not(target_os = "linux"))]
+        {
+            let port: u16 = crate::ui_interface::get_option("mcp-ws-port")
+                .parse()
+                .unwrap_or(9333);
+            std::thread::spawn(move || crate::mcp_server::run_ws_local(port));
         }
     } else {
         #[cfg(windows)]
@@ -409,6 +447,15 @@ pub fn core_main() -> Option<Vec<String>> {
             if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
                 std::thread::spawn(|| crate::dashboard::start());
             }
+            // Start local MCP WebSocket server (same as portable mode)
+            // Not needed on Linux where HopToDesk typically runs as a headless service
+            #[cfg(not(target_os = "linux"))]
+            {
+                let port: u16 = crate::ui_interface::get_option("mcp-ws-port")
+                    .parse()
+                    .unwrap_or(9333);
+                std::thread::spawn(move || crate::mcp_server::run_ws_local(port));
+            }
             #[cfg(target_os = "linux")]
             {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());
@@ -464,6 +511,15 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
             }
             return None;
+        } else if args[0] == "--mcp" {
+            crate::mcp_server::run();
+            return None;
+        } else if args[0] == "--mcp-port" {
+            let port: u16 = args.get(1)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(9222);
+            crate::mcp_server::run_tcp(port);
+            return None;
         } else if args[0] == "--get-id" {
 			println!("{}", crate::ipc::get_id());
 			return None;
@@ -496,7 +552,9 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "--ticket" {
-            // Pass through to UI to show ticket window
+            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+                std::thread::spawn(|| crate::dashboard::start());
+            }
         } else {
             /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

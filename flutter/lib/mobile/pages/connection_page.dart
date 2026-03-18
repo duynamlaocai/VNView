@@ -88,18 +88,22 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
-    return CustomScrollView(
-      slivers: [
-        SliverList(
-            delegate: SliverChildListDelegate([
-          _buildUpdateUI(),
-          _buildRemoteIDTextField(),
-        ])),
-        SliverFillRemaining(
-          hasScrollBody: true,
-          child: PeerTabPage(),
-        )
-      ],
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      behavior: HitTestBehavior.translucent,
+      child: CustomScrollView(
+        slivers: [
+          SliverList(
+              delegate: SliverChildListDelegate([
+            _buildUpdateUI(),
+            _buildRemoteIDTextField(),
+          ])),
+          SliverFillRemaining(
+            hasScrollBody: true,
+            child: PeerTabPage(),
+          )
+        ],
+      ),
     ).marginOnly(top: 2, left: 10, right: 10);
   }
 
@@ -230,8 +234,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         minFontSize: 18,
                         autocorrect: false,
                         enableSuggestions: false,
-                        keyboardType: TextInputType.visiblePassword,
-                        // keyboardType: TextInputType.number,
+                        keyboardType: isIOS ? TextInputType.number : TextInputType.visiblePassword,
                         onChanged: (String text) {
                           _idController.id = text;
                         },

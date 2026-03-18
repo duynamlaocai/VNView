@@ -70,17 +70,19 @@ pub async fn listen(
                 let mut forward = Framed::new(forward, BytesCodec::new());
                 match connect_and_login(&id, &password, &mut ui_receiver, interface.clone(), &mut forward, is_rdp).await {
                     Ok((Some(stream), relay)) => {
+                        interface.msgbox("info", "port-forward-status", &format!("[port:{}] connected", port), "");
                         let interface = interface.clone();
+                        let port = port;
                         tokio::spawn(async move {
                             if let Err(err) = run_forward(forward, stream).await {
-                               interface.msgbox("error", "Error", &err.to_string(), "");
+                               interface.msgbox("error", "Error", &format!("[port:{}] {}", port, err), "");
                             }
                             log::info!("connection from {:?} closed", addr);
                             _ = relay;
                        });
                     }
                     Err(err) => {
-                        interface.msgbox("error", "Error", &err.to_string(), "");
+                        interface.msgbox("error", "Error", &format!("[port:{}] {}", port, err), "");
                     }
                     _ => {}
                 }

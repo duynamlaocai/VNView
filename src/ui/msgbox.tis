@@ -118,9 +118,9 @@ class MsgboxComponent: Reactor.Component {
         });
 
         return <div .form>
-            <div style="margin-bottom: 10px;">{translate('Select printer for remote print job')}</div>
-            <div style="margin-bottom: 10px;">
-                <select name="printer" style="width: 100%;">
+            <div style="margin-bottom: 8px;">{translate('Select printer for remote print job')}</div>
+            <div style="margin-bottom: 8px;">
+                <select name="printer" style="width: *; max-width: 100%; overflow: hidden; text-overflow: ellipsis;">
                     {options}
                 </select>
             </div>
@@ -366,6 +366,9 @@ class MsgboxComponent: Reactor.Component {
             values[el.attributes["name"]] = el.value;
         }
         for (var el in this.$$(.form textarea)) {
+            values[el.attributes["name"]] = el.value;
+        }
+        for (var el in this.$$(.form select)) {
             values[el.attributes["name"]] = el.value;
         }
         for (var el in this.$$(.form button)) {

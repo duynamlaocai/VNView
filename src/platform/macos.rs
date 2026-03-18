@@ -18,8 +18,8 @@ use core_graphics::{
     window::{kCGWindowName, kCGWindowOwnerPID},
 };
 use hbb_common::{
-	allow_err, anyhow::anyhow, 
-    bail, log, 
+	anyhow::anyhow,
+    bail, log,
     message_proto::{DisplayInfo, Resolution},
     sysinfo::{Pid, Process, ProcessRefreshKind, System},
 };
@@ -190,7 +190,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     
      if id.is_empty() {
 		let home_dir = env::var("HOME").expect("Unable to get HOME directory");
-		let mut download_dir = PathBuf::from(home_dir);
+		let download_dir = PathBuf::from(home_dir);
     
         for entry in fs::read_dir(download_dir).expect("Unable to read download directory") {
             if let Ok(entry) = entry {
@@ -869,8 +869,271 @@ impl WakeLock {
 			Some(())
         )
     }
-    
+
     pub fn set_display(&mut self, _display: bool) -> ResultType<()> {
         Ok(())
-    }       
+    }
+}
+
+// ── Remote Printing (macOS via CUPS) ──
+
+pub const VIRTUAL_PRINTER_NAME: &str = "HopToDesk-Printer";
+pub const PRINTER_SOCKET_PATH: &str = "/tmp/hoptodesk-printer.sock";
+
+const CUPS_BACKEND_PATH: &str = "/usr/libexec/cups/backend/hoptodesk";
+const CUPS_BACKEND_SCRIPT: &str = r#"#!/bin/sh
+# HopToDesk virtual printer backend — pipes print data to Unix socket
+if [ $# -eq 0 ]; then
+    echo "direct hoptodesk \"Unknown\" \"HopToDesk Printer\""
+    exit 0
+fi
+# CUPS passes filename as $6 if available, otherwise data is on stdin
+if [ -n "$6" ]; then
+    cat "$6" | /usr/bin/nc -U /tmp/hoptodesk-printer.sock
+else
+    cat | /usr/bin/nc -U /tmp/hoptodesk-printer.sock
+fi
+exit 0
+"#;
+
+const CUPS_PPD_CONTENT: &str = r#"*PPD-Adobe: "4.3"
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*Manufacturer: "HopToDesk"
+*ModelName: "HopToDesk Printer"
+*ShortNickName: "HopToDesk Printer"
+*NickName: "HopToDesk Printer"
+*PCFileName: "hoptodesk.ppd"
+*Product: "(HopToDesk Printer)"
+*cupsFilter: "application/pdf 0 -"
+*ColorDevice: True
+*DefaultColorSpace: RGB
+*FileSystem: False
+*Throughput: "1"
+*LandscapeOrientation: Plus90
+*TTRasterizer: Type42
+*OpenUI *PageSize/Page Size: PickOne
+*DefaultPageSize: Letter
+*PageSize Letter/US Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
+*PageSize A4/A4: "<</PageSize[595 842]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageSize
+*OpenUI *PageRegion: PickOne
+*DefaultPageRegion: Letter
+*PageRegion Letter/US Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
+*PageRegion A4/A4: "<</PageSize[595 842]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageRegion
+*DefaultImageableArea: Letter
+*ImageableArea Letter/US Letter: "0 0 612 792"
+*ImageableArea A4/A4: "0 0 595 842"
+*DefaultPaperDimension: Letter
+*PaperDimension Letter/US Letter: "612 792"
+*PaperDimension A4/A4: "595 842"
+"#;
+
+/// List available printers via `lpstat -a`
+pub fn get_printers() -> Vec<String> {
+    let output = match std::process::Command::new("lpstat").arg("-a").output() {
+        Ok(o) => o,
+        Err(e) => {
+            log::warn!("lpstat failed: {}", e);
+            return Vec::new();
+        }
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .filter_map(|line| {
+            // Format: "PrinterName accepting requests since ..."
+            let name = line.split_whitespace().next()?;
+            if name == VIRTUAL_PRINTER_NAME {
+                None // hide our virtual printer
+            } else {
+                Some(name.to_string())
+            }
+        })
+        .collect()
+}
+
+/// Get the default printer via `lpstat -d`
+pub fn get_default_printer() -> Option<String> {
+    let output = std::process::Command::new("lpstat").arg("-d").output().ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Format: "system default destination: PrinterName"
+    stdout.trim().rsplit(": ").next().map(|s| s.to_string())
+}
+
+/// Send print data (PDF) to a local printer
+pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<()> {
+    use std::io::Write;
+
+    let tmp_dir = std::env::temp_dir();
+    let tmp_path = tmp_dir.join(format!(
+        "HopToDesk_Print_{}.pdf",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    ));
+    std::fs::File::create(&tmp_path)?.write_all(&data)?;
+
+    let mut cmd = std::process::Command::new("lp");
+    if let Some(ref name) = printer {
+        cmd.arg("-d").arg(name);
+    }
+    cmd.arg(&tmp_path);
+
+    let status = cmd.status()?;
+    let _ = std::fs::remove_file(&tmp_path);
+    if status.success() {
+        log::info!("Print job sent successfully");
+        Ok(())
+    } else {
+        bail!("lp command failed with status {}", status)
+    }
+}
+
+/// Check if our virtual printer is installed
+pub fn is_virtual_printer_installed() -> bool {
+    std::process::Command::new("lpstat")
+        .arg("-p")
+        .arg(VIRTUAL_PRINTER_NAME)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Install the CUPS virtual printer backend + printer.
+/// Skips if already installed with current backend. One-time admin prompt.
+pub fn install_virtual_printer() -> ResultType<()> {
+    if is_virtual_printer_installed() {
+        // Check if backend script is current — if not, we need to update
+        let needs_update = std::fs::read_to_string(CUPS_BACKEND_PATH)
+            .map(|content| content != CUPS_BACKEND_SCRIPT)
+            .unwrap_or(true);
+        if !needs_update {
+            log::info!("Virtual printer already installed and up to date");
+            return Ok(());
+        }
+        log::info!("Virtual printer installed but backend outdated, updating...");
+    }
+
+    use std::io::Write;
+
+    // Write backend script and PPD to temp files
+    let tmp_script = "/tmp/hoptodesk-cups-backend";
+    let tmp_ppd = "/tmp/hoptodesk-cups.ppd";
+    std::fs::File::create(tmp_script)?.write_all(CUPS_BACKEND_SCRIPT.as_bytes())?;
+    std::fs::File::create(tmp_ppd)?.write_all(CUPS_PPD_CONTENT.as_bytes())?;
+
+    // Copy backend to system dir and create printer using PPD file directly (-P flag)
+    let install_cmd = format!(
+        r#"do shell script "cp {tmp_script} {backend} && chmod 700 {backend} && /usr/sbin/lpadmin -p {printer} -v hoptodesk:// -E -P {tmp_ppd} -o printer-is-shared=false" with administrator privileges"#,
+        tmp_script = tmp_script,
+        backend = CUPS_BACKEND_PATH,
+        tmp_ppd = tmp_ppd,
+        printer = VIRTUAL_PRINTER_NAME,
+    );
+
+    let status = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(&install_cmd)
+        .status()?;
+
+    let _ = std::fs::remove_file(tmp_script);
+    let _ = std::fs::remove_file(tmp_ppd);
+
+    if status.success() {
+        log::info!("Virtual printer installed successfully");
+        Ok(())
+    } else {
+        bail!("Failed to install virtual printer (osascript exit {})", status)
+    }
+}
+
+/// Uninstall the CUPS virtual printer
+pub fn uninstall_virtual_printer() -> ResultType<()> {
+    if !is_virtual_printer_installed() {
+        return Ok(());
+    }
+
+    let cmd = format!(
+        r#"do shell script "/usr/sbin/lpadmin -x {} && rm -f {}" with administrator privileges"#,
+        VIRTUAL_PRINTER_NAME, CUPS_BACKEND_PATH,
+    );
+
+    let status = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(&cmd)
+        .status()?;
+
+    if status.success() {
+        log::info!("Virtual printer uninstalled");
+        Ok(())
+    } else {
+        bail!("Failed to uninstall virtual printer")
+    }
+}
+
+/// Start a Unix socket server that receives print jobs from the CUPS backend.
+/// Returns a Sender that can be used to signal the server to stop.
+pub fn start_print_pipe_server<F: Fn(Vec<u8>) + Send + 'static>(
+    callback: F,
+) -> ResultType<std::sync::mpsc::Sender<()>> {
+    use std::io::Read;
+    use std::os::unix::net::UnixListener;
+
+    // Clean up stale socket
+    let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
+
+    let listener = UnixListener::bind(PRINTER_SOCKET_PATH)?;
+    // Make socket world-writable so the CUPS backend (running as lp user) can connect
+    std::process::Command::new("chmod")
+        .arg("777")
+        .arg(PRINTER_SOCKET_PATH)
+        .status()?;
+
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+
+    // Use non-blocking mode so we can poll the stop signal
+    listener.set_nonblocking(true)?;
+
+    std::thread::spawn(move || {
+        log::info!("Print socket server listening on {}", PRINTER_SOCKET_PATH);
+        loop {
+            // Check stop signal
+            if stop_rx.try_recv().is_ok() {
+                break;
+            }
+
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    // Got a connection — read in blocking mode
+                    let _ = stream.set_nonblocking(false);
+                    let mut data = Vec::new();
+                    match stream.read_to_end(&mut data) {
+                        Ok(_) if !data.is_empty() => {
+                            log::info!("Received print job: {} bytes", data.len());
+                            callback(data);
+                        }
+                        Ok(_) => log::warn!("Empty print job received"),
+                        Err(e) => log::error!("Error reading print data: {}", e),
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    // No connection pending — sleep briefly and retry
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    continue;
+                }
+                Err(e) => {
+                    log::error!("Accept error: {}", e);
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+            }
+        }
+        let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
+        log::info!("Print socket server stopped");
+    });
+
+    Ok(stop_tx)
 }

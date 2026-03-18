@@ -1,27 +1,29 @@
 var pi = handler.get_default_pi(); // peer information
 var chat_msgs = [];
 
-var svg_fullscreen = <svg viewBox="0 0 357 357">
-    <path d="M51,229.5H0V357h127.5v-51H51V229.5z M0,127.5h51V51h76.5V0H0V127.5z M306,306h-76.5v51H357V229.5h-51V306z M229.5,0v51    H306v76.5h51V0H229.5z"/>
+var svg_fullscreen = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
 </svg>;
-var svg_action = <svg viewBox="-91 0 512 512"><path d="M315 211H191L298 22a15 15 0 00-13-22H105c-6 0-12 4-14 10L1 281a15 15 0 0014 20h127L61 491a15 15 0 0025 16l240-271a15 15 0 00-11-25z"/></svg>;
-var svg_display = <svg viewBox="0 0 640 512">
-    <path d="M592 0H48A48 48 0 0 0 0 48v320a48 48 0 0 0 48 48h240v32H112a16 16 0 0 0-16 16v32a16 16 0 0 0 16 16h416a16 16 0 0 0 16-16v-32a16 16 0 0 0-16-16H352v-32h240a48 48 0 0 0 48-48V48a48 48 0 0 0-48-48zm-16 352H64V64h512z"/>
+var svg_action = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
 </svg>;
-var svg_secure = <svg viewBox="0 0 347.97 347.97">
-<path fill="#3F7D46" d="m317.31 54.367c-59.376 0-104.86-16.964-143.33-54.367-38.461 37.403-83.947 54.367-143.32 54.367 0 97.405-20.155 236.94 143.32 293.6 163.48-56.666 143.33-196.2 143.33-293.6zm-155.2 171.41-47.749-47.756 21.379-21.378 26.37 26.376 50.121-50.122 21.378 21.378-71.499 71.502z"/>
+var svg_display = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/>
 </svg>;
-var svg_insecure = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615c-59.442 0-104.976-16.082-143.489-51.539-38.504 35.457-84.04 51.539-143.479 51.539 0 92.337-20.177 224.612 143.479 278.324 163.661-53.717 143.489-185.992 143.489-278.324z" fill="none" stroke="red" stroke-width="14.827"/><g fill="red"><path d="M238.802 115.023l-111.573 114.68-8.6-8.367L230.2 106.656z"/><path d="M125.559 108.093l114.68 111.572-8.368 8.601-114.68-111.572z"/></g></svg>;
-var svg_insecure_relay = <svg viewBox="0 0 347.97 347.97"><path d="M317.469 61.615c-59.442 0-104.976-16.082-143.489-51.539-38.504 35.457-84.04 51.539-143.479 51.539 0 92.337-20.177 224.612 143.479 278.324 163.661-53.717 143.489-185.992 143.489-278.324z" fill="none" stroke="red" stroke-width="14.827"/><g fill="red"><path d="M231.442 247.498l-7.754-10.205c-17.268 12.441-38.391 17.705-59.478 14.822-21.087-2.883-39.613-13.569-52.166-30.088-25.916-34.101-17.997-82.738 17.65-108.42 32.871-23.685 78.02-19.704 105.172 7.802l-32.052 7.987 3.082 12.369 48.722-12.142-11.712-46.998-12.822 3.196 4.496 18.039c-31.933-24.008-78.103-25.342-112.642-.458-31.361 22.596-44.3 60.436-35.754 94.723 2.77 11.115 7.801 21.862 15.192 31.588 30.19 39.727 88.538 47.705 130.066 17.785z"/></g></svg>;
-var svg_secure_relay = <svg width="800px" height="800px" viewBox="0 0 24 24"><path d="M12,2 Q8.3,3.2 4.58,3.83 A2,2,0,0,0,3.07,5.92 L3.49,11.43 A12,12,0,0,0,10.73,21.54 L11.61,21.92 A0.91,0.91,0,0,0,12.39,21.92 L13.27,21.54 A12,12,0,0,0,20.51,11.43 L20.93,5.92 A2,2,0,0,0,19.42,3.83 Q15.7,3.2 12,2 Z" style="fill:#32BEA6"/><polyline points="8,12.5 11,15.5 16.5,9.5" style="fill:none;stroke:#ffffff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></svg>;
-var svg_recording_off = <svg viewBox="0 0 1024 1024" version="1.1" p-id="5393" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4zM640 725.333333c0 25.6-17.066667 42.666667-42.666667 42.666667H128c-25.6 0-42.666667-17.066667-42.666667-42.666667V298.666667c0-25.6 17.066667-42.666667 42.666667-42.666667h469.333333c25.6 0 42.666667 17.066667 42.666667 42.666667v426.666666z m298.666667-81.066666L755.2 512 938.666667 379.733333v264.533334z" p-id="5394" fill="#8a8a8a"></path></svg>;
-var svg_recording_on = <svg viewBox="0 0 1024 1024" version="1.1" p-id="5644" width="32" height="32"><path d="M1002.666667 260.266667c-12.8-8.533333-29.866667-4.266667-42.666667 4.266666L725.333333 430.933333V298.666667c0-72.533333-55.466667-128-128-128H128C55.466667 170.666667 0 226.133333 0 298.666667v426.666666c0 72.533333 55.466667 128 128 128h469.333333c72.533333 0 128-55.466667 128-128v-132.266666l230.4 166.4c17.066667 12.8 46.933333 8.533333 59.733334-8.533334 4.266667-8.533333 8.533333-17.066667 8.533333-25.6V298.666667c0-17.066667-8.533333-29.866667-21.333333-38.4z" p-id="5645" fill="#2C8CFF"></path></svg>;
-var svg_security_code = <svg viewBox="0 0 240.000000 240.000000" preserveAspectRatio="xMidYMid meet"><g transform="translate(0.000000,240.000000) scale(0.100000,-0.100000)"fill="#555555" stroke="none"><path d="M1083 2186 c-181 -44 -334 -202 -372 -384 -6 -29 -11 -131 -11 -225 l0 -173 -58 -12 c-111 -23 -197 -101 -228 -208 -12 -44 -14 -113 -12 -406 l3 -353 28 -57 c32 -64 80 -111 146 -142 45 -21 57 -21 621 -21 564 0 576 0 621 21 66 31 114 78 146 142 l28 57 3 353 c2 293 0 362 -12 406 -31 107 -117 185 -228 208 l-58 12 0 173 c0 94 -5 196 -11 225 -19 92 -67 177 -138 249 -126 126 -299 176 -468 135z m251 -220 c62 -31 109 -80 140 -145 19 -41 21 -68 24 -233 l4 -188 -301 0 -301 0 0 168 c0 188 10 242 59 309 84 116 243 154 375 89z m411 -778 c53 -24 55 -40 55 -388 0 -348 -2 -364 -55 -388 -37 -17 -1053 -17 -1090 0 -53 24 -55 39 -55 390 1 345 2 357 51 384 33 18 1054 20 1094 2z"/><path d="M1146 993 c-38 -10 -96 -56 -119 -92 -33 -54 -31 -152 5 -204 45 -66 93 -92 168 -92 78 0 123 23 166 87 24 36 29 53 29 108 0 55 -5 72 -29 108 -16 23 -44 51 -62 63 -34 20 -121 33 -158 22z"/></g></svg>;
-var svg_printer = <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-printer"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>;
-var svg_filetransfer = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 10h-16l5.5 -6" /><path d="M4 14h16l-5.5 6" /></svg>;
-var svg_switchsides =<svg width="24px" height="24px" viewBox="0 0 1024 1024"><path d="M960 101.84l-896.002.002c-35.344 0-64 28.656-64 64v576c0 35.36 28.656 64 64 64h160c20.496 0 32-26.32 32-31.984v-.016c0-5.824-10.88-32.416-32-32.416h-120.96c-21.376 0-38.72-17.344-38.72-38.72V206.002c0-21.391 17.328-38.72 38.72-38.72l818.272-1.007c21.376 0 38.72 17.328 38.72 38.72V702.69c0 21.376-17.344 38.72-38.72 38.72H518.142l75.984-68.912c9.344-8.944 12.369-23.408 3.025-32.336l-5.472-8.064c-9.376-8.945-24.496-8.945-33.84 0L428.111 750.53c-.192.16-.368.224-.528.368l-8.48 8.096c-4.672 4.431-7.008 10.335-6.976 16.223-.032 5.904 2.288 11.777 6.977 16.288l8.48 8.096c.16.16.368.192.528.336L555.84 915.44c9.344 8.944 24.464 8.944 33.84 0l5.472-8.065c9.344-8.944 6.32-23.44-3.025-32.368l-77.135-69.168H960c35.343 0 64-28.64 64-64v-576c0-35.344-28.657-64-64-64z"/></svg>; 
-var svg_privacymodeoff = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
-var svg_privacymodeon = <svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
+var svg_secure = <svg viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
+var svg_insecure = <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>;
+var svg_insecure_relay = <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/><circle cx="12" cy="16.5" r="1.5"/></svg>;
+var svg_secure_relay = <svg viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16.5" r="1.5"/></svg>;
+var svg_recording_off = <svg viewBox="0 0 24 24" fill="none" stroke="#8a8a8a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>;
+var svg_recording_on = <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4" fill="#EF4444"/></svg>;
+var svg_security_code = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
+var svg_printer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>;
+var svg_filetransfer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6m-3 3l3-3 3 3"/></svg>;
+var svg_switchsides = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>; 
+var svg_screenshot = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>;
+var svg_privacymodeoff = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
+var svg_privacymodeon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
+var svg_monitor = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/></svg>;
 
 var cur_window_state = view.windowState;
 function check_state_change() {
@@ -68,18 +70,6 @@ var header;
 var old_window_state = View.WINDOW_SHOWN;
 
 var is_edit_os_password;
-class EditOsPassword: Reactor.Component {
-    function render() {
-        return <span style="margin-left: 12px; padding: 0 6px; display: inline-block;" .link>{svg_edit_pw}</span>;
-    }
-
-    function onMouse(evt) {
-        if (evt.type == Event.MOUSE_DOWN) {
-            is_edit_os_password = true;
-            editOSPassword();
-        }
-    }
-}
 
 function editOSPassword(login=false) {
     var p0 = handler.get_option('os-password');
@@ -110,71 +100,80 @@ class Header: Reactor.Component {
     }
 
     function render() {
+        var code = this.security_numbers;
         var icon_conn;
         var title_conn;
-        if (this.secure_connection && this.direct_connection) {
-            icon_conn = svg_secure;
-            title_conn = translate("Direct and encrypted connection");
-        } else if (this.secure_connection && !this.direct_connection) {
-            icon_conn = svg_secure_relay;
-            title_conn = translate("Relayed and encrypted connection");
-        } else if (!this.secure_connection && this.direct_connection) {
-            icon_conn = svg_insecure;
-            title_conn = translate("Direct and unencrypted connection");
+        if (code) {
+            if (this.direct_connection) {
+                icon_conn = svg_secure;
+                title_conn = translate("Direct and encrypted connection");
+            } else {
+                icon_conn = svg_secure_relay;
+                title_conn = translate("Relayed and encrypted connection");
+            }
         } else {
-            icon_conn = svg_insecure_relay;
-            title_conn = translate("Relayed and unencrypted connection");
+            if (this.direct_connection) {
+                icon_conn = svg_insecure;
+                title_conn = translate("Direct and unencrypted connection");
+            } else {
+                icon_conn = svg_insecure_relay;
+                title_conn = translate("Relayed and unencrypted connection");
+            }
         }
         var title = get_id();
         if (pi.hostname) title += "(" + pi.username + "@" + pi.hostname + ")";
         if ((pi.displays || []).length == 0) {
             return <div .ellipsis style="size:*;text-align:center;margin:* 0;">{title}</div>;
         }
-        var screens = pi.displays.map(function(d, i) {
-            return <div #screen class={pi.current_display == i ? "current" : ""}>
-                {i+1}
-            </div>;
+        var displayLabel = translate("Display") + " " + (pi.current_display + 1);
+        var displayMenuItems = pi.displays.map(function(d, i) {
+            return <li .display-item class={pi.current_display == i ? "selected" : ""}>
+                <span>{svg_monitor}</span>{translate("Display")} {i+1}
+            </li>;
         });
         updateWindowToolbarPosition();
         var style = "flow:horizontal;";
         if (is_osx) style += "margin:*";
 		self.timer(1ms, updatePrivacyMode);
         self.timer(1ms, toggleMenuState);
-		var code = this.security_numbers;
 		privacyon = handler.get_toggle_option("privacy-mode");
+        var alias = handler.get_option('alias');
+        var remoteIdTooltip = alias ? handler.get_id() : "";
         return <div style={style}>
-            {is_osx || is_xfce ? "" : <span #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</span>}
+            {is_osx || is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
-                <div .remote-id>{get_id()}</div>
-                <div style="flow:horizontal;border-spacing: 0.5em;">{screens}</div>
-                {this.renderGlobalScreens()}
+                <div .remote-id title={remoteIdTooltip}>{get_id()}</div>
+                {pi.displays.length > 1 ? <button #display-selector title={translate("Switch Display")}>{svg_monitor}<span .display-num>{pi.current_display + 1}</span><span .dropdown-arrow>&#9662;</span></button> : ""}
             </div>
-            {is_view_camera ? "" : <span #chat title={translate("Chat")}>{svg_chat}</span>}
-            {is_view_camera ? "" : <span #action title={translate("Control Actions")}>{svg_action}</span>}
-            <span #display title={translate("Display Settings")}>{svg_display}</span>
-            {is_view_camera ? "" : <span #keyboard title={translate("Keyboard Settings")}>{svg_keyboard}</span>}
-            {!is_view_camera && recording_enabled ? <span #recording title={translate("Recording")}>{recording ? svg_recording_on : svg_recording_off}</span> : ""}
-            {code ? <span #securitycode title={translate("Security Code")}>{svg_security_code}</span> : ""}
-			{is_view_camera ? "" : <span #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</span>}
-            {is_view_camera ? "" : <span #remote-print style="display:none" title={translate('Remote Print')}>{svg_printer}</span>}
-			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <span #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</span> : ""}
-			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <span #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</span> : ""}
+            <span .toolbar-sep />
+            {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
+            {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
+            <button #display title={translate("Display Settings")}>{svg_display}</button>
+            {is_view_camera ? "" : <button #keyboard title={translate("Keyboard mode")}>{svg_keyboard}</button>}
+            <span .toolbar-sep />
+            {!is_view_camera && recording_enabled ? <button #recording title={translate("Recording")}>{recording ? svg_recording_on : svg_recording_off}</button> : ""}
+            {code ? <button #securitycode title={translate("Security Code")}>{svg_security_code}</button> : ""}
+			{is_view_camera ? "" : <button #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</button>}
+            {!is_view_camera && handler.is_remote_printing_supported() ? <button #remote-print title={translate('Remote Print')}>{svg_printer}</button> : ""}
+            {handler.is_screenshot_supported() ? <button #screenshot title={translate('Screenshot')}>{svg_screenshot}</button> : ""}
+			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
+			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
             {is_view_camera ? "" : this.renderActionPop()}
+            <menu.context #display-switch-options>{displayMenuItems}</menu>
         </div>;
     }
 
-    function renderKeyboardPop(){
+    function renderKeyboardPop() {
         const is_map_mode_supported = handler.is_keyboard_mode_supported("map");
         const is_translate_mode_supported = handler.is_keyboard_mode_supported("translate");
-        var menu = <menu.context #keyboard-options>
-                <li #legacy><span>{svg_checkmark}</span>{translate('Legacy mode')}</li>
-                { is_map_mode_supported && <li #map><span>{svg_checkmark}</span>{translate('Map mode')}</li> }
-                { is_translate_mode_supported && <li #translate><span>{svg_checkmark}</span>{translate('Translate mode')}</li> }
+        return <menu.context #keyboard-options>
+                <li #auto>{translate('Auto')}</li>
+                { is_map_mode_supported && <li #map>{translate('Same layout')}</li> }
+                { is_translate_mode_supported && <li #translate>{translate('Different layout')}</li> }
             </menu>;
-        return is_osx ? menu : <popup>{menu}</popup>;
     }
 
     function renderDisplayPop() {
@@ -191,50 +190,50 @@ class Header: Reactor.Component {
         var menu = <menu.context #display-options>
                 <li #adjust-window style="display:none" title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
                 <div #adjust-window .separator style="display:none"/>
-                <li #original type="view-style" title={translate("Original")}><span>{svg_checkmark}</span>{translate('Original')}</li>
-                <li #shrink type="view-style" title={translate("Shrink")}><span>{svg_checkmark}</span>{translate('Shrink')}</li>
-                <li #stretch type="view-style" title={translate("Stretch")}><span>{svg_checkmark}</span>{translate('Stretch')}</li>
+                <li #original type="view-style" title={translate("Original")}>{translate('Original')}</li>
+                <li #shrink type="view-style" title={translate("Shrink")}>{translate('Shrink')}</li>
+                <li #stretch type="view-style" title={translate("Stretch")}>{translate('Stretch')}</li>
                 <div .separator />
-                <li #best type="image-quality" title={translate("Good image quality")}><span>{svg_checkmark}</span>{translate('Good image quality')}</li>
-                <li #balanced type="image-quality" title={translate("Balanced")}><span>{svg_checkmark}</span>{translate('Balanced')}</li>
-                <li #low type="image-quality" title={translate("Optimize reaction time")}><span>{svg_checkmark}</span>{translate('Optimize reaction time')}</li>
-                <li #custom type="image-quality" title={translate("Custom")}><span>{svg_checkmark}</span>{translate('Custom')}</li>
+                <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
+                <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
+                <li #low type="image-quality" title={translate("Optimize reaction time")}>{translate('Optimize reaction time')}</li>
+                <li #custom type="image-quality" title={translate("Custom")}>{translate('Custom')}</li>
                 {show_codec ? <div>
                 <div .separator />
-                <li #auto type="codec-preference" title={translate("Auto")}><span>{svg_checkmark}</span>Auto</li>
-                {codecs[0] ? <li #vp8 type="codec-preference"><span>{svg_checkmark}</span>VP8 Codec</li> : ""}
-                <li #vp9 type="codec-preference"><span>{svg_checkmark}</span>VP9 Codec</li>
-                {codecs[1] ? <li #av1 type="codec-preference"><span>{svg_checkmark}</span>AV1 Codec</li> : ""}
-                {codecs[2] ? <li #h264 type="codec-preference"><span>{svg_checkmark}</span>H264 Codec</li> : ""}
-                {codecs[3] ? <li #h265 type="codec-preference"><span>{svg_checkmark}</span>H265 Codec</li> : ""}
+                <li #auto type="codec-preference" title={translate("Auto")}>Auto</li>
+                {codecs[0] ? <li #vp8 type="codec-preference">VP8 Codec</li> : ""}
+                <li #vp9 type="codec-preference">VP9 Codec</li>
+                {codecs[1] ? <li #av1 type="codec-preference">AV1 Codec</li> : ""}
+                {codecs[2] ? <li #h264 type="codec-preference">H264 Codec</li> : ""}
+                {codecs[3] ? <li #h265 type="codec-preference">H265 Codec</li> : ""}
                 </div> : ""}
                 <div .separator />
-                {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span>{svg_checkmark}</span>{translate('Show remote cursor')}</li>}
-                {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span>{svg_checkmark}</span>{translate('Mute')}</li> : ""}
-                {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span>{svg_checkmark}</span>{translate('Enable file copy and paste')}</li> : ""}
-                {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span>{svg_checkmark}</span>{translate('Disable clipboard')}</li> : ""}
-                {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span>{svg_checkmark}</span>{translate('Lock after session end')}</li> : ""}
-				{keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key  .toggle-option title={translate("Swap control-command key")}><span>{svg_checkmark}</span>{translate('Swap control-command key')}</li> : ""}
-                {handler.version_cmp(pi.version, '1.2.4') >= 0 ? <li #i444><span>{svg_checkmark}</span>{translate('True color (4:4:4)')}</li> : ""}
+                {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show remote cursor')}</li>}
+                {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
+                {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
+                {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span .toggle-track><span .toggle-knob /></span>{translate('Disable clipboard')}</li> : ""}
+                {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span .toggle-track><span .toggle-knob /></span>{translate('Lock after session end')}</li> : ""}
+                {keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key .toggle-option title={translate("Swap control-command key")}><span .toggle-track><span .toggle-knob /></span>{translate('Swap control-command key')}</li> : ""}
+                {handler.version_cmp(pi.version, '1.2.4') >= 0 ? <li #i444 .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('True color (4:4:4)')}</li> : ""}
             </menu>;
-        return is_osx ? menu : <popup>{menu}</popup>;
+        return menu;
     }
 
     function renderActionPop() {
         var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera();
         var menu = <menu.context #action-options>
                 {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
-                {keyboard_enabled ? <li #os-password>{translate('OS Password')}<EditOsPassword /></li> : ""}
+                {keyboard_enabled ? <li #os-password>{translate('OS Password')}</li> : ""}
                 <li #tunnel>{translate('TCP Tunneling')}</li>
                 <div .separator />
                 {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert')} Ctrl + Alt + Del</li> : ""}
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
-                {handler.is_screenshot_supported() ? <li #take-screenshot>{translate('Take screenshot')}</li> : "" }
+                <li #note>{translate('Note')}</li>
                 <li #refresh>{translate('Refresh')}</li>
             </menu>;
-        return is_osx ? menu : <popup>{menu}</popup>;
+        return menu;
     }
 
     function renderGlobalScreens() {
@@ -314,14 +313,12 @@ class Header: Reactor.Component {
         showPopupMenu(me, menu);
     }
 
-    event click $(span#recording) (_, me) {
+    event click $(#recording) (_, me) {
         header.update();
         handler.record_screen(!recording)
     }
 
-    event click $(span#privacy-mode) (_, me) {
-        privacyon = handler.get_toggle_option("privacy-mode"); //!privacyon;
-		header.update();
+    event click $(#privacy-mode) (_, me) {
 		togglePrivacyMode(me.id);
     }
 
@@ -330,13 +327,46 @@ class Header: Reactor.Component {
         handler.switch_display(me.index);
     }
 
+    event click $(#display-selector) (_, me) {
+        var menu = $(menu#display-switch-options);
+        showPopupMenu(me, menu);
+    }
+
     event keyup (evt) {
         if((pi.displays || []).length > 0 && evt.keyCode == 220)
-        { 
-            if (pi.displays.length > pi.current_display) 
+        {
+            if (pi.displays.length > pi.current_display)
                 handler.switch_display(pi.current_display + 1);
             else
                 handler.switch_display(1);
+        }
+        if (evt.ctrlKey && evt.keyCode == 80) {
+            showPrinterDialog();
+        }
+    }
+
+    event keydown (evt) {
+        if (evt.ctrlKey && evt.shiftKey) {
+            switch (evt.keyCode) {
+                case 0x53: // Ctrl+Shift+S = Screenshot
+                    if (handler.is_screenshot_supported()) {
+                        screenshot_auto_clipboard = true;
+                        handler.take_screenshot(pi.current_display, "");
+                    }
+                    return true;
+                case 0x52: // Ctrl+Shift+R = Toggle Recording
+                    if (!is_view_camera && recording_enabled) {
+                        handler.record_screen(!recording);
+                        header.update();
+                    }
+                    return true;
+                case 0x54: // Ctrl+Shift+T = File Transfer
+                    if (!is_view_camera) handler.transfer_file();
+                    return true;
+                case 0x46: // Ctrl+Shift+F = Toggle Fullscreen
+                    handler.toggle_option("fullscreen");
+                    return true;
+            }
         }
     }
 
@@ -344,10 +374,9 @@ class Header: Reactor.Component {
         handler.transfer_file();
     }
     
-    /*event click $(#remote-print) {
-        handler.remote_print();
-        
-    }*/
+    event click $(#remote-print) {
+        showPrinterDialog();
+    }
     
     event click $(#switch-sides) {
         msgbox(
@@ -362,6 +391,11 @@ class Header: Reactor.Component {
                 }
             }
         );
+    }
+
+    event click $(#screenshot) {
+        screenshot_auto_clipboard = true;
+        handler.take_screenshot(pi.current_display, "");
     }
 
     event click $(#request-elevation) {
@@ -430,7 +464,7 @@ class Header: Reactor.Component {
             handler.send_note(res.text);
           }, 280);
     }
-    
+
     event click $(#ctrl-alt-del) {
         handler.ctrl_alt_del();
     }
@@ -450,13 +484,8 @@ class Header: Reactor.Component {
     event click $(#lock-screen) {
         handler.lock_screen();
     }
-    
-    event click $(#take-screenshot) {
-        handler.take_screenshot(pi.current_display, "");
-    }
-    
+
     event click $(#refresh) {
-        // 0 is just a dummy value. It will be ignored by the handler.
         handler.refresh_video(0);
     }
 
@@ -500,15 +529,40 @@ class Header: Reactor.Component {
     }
 
     event click $(menu#keyboard-options>li) (_, me) {
-        if (me.id == "legacy") {
-            handler.save_keyboard_mode("legacy");
-        } else if (me.id == "map") {
-            handler.save_keyboard_mode("map");
-        } else if (me.id == "translate") {
-            handler.save_keyboard_mode("translate");
-        }
-        toggleMenuState()
+        handler.save_keyboard_mode(me.id);
+        toggleMenuState();
     }
+
+    event click $(menu#display-switch-options li) (_, me) {
+        var idx = me.index;
+        if (pi.current_display == idx) return;
+        handler.switch_display(idx);
+    }
+}
+
+function showPrinterDialog() {
+    var defaultPrinter = "";
+    try { defaultPrinter = handler.get_default_printer(); } catch(e) {}
+    var printers = [];
+    try { printers = handler.get_printer_names(); } catch(e) {}
+    if (printers.length == 0) {
+        msgbox("nocancel", translate("Remote Print"),
+            translate("No printers found on this computer."), "", null);
+        return;
+    }
+    msgbox("select-printer", translate("Remote Print"),
+        "", "", function(res=null) {
+            if (!res) return;
+            var name = res.printer || defaultPrinter;
+            if (name) {
+                handler.set_option("printer-selected-name", name);
+                if (res.always_use_printer) {
+                    handler.set_option("always-use-printer", "Y");
+                }
+                msgbox("nocancel", translate("Remote Print"),
+                    "Printer set to: " + name, "", function() {});
+            }
+        }, 240);
 }
 
 function handle_custom_image_quality() {
@@ -548,22 +602,26 @@ function toggleMenuState() {
         adaptDisplay();
     }
     values.push(s);
-    var k = handler.get_keyboard_mode();
-    values.push(k);
     var c = handler.get_option("codec-preference");
     if (!c) c = "auto";
     values.push(c);
     for (var el in $$(menu#display-options li)) {
-        el.attributes.toggleClass("selected", values.indexOf(el.id) >= 0);
+        var want = values.indexOf(el.id) >= 0;
+        if (el.attributes.hasClass("selected") != want)
+            el.attributes.toggleClass("selected", want);
     }
+    var k = handler.get_raw_keyboard_mode();
     for (var el in $$(menu#keyboard-options>li)) {
-        el.attributes.toggleClass("selected", values.indexOf(el.id) >= 0);
+        var want = (el.id == k);
+        if (el.attributes.hasClass("selected") != want)
+            el.attributes.toggleClass("selected", want);
     }
     for (var id in ["show-remote-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
-            el.attributes.toggleClass("selected", value);
+            if (el.attributes.hasClass("selected") != value)
+                el.attributes.toggleClass("selected", value);
         }
     }
 }
@@ -580,6 +638,13 @@ if (is_osx) {
     setWindowButontsAndIcon();
 }
 
+// Re-center toolbar after Reactor re-renders
+var _origHeaderUpdate = header.update;
+header.update = function() {
+    _origHeaderUpdate.call(header);
+    updateWindowToolbarPosition();
+};
+
 if (!(is_file_transfer || is_port_forward)) {
     $(header).style.set {
         height: "32px",
@@ -589,6 +654,242 @@ if (!(is_file_transfer || is_port_forward)) {
             size: "32px",
         };
     }
+}
+
+
+// MCP commands: check for dismiss, click_button, chat, password, and query_state via stdin pipe
+function checkMcpCommands() {
+    try {
+        if (handler.check_mcp_dismiss()) {
+            closeMsgbox();
+        }
+        var btnId = handler.get_mcp_click_button();
+        if (btnId) {
+            clickToolbarButton(btnId);
+        }
+        var chatMsg = handler.get_mcp_chat_msg();
+        if (chatMsg) {
+            handler.send_chat(chatMsg);
+        }
+        var pw = handler.get_mcp_password();
+        if (pw) {
+            handler.login("", "", pw, false);
+            closeMsgbox();
+            msgbox("connecting", "Connecting...", "Logging in...");
+        }
+        if (handler.check_mcp_query_state()) {
+            gatherAndWriteMcpState();
+        }
+    } catch(e) {}
+    self.timer(300ms, checkMcpCommands);
+}
+self.timer(300ms, checkMcpCommands);
+
+// Gather full UI state and write to temp file for parent process
+function gatherAndWriteMcpState() {
+    try {
+        var peerId = handler.get_id();
+
+        // Connection quality from qualityMonitorData (updated by updateQualityStatus)
+        var quality = {
+            speed: qualityMonitorData[0] || null,
+            fps: qualityMonitorData[1] || null,
+            delay_ms: qualityMonitorData[2] || null,
+            target_bitrate_kb: qualityMonitorData[3] || null,
+            codec: qualityMonitorData[4] || null,
+        };
+
+        // Display info from peer info
+        var displays = [];
+        if (pi && pi.displays) {
+            for (var i = 0; i < pi.displays.length; i++) {
+                var d = pi.displays[i];
+                displays.push({
+                    index: i,
+                    width: d.width,
+                    height: d.height,
+                    x: d.x,
+                    y: d.y,
+                    cursor_embedded: d.cursor_embedded || false,
+                });
+            }
+        }
+
+        // Dialog/popup state
+        var dialogVisible = false;
+        var dialogType = "";
+        var msgboxEl = $(div.msgbox);
+        if (msgboxEl && msgboxEl.style["display"] != "none") {
+            dialogVisible = true;
+            dialogType = last_msgbox_tag || "unknown";
+        }
+        var popupOpen = _activePopup ? true : false;
+
+        // Settings
+        var viewStyle = handler.get_view_style();
+        var imageQuality = handler.get_image_quality();
+        var codecPref = handler.get_option("codec-preference");
+        var keyboardMode = handler.get_raw_keyboard_mode();
+
+        // Connection type
+        var isSecure = header ? (header.secure_connection || false) : false;
+        var isDirect = header ? (header.direct_connection || false) : false;
+
+        // Window state
+        var winState = "normal";
+        if (view.windowState == View.WINDOW_FULL_SCREEN) winState = "fullscreen";
+        else if (view.windowState == View.WINDOW_MINIMIZED) winState = "minimized";
+
+        var state = {
+            peer_id: peerId,
+            platform: pi ? pi.platform : "unknown",
+            hostname: pi ? pi.hostname : "",
+            username: pi ? pi.username : "",
+            version: pi ? pi.version : "",
+            current_display: pi ? pi.current_display : 0,
+            displays: displays,
+            connection: {
+                secure: isSecure,
+                direct: isDirect,
+                quality: quality,
+            },
+            permissions: {
+                keyboard: keyboard_enabled,
+                clipboard: clipboard_enabled,
+                audio: audio_enabled,
+                file_transfer: file_enabled,
+                restart: restart_enabled,
+                recording: recording_enabled,
+            },
+            ui: {
+                window_state: winState,
+                recording: recording,
+                privacy_mode: privacyon,
+                dialog_open: dialogVisible,
+                dialog_type: dialogType,
+                popup_open: popupOpen,
+                view_style: viewStyle,
+                image_quality: imageQuality,
+                codec_preference: codecPref,
+                keyboard_mode: keyboardMode,
+            },
+            toolbar: (function() {
+                try {
+                    var hdr = $(header);
+                    if (!hdr) return null;
+                    var toolbar = $(div.window-toolbar) || hdr.$(div);
+                    if (!toolbar) return null;
+                    var tw = toolbar.box(#width, #border);
+                    var hw = hdr.box(#width, #border);
+                    var tl = toolbar.box(#left, #border, #parent);
+                    var centered = hw > 0 && tw > 0 ? Math.abs(tl - (hw - tw) / 2) < 5 : null;
+                    // Collect visible buttons
+                    var btns = [];
+                    for (var el in toolbar.$$(button[id])) {
+                        if (el.style["display"] != "none") btns.push(el.attributes["id"]);
+                    }
+                    return { width: tw, header_width: hw, left: tl, centered: centered, buttons: btns };
+                } catch(e) { return null; }
+            })(),
+            video: {
+                width: display_width,
+                height: display_height,
+                scale: display_scale,
+                cursor_embedded: display_cursor_embedded,
+            },
+        };
+
+        handler.write_mcp_state(peerId, JSON.stringify(state));
+    } catch(e) {
+        handler.write_mcp_state(handler.get_id() || "unknown", JSON.stringify({error: "" + e}));
+    }
+}
+
+// Programmatically click a toolbar button or submenu item by ID
+// Supports "button_id" for top-level buttons and "menu:item_id" for submenu items
+function clickToolbarButton(btnId) {
+    // Handle submenu items: "display:shrink", "action:ctrl-alt-del", "keyboard:map"
+    var colonIdx = btnId.indexOf(":");
+    if (colonIdx > 0) {
+        var menuId = btnId.substr(0, colonIdx);
+        var itemId = btnId.substr(colonIdx + 1);
+        clickSubmenuItem(menuId, itemId);
+        return;
+    }
+    stdout.println("MCP: clicking button '" + btnId + "'");
+    // Dispatch known actions directly (no DOM element needed)
+    if (btnId == "screenshot") { screenshot_auto_clipboard = true; handler.take_screenshot(pi.current_display, ""); return; }
+    if (btnId == "chat") { startChat(); return; }
+    if (btnId == "transfer-file") { handler.transfer_file(); return; }
+    if (btnId == "remote-print") { showPrinterDialog(); return; }
+    if (btnId == "recording") { header.update(); handler.record_screen(!recording); return; }
+    // Actions that need the toolbar element for popup menus or fallback click
+    var toolbar = $(div.window-toolbar) || $(header);
+    if (!toolbar) { stdout.println("MCP: no toolbar element found"); return; }
+    var el = toolbar.$(button#{btnId});
+    if (!el) el = toolbar.$(div#{btnId});
+    if (!el) { stdout.println("MCP: button '" + btnId + "' not found in toolbar"); return; }
+    if (btnId == "action") { showPopupMenu(el, $(menu#action-options)); }
+    else if (btnId == "display") { showPopupMenu(el, $(menu#display-options)); }
+    else if (btnId == "keyboard") { showPopupMenu(el, $(menu#keyboard-options)); }
+    else if (btnId == "privacy-mode") { togglePrivacyMode(btnId); }
+    else { el.sendEvent("click"); }
+}
+
+// Execute a submenu item action directly without opening the popup
+function clickSubmenuItem(menuId, itemId) {
+    if (menuId == "action") {
+        // Action menu items - each has its own click handler
+        if (itemId == "request-elevation") { handler.elevate_direct(); }
+        else if (itemId == "os-password") {
+            var p = handler.get_option("os-password");
+            if (!p) editOSPassword(true);
+            else handler.input_os_password(p, true);
+        }
+        else if (itemId == "tunnel") { handler.tunnel(); }
+        else if (itemId == "ctrl-alt-del") { handler.ctrl_alt_del(); }
+        else if (itemId == "restart_remote_device") { handler.restart_remote_device(); }
+        else if (itemId == "lock-screen") { handler.lock_screen(); }
+        else if (itemId == "block-input") {
+            if (!input_blocked) {
+                handler.toggle_option("block-input");
+                input_blocked = true;
+            } else {
+                handler.toggle_option("unblock-input");
+                input_blocked = false;
+            }
+        }
+        else if (itemId == "refresh") { handler.refresh_video(0); }
+        // unknown action items are silently ignored (validated by MCP server)
+    }
+    else if (menuId == "display") {
+        // Display menu items
+        if (itemId == "custom") { handle_custom_image_quality(); }
+        else if (itemId == "privacy-mode") { togglePrivacyMode(itemId); }
+        else if (itemId == "show-quality-monitor") { toggleQualityMonitor(itemId); }
+        else if (itemId == "show-remote-cursor" || itemId == "disable-audio" ||
+                 itemId == "disable-clipboard" || itemId == "lock-after-session-end") {
+            handler.toggle_option(itemId);
+            toggleMenuState();
+        }
+        else if (itemId == "original" || itemId == "shrink" || itemId == "stretch" || itemId == "adaptive") {
+            handler.save_view_style(itemId);
+            adaptDisplay();
+            toggleMenuState();
+        }
+        else if (itemId == "best" || itemId == "balanced" || itemId == "low") {
+            handler.save_image_quality(itemId);
+            toggleMenuState();
+        }
+        // unknown display items are silently ignored (validated by MCP server)
+    }
+    else if (menuId == "keyboard") {
+        if (itemId == "auto" || itemId == "map" || itemId == "translate") {
+            handler.save_keyboard_mode(itemId);
+            toggleMenuState();
+        }
+    }
+    // unknown menus are silently ignored (validated by MCP server)
 }
 
 handler.updatePi = function(v) {
@@ -629,6 +930,32 @@ handler.setCurrentDisplay = function(v) {
 }
 
 handler.screenshot = function(msg) {
+    if (screenshot_auto_clipboard) {
+        screenshot_auto_clipboard = false;
+        if (!msg) {
+            handler.handle_screenshot("1");
+            // Flash icon green and show toast above toolbar
+            var btn = $(button#screenshot);
+            if (btn) {
+                btn.style.set { color: "#28A745" };
+                // Create floating toast
+                var existing = $(div#screenshot-toast);
+                if (existing) existing.remove();
+                var toast = new Element("div");
+                toast.attributes["id"] = "screenshot-toast";
+                toast.attributes["class"] = "screenshot-toast";
+                toast.text = translate("Screenshot saved to clipboard");
+                var toolbar = $(div#toolbar) || btn.parent;
+                if (toolbar) toolbar.insert(toast);
+                self.timer(2500ms, function() {
+                    btn.style.set { color: undefined };
+                    var t = $(div#screenshot-toast);
+                    if (t) t.remove();
+                });
+            }
+        }
+        return;
+    }
     if (msg) {
         msgbox(
             "custom-nocancel-nook-hasclose-error",
@@ -649,18 +976,21 @@ handler.screenshot = function(msg) {
 }
 
 function updatePrivacyMode() {
-	var el = $(span#privacy-mode);
+	var el = $(button#privacy-mode);
     if (el) {
         var supported = handler.is_privacy_mode_supported();
         if (!supported) {
-            // el.attributes.toggleClass("line-through", true);
             el.style["display"]="none";
         } else {
+            el.style["display"]="block";
             var value = handler.get_toggle_option("privacy-mode");
-            el.attributes.toggleClass("selected", value);
-            var el = $(li#block-input);
-            if (el) {
-                el.state.disabled = value;
+            if (privacyon != value) {
+                privacyon = value;
+                header.update();
+            }
+            var bi = $(li#block-input);
+            if (bi) {
+                bi.state.disabled = value;
             }
         }
     }
@@ -781,12 +1111,11 @@ handler.msgbox_retry = function(type, title, text, link, hasRetry) {
 }
 
 handler.setConnectionType = function(secured, direct, security_numbers, avatar_image) {
-    header.update({
-       secure_connection: secured,
-       direct_connection: direct,
-       security_numbers: security_numbers,
-       avatar_image: avatar_image,
-    });
+    header.secure_connection = secured;
+    header.direct_connection = direct;
+    header.security_numbers = security_numbers;
+    header.avatar_image = avatar_image;
+    header.update();
 }
 
 handler.updateRecordStatus = function(status) {

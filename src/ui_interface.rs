@@ -443,16 +443,47 @@ pub fn set_option(key: String, value: String) {
         #[cfg(target_os = "windows")]
         {
             if value == "Y" {
-                // Install virtual printer and start print service
+                // Printer will be installed when an incoming remote session starts
+                // If there's already an active session, install now
+                let active = crate::server::Connection::alive_conns();
+                if !active.is_empty() {
+                    if let Err(e) = crate::platform::install_virtual_printer() {
+                        log::error!("Failed to install virtual printer: {}", e);
+                    }
+                    crate::server::printer_service::start_remote_printing();
+                }
+            } else {
+                // Stop print service and uninstall printer
+                crate::server::printer_service::stop_remote_printing();
+                if let Err(e) = crate::platform::uninstall_virtual_printer() {
+                    log::error!("Failed to uninstall virtual printer: {}", e);
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if value == "Y" {
+                // Install virtual printer now (one-time admin prompt)
                 if let Err(e) = crate::platform::install_virtual_printer() {
                     log::error!("Failed to install virtual printer: {}", e);
                 }
-                crate::server::printer_service::start_remote_printing();
+                // If there's already an active session, start the print service
+                let active = crate::server::Connection::alive_conns();
+                if !active.is_empty() {
+                    crate::server::printer_service::start_remote_printing();
+                }
             } else {
-                // Stop print service
                 crate::server::printer_service::stop_remote_printing();
+                if let Err(e) = crate::platform::uninstall_virtual_printer() {
+                    log::error!("Failed to uninstall virtual printer: {}", e);
+                }
             }
         }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if key == "invite_code" && !value.is_empty() {
+        // Trigger dashboard enrollment when invite code is set from Settings UI
+        std::thread::spawn(|| crate::dashboard::start());
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

@@ -754,7 +754,7 @@ fn record_key_is_control_key(record_key: u64) -> bool {
 
 #[inline]
 fn record_key_is_chr(record_key: u64) -> bool {
-    record_key < KEY_CHAR_START
+    record_key >= KEY_CHAR_START
 }
 
 #[inline]
@@ -1462,11 +1462,28 @@ fn need_to_uppercase(en: &mut Enigo) -> bool {
     get_modifier_state(Key::Shift, en) || get_modifier_state(Key::CapsLock, en)
 }
 
+#[inline]
+fn has_hotkey_modifiers(en: &mut Enigo) -> bool {
+    get_modifier_state(Key::Control, en)
+        || get_modifier_state(Key::Alt, en)
+        || get_modifier_state(Key::Meta, en)
+}
+
 fn process_chr(en: &mut Enigo, chr: u32, down: bool) {
     let key = char_value_to_key(chr);
 
     if down {
-        if en.key_down(key).is_ok() {
+        if has_hotkey_modifiers(en) {
+            if en.key_down(key).is_ok() {
+            } else {
+                if let Ok(chr) = char::try_from(chr) {
+                    let mut s = chr.to_string();
+                    if need_to_uppercase(en) {
+                        s = s.to_uppercase();
+                    }
+                    en.key_sequence(&s);
+                };
+            }
         } else {
             if let Ok(chr) = char::try_from(chr) {
                 let mut s = chr.to_string();

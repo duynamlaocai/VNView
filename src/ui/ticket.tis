@@ -14,6 +14,8 @@ var tickets_data = [];
 var poll_timer = null;
 var last_message_count = 0;
 var last_reply_counter = 0;
+var has_new_reply = false;
+var notification_hide_timer = null;
 
 class TicketApp: Reactor.Component {
     function render() {
@@ -21,6 +23,10 @@ class TicketApp: Reactor.Component {
             <div .tabs>
                 <div #tab-new .active>{translate("New Ticket")}</div>
                 <div #tab-my>{translate("My Tickets")}</div>
+            </div>
+            <div #notification-bar style="display:none">
+                <span #notification-text></span>
+                <span #notification-dismiss title="Dismiss">{"\u00D7"}</span>
             </div>
             <div .tab-content>
                 <div #panel-new .tab-panel .active>
@@ -38,8 +44,14 @@ class TicketApp: Reactor.Component {
     }
 
     event click $(#tab-my) {
+        has_new_reply = false;
+        removeBadge();
         this.switchTab("my");
         this.loadTickets();
+    }
+
+    event click $(#notification-dismiss) {
+        hideNotification();
     }
 
     function switchTab(name) {
@@ -49,7 +61,6 @@ class TicketApp: Reactor.Component {
         for (var panel in this.$$(.tab-panel)) {
             panel.attributes.removeClass("active");
         }
-        // Activate the selected tab and panel
         if (name == "new") {
             this.$(#tab-new).attributes.addClass("active");
             this.$(#panel-new).attributes.addClass("active");
@@ -57,7 +68,6 @@ class TicketApp: Reactor.Component {
             this.$(#tab-my).attributes.addClass("active");
             this.$(#panel-my).attributes.addClass("active");
         }
-        // Hide conversation and stop polling when switching tabs
         var conv = this.$(#conversation-view);
         if (conv) conv.attributes.removeClass("active");
         var list = this.$(#ticket-list-container);
@@ -123,7 +133,6 @@ class NewTicketForm: Reactor.Component {
             path = path.toString();
             if (path.indexOf("file:///") == 0) path = path.substr(8);
             else if (path.indexOf("file://") == 0) path = path.substr(7);
-            // Check file size (5MB limit)
             var sizeStr = handler.get_file_size(path);
             var fileSize = (sizeStr || "0").toInteger();
             if (fileSize > 5242880) {
@@ -256,7 +265,6 @@ class MyTickets: Reactor.Component {
         var id = el.attributes["data-id"].toInteger();
         current_ticket_id = id;
         last_message_count = 0;
-        // Find ticket title
         var title = "";
         for (var t in tickets_data) {
             if (t.id == id) { title = t.title || ""; break; }
@@ -264,6 +272,7 @@ class MyTickets: Reactor.Component {
         this.$(#conv-title).text = title;
         this.$(#ticket-list-container).style.set { display: "none" };
         this.$(#conversation-view).attributes.addClass("active");
+        hideNotification();
         this.loadConversation(id);
         this.loadAttachments(id);
         this.startPolling();
@@ -276,6 +285,9 @@ class MyTickets: Reactor.Component {
         current_ticket_id = 0;
     }
 
+    // WebSocket-driven: check reply counter every 2s
+    // The ticket portal process now has its own WS connection
+    // that increments TICKET_REPLY_COUNTER on ticket:reply events
     function startPolling() {
         this.stopPolling();
         last_reply_counter = (handler.get_ticket_reply_counter() || "0").toInteger();
@@ -286,6 +298,7 @@ class MyTickets: Reactor.Component {
                 if (counter != last_reply_counter) {
                     last_reply_counter = counter;
                     me.loadConversation(current_ticket_id);
+                    showNotification(translate("New reply received"));
                 }
                 self.timer(2s, poll_timer);
             }
@@ -303,7 +316,6 @@ class MyTickets: Reactor.Component {
 
     function loadConversation(ticket_id) {
         var el = this.$(#conv-messages);
-        // Only show loading on initial load, not on poll refreshes
         if (last_message_count == 0) {
             el.html = "<div .loading>" + translate("Loading...") + "</div>";
         }
@@ -311,7 +323,6 @@ class MyTickets: Reactor.Component {
         try {
             var messages = parseData(result);
             if (messages && messages.length > 0) {
-                // Only re-render if message count changed (new reply arrived)
                 if (messages.length != last_message_count) {
                     var html = "";
                     for (var m in messages) {
@@ -326,7 +337,6 @@ class MyTickets: Reactor.Component {
                         html += "</div>";
                     }
                     el.html = html;
-                    // Scroll to bottom
                     el.scrollTo(0, 100000);
                     last_message_count = messages.length;
                 }
@@ -335,7 +345,9 @@ class MyTickets: Reactor.Component {
                 last_message_count = 0;
             }
         } catch(e) {
-            el.html = "<div .status-msg .error>" + translate("Failed to load conversation") + "</div>";
+            if (last_message_count == 0) {
+                el.html = "<div .status-msg .error>" + translate("Failed to load conversation") + "</div>";
+            }
         }
     }
 
@@ -418,7 +430,6 @@ function refreshTickets() {
         var data = parseData(result);
         if (data) {
             tickets_data = data;
-            // Refresh the ticket list display
             var el = self.$(#ticket-list);
             if (!el) return;
             var html = "";
@@ -443,4 +454,67 @@ function refreshTickets() {
     }
 }
 
+// Notification bar helpers
+function showNotification(msg) {
+    var bar = self.$(#notification-bar);
+    var text = self.$(#notification-text);
+    if (bar && text) {
+        text.text = msg;
+        bar.style.set { display: "flex" };
+        // Auto-hide after 8 seconds
+        if (notification_hide_timer !== null) {
+            self.timer(0, notification_hide_timer);
+        }
+        notification_hide_timer = function() {
+            hideNotification();
+        };
+        self.timer(8s, notification_hide_timer);
+    }
+}
+
+function hideNotification() {
+    var bar = self.$(#notification-bar);
+    if (bar) bar.style.set { display: "none" };
+    if (notification_hide_timer !== null) {
+        self.timer(0, notification_hide_timer);
+        notification_hide_timer = null;
+    }
+}
+
+function removeBadge() {
+    var tabMy = self.$(#tab-my);
+    if (tabMy) {
+        var badge = tabMy.$(.new-badge);
+        if (badge) badge.remove();
+    }
+}
+
+// Background watch: when WS delivers ticket:reply and user is NOT
+// viewing the conversation, show notification + badge on My Tickets tab
+var bg_reply_counter = 0;
+function startBackgroundReplyWatch() {
+    bg_reply_counter = (handler.get_ticket_reply_counter() || "0").toInteger();
+    function checkBg() {
+        var counter = (handler.get_ticket_reply_counter() || "0").toInteger();
+        if (counter != bg_reply_counter) {
+            bg_reply_counter = counter;
+            if (current_ticket_id == 0) {
+                // Not in a conversation — show badge + notification
+                has_new_reply = true;
+                var tabMy = self.$(#tab-my);
+                if (tabMy) {
+                    var badge = tabMy.$(.new-badge);
+                    if (!badge) {
+                        tabMy.$append(<span .new-badge>!</span>);
+                    }
+                }
+                showNotification(translate("You have a new reply on one of your tickets"));
+            }
+        }
+        self.timer(2s, checkBg);
+    }
+    self.timer(2s, checkBg);
+}
+
 $(#ticket-root).content(<TicketApp />);
+startBackgroundReplyWatch();

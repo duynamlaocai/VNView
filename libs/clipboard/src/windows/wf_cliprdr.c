@@ -3367,6 +3367,14 @@ BOOL wf_cliprdr_uninit(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 	clipboard->copied = FALSE;
 	cliprdr->Custom = NULL;
 
+	/* Release OLE clipboard ownership before cleanup.
+	 * Without this, the clipboard stays locked after the session ends
+	 * because OleSetClipboard() was called but never flushed. */
+	if (clipboard->data_obj)
+	{
+		OleFlushClipboard();
+	}
+
 	/* discard all contexts in clipboard */
 	if (try_open_clipboard(clipboard->hwnd))
 	{

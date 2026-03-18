@@ -270,7 +270,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 break;
                             }
                             if !self.read_jobs.is_empty() {
-                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer).await {
+                                let is_direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
+                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer, is_direct).await {
                                     self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
                                     break;
                                 }
@@ -591,7 +592,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             fs::DataSource::MemoryCursor(std::io::Cursor::new(Vec::new()))
                         }
                     };
-                    self.write_jobs.push(fs::TransferJob::new_write(
+                    let is_direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
+                    let mut job = fs::TransferJob::new_write(
                         id,
                         r#type,
                         path.clone(),
@@ -601,7 +603,9 @@ impl<T: InvokeUiSession> Remote<T> {
                         is_remote,
                         Vec::new(),
                         od,
-                    ));
+                    );
+                    job.direct = is_direct;
+                    self.write_jobs.push(job);
                     allow_err!(
                         peer.send(&fs::new_send(id, r#type, path, file_num, include_hidden))
                             .await
@@ -620,7 +624,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         Err(err) => {
                             self.handle_job_status(id, -1, Some(err.to_string()));
                         }
-                        Ok(job) => {
+                        Ok(mut job) => {
                             log::debug!(
                                 "New job {}, read {} to remote {}, {} files",
                                 id,
@@ -628,6 +632,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 to,
                                 job.files().len()
                             );
+                            job.direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
                             self.handler.update_folder_files(
                                 job.id(),
                                 job.files(),
@@ -676,6 +681,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         od,
                     );
                     job.is_last_job = true;
+                    job.direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
                     self.write_jobs.push(job);
                 } else {
                     match fs::TransferJob::new_read(
@@ -707,6 +713,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 true,
                             );
                             job.is_last_job = true;
+                            job.direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
                             self.read_jobs.push(job);
                             self.timer = crate::rustdesk_interval(time::interval(MILLI1));
                         }
@@ -1650,7 +1657,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                             "Receive print job done, data len: {:?}",
                                             printer_data.as_ref().map(|d| d.len()).unwrap_or(0)
                                         );
-                                        #[cfg(target_os = "windows")]
+                                        #[cfg(any(target_os = "windows", target_os = "macos"))]
                                         if let Some(data) = printer_data {
                                             use hbb_common::config::{keys};
 
@@ -1678,7 +1685,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                             } else {
                                                 // Show printer selection dialog
                                                 let job_id = d.id;
-                                                let path = format!("print_job_{}.xps", job_id);
+                                                let path = format!("print_job_{}.pdf", job_id);
                                                 store_print_job(job_id, data);
                                                 self.handler.printer_request(job_id, path);
                                             }
@@ -1920,7 +1927,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 Some(message::Union::FileAction(action)) => match action.union {
                     Some(file_action::Union::Send(_s)) => match _s.file_type.enum_value() {
-                        #[cfg(target_os = "windows")]
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
                         Ok(file_transfer_send_request::FileType::Printer) => {
                             log::info!("Received printer SendRequest: id={}, path={}", _s.id, _s.path);
                             // Create a write job to receive the printer data

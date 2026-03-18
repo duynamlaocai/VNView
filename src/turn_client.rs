@@ -120,14 +120,21 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
         }
     }
 
-    let configs = get_server_configs().await?;
-    if configs.turn_servers.is_empty() {
-        None
-    } else {
-        let mut cached = TURN_SERVERS_CACHE.lock().unwrap();
-        *cached = Some((configs.turn_servers.clone(), Instant::now()));
-        Some(configs.turn_servers)
+    for attempt in 0..3u64 {
+        if attempt > 0 {
+            log::info!("[turn] Retry attempt {} to fetch TURN servers", attempt);
+            tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+        }
+        if let Some(configs) = get_server_configs().await {
+            if !configs.turn_servers.is_empty() {
+                let mut cached = TURN_SERVERS_CACHE.lock().unwrap();
+                *cached = Some((configs.turn_servers.clone(), Instant::now()));
+                return Some(configs.turn_servers);
+            }
+        }
     }
+    log::warn!("[turn] Failed to fetch TURN servers after 3 attempts");
+    None
 }
 
 pub async fn connect_over_turn_servers(

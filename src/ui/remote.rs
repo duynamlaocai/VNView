@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
     sync::{Arc, Mutex, RwLock},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use sciter::{
@@ -27,6 +28,97 @@ type Video = AssetPtr<video_destination>;
 
 lazy_static::lazy_static! {
     static ref VIDEO: Arc<Mutex<Option<Video>>> = Default::default();
+}
+
+// MCP dismiss signal: set by stdin reader thread, checked by Sciter timer
+static MCP_DISMISS_FLAG: AtomicBool = AtomicBool::new(false);
+// MCP query state flag: set by stdin reader, TIS gathers state and writes back
+static MCP_QUERY_STATE_FLAG: AtomicBool = AtomicBool::new(false);
+
+lazy_static::lazy_static! {
+    // MCP click button command: button ID to click, consumed by Sciter timer
+    static ref MCP_CLICK_BUTTON: Mutex<String> = Mutex::new(String::new());
+    // MCP chat message: set by stdin reader, consumed by Sciter timer to send via handler
+    static ref MCP_CHAT_MSG: Mutex<String> = Mutex::new(String::new());
+    // MCP password: set by stdin reader, consumed by Sciter timer to submit password dialog
+    static ref MCP_PASSWORD: Mutex<String> = Mutex::new(String::new());
+    // MCP debug output: TIS writes here, MCP reads for diagnostics
+    static ref MCP_DEBUG: Mutex<String> = Mutex::new(String::new());
+    // MCP state result: TIS writes full UI state JSON here, parent reads via temp file
+    static ref MCP_STATE_RESULT: Mutex<String> = Mutex::new(String::new());
+}
+
+/// Start a background thread that reads commands from stdin (piped from parent process).
+pub fn start_stdin_command_reader() {
+    std::thread::spawn(|| {
+        use std::io::BufRead;
+        let stdin = std::io::stdin();
+        let reader = stdin.lock();
+        for line in reader.lines() {
+            match line {
+                Ok(cmd) => {
+                    let cmd = cmd.trim().to_string();
+                    if cmd == "dismiss" {
+                        MCP_DISMISS_FLAG.store(true, Ordering::SeqCst);
+                    } else if cmd == "query_state" {
+                        MCP_STATE_RESULT.lock().unwrap().clear();
+                        MCP_QUERY_STATE_FLAG.store(true, Ordering::SeqCst);
+                    } else if cmd.starts_with("click_button:") {
+                        let button_id = cmd["click_button:".len()..].to_string();
+                        *MCP_CLICK_BUTTON.lock().unwrap() = button_id;
+                    } else if cmd.starts_with("chat:") {
+                        let msg = cmd["chat:".len()..].to_string();
+                        *MCP_CHAT_MSG.lock().unwrap() = msg;
+                    } else if cmd.starts_with("password:") {
+                        let pw = cmd["password:".len()..].to_string();
+                        *MCP_PASSWORD.lock().unwrap() = pw;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+/// Start a background thread that polls a command file for MCP commands.
+/// This allows external scripts to trigger toolbar actions (screenshot, etc.)
+/// by writing commands to a temp file, bypassing rdev keyboard hook interception.
+pub fn start_file_command_watcher() {
+    std::thread::spawn(|| {
+        let cmd_file = std::env::temp_dir().join("htd-mcp-cmd.txt");
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if cmd_file.exists() {
+                match std::fs::read_to_string(&cmd_file) {
+                    Ok(contents) => {
+                        let _ = std::fs::remove_file(&cmd_file);
+                        for line in contents.lines() {
+                            let cmd = line.trim().to_string();
+                            if cmd.is_empty() { continue; }
+                            if cmd == "dismiss" {
+                                MCP_DISMISS_FLAG.store(true, Ordering::SeqCst);
+                            } else if cmd == "query_state" {
+                                MCP_STATE_RESULT.lock().unwrap().clear();
+                                MCP_QUERY_STATE_FLAG.store(true, Ordering::SeqCst);
+                            } else if cmd.starts_with("click_button:") {
+                                let button_id = cmd["click_button:".len()..].to_string();
+                                *MCP_CLICK_BUTTON.lock().unwrap() = button_id;
+                            } else if cmd.starts_with("chat:") {
+                                let msg = cmd["chat:".len()..].to_string();
+                                *MCP_CHAT_MSG.lock().unwrap() = msg;
+                            } else if cmd.starts_with("password:") {
+                                let pw = cmd["password:".len()..].to_string();
+                                *MCP_PASSWORD.lock().unwrap() = pw;
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        let _ = std::fs::remove_file(&cmd_file);
+                    }
+                }
+            }
+        }
+    });
 }
 
 /// SciterHandler
@@ -285,6 +377,19 @@ impl InvokeUiSession for SciterHandler {
     fn on_connected(&self, conn_type: ConnType) {
         match conn_type {
             ConnType::DEFAULT_CONN => {
+                #[cfg(target_os = "macos")]
+                {
+                    if !crate::platform::macos::is_can_input_monitoring(true) {
+                        log::warn!("Input Monitoring permission denied, keyboard may not work");
+                        self.msgbox(
+                            "custom-error-nocancel-nook-hasclose",
+                            "Keyboard Permission Required",
+                            "HopToDesk needs Input Monitoring permission for keyboard input. Please grant it in System Settings > Privacy & Security > Input Monitoring, then reconnect.",
+                            "",
+                            false,
+                        );
+                    }
+                }
                 crate::keyboard::client::start_grab_loop();
             }
             _ => {}
@@ -464,7 +569,7 @@ impl sciter::EventHandler for SciterSession {
         fn ctrl_alt_del();
         fn transfer_file();
         fn switch_sides_handler();
-        //fn remote_print();
+        fn remote_print();
         fn tunnel();
         fn lock_screen();
         fn reconnect();
@@ -491,6 +596,8 @@ impl sciter::EventHandler for SciterSession {
         fn get_path_sep(bool);
         fn get_icon_path(i32, String);
         fn get_char(String, i32);
+        fn is_wayland_no_grab();
+        fn send_key_to_remote(i32, String, i32);
         fn get_size();
         fn get_port_forwards();
         fn remove_port_forward(i32);
@@ -511,11 +618,13 @@ impl sciter::EventHandler for SciterSession {
         fn handle_screenshot(String);
         fn get_toggle_option(String);
         fn is_privacy_mode_supported();
+        fn is_remote_printing_supported();
         fn toggle_option(String);
         fn get_remember();
         fn peer_platform();
         fn set_write_override(i32, i32, bool, bool, bool);
         fn get_keyboard_mode();
+        fn get_raw_keyboard_mode();
         fn is_keyboard_mode_supported(String);
         fn save_keyboard_mode(String);
         fn alternative_codecs();
@@ -532,6 +641,14 @@ impl sciter::EventHandler for SciterSession {
         fn get_printer_names();
         fn get_default_printer();
         fn on_printer_selected(i32, String, String);
+        fn check_mcp_dismiss();
+        fn get_mcp_click_button();
+        fn get_mcp_chat_msg();
+        fn get_mcp_password();
+        fn check_mcp_query_state();
+        fn write_mcp_state(String, String);
+        fn set_mcp_debug(String);
+        fn get_mcp_debug();
     }
 }
 
@@ -581,6 +698,11 @@ impl SciterSession {
                 None,
                 tokenexp
             );
+
+        // Start stdin command reader for MCP dismiss_dialog support
+        start_stdin_command_reader();
+        // Start file-based command watcher for external script automation
+        start_file_command_watcher();
 
         SciterSession {
             session,
@@ -711,6 +833,22 @@ impl SciterSession {
 
     fn save_close_state(&mut self, k: String, v: String) {
         self.close_state.insert(k, v);
+    }
+
+    fn is_wayland_no_grab(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        { return !crate::platform::linux::is_x11(); }
+        #[cfg(not(target_os = "linux"))]
+        { return false; }
+    }
+
+    fn send_key_to_remote(&self, down_or_up: i32, name: String, code: i32) {
+        if let Some(mut key_event) = self.get_key_event(down_or_up, &name, code) {
+            if down_or_up == 0 {
+                key_event.down = true;
+            }
+            crate::keyboard::send_key_event(&key_event);
+        }
     }
 
     fn get_key_event(&self, down_or_up: i32, name: &str, code: i32) -> Option<KeyEvent> {
@@ -860,8 +998,12 @@ impl SciterSession {
         crate::client::screenshot::handle_screenshot(action)
     }
 
+    fn remote_print(&self) {
+        // Handled from TIScript via showPrinterDialog()
+    }
+
     fn get_printer_names(&self) -> Value {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let printers = crate::platform::get_printers();
             let mut v = Value::array(0);
@@ -870,18 +1012,18 @@ impl SciterSession {
             }
             v
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
             Value::array(0)
         }
     }
 
     fn get_default_printer(&self) -> String {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             crate::platform::get_default_printer().unwrap_or_default()
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
             String::new()
         }
@@ -901,7 +1043,7 @@ impl SciterSession {
         }
 
         // Get pending print data and print it
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             if let Some(data) = take_print_job(id) {
                 log::info!("Found print job data: {} bytes, sending to printer...", data.len());
@@ -916,6 +1058,50 @@ impl SciterSession {
                 log::error!("No pending print data found for job id {}", id);
             }
         }
+    }
+
+    fn check_mcp_dismiss(&self) -> bool {
+        MCP_DISMISS_FLAG.swap(false, Ordering::SeqCst)
+    }
+
+    fn get_mcp_click_button(&self) -> String {
+        let mut lock = MCP_CLICK_BUTTON.lock().unwrap();
+        let val = lock.clone();
+        lock.clear();
+        val
+    }
+
+    fn get_mcp_chat_msg(&self) -> String {
+        let mut lock = MCP_CHAT_MSG.lock().unwrap();
+        let val = lock.clone();
+        lock.clear();
+        val
+    }
+
+    fn get_mcp_password(&self) -> String {
+        let mut lock = MCP_PASSWORD.lock().unwrap();
+        let val = lock.clone();
+        lock.clear();
+        val
+    }
+
+    fn check_mcp_query_state(&self) -> bool {
+        MCP_QUERY_STATE_FLAG.swap(false, Ordering::SeqCst)
+    }
+
+    fn write_mcp_state(&self, peer_id: String, state_json: String) {
+        *MCP_STATE_RESULT.lock().unwrap() = state_json.clone();
+        // Write to temp file so parent process can read it
+        let path = std::env::temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
+        let _ = std::fs::write(&path, &state_json);
+    }
+
+    fn set_mcp_debug(&self, msg: String) {
+        *MCP_DEBUG.lock().unwrap() = msg;
+    }
+
+    fn get_mcp_debug(&self) -> String {
+        MCP_DEBUG.lock().unwrap().clone()
     }
 }
 

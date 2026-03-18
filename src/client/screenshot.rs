@@ -75,10 +75,35 @@ impl Screenshot {
             ScreenshotAction::CopyToClipboard => {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
+                    // Decode PNG to RGBA so arboard sets both "image/png" and
+                    // CF_DIBV5 on Windows.  Without CF_DIBV5 standard apps like
+                    // Paint cannot paste the screenshot.
+                    let (rgba_data, width, height) = match image::load_from_memory(&data) {
+                        Ok(img) => {
+                            let rgba = img.to_rgba8();
+                            let w = rgba.width();
+                            let h = rgba.height();
+                            (rgba.into_raw().into(), w, h)
+                        }
+                        Err(_) => {
+                            // Fallback: send raw PNG (clipboard-to-clipboard copy
+                            // still works, just no CF_DIBV5 on Windows).
+                            let clips = vec![Clipboard {
+                                compress: false,
+                                content: data,
+                                format: ClipboardFormat::ImagePng.into(),
+                                ..Default::default()
+                            }];
+                            update_clipboard(clips, ClipboardSide::Client);
+                            return Ok(());
+                        }
+                    };
                     let clips = vec![Clipboard {
                         compress: false,
-                        content: data,
-                        format: ClipboardFormat::ImagePng.into(),
+                        content: rgba_data,
+                        width: width as _,
+                        height: height as _,
+                        format: ClipboardFormat::ImageRgba.into(),
                         ..Default::default()
                     }];
                     update_clipboard(clips, ClipboardSide::Client);

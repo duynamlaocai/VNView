@@ -170,6 +170,10 @@ class _ServerPageState extends State<ServerPage> {
       debugPrint("iOS broadcast event: ${call.method}");
       switch (call.method) {
         case "broadcast_started":
+          if (gFFI.serverModel.broadcastStopRequested) {
+            debugPrint("iOS broadcast: ignoring broadcast_started during pending stop");
+            break;
+          }
           gFFI.serverModel.setBroadcasting(true);
           if (!gFFI.serverModel.isStart) {
             gFFI.serverModel.toggleService();
@@ -180,6 +184,10 @@ class _ServerPageState extends State<ServerPage> {
           if (gFFI.serverModel.isStart) {
             gFFI.serverModel.stopService();
           }
+          // Delay clearing the guard to prevent late broadcast_started re-triggers
+          Future.delayed(const Duration(seconds: 3), () {
+            gFFI.serverModel.setBroadcastStopRequested(false);
+          });
           break;
       }
       return null;
@@ -377,6 +385,7 @@ class ServerInfo extends StatelessWidget {
                   ),
                   icon: const Icon(Icons.stop, size: 18),
                   onPressed: () {
+                    serverModel.setBroadcastStopRequested(true);
                     _channel.invokeMethod('stop_broadcast');
                     serverModel.stopService();
                   },

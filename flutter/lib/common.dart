@@ -1269,7 +1269,8 @@ Widget msgboxContent(String type, String title, String text) {
     }
     return text;
   }
-  
+
+
   return Row(
     children: [
       msgboxIcon(type),

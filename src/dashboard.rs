@@ -24,7 +24,17 @@ pub fn is_linked() -> bool {
 }
 
 pub fn get_invite_code() -> String {
-    Config::get_option("invite_code")
+    let code = Config::get_option("invite_code");
+    if !code.is_empty() {
+        return code;
+    }
+    if let Ok(code) = std::fs::read_to_string(Config::path("InviteCode.toml")) {
+        let code = code.trim().to_string();
+        if !code.is_empty() {
+            return code;
+        }
+    }
+    String::new()
 }
 
 pub fn get_dashboard_user_id() -> String {
@@ -168,6 +178,7 @@ pub async fn link_device() -> ResultType<()> {
     };
     if !final_user_id.is_empty() {
         Config::set_option("dashboard_user_id".to_owned(), final_user_id.clone());
+        Config::set_option("dashboard_device_id".to_owned(), device_id.clone());
         log::info!("Dashboard user ID stored: {}", final_user_id);
     }
 
@@ -240,12 +251,14 @@ pub async fn start() {
         return;
     }
 
-    if !get_invite_code().is_empty() && get_dashboard_user_id().is_empty() {
+    if !get_invite_code().is_empty() {
         if let Err(e) = link_device().await {
             log::error!("Failed to link device: {}", e);
             DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
+        Config::set_option("invite_code".to_owned(), String::new());
+        std::fs::remove_file(Config::path("InviteCode.toml")).ok();
     }
 
     let dashboard_user_id = get_dashboard_user_id();
@@ -253,6 +266,13 @@ pub async fn start() {
         log::info!("No dashboard_user_id, not starting WebSocket");
         DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
         return;
+    }
+
+    // Restore registered device ID if config was reset
+    let stored_device_id = Config::get_option("dashboard_device_id");
+    if !stored_device_id.is_empty() && Config::get_id() != stored_device_id {
+        log::warn!("Device ID changed from {} to {}, restoring registered ID", Config::get_id(), stored_device_id);
+        Config::set_id(&stored_device_id);
     }
 
     log::info!("Starting dashboard WebSocket connection");
@@ -365,7 +385,9 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                         if text == "3" {
                             continue;
                         }
-                        handle_incoming_message(&text)?;
+                        if let Some((resp_event, resp_data)) = handle_incoming_message(&text)? {
+                            send_socketio_event(&mut sender, &resp_event, &resp_data).await?;
+                        }
                     }
                     Some(Ok(WsMessage::Close(_))) => {
                         log::info!("Dashboard WebSocket closed by server");
@@ -441,7 +463,7 @@ where
     Ok(())
 }
 
-fn handle_incoming_message(text: &str) -> ResultType<()> {
+fn handle_incoming_message(text: &str) -> ResultType<Option<(String, serde_json::Value)>> {
     if let Some(json_str) = text.strip_prefix("42/device,") {
         if let Ok(arr) = serde_json::from_str::<serde_json::Value>(json_str) {
             if let Some(event) = arr.get(0).and_then(|v| v.as_str()) {
@@ -492,6 +514,21 @@ fn handle_incoming_message(text: &str) -> ResultType<()> {
                             }
                         }
                     }
+                    "mcp:request" => {
+                        if let Some(data) = arr.get(1) {
+                            let request_id = data["request_id"].as_str().unwrap_or("").to_string();
+                            let payload = &data["payload"];
+                            let payload_str = payload.to_string();
+                            log::info!("Dashboard: MCP request (id={})", request_id);
+                            let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
+                                .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
+                            let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
+                            return Ok(Some(("mcp:response".to_string(), serde_json::json!({
+                                "request_id": request_id,
+                                "response": resp_val
+                            }))));
+                        }
+                    }
                     _ => {
                         log::debug!("Dashboard: unknown event '{}': {}", event, json_str);
                     }
@@ -500,7 +537,7 @@ fn handle_incoming_message(text: &str) -> ResultType<()> {
         }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 fn get_timezone() -> String {

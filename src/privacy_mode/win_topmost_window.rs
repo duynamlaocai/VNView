@@ -10,15 +10,19 @@ use std::{
 };
 use winapi::{
     shared::{
-        ntdef::{NULL},
+        minwindef::{DWORD, FALSE},
+        ntdef::NULL,
         windef::HWND,
     },
     um::{
         handleapi::CloseHandle,
-        processthreadsapi::{
-            TerminateProcess
+        processthreadsapi::{OpenProcess, TerminateProcess},
+        winnt::PROCESS_TERMINATE,
+        winuser::{
+            FindWindowA, GetWindowThreadProcessId, GetWindowLongPtrW,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
+            GWL_EXSTYLE, LWA_ALPHA, SW_HIDE, SW_SHOW, WS_EX_LAYERED, WS_EX_TRANSPARENT,
         },
-		winuser::{FindWindowA, ShowWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, GetWindowLongPtrW, SW_SHOW, SW_HIDE, LWA_ALPHA, WS_EX_TRANSPARENT, WS_EX_LAYERED, GWL_EXSTYLE}
     },
 };
 
@@ -149,6 +153,20 @@ impl PrivacyMode for PrivacyModeImpl {
 		
 		self.conn_id = conn_id;
         self.hwnd = hwnd as _;
+        // Get a handle to the RuntimeBroker process that owns the privacy window,
+        // so turn_off_privacy can kill it via TerminateProcess without UAC elevation.
+        unsafe {
+            let mut pid: DWORD = 0;
+            GetWindowThreadProcessId(hwnd as HWND, &mut pid);
+            if pid != 0 {
+                let handle = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+                if !handle.is_null() {
+                    self.handlers.hprocess = handle as u64;
+                } else {
+                    log::warn!("OpenProcess failed for privacy RuntimeBroker pid {}", pid);
+                }
+            }
+        }
         Ok(true)
     }
 
@@ -179,8 +197,7 @@ impl PrivacyMode for PrivacyModeImpl {
             self.conn_id = INVALID_PRIVACY_MODE_CONN_ID.to_owned();
         }
 		
-		let _= crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe", "privacyhelper"));
-		super::win_input::unhook()?;
+		self.handlers.reset();
         Ok(())
     }
 

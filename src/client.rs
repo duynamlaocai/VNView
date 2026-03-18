@@ -430,9 +430,11 @@ async fn _connect_both(
     let direct_err = direct_result.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.to_string()).unwrap_or_default();
     let turn_err = turn_result.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.to_string()).unwrap_or_default();
 
+    log::error!("Both connections failed. Direct: {}, Relay: {}", direct_err, turn_err);
+
     Err(hbb_common::anyhow::anyhow!(
-        "Both connections failed. Direct: {}, Relay: {}",
-        direct_err, turn_err
+        "Both connections failed. Direct: direct connection failed, Relay: {}",
+        turn_err
     ))
 }
 
@@ -474,13 +476,10 @@ async fn _connect_both(
                 Ok(Some(r)) => {
                     let msg = r?;
                     if let WsMessage::Text(m) = msg {
-                        log::info!("#{} signal response: {}", _i, &m[..m.len().min(500)]);
                         if let Ok(listening) =
                             serde_json::from_str::<rendezvous_messages::Listening>(&m)
                         {
                             if let Ok(raw_pk) = crate::decode64(listening.pk) {
-                                log::info!("#{} peer found: addr={}, public={}, lan={:?}, nat={}, pk_len={}",
-                                    _i, listening.addr, listening.public_addr, listening.lan_ipv4, listening.nat_type, raw_pk.len());
                                 id_pk = raw_pk;
                                 peer_addr = listening.addr;
                                 peer_public_addr = listening.public_addr;
@@ -2240,6 +2239,13 @@ impl LoginConfigHandler {
         }
     }
 
+    pub fn is_remote_printing_supported(&self) -> bool {
+        if let Some(features) = &self.features {
+            features.remote_printing
+        } else {
+            false
+        }
+    }
 
     pub fn refresh() -> Message {
         let mut misc = Misc::new();
@@ -3522,11 +3528,6 @@ pub trait Interface: Send + Clone + 'static + Sized {
         let lc = self.get_lch();
         if lc.read().unwrap().get_switch_uuid.is_some() {
             log::info!("Connection closed due to switch sides - this is expected");
-            return;
-        }
-        
-        if err.contains("No valid peer addresses") {
-            self.msgbox("connecting", "Connecting...", "Connection in progress. Please wait.", "");
             return;
         }
         

@@ -10,6 +10,9 @@ var pf_conn_error = "";
 var pf_conn_start_time = null;
 var pf_duration_timer = null;
 
+// Per-tunnel status: port -> { state: "listening"|"connected"|"error", error: "" }
+var pf_tunnel_status = {};
+
 function formatDuration(ms) {
     var secs = (ms / 1000).toInteger();
     var h = (secs / 3600).toInteger();
@@ -48,7 +51,11 @@ class PortForward: Reactor.Component {
             this.pfs = handler.get_port_forwards();
         }
         var pfs = this.pfs.map(function(pf, i) {
+            var status = pf_tunnel_status[pf[0]] || { state: "listening", error: "" };
+            var dot_class = "pf-status-dot " + status.state;
+            var dot_title = status.state == "error" ? status.error : translate(status.state);
             return <tr key={i} .value>
+                {args.length ? "" : <td .status-cell><div class={dot_class} title={dot_title} /></td>}
                 <td>{pf[0]}</td>
                 <td .right-arrow style="text-align: center; padding-left: 0">{args.length ? svg_arrow : ""}</td>
                 <td>{pf[1] || "localhost"}</td>
@@ -64,6 +71,7 @@ class PortForward: Reactor.Component {
             <table #port-forward>
             <thead>
                 <tr>
+                    {args.length ? "" : <th style="width: 3em">{translate('Status')}</th>}
                     <th>{translate('Local Port')}</th>
                     <th style="width: 1em" />
                     <th>{translate('Remote Host')}</th>
@@ -74,6 +82,7 @@ class PortForward: Reactor.Component {
             <tbody key={pfs.length}>
                 {args.length ? "" :
                 <tr>
+                    <td />
                     <td><input|number #port /></td>
                     <td .right-arrow style="text-align: center">{svg_arrow}</td>
                     <td><input|text #remote-host novalue="localhost" /></td>
@@ -186,7 +195,18 @@ class PortForward: Reactor.Component {
         var port = ($(#port).value || "").toInteger() || 0;
         var remote_host = $(#remote-host).value || "";
         var remote_port = ($(#remote-port).value || "").toInteger() || 0;
-        if (port <= 0 || remote_port <= 0) return;
+        if (port <= 0 && remote_port <= 0) {
+            handler.msgbox("custom-nocancel-nook-hasclose", "", translate("Please enter local and remote port numbers"), "");
+            return;
+        }
+        if (port <= 0) {
+            handler.msgbox("custom-nocancel-nook-hasclose", "", translate("Please enter a local port number"), "");
+            return;
+        }
+        if (remote_port <= 0) {
+            handler.msgbox("custom-nocancel-nook-hasclose", "", translate("Please enter a remote port number"), "");
+            return;
+        }
         handler.add_port_forward(port, remote_host, remote_port);
         this.update();
     }
@@ -197,6 +217,7 @@ class PortForward: Reactor.Component {
 
     event click $(.remove svg) (_, me) {
         var pf = this.pfs[me.parent.parent.index - 1];
+        delete pf_tunnel_status[pf[0]];
         handler.remove_port_forward(pf[0]);
         this.update();
     }
@@ -279,12 +300,36 @@ function initializePortForward()
         if (origUpdatePi) origUpdatePi.call(handler, v);
     };
 
-    // Hook into msgbox_retry to capture errors
+    // Hook into msgbox_retry to capture errors and per-tunnel status
     var origMsgboxRetry = handler.msgbox_retry;
     handler.msgbox_retry = function(type, title, text, link, hasRetry) {
+        // Intercept port-forward-status info messages (connected notification)
+        if (type == "info" && title == "port-forward-status") {
+            var match = text.match(/\[port:(\d+)\]/);
+            if (match) {
+                var port = match[1].toInteger();
+                pf_tunnel_status[port] = { state: "connected", error: "" };
+                var el = $(#file-transfer);
+                if (el && el.parent) el.parent.content(<PortForward />);
+            }
+            return; // don't show a visible msgbox
+        }
+
+        // Intercept port-tagged errors for per-tunnel status
+        if (type == "error") {
+            var match = text.match(/\[port:(\d+)\]\s*(.*)/);
+            if (match) {
+                var port = match[1].toInteger();
+                var errorText = match[2];
+                pf_tunnel_status[port] = { state: "error", error: errorText };
+                var el = $(#file-transfer);
+                if (el && el.parent) el.parent.content(<PortForward />);
+                return; // show status dot instead of popup
+            }
+        }
+
         if (is_rdp && type == "error") {
             setPfState(PF_STATE_ERROR, text);
-            // Still show the regular msgbox for non-RDP errors or if user needs to act
         }
         if (origMsgboxRetry) origMsgboxRetry.call(handler, type, title, text, link, hasRetry);
     };

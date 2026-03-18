@@ -86,7 +86,7 @@ mod connection;
 pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod printer_service;
 mod service;
 mod video_qos;
@@ -313,7 +313,7 @@ pub async fn create_tcp_connection(
             if let Some(message::Union::PublicKey(pk)) = msg_in.union {
                 match process_client_public_key_message(pk, &our_sk_b, &mut security_numbers)? {
                     Some(key) => stream.set_key(key),
-                    None => Config::set_key_confirmed(false),
+                    None => log::info!("Client sent empty PublicKey, continuing without encryption"),
                 }
             }
             else {
@@ -323,7 +323,7 @@ pub async fn create_tcp_connection(
         else if let Some(message::Union::PublicKey(pk)) = msg_in.union {
             match process_client_public_key_message(pk, &our_sk_b, &mut security_numbers)? {
                 Some(key) => stream.set_key(key),
-                None => Config::set_key_confirmed(false),
+                None => log::info!("Client sent empty PublicKey, continuing without encryption"),
             }
         }
         else {
@@ -632,18 +632,6 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         #[cfg(feature = "hwcodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         scrap::hwcodec::start_check_process();
-        // Start remote printing service if enabled in config
-        #[cfg(target_os = "windows")]
-        {
-            use hbb_common::config::Config;
-            let enable_printing = Config::get_option("enable-remote-printing");
-            if enable_printing == "Y" {
-                if let Err(e) = crate::platform::install_virtual_printer() {
-                    log::error!("Failed to install virtual printer: {}", e);
-                }
-                crate::server::printer_service::start_remote_printing();
-            }
-        }
         crate::RendezvousMediator::start_all().await;
     } else {
         match crate::ipc::connect(1000, "").await {
@@ -817,7 +805,7 @@ pub async fn stop_main_window_process() {
 
 /// Send printer data to active connections via IPC
 /// Called by printer_service when a print job is captured
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn on_printer_data(data: Vec<u8>) {
     log::info!("on_printer_data: {} bytes", data.len());
 

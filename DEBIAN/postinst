@@ -5,21 +5,30 @@ set -e
 if [ "$1" = configure ]; then
 
 	INVITE_CODE=""
-	if [ -f /proc/$PPID/cmdline ]; then
-		DEB_PATH=$(tr '\0' '\n' < /proc/$PPID/cmdline | grep -i 'HopToDeskPro-.*\.deb' | head -1 || true)
-		if [ -n "$DEB_PATH" ]; then
-			BASENAME=$(basename "$DEB_PATH" .deb)
-			CODE=$(echo "$BASENAME" | sed 's/^[^-]*-//')
-			if echo "$CODE" | grep -qE '^[A-Za-z0-9]{16}$'; then
-				INVITE_CODE="$CODE"
+	# Walk up the process tree (dpkg → apt → shell) to find the .deb path
+	PID=$PPID
+	for _ in 1 2 3 4; do
+		if [ -f "/proc/$PID/cmdline" ]; then
+			DEB_PATH=$(tr '\0' '\n' < /proc/$PID/cmdline | grep -i 'HopToDeskPro-.*\.deb' | head -1 || true)
+			if [ -n "$DEB_PATH" ]; then
+				BASENAME=$(basename "$DEB_PATH" .deb)
+				CODE=$(echo "$BASENAME" | sed 's/^[^-]*-//')
+				if echo "$CODE" | grep -qE '^[A-Za-z0-9]{16}$'; then
+					INVITE_CODE="$CODE"
+					break
+				fi
 			fi
+			PID=$(awk '{print $4}' /proc/$PID/stat 2>/dev/null || echo 1)
+			[ "$PID" -gt 1 ] 2>/dev/null || break
+		else
+			break
 		fi
-	fi
+	done
 
 	if [ -z "$INVITE_CODE" ]; then
-		for dir in /tmp /root/Downloads /home/*/Downloads; do
+		for dir in /tmp /root/Downloads /root /home/*/Downloads /home/*/Desktop; do
 			[ -d "$dir" ] || continue
-			for f in "$dir"/HopToDeskPro-*.deb; do
+			for f in "$dir"/HopToDeskPro-*.deb "$dir"/hoptodeskpro-*.deb; do
 				[ -f "$f" ] || continue
 				BASENAME=$(basename "$f" .deb)
 				CODE=$(echo "$BASENAME" | sed 's/^[^-]*-//')
@@ -55,6 +64,14 @@ EOF
 			OWNER=$(stat -c '%U:%G' "$(dirname "$CONFIG_DIR")")
 			chown -R "$OWNER" "$CONFIG_DIR" 2>/dev/null || true
 		done
+	fi
+
+	# Update desktop database and icon cache so app appears in menus
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database /usr/share/applications 2>/dev/null || true
+	fi
+	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+		gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 	fi
 
 	INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')

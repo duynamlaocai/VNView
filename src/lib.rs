@@ -68,6 +68,9 @@ pub mod clipboard_file;
 
 pub mod privacy_mode;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod mcp_server;
+
 #[cfg(windows)]
 pub mod virtual_display_manager;
 

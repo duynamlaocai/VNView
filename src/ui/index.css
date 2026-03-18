@@ -202,9 +202,259 @@ svg#settings-gear:hover {
     border-spacing: 3px;
 }
 
+.pw-value-row {
+    flow: horizontal-wrap;
+    vertical-align: middle;
+    border-spacing: 6px;
+}
+
+.pw-toggle-inline {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 6px;
+    white-space: nowrap;
+}
+
 .pw-label {
     font-size: 0.75em;
     color: #64748B;
+    font-weight: 600;
+}
+
+#unattendedlabel {
+    font-size: 0.68em;
+    color: #64748B;
+    margin-right: 6px;
+}
+
+.passwordbox {
+    font-family: 'opensans-semb', Helvetica, Verdana;
+    color: #1E3A5F;
+    font-size: 1.5em;
+    height: 1.3em;
+    user-select: all;
+    white-space: nowrap;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+}
+
+.pw-pill {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 4px;
+    background: #E3F2FD;
+    border-radius: 12px;
+    padding: 3px 10px 3px 7px;
+    cursor: pointer;
+    font-size: 0.65em;
+    color: #1565C0;
+    font-weight: 700;
+    margin-left: 6px;
+}
+
+.pw-pill:hover {
+    background: #BBDEFB;
+}
+
+.pw-pill svg {
+    width: 12px;
+    height: 12px;
+    stroke: #1565C0;
+    vertical-align: middle;
+}
+
+/* Password Settings Modal */
+.pw-modal {
+    width: 320px;
+    max-height: 80%;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+    flow: vertical;
+}
+
+.pw-modal-header {
+    flow: horizontal;
+    vertical-align: middle;
+    padding: 14px 18px;
+    border-bottom: 1px solid #E2E8F0;
+}
+
+.pw-modal-title {
+    font-size: 1em;
+    font-weight: bold;
+    color: #1E3A5F;
+}
+
+.pw-modal-close {
+    font-size: 1.1em;
+    color: #94A3B8;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.pw-modal-close:hover {
+    color: #1E3A5F;
+    background: #F1F5F9;
+}
+
+.pw-modal-body {
+    flow: vertical;
+    padding: 16px 18px;
+    border-spacing: 6px;
+    max-height: 400px;
+    overflow: scroll-indicator;
+}
+
+.pw-modal-section {
+    flow: vertical;
+    border-spacing: 5px;
+}
+
+.pw-section-title {
+    font-size: 0.8em;
+    font-weight: bold;
+    color: #1E3A5F;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.pw-field-label {
+    font-size: 0.75em;
+    color: #64748B;
+}
+
+.pw-input {
+    width: *;
+    padding: 7px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    font-size: 0.85em;
+    font-family: 'opensans-semb', Helvetica, Verdana;
+    color: #1E293B;
+    background: #F8FAFC;
+}
+
+.pw-input:focus {
+    border-color: #3B82F6;
+    outline: none;
+}
+
+.pw-field-actions {
+    flow: horizontal;
+    vertical-align: middle;
+    margin-top: 2px;
+}
+
+.pw-error {
+    font-size: 0.75em;
+    color: #DC2626;
+}
+
+.pw-btn {
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+}
+
+.pw-btn-primary {
+    background: #3B82F6;
+    color: white;
+}
+
+.pw-btn-primary:hover {
+    background: #2563EB;
+}
+
+.pw-btn-outline {
+    background: white;
+    color: #3B82F6;
+    border: 1px solid #3B82F6;
+}
+
+.pw-btn-outline:hover {
+    background: #EFF6FF;
+}
+
+.pw-divider {
+    height: 1px;
+    background: #E2E8F0;
+    margin: 4px 0;
+}
+
+.pw-random-row {
+    flow: horizontal;
+    vertical-align: middle;
+}
+
+.pw-random-display {
+    font-family: monospace;
+    font-size: 1.1em;
+    color: #1E3A5F;
+    letter-spacing: 1px;
+    font-weight: bold;
+}
+
+.pw-length-row {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 8px;
+}
+
+.pw-length-group {
+    flow: horizontal;
+    border-spacing: 4px;
+}
+
+.pw-length-btn {
+    width: 30px;
+    height: 26px;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.8em;
+    font-weight: 600;
+    border-radius: 5px;
+    cursor: pointer;
+    background: #F1F5F9;
+    color: #64748B;
+    border: 1px solid #E2E8F0;
+}
+
+.pw-length-btn:hover {
+    background: #E2E8F0;
+}
+
+.pw-length-btn.selected {
+    background: #3B82F6;
+    color: white;
+    border-color: #3B82F6;
+}
+
+.pw-option {
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    color: #475569;
+    cursor: pointer;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+}
+
+.pw-option:hover {
+    background: #EFF6FF;
+    border-color: #BFDBFE;
+}
+
+.pw-option.selected {
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border-color: #3B82F6;
     font-weight: 600;
 }
 
@@ -579,10 +829,14 @@ html.darktheme button#mac-enable-perms-acc:hover {
 }
 
 .empty-featured {
-    max-width: 200px;
-    width: 60%;
+    max-width: 360px;
+    width: 85%;
+    height: 250px;
     horizontal-align: center;
     opacity: 0.3;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center center;
 }
 
 .footer-brand {
@@ -595,8 +849,12 @@ html.darktheme button#mac-enable-perms-acc:hover {
 }
 
 .footer-featured {
-    max-width: 220px;
-    width: 65%;
+    max-width: 360px;
+    width: 85%;
+    height: 200px;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center center;
     horizontal-align: center;
     vertical-align: middle;
     opacity: 0.35;
@@ -679,6 +937,14 @@ html.darktheme .pw-label {
     color: #94A3B8;
 }
 
+html.darktheme #unattendedlabel {
+    color: #94A3B8;
+}
+
+html.darktheme .passwordbox {
+    color: #E2E8F0;
+}
+
 html.darktheme .checkbox-row span {
     color: #94A3B8;
 }
@@ -710,10 +976,12 @@ html.darktheme button#invite-user {
 
 html.darktheme svg#edit {
     color: #64748B;
+    stroke: #64748B;
 }
 
 html.darktheme svg#edit:hover {
     color: #E2E8F0;
+    stroke: #E2E8F0;
 }
 
 html.darktheme svg#menu {
@@ -783,6 +1051,114 @@ html.darktheme .invite-pill:hover {
 
 html.darktheme .invite-pill svg {
     color: #60A5FA;
+}
+
+html.darktheme .pw-pill {
+    background: #1E3A5F;
+    color: #60A5FA;
+}
+
+html.darktheme .pw-pill:hover {
+    background: #254A73;
+}
+
+html.darktheme .pw-pill svg {
+    stroke: #60A5FA;
+}
+
+html.darktheme .pw-modal {
+    background: #1E293B;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+
+html.darktheme .pw-modal-header {
+    border-bottom-color: #334155;
+}
+
+html.darktheme .pw-modal-title {
+    color: #E2E8F0;
+}
+
+html.darktheme .pw-modal-close {
+    color: #94A3B8;
+}
+
+html.darktheme .pw-modal-close:hover {
+    color: #E2E8F0;
+    background: #334155;
+}
+
+html.darktheme .pw-section-title {
+    color: #93C5FD;
+}
+
+html.darktheme .pw-field-label {
+    color: #94A3B8;
+}
+
+html.darktheme .pw-input {
+    background: #0F172A;
+    border-color: #475569;
+    color: #E2E8F0;
+}
+
+html.darktheme .pw-input:focus {
+    border-color: #60A5FA;
+}
+
+html.darktheme .pw-error {
+    color: #F87171;
+}
+
+html.darktheme .pw-divider {
+    background: #334155;
+}
+
+html.darktheme .pw-random-display {
+    color: #E2E8F0;
+}
+
+html.darktheme .pw-length-btn {
+    background: #334155;
+    color: #94A3B8;
+    border-color: #475569;
+}
+
+html.darktheme .pw-length-btn:hover {
+    background: #475569;
+}
+
+html.darktheme .pw-length-btn.selected {
+    background: #3B82F6;
+    color: white;
+    border-color: #3B82F6;
+}
+
+html.darktheme .pw-option {
+    background: #0F172A;
+    color: #CBD5E1;
+    border-color: #475569;
+}
+
+html.darktheme .pw-option:hover {
+    background: #1E3A5F;
+    border-color: #60A5FA;
+}
+
+html.darktheme .pw-option.selected {
+    background: #1E3A5F;
+    color: #93C5FD;
+    border-color: #3B82F6;
+}
+
+html.darktheme .pw-btn-outline {
+    background: #1E293B;
+    color: #60A5FA;
+    border-color: #60A5FA;
+}
+
+html.darktheme .pw-btn-outline:hover {
+    background: #1E3A5F;
 }
 
 html.darktheme div.search-id input {
@@ -871,14 +1247,15 @@ span.connect-status0 {
 }
 
 div.recent-sessions-content {
-    border-spacing: 1em;
+    border-spacing: 8px;
     flow: horizontal-flow;
+    overflow-y: auto;
 }
 
 div.remote-session {
     border-radius: 12px;
-    height: 140px;
-    width: 200px;
+    height: 120px;
+    width: 150px;
     padding: 0;
     position: relative;
     border: none;
@@ -894,7 +1271,7 @@ div.remote-session:hover, div.remote-session-list:hover {
 
 div.remote-session .platform {
     width: *;
-    height: 120px;
+    height: 100px;
     padding: *;
     position: relative;
 }
@@ -903,34 +1280,34 @@ div.remote-session .platform .username{
     left: 0;
     color: #eee;
     position: absolute;
-    bottom: 38px;
-    font-size: 0.9em;
+    bottom: 36px;
+    font-size: 0.8em;
 	font-weight: 600;
     width: 100%;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 0 8px;
+    padding: 0 4px;
 }
 
 div.remote-session .mac_address {
     left: 0;
     color: #eee;
     position: absolute;
-    bottom: 44px;
-    font-size: 0.8em;
+    bottom: 42px;
+    font-size: 0.75em;
     width: 100%;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 0 8px;
+    padding: 0 4px;
 }
 
 div.remote-session .platform svg {
-    width: 60px;
-    height: 60px;
+    width: 36px;
+    height: 36px;
     background: none;
 }
 
@@ -1013,10 +1390,12 @@ svg#edit:hover {
 
 svg#edit {
     display: inline-block;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     color: #94A3B8;
+    stroke: #94A3B8;
     cursor: pointer;
+    margin-left: 4px;
 }
 
 div.checkboxchecked {
@@ -1130,27 +1509,18 @@ div#myid svg#menu {
 }
 
 #refresh-password  svg{
-    padding-left: 1em;
+    padding-left: 4px;
     size: 16px;
     color: #818385;
     background: none;
-    padding-top: 4px!important;
 }
 
 div#tags-label svg#menu:hover {
     background-color: #ddd;
 }
 
-#passwordbox {
-	z-index: 999999;
-}
-
 #idbox {
 	z-index: 999999;
-}
-
-#passwordbox:hover {
-	cursor: pointer;
 }
 
 #idbox:hover {
@@ -1231,11 +1601,6 @@ li:disabled, li:disabled:hover {
     background: color(menu);
 }
 
-@media platform == "OSX" {
-    div.eye-area > input {
-        font-size: 1em;
-    }
-}
 
 .update_available {    
     text-align: center;
@@ -1294,4 +1659,164 @@ li:disabled, li:disabled:hover {
 #unattendedlabel:hover, #wollabel:hover {
 	cursor: pointer;
 	color: color(text);
+}
+
+/* Settings Panel */
+#settings-backdrop {
+    /* styled inline via TIS for Sciter compatibility */
+}
+
+#settings-panel {
+    position: absolute;
+    left: 0; top: 0;
+    width: 280px;
+    height: *;
+    background: white;
+    z-index: 100;
+    flow: vertical;
+    box-shadow: 2px 0 8px rgba(0,0,0,0.15);
+}
+
+.settings-header {
+    flow: horizontal;
+    padding: 12px 16px;
+    border-bottom: 1px solid #E2E8F0;
+    vertical-align: middle;
+}
+
+.settings-title {
+    font-size: 1.1em;
+    font-weight: bold;
+    color: #1E293B;
+}
+
+.settings-close {
+    cursor: pointer;
+    font-size: 1.2em;
+    color: #94A3B8;
+    padding: 2px 6px;
+}
+
+.settings-close:hover {
+    color: #1E293B;
+}
+
+.settings-body {
+    overflow-y: scroll-indicator;
+    padding: 8px 0;
+    height: *;
+}
+
+.settings-section {
+    padding: 4px 16px 8px;
+}
+
+.section-label {
+    font-size: 0.75em;
+    font-weight: bold;
+    color: #94A3B8;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 8px 0 4px;
+}
+
+.setting-row {
+    flow: horizontal;
+    padding: 8px 0;
+    vertical-align: middle;
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.setting-row:hover {
+    background: #F1F5F9;
+}
+
+.setting-name {
+    width: *;
+    font-size: 0.85em;
+    color: #334155;
+}
+
+.setting-arrow {
+    font-size: 1.4em;
+    color: #94A3B8;
+}
+
+.setting-value {
+    font-size: 0.8em;
+    color: #64748B;
+    margin-right: 4px;
+}
+
+.dashboard-id {
+    font-family: monospace;
+    font-size: 0.75em;
+}
+
+#settings-panel .toggle-switch {
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    position: relative;
+    cursor: pointer;
+    display: inline-block;
+}
+
+#settings-panel .toggle-switch.toggle-on {
+    background: #2C8CFF;
+}
+
+#settings-panel .toggle-switch.toggle-off {
+    background: #CBD5E1;
+}
+
+#settings-panel .toggle-knob {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: white;
+    position: absolute;
+    top: 2px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+
+#settings-panel .toggle-switch.toggle-on .toggle-knob {
+    left: 18px;
+}
+
+#settings-panel .toggle-switch.toggle-off .toggle-knob {
+    left: 2px;
+}
+
+html.darktheme #settings-panel {
+    background: #1E293B;
+}
+
+html.darktheme .settings-header {
+    border-bottom-color: #334155;
+}
+
+html.darktheme .settings-title {
+    color: #E2E8F0;
+}
+
+html.darktheme .settings-close:hover {
+    color: #E2E8F0;
+}
+
+html.darktheme .setting-row:hover {
+    background: #334155;
+}
+
+html.darktheme .setting-name {
+    color: #CBD5E1;
+}
+
+html.darktheme .setting-value {
+    color: #94A3B8;
+}
+
+html.darktheme #settings-panel .toggle-switch.toggle-off {
+    background: #475569;
 }

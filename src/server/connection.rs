@@ -754,7 +754,7 @@ impl Connection {
                             let msg = new_voice_call_request(false);
                             let _ = conn.send(msg).await;
                         }
-                        #[cfg(target_os = "windows")]
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
                         ipc::Data::PrinterData(data) => {
                             log::info!("[pid={}] Received PrinterData via IPC: {} bytes", std::process::id(), data.len());
                             conn.send_printer_data(data).await;
@@ -794,7 +794,7 @@ impl Connection {
                 _ = conn.file_timer.tick() => {
                     if !conn.read_jobs.is_empty() {
                         conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), fs::serialize_transfer_jobs(&conn.read_jobs))));
-                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream).await {
+                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream, false).await {
                             Ok(log) => {
                                 if !log.is_empty() {
                                     conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), log)));
@@ -1536,6 +1536,7 @@ impl Connection {
         pi.sas_enabled = sas_enabled;
         pi.features = Some(Features {
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
+            remote_printing: Self::is_remote_printing_supported(),
             ..Default::default()
         })
         .into();
@@ -2195,7 +2196,7 @@ impl Connection {
                 }
                 Some(login_request::Union::PortForward(mut pf)) => {
                     if !Connection::permission("enable-tunnel") {
-                        self.send_login_error("No permission of IP tunneling").await;
+                        self.send_login_error("TCP Tunneling is not enabled on the remote machine").await;
                         sleep(1.).await;
                         return false;
                     }
@@ -2219,7 +2220,7 @@ impl Connection {
                                 addr = "RDP".to_owned();
                             }
                             self.send_login_error(format!(
-                                "Failed to access remote {}, please make sure if it is open",
+                                "Could not connect to {}. Make sure the service is running on that port.",
                                 addr
                             ))
                             .await;
@@ -3902,6 +3903,17 @@ impl Connection {
         }
     }
 
+    fn is_remote_printing_supported() -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            Config::get_option("enable-remote-printing") == "Y"
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    }
+
     async fn on_close(&mut self, reason: &str, lock: bool) {
         if self.closed {
             return;
@@ -3971,7 +3983,7 @@ impl Connection {
         self.stream.send(&msg).await
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     async fn send_printer_data(&mut self, data: Vec<u8>) {
         use crate::server::printer_service::{PrintJob, create_print_job_messages};
         use std::sync::atomic::{AtomicI32};
@@ -4000,7 +4012,7 @@ impl Connection {
 
     #[cfg(windows)]
     fn portable_check(&mut self) {
-        if self.portable.is_installed || !self.is_remote() || !self.keyboard {
+        if self.closed || self.portable.is_installed || !self.is_remote() || !self.keyboard {
             return;
         }
         let running = portable_client::running();
@@ -4703,6 +4715,30 @@ mod raii {
                     .unwrap()
                     .on_connection_open(conn_id);
             }
+            // Start remote printing service when remote session starts (if enabled)
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            if conn_type == AuthConnType::Remote {
+                if Config::get_option("enable-remote-printing") == "Y" {
+                    // On Windows, install printer here (no admin prompt needed).
+                    // On macOS, printer is installed when user enables the setting
+                    // (requires admin prompt, so we only do it once from settings UI).
+                    #[cfg(target_os = "windows")]
+                    if let Err(e) = crate::platform::install_virtual_printer() {
+                        log::error!("Failed to install virtual printer on session start: {}", e);
+                    }
+                    #[cfg(target_os = "macos")]
+                    if !crate::platform::macos::is_virtual_printer_installed() {
+                        log::warn!("Remote printing enabled but printer not installed — skipping (enable in Settings to install)");
+                    }
+                    #[cfg(target_os = "macos")]
+                    let should_start_printing = crate::platform::macos::is_virtual_printer_installed();
+                    #[cfg(target_os = "windows")]
+                    let should_start_printing = true;
+                    if should_start_printing {
+                        crate::server::printer_service::start_remote_printing();
+                    }
+                }
+            }
             Self(conn_id, conn_type)
         }
 
@@ -4834,6 +4870,14 @@ mod raii {
                 let _ = virtual_display_manager::reset_all();
                 #[cfg(target_os = "linux")]
                 scrap::wayland::pipewire::try_close_session();
+                // Stop the print pipe server when last remote session ends.
+                // Keep the virtual printer installed to avoid clipboard conflicts
+                // caused by AddPrinterW/DeletePrinter triggering clipboard events
+                // (which VirtualBox shared clipboard syncs to the host, locking it).
+                #[cfg(target_os = "windows")]
+                {
+                    crate::server::printer_service::stop_remote_printing();
+                }
             }
             #[cfg(not(target_os = "ios"))]
             Self::check_wake_lock();

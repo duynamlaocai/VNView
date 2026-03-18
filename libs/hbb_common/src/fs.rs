@@ -414,6 +414,8 @@ pub struct TransferJob {
     default_overwrite_strategy: Option<bool>,
     #[serde(skip_serializing)]
     digest: FileDigest,
+    #[serde(skip_serializing)]
+    pub direct: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
@@ -698,8 +700,9 @@ impl TransferJob {
                 let entry = &self.files[file_num];
                 if let Some(DataStream::FileStream(file)) = self.data_stream.as_mut() {
                     let file_complete = self.finished_size >= entry.size;
-                    // Only flush on file completion or every 512KB to reduce syscall overhead
-                    if file_complete || self.transferred % (512 * 1024) < block.data.len() as u64 {
+                    // Flush on file completion or periodically; use larger interval on direct connections
+                    let flush_interval: u64 = if self.direct { 2 * 1024 * 1024 } else { 512 * 1024 };
+                    if file_complete || self.transferred % flush_interval < block.data.len() as u64 {
                         file.flush().await?;
                     }
                 }
@@ -763,10 +766,10 @@ impl TransferJob {
             }
         }
         
-        // Conservative buffer size to prevent memory issues
-        // 64KB is optimal balance: reduces overhead but prevents crashes
-        const BUF_SIZE: usize = 64 * 1024;
-        let mut buf: Vec<u8> = vec![0; BUF_SIZE];
+        // Use larger chunks on direct (LAN) connections for better throughput;
+        // keep conservative 64KB for relay connections to prevent memory issues.
+        let buf_size: usize = if self.direct { 512 * 1024 } else { 64 * 1024 };
+        let mut buf: Vec<u8> = vec![0; buf_size];
         let mut compressed = false;
         let mut offset: usize = 0;
         
@@ -787,7 +790,7 @@ impl TransferJob {
                 }
                 Ok(n) => {
                     offset += n;
-                    if n == 0 || offset == BUF_SIZE {
+                    if n == 0 || offset == buf_size {
                         break;
                     }
                 }
@@ -1144,15 +1147,16 @@ pub fn get_job_immutable(id: i32, jobs: &[TransferJob]) -> Option<&TransferJob> 
 pub async fn handle_read_jobs(
     jobs: &mut Vec<TransferJob>,
     stream: &mut crate::Stream,
+    direct: bool,
 ) -> ResultType<String> {
     let mut job_log = Default::default();
     let mut finished = Vec::new();
 
-    // Send up to MAX_BLOCKS_PER_TICK blocks per tick to improve throughput,
-    // especially for directories with many small files where per-file overhead
-    // dominates. Cap total bytes to bound memory usage.
-    const MAX_BLOCKS_PER_TICK: usize = 32;
-    const MAX_BYTES_PER_TICK: usize = 2 * 1024 * 1024; // 2 MB
+    // Send up to max blocks per tick to improve throughput.
+    // Use higher caps on direct (LAN) connections for better speed;
+    // keep conservative values for relay connections.
+    let max_blocks_per_tick: usize = if direct { 128 } else { 32 };
+    let max_bytes_per_tick: usize = if direct { 16 * 1024 * 1024 } else { 2 * 1024 * 1024 };
     let mut blocks_sent = 0usize;
     let mut bytes_sent = 0usize;
 
@@ -1173,7 +1177,7 @@ pub async fn handle_read_jobs(
                     bytes_sent += block.data.len();
                     stream.send(&new_block(block)).await?;
                     blocks_sent += 1;
-                    if blocks_sent >= MAX_BLOCKS_PER_TICK || bytes_sent >= MAX_BYTES_PER_TICK {
+                    if blocks_sent >= max_blocks_per_tick || bytes_sent >= max_bytes_per_tick {
                         tokio::task::yield_now().await;
                         break;
                     }

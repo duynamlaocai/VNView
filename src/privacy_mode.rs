@@ -26,6 +26,8 @@ mod win_input;
 pub mod win_mag;
 #[cfg(windows)]
 pub mod win_topmost_window;
+#[cfg(windows)]
+pub mod win_inline_privacy;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -44,6 +46,7 @@ pub const NO_PHYSICAL_DISPLAYS: &'static str = "no_need_privacy_mode_no_physical
 pub const PRIVACY_MODE_IMPL_WIN_MAG: &str = "privacy_mode_impl_mag";
 pub const PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE: &str = "privacy_mode_impl_exclude_from_capture";
 pub const PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY: &str = "privacy_mode_impl_virtual_display";
+pub const PRIVACY_MODE_IMPL_WIN_INLINE: &str = "privacy_mode_impl_inline";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
@@ -95,10 +98,12 @@ lazy_static::lazy_static! {
     pub static ref DEFAULT_PRIVACY_MODE_IMPL: String = {
         #[cfg(windows)]
         {
-            // Privacy mode requires 64-bit Windows (privacyhelper.exe and
-            // privacymode.dll are 64-bit binaries).
             if !crate::platform::is_x64() {
-                "".to_owned()
+                if win_exclude_from_capture::is_supported() {
+                    PRIVACY_MODE_IMPL_WIN_INLINE.to_owned()
+                } else {
+                    "".to_owned()
+                }
             } else if win_exclude_from_capture::is_supported() {
                 PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE.to_owned()
             } else if display_service::is_privacy_mode_mag_supported() {
@@ -164,6 +169,12 @@ lazy_static::lazy_static! {
             map.insert(win_virtual_display::PRIVACY_MODE_IMPL, |impl_key: &str| {
                     Box::new(win_virtual_display::PrivacyModeImpl::new(impl_key))
                 });
+
+            if !crate::platform::is_x64() && win_exclude_from_capture::is_supported() {
+                map.insert(win_inline_privacy::PRIVACY_MODE_IMPL, |impl_key: &str| {
+                    Box::new(win_inline_privacy::PrivacyModeImpl::new(impl_key))
+                });
+            }
         }
         Arc::new(Mutex::new(map))
     };
@@ -329,6 +340,15 @@ pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
     #[cfg(target_os = "windows")]
     {
         let mut vec_impls = Vec::new();
+        if !crate::platform::is_x64() {
+            if win_exclude_from_capture::is_supported() {
+                vec_impls.push((
+                    PRIVACY_MODE_IMPL_WIN_INLINE,
+                    "privacy_mode_impl_mag_tip",
+                ));
+            }
+            return vec_impls;
+        }
 
         if win_exclude_from_capture::is_supported() {
             vec_impls.push((

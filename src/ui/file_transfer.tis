@@ -710,27 +710,46 @@ class FolderView : Reactor.Component {
       var rows = this.getCurrentRows();
       if (!rows || rows.length == 0) return;
 
-      var delete_dirs = new Array();
-
+      var items = [];
       for (var i = 0; i < rows.length; ++i) {
-        var row = rows[i];
-
-        var path = row[0];
-        var type = row[1];
-
-        var new_history = [];
-        for (var j = 0; j < this.history.length; ++j) {
-          var h = this.history[j];
-          if ((h + this.sep()).indexOf(path + this.sep()) == -1) new_history.push(h);
-        }
-        this.history = new_history;
-        if (type == 1) {
-          file_transfer.job_table.addDelDir(path, this.is_remote);
-        } else {
-          file_transfer.job_table.addDelFile(path, this.is_remote);
-        }
+        items.push({ path: rows[i][0], type: rows[i][1] });
       }
-      file_transfer.job_table.confirmDeletePolling(this.is_remote);
+
+      var is_remote = this.is_remote;
+      var me = this;
+      var count = items.length;
+      var msg = count == 1
+        ? translate('Are you sure you want to delete this file?') + "<div.ellipsis style=\"font-weight: bold;\">" + items[0].path + "</div>"
+        : translate('Are you sure you want to delete') + " " + count + " " + translate('items') + "?";
+      msgbox("custom-skip", "Confirm Delete", "<div .form><div>" + msg + "</div></div>", "", function(res=null) {
+        if (!res) return;
+        // Clean up history entries for deleted paths
+        for (var i = 0; i < items.length; ++i) {
+          var path = items[i].path;
+          var new_history = [];
+          for (var j = 0; j < me.history.length; ++j) {
+            var h = me.history[j];
+            if ((h + me.sep()).indexOf(path + me.sep()) == -1) new_history.push(h);
+          }
+          me.history = new_history;
+        }
+        // Fire all delete operations immediately (bypasses transfer job queue)
+        var jt = file_transfer.job_table;
+        for (var i = 0; i < items.length; ++i) {
+          var id = handler.get_next_job_id();
+          var item = items[i];
+          if (item.type == 1) {
+            // Register in job_map so confirmDeleteFiles callback can find it
+            jt.job_map[id] = { type: "del-dir", id: id, path: item.path, is_remote: is_remote, confirmed: true };
+            handler.remove_dir_all(id, item.path, is_remote, true);
+          } else {
+            handler.remove_file(id, item.path, 0, is_remote);
+            deleting_single_file_jobs[id] = { is_remote: is_remote, path: item.path };
+          }
+        }
+        // Refresh directory listing after a short delay
+        self.timer(500ms, function() { refreshDir(is_remote); });
+      });
     }
 
     event click $(.add-folder) () {

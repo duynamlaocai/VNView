@@ -105,6 +105,7 @@ message ChatMessage { string text = 1; }
 message Features {
   bool privacy_mode = 1;
   bool terminal = 2;
+  bool remote_printing = 3;
 }
 
 message CodecAbility {

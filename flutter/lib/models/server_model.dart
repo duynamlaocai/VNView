@@ -28,6 +28,7 @@ const kUseBothPasswords = "use-both-passwords";
 class ServerModel with ChangeNotifier {
   bool _isStart = false; // Android MainService status
   bool _isBroadcasting = false; // iOS ReplayKit broadcast active
+  bool _broadcastStopRequested = false; // Guard against re-trigger during stop
   bool _mediaOk = false;
   bool _inputOk = false;
   bool _audioOk = false;
@@ -57,6 +58,12 @@ class ServerModel with ChangeNotifier {
   bool get isStart => _isStart;
 
   bool get isBroadcasting => _isBroadcasting;
+
+  bool get broadcastStopRequested => _broadcastStopRequested;
+
+  void setBroadcastStopRequested(bool value) {
+    _broadcastStopRequested = value;
+  }
 
   bool get mediaOk => _mediaOk;
 

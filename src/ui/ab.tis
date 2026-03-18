@@ -36,7 +36,7 @@ class AddressBook: Reactor.Component
                     <li #remove-tag>{translate('Remove')}</li>
                 </menu>;
         return <div .app #ab style="size:*">
-            {is_osx ? [abMenu, tagMenu] : <popup>{abMenu}{tagMenu}</popup>}
+            {[abMenu, tagMenu]}
             <div .left-pane>
                 <div style="padding: 0; padding-bottom: 1em" #tags-label>{translate('Tags')}{svg_menu}</div>
                 <div #tags>
@@ -248,7 +248,7 @@ class SearchBar: Reactor.Component {
     function render() {
         var value = searchPatterns[this.type] || "";
         var me = this;
-        self.timer(1ms, function() { (me.search_id || {}).value = value; });
+        self.timer(1ms, function() { if (me.search_id && me.search_id !== view.focus) me.search_id.value = value; });
         return <div .search-id style="margin-left: 12px">
             <span .search-icon>{search_icon}</span>
             <input|text @{this.search_id} title={translate("Search ID")} novalue={translate("Search ID")} />
@@ -354,7 +354,7 @@ class SessionList: Reactor.Component {
                     {this.type == "ab" && <li #edit-tag>{translate('Edit Tag')}</li>}
                 </menu>;
         return <div .recent-sessions-content key={sessions.length}>
-            {is_osx ? remoteMenu : <popup>{remoteMenu}</popup>}
+            {remoteMenu}
             {sessions}
         </div>;
     }
@@ -375,8 +375,8 @@ class SessionList: Reactor.Component {
 			displayname = username + "@" + hostname;
 		}
 		displaynamefull = displayname;
-		if (displayname.length > 24) {
-			displayname = displayname.substring(0, 24) + "..";
+		if (displayname.length > 20) {
+			displayname = displayname.substring(0, 20) + "..";
 		}
 		
         if (this.style == "list") {

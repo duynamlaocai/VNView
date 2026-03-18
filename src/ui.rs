@@ -4,8 +4,10 @@ use hbb_common::message_proto::{Clipboard, ClipboardFormat};
 
 use std::{
     collections::HashMap,
+    env,
     iter::FromIterator,
-    process::Child,env,
+    io::Write,
+    process::{Child, Stdio},
     sync::{Arc, Mutex},
 };
 //use tokio::time::{Duration};
@@ -45,6 +47,7 @@ lazy_static::lazy_static! {
 lazy_static::lazy_static! {
     pub static ref CUR_SESSION: Arc<Mutex<Option<Session<remote::SciterHandler>>>> = Default::default();
     static ref CHILDREN : Children = Default::default();
+    static ref CHILD_STDINS: Mutex<HashMap<String, std::process::ChildStdin>> = Mutex::new(HashMap::new());
 }
 
 struct UIHostHandler;
@@ -1294,6 +1297,10 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
     } else {
         args.push(format!("--{}", remote_type));
         args.push(id.clone());
+        if let Some(pwd) = invite_password_opt {
+            args.push("--password".to_string());
+            args.push(pwd);
+        }
     }
 
     if force_relay {
@@ -1318,8 +1325,26 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
         }
     }
 
-    match crate::run_me(args) {
-        Ok(child) => {
+    // Spawn with piped stdin so MCP can send commands (e.g. dismiss_dialog)
+    let cmd = {
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(appdir) = std::env::var("APPDIR") {
+                let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
+                if appimage_cmd.exists() { appimage_cmd } else { match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } } }
+            } else {
+                match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } }
+    };
+    match std::process::Command::new(cmd).args(&args).stdin(Stdio::piped()).spawn() {
+        Ok(mut child) => {
+            let stdin = child.stdin.take();
+            if let Some(s) = stdin {
+                CHILD_STDINS.lock().unwrap().insert(id.clone(), s);
+            }
             lock.1.insert(key, child);
         }
         Err(err) => {
@@ -1337,6 +1362,57 @@ pub fn recent_sessions_updated() -> bool {
     } else {
         false
     }
+}
+
+/// Kill child process for a specific peer connection (used by MCP server)
+pub fn close_remote_connection(id: &str) {
+    CHILD_STDINS.lock().unwrap().remove(id);
+    CHILDREN.lock().unwrap().1.retain(|k, child| {
+        if k.0 == id {
+            match child.kill() {
+                Ok(_) => return false,
+                Err(e) => log::error!("Failed to kill remote {id}: {e}")
+            }
+        }
+        true
+    });
+}
+
+/// Send a command to a child connection process via its stdin pipe (used by MCP server)
+pub fn send_to_child(peer_id: &str, msg: &str) -> bool {
+    if let Some(stdin) = CHILD_STDINS.lock().unwrap().get_mut(peer_id) {
+        if let Err(e) = writeln!(stdin, "{}", msg) {
+            log::error!("Failed to send to child {}: {}", peer_id, e);
+            return false;
+        }
+        let _ = stdin.flush();
+        return true;
+    }
+    false
+}
+
+/// Send dismiss command to all active child connections (used by MCP server)
+pub fn send_dismiss_to_all_children() -> usize {
+    let mut count = 0;
+    let mut stdins = CHILD_STDINS.lock().unwrap();
+    for (id, stdin) in stdins.iter_mut() {
+        if let Err(e) = writeln!(stdin, "dismiss") {
+            log::error!("Failed to send dismiss to child {}: {}", id, e);
+        } else {
+            let _ = stdin.flush();
+            count += 1;
+        }
+    }
+    count
+}
+
+/// List active connections with their alive status (used by MCP server)
+pub fn list_active_connections() -> Vec<(String, String, bool)> {
+    let mut lock = CHILDREN.lock().unwrap();
+    lock.1.iter_mut().map(|((id, conn_type), child)| {
+        let alive = child.try_wait().map(|s| s.is_none()).unwrap_or(false);
+        (id.clone(), conn_type.clone(), alive)
+    }).collect()
 }
 
 pub fn get_icon() -> String {

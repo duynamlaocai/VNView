@@ -3,6 +3,7 @@ is_file_transfer = handler.is_file_transfer();
 var is_port_forward = handler.is_port_forward();
 var is_view_camera = handler.is_view_camera();
 var input_blocked = false;
+var screenshot_auto_clipboard = false;
 var display_width = 0;
 var display_height = 0;
 var display_origin_x = 0;
@@ -186,7 +187,7 @@ handler.setDisplay = function(x, y, w, h, cursor_embedded) {
 }
 
 // in case toolbar not shown correctly
-view.windowMinSize = (scaleIt(500), scaleIt(300));
+view.windowMinSize = (400, 250);
 
 function adaptDisplay() {
     stopAutoPan();
@@ -241,11 +242,99 @@ function adaptDisplay() {
 // https://sciter.com/event-handling/
 // https://sciter.com/docs/content/sciter/Event.htm
 
+// Map Sciter VK codes to KEY_MAP name strings (for Wayland keyboard fallback)
+function vkName(code) {
+    if (code >= 0x41 && code <= 0x5A) return "VK_" + String.fromCharCode(code);
+    if (code >= 0x30 && code <= 0x39) return "VK_" + String.fromCharCode(code);
+    if (code >= 0x70 && code <= 0x7B) return "VK_F" + (code - 0x6F);
+    if (code >= 0x60 && code <= 0x69) return "VK_NUMPAD" + (code - 0x60);
+    switch(code) {
+        case 0x08: return "VK_BACK";
+        case 0x09: return "VK_TAB";
+        case 0x0C: return "VK_CLEAR";
+        case 0x0D: return "VK_RETURN";
+        case 0x10: return "VK_SHIFT";
+        case 0x11: return "VK_CONTROL";
+        case 0x12: return "VK_MENU";
+        case 0x13: return "VK_PAUSE";
+        case 0x14: return "VK_CAPITAL";
+        case 0x1B: return "VK_ESCAPE";
+        case 0x20: return "VK_SPACE";
+        case 0x21: return "VK_PRIOR";
+        case 0x22: return "VK_NEXT";
+        case 0x23: return "VK_END";
+        case 0x24: return "VK_HOME";
+        case 0x25: return "VK_LEFT";
+        case 0x26: return "VK_UP";
+        case 0x27: return "VK_RIGHT";
+        case 0x28: return "VK_DOWN";
+        case 0x29: return "VK_SELECT";
+        case 0x2A: return "VK_PRINT";
+        case 0x2B: return "VK_EXECUTE";
+        case 0x2C: return "VK_SNAPSHOT";
+        case 0x2D: return "VK_INSERT";
+        case 0x2E: return "VK_DELETE";
+        case 0x2F: return "VK_HELP";
+        case 0x5B: return "Meta";
+        case 0x5C: return "RWin";
+        case 0x5F: return "VK_SLEEP";
+        case 0x6A: return "VK_MULTIPLY";
+        case 0x6B: return "VK_ADD";
+        case 0x6C: return "VK_SEPARATOR";
+        case 0x6D: return "VK_SUBTRACT";
+        case 0x6E: return "VK_DECIMAL";
+        case 0x6F: return "VK_DIVIDE";
+        case 0x90: return "VK_SCROLL";
+        case 0xBA: return "VK_SEMICOLON";
+        case 0xBB: return "VK_PLUS";
+        case 0xBC: return "VK_COMMA";
+        case 0xBD: return "VK_MINUS";
+        case 0xBF: return "VK_SLASH";
+        case 0xDB: return "VK_LBRACKET";
+        case 0xDC: return "VK_BACKSLASH";
+        case 0xDD: return "VK_RBRACKET";
+        case 0xDE: return "VK_QUOTE";
+    }
+    return "";
+}
+
 var entered = false;
 if (!is_file_transfer && !is_port_forward && !is_view_camera) {
     self.onKey = function(evt) {
+        // Intercept Ctrl+Shift shortcuts for local toolbar actions (before entered check)
+        if (evt.type == Event.KEY_DOWN && evt.ctrlKey && evt.shiftKey) {
+            switch (evt.keyCode) {
+                case 0x53: // Ctrl+Shift+S = Screenshot
+                    if (handler.is_screenshot_supported()) {
+                        screenshot_auto_clipboard = true;
+                        handler.take_screenshot(pi.current_display, "");
+                    }
+                    return true;
+                case 0x52: // Ctrl+Shift+R = Toggle Recording
+                    if (recording_enabled) {
+                        handler.record_screen(!recording);
+                        if (header) header.update();
+                    }
+                    return true;
+                case 0x54: // Ctrl+Shift+T = File Transfer
+                    handler.transfer_file();
+                    return true;
+                case 0x46: // Ctrl+Shift+F = Toggle Fullscreen
+                    handler.toggle_option("fullscreen");
+                    return true;
+            }
+        }
         if (!entered) return false;
-        // so that arrow key not move scrollbar
+        // On X11/Windows/Mac, rdev grab handles keyboard — just consume event
+        if (!handler.is_wayland_no_grab()) return true;
+        // On Wayland, rdev grab doesn't work — send via Sciter events
+        if (!keyboard_enabled) return true;
+        var down_or_up;
+        if (evt.type == Event.KEY_DOWN) down_or_up = 0;
+        else if (evt.type == Event.KEY_UP) down_or_up = 1;
+        else if (evt.type == Event.KEY_CHAR) down_or_up = 2;
+        else return true;
+        handler.send_key_to_remote(down_or_up, vkName(evt.keyCode), evt.keyCode);
         return true;
     }
 }
@@ -706,7 +795,8 @@ handler.updateQualityStatus = function(speed, fps, delay, bitrate, codec_format)
     bitrate ? qualityMonitorData[3] = bitrate:null;
     codec_format ? qualityMonitorData[4] = codec_format:null;
     qualityMonitor.update();
-    if (codec_format) header.update();
+    // Update codec menu selection without full header re-render (avoids menu flicker)
+    if (codec_format) self.timer(1ms, toggleMenuState);
 }
 
 handler.setPermission = function(name, enabled) {
@@ -728,10 +818,15 @@ handler.closeSuccess = function() {
 }
 
 handler.printerRequest = function(id, path) {
-    // Dialog styling: narrower width, taller height for better appearance
     msgbox("select-printer", translate("Remote Print Job"), "", "", function(res) {
         if (res) {
             var printerName = res.printer || "";
+
+            // Fallback: if no printer selected, use default printer
+            if (!printerName) {
+                try { printerName = handler.get_default_printer(); } catch(e) {}
+            }
+
             var alwaysUse = res.always_use_printer || false;
 
             // Save "always use" preference if checked
@@ -741,5 +836,5 @@ handler.printerRequest = function(id, path) {
 
             handler.on_printer_selected(id, path, printerName);
         }
-    }, 180, 320, false);
+    }, 220, 450, false);
 }

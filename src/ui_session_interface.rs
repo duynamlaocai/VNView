@@ -2,7 +2,7 @@
 use crate::input::{MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP, MOUSE_TYPE_WHEEL};
 	
 use crate::{
-    common::{get_supported_keyboard_modes, is_keyboard_mode_supported},
+    common::is_keyboard_mode_supported,
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
@@ -277,38 +277,39 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.read().unwrap().trackpad_speed
     }
 
-    pub fn fallback_keyboard_mode(&self) -> String { 
+    fn resolve_auto_keyboard_mode(&self) -> String {
         let peer_version = self.get_peer_version();
         let platform = self.peer_platform();
-
-        let supported_modes = get_supported_keyboard_modes(peer_version, &platform);
-        if let Some(mode) = supported_modes.first() {
-            return mode.to_string();
-        } else {
-            if self.get_peer_version() >= get_version_number("1.2.0") {
-                return KeyboardMode::Map.to_string();
-            } else {
-                return KeyboardMode::Legacy.to_string();
-            }
+        if is_keyboard_mode_supported(&KeyboardMode::Map, peer_version, &platform) {
+            return KeyboardMode::Map.to_string();
         }
+        KeyboardMode::Legacy.to_string()
     }
-    
+
     // Caution: This function must be called after peer info is received.
     pub fn get_keyboard_mode(&self) -> String {
         let mode = self.lc.read().unwrap().keyboard_mode.clone();
         let keyboard_mode = KeyboardMode::from_str(&mode);
 
-        // Note: peer_version is 0 before peer info is received.
-        let peer_version = self.get_peer_version();
-        let platform = self.peer_platform();
-
-        // Saved keyboard mode still exists in this version.
         if let Ok(mode) = keyboard_mode {
+            if mode == KeyboardMode::Auto {
+                return self.resolve_auto_keyboard_mode();
+            }
+            let peer_version = self.get_peer_version();
+            let platform = self.peer_platform();
             if is_keyboard_mode_supported(&mode, peer_version, &platform) {
                 return mode.to_string();
             }
         }
-        self.fallback_keyboard_mode()
+        self.resolve_auto_keyboard_mode()
+    }
+
+    pub fn get_raw_keyboard_mode(&self) -> String {
+        let mode = self.lc.read().unwrap().keyboard_mode.clone();
+        if mode.is_empty() {
+            return "auto".to_string();
+        }
+        mode
     }
 
     pub fn is_keyboard_mode_supported(&self, mode: String) -> bool {
@@ -417,6 +418,11 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(not(feature = "flutter"))]
     pub fn is_privacy_mode_supported(&self) -> bool {
 		self.lc.read().unwrap().is_privacy_mode_supported()
+    }
+
+    #[cfg(not(feature = "flutter"))]
+    pub fn is_remote_printing_supported(&self) -> bool {
+        self.lc.read().unwrap().is_remote_printing_supported()
     }
 
     #[cfg(not(target_os = "ios"))]

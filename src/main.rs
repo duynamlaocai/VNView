@@ -51,6 +51,170 @@ fn main() {
     common::global_clean();
 }
 
+#[cfg(target_os = "macos")]
+fn find_macos_invite_code() -> Option<String> {
+	if let Some(code) = find_invite_dmg_via_spotlight() {
+		return Some(code);
+	}
+	if let Some(home) = std::env::var_os("HOME") {
+		let home = std::path::Path::new(&home);
+		for dir_name in &["Downloads", "Desktop", "Documents"] {
+			if let Some(code) = search_dir_for_invite_dmg(&home.join(dir_name)) {
+				return Some(code);
+			}
+		}
+	}
+	if let Some(code) = search_dir_for_invite_dmg(std::path::Path::new("/tmp")) {
+		return Some(code);
+	}
+	None
+}
+
+#[cfg(target_os = "macos")]
+fn find_invite_dmg_via_spotlight() -> Option<String> {
+	let output = std::process::Command::new("mdfind")
+		.arg("kMDItemFSName == 'HopToDeskPro-*.dmg'c")
+		.output()
+		.ok()?;
+	if !output.status.success() {
+		return None;
+	}
+	let stdout = String::from_utf8_lossy(&output.stdout);
+	let prefix = "hoptodeskpro-";
+	let suffix = ".dmg";
+	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
+	for line in stdout.lines() {
+		let path = std::path::Path::new(line.trim());
+		let name = path.file_name()?.to_string_lossy().to_string();
+		let lower = name.to_lowercase();
+		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
+			continue;
+		}
+		let stem = &name[prefix.len()..name.len() - suffix.len()];
+		if let Some(code) = validate_invite_code(stem) {
+			if let Ok(meta) = std::fs::metadata(path) {
+				if let Ok(modified) = meta.modified() {
+					candidates.push((modified, code));
+				}
+			}
+		}
+	}
+	candidates.sort_by(|a, b| b.0.cmp(&a.0));
+	candidates.into_iter().next().map(|(_, code)| code)
+}
+
+#[cfg(target_os = "macos")]
+fn search_dir_for_invite_dmg(dir: &std::path::Path) -> Option<String> {
+	let entries = std::fs::read_dir(dir).ok()?;
+	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
+	let prefix = "hoptodeskpro-";
+	let suffix = ".dmg";
+	for entry in entries.flatten() {
+		let name = entry.file_name().to_string_lossy().to_string();
+		let lower = name.to_lowercase();
+		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
+			continue;
+		}
+		let stem = &name[prefix.len()..name.len() - suffix.len()];
+		if let Some(code) = validate_invite_code(stem) {
+			if let Ok(meta) = entry.metadata() {
+				if let Ok(modified) = meta.modified() {
+					candidates.push((modified, code));
+				}
+			}
+		}
+	}
+	candidates.sort_by(|a, b| b.0.cmp(&a.0));
+	candidates.into_iter().next().map(|(_, code)| code)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn validate_invite_code(s: &str) -> Option<String> {
+	if s.len() != 16 {
+		return None;
+	}
+	let mut has_uppercase = false;
+	for c in s.chars() {
+		if c.is_ascii_uppercase() {
+			has_uppercase = true;
+		} else if !(c.is_ascii_lowercase() || c.is_ascii_digit()) {
+			return None;
+		}
+	}
+	if has_uppercase { Some(s.to_string()) } else { None }
+}
+
+#[cfg(target_os = "linux")]
+fn find_linux_invite_code() -> Option<String> {
+	// Search current user's home dirs first
+	if let Some(home) = std::env::var_os("HOME") {
+		let home = std::path::Path::new(&home);
+		for dir_name in &["Downloads", "Desktop", "Documents"] {
+			if let Some(code) = search_dir_for_invite_deb(&home.join(dir_name)) {
+				return Some(code);
+			}
+		}
+		if let Some(code) = search_dir_for_invite_deb(home) {
+			return Some(code);
+		}
+	}
+	// Search /tmp
+	if let Some(code) = search_dir_for_invite_deb(std::path::Path::new("/tmp")) {
+		return Some(code);
+	}
+	// When running as root (systemd service), also search all users' Downloads
+	// since the .deb was likely downloaded by a regular user
+	if let Ok(entries) = std::fs::read_dir("/home") {
+		for entry in entries.flatten() {
+			let user_home = entry.path();
+			if !user_home.is_dir() {
+				continue;
+			}
+			for dir_name in &["Downloads", "Desktop", "Documents"] {
+				if let Some(code) = search_dir_for_invite_deb(&user_home.join(dir_name)) {
+					return Some(code);
+				}
+			}
+		}
+	}
+	// Also check /root/Downloads if HOME isn't /root
+	let root_home = std::path::Path::new("/root");
+	if std::env::var_os("HOME").map_or(true, |h| std::path::Path::new(&h) != root_home) {
+		for dir_name in &["Downloads", "Desktop", "Documents"] {
+			if let Some(code) = search_dir_for_invite_deb(&root_home.join(dir_name)) {
+				return Some(code);
+			}
+		}
+	}
+	None
+}
+
+#[cfg(target_os = "linux")]
+fn search_dir_for_invite_deb(dir: &std::path::Path) -> Option<String> {
+	let entries = std::fs::read_dir(dir).ok()?;
+	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
+	let prefix = "hoptodeskpro-";
+	let suffix = ".deb";
+	for entry in entries.flatten() {
+		let name = entry.file_name().to_string_lossy().to_string();
+		let lower = name.to_lowercase();
+		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
+			continue;
+		}
+		let stem = &name[prefix.len()..name.len() - suffix.len()];
+		if let Some(code) = validate_invite_code(stem) {
+			if let Ok(meta) = entry.metadata() {
+				if let Ok(modified) = meta.modified() {
+					candidates.push((modified, code));
+				}
+			}
+		}
+	}
+	// Use the most recently modified .deb
+	candidates.sort_by(|a, b| b.0.cmp(&a.0));
+	candidates.into_iter().next().map(|(_, code)| code)
+}
+
 #[cfg(not(any(
     target_os = "android",
     target_os = "ios",
@@ -139,6 +303,46 @@ fn main() {
 				}
 			}
 
+		// macOS: binary inside .app bundle never has invite code in its name,
+		// so search ~/Downloads for HopToDeskPro-{code}.dmg files as fallback
+		#[cfg(target_os = "macos")]
+		{
+			if hbb_common::config::Config::get_option("invite_code").is_empty()
+				&& hbb_common::config::Config::get_option("dashboard_user_id").is_empty()
+				&& !std::path::Path::new(&hbb_common::config::Config::path("InviteCode.toml")).exists()
+			{
+				if let Some(code) = find_macos_invite_code() {
+					// Write to InviteCode.toml (survives config sync from root service)
+					let invite_path = hbb_common::config::Config::path("InviteCode.toml");
+					if let Some(parent) = invite_path.parent() {
+						fs::create_dir_all(parent).ok();
+					}
+					fs::write(&invite_path, &code).ok();
+					// Also set in-memory for immediate use
+					hbb_common::config::Config::set_option("invite_code".to_owned(), code);
+				}
+			}
+		}
+
+		// Linux: installed binary at /usr/bin/hoptodesk never has invite code in its name,
+		// so search ~/Downloads and /tmp for HopToDeskPro-{code}.deb files as fallback
+		#[cfg(target_os = "linux")]
+		{
+			if hbb_common::config::Config::get_option("invite_code").is_empty()
+				&& hbb_common::config::Config::get_option("dashboard_user_id").is_empty()
+				&& !std::path::Path::new(&hbb_common::config::Config::path("InviteCode.toml")).exists()
+			{
+				if let Some(code) = find_linux_invite_code() {
+					let invite_path = hbb_common::config::Config::path("InviteCode.toml");
+					if let Some(parent) = invite_path.parent() {
+						fs::create_dir_all(parent).ok();
+					}
+					fs::write(&invite_path, &code).ok();
+					hbb_common::config::Config::set_option("invite_code".to_owned(), code);
+				}
+			}
+		}
+
 	}
 
 	#[cfg(windows)]
@@ -154,17 +358,15 @@ fn main() {
         );
         
         if handle.is_null() {
-            eprintln!("Failed to create file mapping, error: {}", GetLastError());
-            return;
+            eprintln!("Failed to create file mapping, error: {}. May already be mapped by another instance.", GetLastError());
+        } else {
+            let ptr = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
+            if ptr.is_null() {
+                eprintln!("Failed to map view, error: {}", GetLastError());
+            } else {
+                ptr::copy_nonoverlapping(PNG_DATA.as_ptr(), ptr as *mut u8, size);
+            }
         }
-        
-        let ptr = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
-        if ptr.is_null() {
-            eprintln!("Failed to map view, error: {}", GetLastError());
-            return;
-        }
-        
-        ptr::copy_nonoverlapping(PNG_DATA.as_ptr(), ptr as *mut u8, size);
     }
 
 

@@ -345,6 +345,32 @@ table#port-forward tr.value td {
   color: black;
 }
 
+/* -- Per-tunnel status dots ----------------------- */
+
+.pf-status-dot {
+  size: 8px;
+  border-radius: 50%;
+  margin: auto;
+}
+
+.pf-status-dot.listening {
+  background: #FBC02D;
+}
+
+.pf-status-dot.connected {
+  background: #4CAF50;
+}
+
+.pf-status-dot.error {
+  background: #EF5350;
+  cursor: pointer;
+}
+
+td.status-cell {
+  text-align: center;
+  width: 3em;
+}
+
 /* -- RDP Mode Layout Override ---------------------- */
 
 div#file-transfer.rdp-mode {

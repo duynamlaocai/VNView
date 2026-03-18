@@ -1467,6 +1467,7 @@ cscript \"{tray_shortcut}\"
 {shortcuts}
 copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
 {dels}
+sc query \"{app_name}\" >nul 2>&1 && ( sc stop \"{app_name}\" & timeout /t 2 /nobreak >nul & sc delete \"{app_name}\" & timeout /t 2 /nobreak >nul )
 sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
 sc start \"{app_name}\"
 sc stop \"{app_name}\"
@@ -1496,13 +1497,19 @@ sc delete \"{app_name}\"
 		broker_exe = rbexe(),
     );
 
-    run_cmds(cmds, debug, "install")?;
+    let install_result = run_cmds(cmds, debug, "install");
+    if let Err(ref e) = install_result {
+        log::error!("Install commands failed: {}, will still try to launch app", e);
+    }
     std::thread::sleep(std::time::Duration::from_millis(2000));
-	if !silent {
-		std::process::Command::new(&exe).spawn()?;
-    	std::thread::sleep(std::time::Duration::from_millis(300));
-	}
-    Ok(())
+    if !silent {
+        match std::process::Command::new(&exe).spawn() {
+            Ok(_) => log::info!("Successfully launched app after install: {}", exe),
+            Err(e) => log::error!("Failed to launch app after install: {} - {}", exe, e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    install_result
 }
 
 pub fn run_after_install() -> ResultType<()> {
@@ -1546,6 +1553,8 @@ fn get_uninstall(kill_self: bool) -> String {
         return reg_uninstall_string;
     }
     let (subkey, path, start_menu, _, _) = get_install_info();
+    let app_name = crate::get_app_name();
+    let broker_exe = rbexe();
     format!(
         "
     {before_uninstall}
@@ -1555,10 +1564,15 @@ fn get_uninstall(kill_self: bool) -> String {
     if exist \"{start_menu}\" rd /s /q \"{start_menu}\"
     if exist \"%PUBLIC%\\Desktop\\{app_name}.lnk\" del /f /q \"%PUBLIC%\\Desktop\\{app_name}.lnk\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
+    if exist \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\" rd /s /q \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\"
+    if exist \"%TEMP%\\PrivacyMode.dll\" del /f /q \"%TEMP%\\PrivacyMode.dll\"
+    if exist \"%TEMP%\\privacyhelper.exe\" del /f /q \"%TEMP%\\privacyhelper.exe\"
+    if exist \"%TEMP%\\{broker_exe}\" del /f /q \"%TEMP%\\{broker_exe}\"
     ",
         before_uninstall=get_before_uninstall(kill_self),
         subkey=subkey,
-        app_name = crate::get_app_name(),
+        app_name = app_name,
+        broker_exe = broker_exe,
         path = path,
         start_menu = start_menu,
     )
@@ -3053,9 +3067,333 @@ pub fn get_default_printer() -> Option<String> {
     }
 }
 
-/// Send raw data (EMF/XPS/PDF) to a printer
-/// If printer_name is None, uses the default printer
+/// Send print data to a printer.
+/// Detects if the data is PDF (from the virtual printer's "Microsoft Print To PDF" driver)
+/// and handles it appropriately: direct file write for PDF printers, native rendering for
+/// physical printers, or RAW spooler passthrough for non-PDF data.
 pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<()> {
+    let target_printer = match printer_name {
+        Some(name) if !name.is_empty() => name,
+        _ => get_default_printer().ok_or_else(|| anyhow!("No default printer found"))?,
+    };
+
+    log::info!("Sending {} bytes to printer: {}", data.len(), target_printer);
+
+    let is_pdf_data = data.len() >= 5 && &data[..5] == b"%PDF-";
+    let is_pdf_printer = target_printer.to_lowercase().contains("print to pdf");
+
+    if is_pdf_data {
+        log::info!("Detected PDF data ({} bytes)", data.len());
+        if is_pdf_printer {
+            // Data is already PDF and target is a PDF printer — write directly to file
+            let docs = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Public".into());
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let path = format!("{}\\Documents\\HopToDesk_Print_{}.pdf", docs, ts);
+            log::info!("Writing PDF directly to: {}", path);
+            std::fs::write(&path, &data)?;
+            log::info!("Successfully saved PDF ({} bytes) to {}", data.len(), path);
+            return Ok(());
+        } else {
+            // Data is PDF and target is a physical printer — render and print natively
+            return print_pdf_to_printer(&data, &target_printer);
+        }
+    }
+
+    // Non-PDF data: use the RAW spooler passthrough (for future XPS or other formats)
+    log::info!("Using RAW spooler passthrough for non-PDF data");
+    send_raw_data_to_printer_spooler(&target_printer, &data)
+}
+
+/// Print PDF data to a physical printer using native Windows APIs.
+/// Tries WinRT PDF rendering + GDI printing first (works on Windows 10+),
+/// falls back to ShellExecuteW "printto" if WinRT is unavailable.
+fn print_pdf_to_printer(data: &[u8], printer_name: &str) -> ResultType<()> {
+    match print_pdf_native(data, printer_name) {
+        Ok(()) => return Ok(()),
+        Err(e) => {
+            log::warn!("Native PDF printing failed: {}, falling back to ShellExecute", e);
+        }
+    }
+    print_pdf_via_shell(data, printer_name)
+}
+
+/// Print PDF by rendering pages via WinRT PdfDocument and printing bitmaps via GDI.
+/// Requires Windows 10+ (uses Windows.Data.Pdf and Windows.Graphics.Imaging).
+fn print_pdf_native(data: &[u8], printer_name: &str) -> ResultType<()> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct DOCINFOW {
+        cbSize: i32,
+        lpszDocName: *const u16,
+        lpszOutput: *const u16,
+        lpszDatatype: *const u16,
+        fwType: u32,
+    }
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct BITMAPINFOHEADER {
+        biSize: u32,
+        biWidth: i32,
+        biHeight: i32,
+        biPlanes: u16,
+        biBitCount: u16,
+        biCompression: u32,
+        biSizeImage: u32,
+        biXPelsPerMeter: i32,
+        biYPelsPerMeter: i32,
+        biClrUsed: u32,
+        biClrImportant: u32,
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, devmode: *const u8) -> HANDLE;
+        fn DeleteDC(hdc: HANDLE) -> i32;
+        fn StartDocW(hdc: HANDLE, lpdi: *const DOCINFOW) -> i32;
+        fn EndDoc(hdc: HANDLE) -> i32;
+        fn StartPage(hdc: HANDLE) -> i32;
+        fn EndPage(hdc: HANDLE) -> i32;
+        fn GetDeviceCaps(hdc: HANDLE, index: i32) -> i32;
+        fn StretchDIBits(
+            hdc: HANDLE,
+            xDest: i32, yDest: i32, DestWidth: i32, DestHeight: i32,
+            xSrc: i32, ySrc: i32, SrcWidth: i32, SrcHeight: i32,
+            lpBits: *const u8,
+            lpbmi: *const BITMAPINFOHEADER,
+            iUsage: u32,
+            rop: u32,
+        ) -> i32;
+    }
+
+    const HORZRES: i32 = 8;
+    const VERTRES: i32 = 10;
+    const DIB_RGB_COLORS: u32 = 0;
+    const SRCCOPY: u32 = 0x00CC0020;
+    const BI_RGB: u32 = 0;
+    const RENDER_DPI: f64 = 300.0;
+
+    // Save PDF to temp file for WinRT to open
+    let temp_dir = std::env::temp_dir();
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp_path = temp_dir.join(format!("HopToDesk_Print_{}.pdf", ts));
+    std::fs::write(&temp_path, data)?;
+    log::info!("Saved temp PDF for native rendering: {}", temp_path.display());
+
+    let result = (|| -> ResultType<()> {
+        use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+        use windows::Graphics::Imaging::BitmapDecoder;
+        use windows::Storage::StorageFile;
+        use windows::Storage::Streams::{Buffer, DataReader, InMemoryRandomAccessStream};
+        use windows::core::HSTRING;
+
+        // Load PDF via WinRT
+        let path_str = temp_path.to_string_lossy().to_string();
+        let hpath = HSTRING::from(&path_str);
+        let file = StorageFile::GetFileFromPathAsync(&hpath)?.get()?;
+        let pdf_doc = PdfDocument::LoadFromFileAsync(&file)?.get()?;
+        let page_count = pdf_doc.PageCount()?;
+
+        if page_count == 0 {
+            bail!("PDF has no pages");
+        }
+
+        log::info!("PDF loaded: {} pages", page_count);
+
+        // Create printer DC
+        let printer_wide = to_wide(printer_name);
+        let hdc = unsafe { CreateDCW(std::ptr::null(), printer_wide.as_ptr(), std::ptr::null(), std::ptr::null()) };
+        if hdc.is_null() {
+            bail!("Failed to create printer DC for '{}'", printer_name);
+        }
+
+        let page_w = unsafe { GetDeviceCaps(hdc, HORZRES) };
+        let page_h = unsafe { GetDeviceCaps(hdc, VERTRES) };
+
+        log::info!("Printer page: {}x{} pixels", page_w, page_h);
+
+        // Start print document
+        let doc_name = to_wide("HopToDesk Remote Print");
+        let di = DOCINFOW {
+            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+            lpszDocName: doc_name.as_ptr(),
+            lpszOutput: std::ptr::null(),
+            lpszDatatype: std::ptr::null(),
+            fwType: 0,
+        };
+
+        if unsafe { StartDocW(hdc, &di) } <= 0 {
+            unsafe { DeleteDC(hdc); }
+            bail!("StartDoc failed");
+        }
+
+        // Render and print each page
+        for i in 0..page_count {
+            let page = pdf_doc.GetPage(i)?;
+            let page_size = page.Size()?;
+
+            // Render at 300 DPI (PDF pages are in DIPs at 96 DPI)
+            let scale = RENDER_DPI / 96.0;
+            let render_w = (page_size.Width as f64 * scale) as u32;
+            let render_h = (page_size.Height as f64 * scale) as u32;
+
+            log::info!("Page {}: rendering at {}x{} ({} DPI)", i + 1, render_w, render_h, RENDER_DPI as u32);
+
+            // Set render options for high DPI output
+            let options = PdfPageRenderOptions::new()?;
+            options.SetDestinationWidth(render_w)?;
+            options.SetDestinationHeight(render_h)?;
+
+            // Render page to stream
+            let stream = InMemoryRandomAccessStream::new()?;
+            page.RenderWithOptionsToStreamAsync(&stream, &options)?.get()?;
+
+            // Decode the rendered image to get raw pixel data
+            stream.Seek(0)?;
+            let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
+            let bitmap = decoder.GetSoftwareBitmapAsync()?.get()?;
+
+            let bmp_w = bitmap.PixelWidth()? as u32;
+            let bmp_h = bitmap.PixelHeight()? as u32;
+            let pixel_count = (bmp_w * bmp_h * 4) as usize;
+
+            // Copy pixel data to buffer
+            let buffer = Buffer::Create(pixel_count as u32)?;
+            bitmap.CopyToBuffer(&buffer)?;
+
+            // Read raw bytes from buffer
+            let reader = DataReader::FromBuffer(&buffer)?;
+            let mut pixels = vec![0u8; pixel_count];
+            reader.ReadBytes(&mut pixels)?;
+
+            // BGRA → swap B and R for StretchDIBits (which expects BGRX with BI_RGB)
+            // Actually BGRA from SoftwareBitmap matches BI_RGB 32-bit format (both are B,G,R,X order)
+            // No swap needed.
+
+            // Set up BITMAPINFOHEADER for StretchDIBits
+            let bmi = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: bmp_w as i32,
+                biHeight: -(bmp_h as i32), // negative = top-down bitmap
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: pixel_count as u32,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            };
+
+            unsafe {
+                if StartPage(hdc) <= 0 {
+                    log::error!("StartPage failed for page {}", i + 1);
+                    continue;
+                }
+
+                let result = StretchDIBits(
+                    hdc,
+                    0, 0, page_w, page_h,       // dest: fill printer page
+                    0, 0, bmp_w as i32, bmp_h as i32, // src: full bitmap
+                    pixels.as_ptr(),
+                    &bmi,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+
+                if result == 0 {
+                    log::error!("StretchDIBits failed for page {}: {}", i + 1, io::Error::last_os_error());
+                }
+
+                EndPage(hdc);
+            }
+
+            log::info!("Page {} printed successfully", i + 1);
+        }
+
+        unsafe {
+            EndDoc(hdc);
+            DeleteDC(hdc);
+        }
+
+        log::info!("All {} pages sent to printer '{}' via native rendering", page_count, printer_name);
+        Ok(())
+    })();
+
+    // Clean up temp file
+    let _ = std::fs::remove_file(&temp_path);
+
+    result
+}
+
+/// Fallback: print PDF using ShellExecuteW "printto" verb via system PDF handler.
+/// Requires a PDF application (Adobe, Foxit, etc.) that supports the "printto" verb.
+fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: HANDLE,
+            lpOperation: *const u16,
+            lpFile: *const u16,
+            lpParameters: *const u16,
+            lpDirectory: *const u16,
+            nShowCmd: i32,
+        ) -> isize;
+    }
+
+    const SW_HIDE: i32 = 0;
+
+    // Save PDF to a temp file
+    let temp_dir = std::env::temp_dir();
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp_path = temp_dir.join(format!("HopToDesk_Print_{}.pdf", ts));
+    std::fs::write(&temp_path, data)?;
+    log::info!("Saved temp PDF to: {}", temp_path.display());
+
+    let verb = wide_string("printto");
+    let file = wide_string(&temp_path.to_string_lossy());
+    let params = wide_string(printer_name);
+
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            params.as_ptr(),
+            std::ptr::null(),
+            SW_HIDE,
+        )
+    };
+
+    if result <= 32 {
+        let err = io::Error::last_os_error();
+        log::error!("ShellExecuteW printto failed (result={}): {}", result, err);
+        let _ = std::fs::remove_file(&temp_path);
+        bail!("Failed to print PDF via ShellExecute: {}", err);
+    }
+
+    log::info!("Successfully sent PDF to printer '{}' via ShellExecute", printer_name);
+    Ok(())
+}
+
+/// Send raw data directly to the printer spooler (non-PDF fallback path)
+fn send_raw_data_to_printer_spooler(target_printer: &str, data: &[u8]) -> ResultType<()> {
     use std::ptr;
 
     #[repr(C)]
@@ -3077,33 +3415,23 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
         fn ClosePrinter(hPrinter: HANDLE) -> i32;
     }
 
-    let target_printer = match printer_name {
-        Some(name) if !name.is_empty() => name,
-        _ => get_default_printer().ok_or_else(|| anyhow!("No default printer found"))?,
-    };
-
-    log::info!("Sending {} bytes to printer: {}", data.len(), target_printer);
-
-    let printer_name_wide = wide_string(&target_printer);
+    let printer_name_wide = wide_string(target_printer);
     let doc_name = wide_string("HopToDesk Remote Print Job");
     let datatype = wide_string("RAW");
 
     unsafe {
         let mut printer_handle: HANDLE = ptr::null_mut();
 
-        // Open printer
         if OpenPrinterW(printer_name_wide.as_ptr(), &mut printer_handle, ptr::null()) == 0 {
             bail!("Failed to open printer '{}': {}", target_printer, io::Error::last_os_error());
         }
 
-        // Prepare document info
         let doc_info = DOC_INFO_1W {
             pDocName: doc_name.as_ptr(),
             pOutputFile: ptr::null(),
             pDatatype: datatype.as_ptr(),
         };
 
-        // Start document
         let job_id = StartDocPrinterW(printer_handle, 1, &doc_info);
         if job_id == 0 {
             let err = io::Error::last_os_error();
@@ -3111,7 +3439,6 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
             bail!("Failed to start document: {}", err);
         }
 
-        // Start page
         if StartPagePrinter(printer_handle) == 0 {
             let err = io::Error::last_os_error();
             EndDocPrinter(printer_handle);
@@ -3119,7 +3446,6 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
             bail!("Failed to start page: {}", err);
         }
 
-        // Write data
         let mut written: u32 = 0;
         let write_result = WritePrinter(
             printer_handle,
@@ -3140,17 +3466,14 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
             log::warn!("Only wrote {} of {} bytes to printer", written, data.len());
         }
 
-        // End page
         if EndPagePrinter(printer_handle) == 0 {
             log::warn!("EndPagePrinter failed: {}", io::Error::last_os_error());
         }
 
-        // End document
         if EndDocPrinter(printer_handle) == 0 {
             log::warn!("EndDocPrinter failed: {}", io::Error::last_os_error());
         }
 
-        // Close printer
         ClosePrinter(printer_handle);
 
         log::info!("Successfully sent print job (ID: {}) to printer", job_id);
@@ -3217,7 +3540,7 @@ where
     const PIPE_WAIT: u32 = 0x00000000;
     const PIPE_BUFFER_SIZE: u32 = 65536;
     const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
-    const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x00080000;
+    const _FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x00080000;
 
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
@@ -3225,9 +3548,13 @@ where
         let pipe_name = wide_string(PRINTER_PIPE_NAME);
 
         loop {
-            // Check if we should stop
+            // Check if we should stop (via channel or global flag)
             if stop_rx.try_recv().is_ok() {
-                log::info!("Print pipe server stopping");
+                log::info!("Print pipe server stopping (channel signal)");
+                break;
+            }
+            if !crate::server::printer_service::is_print_service_running() {
+                log::info!("Print pipe server stopping (service flag cleared)");
                 break;
             }
 
@@ -3235,7 +3562,7 @@ where
                 // Create named pipe
                 let pipe_handle = CreateNamedPipeW(
                     pipe_name.as_ptr(),
-                    PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                    PIPE_ACCESS_INBOUND,
                     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
                     1,  // Max instances
                     PIPE_BUFFER_SIZE,
@@ -3252,7 +3579,7 @@ where
 
                 log::info!("Print pipe server waiting for connection...");
 
-                // Wait for client connection
+                // Wait for client connection (blocks until a client connects)
                 if ConnectNamedPipe(pipe_handle, std::ptr::null_mut()) == 0 {
                     let error = io::Error::last_os_error();
                     // ERROR_PIPE_CONNECTED (535) means client connected before we called ConnectNamedPipe
@@ -3261,6 +3588,15 @@ where
                         CloseHandle(pipe_handle);
                         continue;
                     }
+                }
+
+                // After unblocking, check if we should stop (stop_remote_printing
+                // connects briefly to unblock us)
+                if !crate::server::printer_service::is_print_service_running() {
+                    DisconnectNamedPipe(pipe_handle);
+                    CloseHandle(pipe_handle);
+                    log::info!("Print pipe server stopping after unblock");
+                    break;
                 }
 
                 log::info!("Print client connected");
@@ -3299,6 +3635,7 @@ where
                 CloseHandle(pipe_handle);
             }
         }
+        log::info!("Print pipe server thread exiting");
     });
 
     Ok(stop_tx)
@@ -3619,4 +3956,40 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
 
     log::info!("Virtual printer uninstalled");
     Ok(())
+}
+
+/// Re-attach to the parent process's console so stdin/stdout work
+/// in `windows_subsystem = "windows"` release builds (needed for --mcp stdio mode).
+pub fn attach_console_for_stdio() {
+    use winapi::um::wincon::{AttachConsole, ATTACH_PARENT_PROCESS};
+    use winapi::um::fileapi::{CreateFileA, OPEN_EXISTING};
+    use winapi::um::processenv::SetStdHandle;
+    use winapi::um::winnt::{GENERIC_READ, GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    unsafe {
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return;
+        }
+        let conin = CreateFileA(
+            b"CONIN$\0".as_ptr() as *const i8,
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            std::ptr::null_mut(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        );
+        let conout = CreateFileA(
+            b"CONOUT$\0".as_ptr() as *const i8,
+            GENERIC_WRITE,
+            FILE_SHARE_WRITE,
+            std::ptr::null_mut(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        );
+        SetStdHandle(STD_INPUT_HANDLE, conin);
+        SetStdHandle(STD_OUTPUT_HANDLE, conout);
+        SetStdHandle(STD_ERROR_HANDLE, conout);
+    }
 }

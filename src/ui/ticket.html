@@ -352,6 +352,52 @@
                 padding: 2em;
                 color: color(lighter-text);
             }
+
+            /* Notification bar */
+            #notification-bar {
+                flow: horizontal;
+                padding: 8px 12px;
+                background: #007BFF;
+                color: #fff;
+                border-radius: 4px;
+                margin-bottom: 0.5em;
+                font-weight: 600;
+                font-size: 0.9em;
+            }
+
+            #notification-bar > #notification-text {
+                width: *;
+            }
+
+            #notification-bar > #notification-dismiss {
+                cursor: pointer;
+                font-weight: bold;
+                padding-left: 8px;
+            }
+
+            #notification-bar > #notification-dismiss:hover {
+                opacity: 0.7;
+            }
+
+            /* New reply badge on My Tickets tab */
+            span.new-badge {
+                display: inline-block;
+                background: #FF4444;
+                color: #fff;
+                border-radius: 50%;
+                width: 16px;
+                height: 16px;
+                line-height: 16px;
+                text-align: center;
+                font-size: 0.7em;
+                font-weight: bold;
+                margin-left: 4px;
+                vertical-align: top;
+            }
+
+            html.darktheme #notification-bar {
+                background: #2563EB;
+            }
         </style>
         <script type="text/tiscript">
             include "common.tis";

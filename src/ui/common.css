@@ -173,7 +173,7 @@ svg {
 
 header {
   border-bottom: color(border) solid 1px;
-  height: 22px;
+  height: 28px;
   flow: horizontal;
   overflow-x: hidden;
   position: relative;
@@ -186,17 +186,17 @@ header {
 }
 
 header div.window-icon {
-  size: 22px;
+  size: 28px;
 }
 
 @media platform != "OSX" {
 header {
   background: color(bg);
-  height: 30px;
+  height: 40px;
 }
 
 header div.window-icon {
-  size: 30px;
+  size: 40px;
 }
 }
 
@@ -210,11 +210,16 @@ header div.window-icon icon {
 
 header caption {
   size: *;
-} 
+}
 
 @media platform != "OSX" {
+  div.window-buttons {
+    pointer-events: none;
+  }
   button.window {
+    pointer-events: auto;
     top: 0;
+    bottom: 0;
     padding: 0 10px;
     width: 22px;
     position: absolute;
@@ -348,19 +353,46 @@ header .window-toolbar {
   width: max-content;
   background: transparent;
   position: absolute;
-  bottom: 4px;
-  height: 24px;
+  top: 0;
+  bottom: 0;
 }
+}
+
+/* Hide menus by default - shown via osx-popup-active class overlay */
+menu.context {
+  display: none;
 }
 
 header svg, menu svg {
-  size: 14px;
+  size: 16px;
 }
 
-header span, menu span {
-  padding: 4px 8px;
-  margin: * 0.5em;
+header span, header button:not(.window), menu span {
+  padding: 4px 6px;
+  margin: * 1px;
   color: color(light-text);
+  border-radius: 4px;
+}
+
+header button:not(.window) {
+  background: none;
+  border: none;
+}
+
+header span.toolbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  background: color(border);
+  padding: 0;
+  margin: * 8px;
+}
+
+header span.toolbar-label {
+  font-size: 0.7em;
+  padding: 4px 8px 4px 2px;
+  color: color(lighter-text);
+  font-weight: 600;
 }
 
 progress {
@@ -389,15 +421,8 @@ menu li {
   position: relative;
 }
 
-menu li span {
+menu li:not(.toggle-option):not(.display-item) span {
   display: none;
-}
-
-menu li.selected span:nth-child(1) {
-  display: inline-block;
-  position: absolute;
-  left: -10px;
-  top: 2px;
 }
 
 .link {
@@ -526,6 +551,18 @@ div#msgbox div.set-password input {
   font-size: 1em;
 }
 
+div#msgbox select {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border: 1px solid color(border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 1em;
+    background: color(bg);
+    color: color(text);
+}
+
 div#msgbox #error {
   color: red;
 }
@@ -551,34 +588,27 @@ button.button#connect{
 	color: color(text);
 }
 
-/* macOS custom popup menu workaround for Apple Silicon compatibility.
-   Sciter's native <popup> element creates a separate NSWindow which is
-   broken on ARM64 macOS. This replaces it with in-window fixed overlays. */
-@media platform == "OSX" {
-    menu.context {
-        display: none;
-    }
-    menu.context.osx-popup-active {
-        display: block;
-        position: fixed;
-        z-index: 10001;
-        background: color(bg);
-        border: 1px solid color(border);
-        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-        border-radius: 6px;
-        padding: 4px 0;
-        min-width: 180px;
-    }
-    menu.context.osx-popup-active li {
-        padding: 4px 24px 4px 24px;
-    }
-    .osx-popup-backdrop {
-        position: fixed;
-        left: 0;
-        top: 0;
-        width: 100vw;
-        height: 100vh;
-        z-index: 10000;
-        background: transparent;
-    }
+/* macOS in-window popup overlay (Sciter's native <popup> is broken on ARM64) */
+menu.context.osx-popup-active {
+    display: block;
+    position: fixed;
+    z-index: 10001;
+    background: color(bg);
+    border: 1px solid color(border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    border-radius: 6px;
+    padding: 4px 0;
+    min-width: 180px;
+}
+menu.context.osx-popup-active li {
+    padding: 4px 24px 4px 24px;
+}
+.osx-popup-backdrop {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 10000;
+    background: transparent;
 }

@@ -3599,7 +3599,7 @@ dependencies = [
 
 [[package]]
 name = "hoptodesk"
-version = "1.45.9"
+version = "1.45.10"
 dependencies = [
  "android-wakelock",
  "android_logger",
