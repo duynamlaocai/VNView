@@ -346,7 +346,7 @@ class SessionList: Reactor.Component {
                     <div .separator />
                     {this.type != "lan" && <li #rename>{translate('Rename')}</li>}
                     {this.type != "fav" && <li #remove>{translate('Remove')}</li>}
-					<li #copy-id>{translate('Copy ID')}</li>
+					<li #copy-peer-id>{translate('Copy ID')}</li>
                     {is_win && <li #shortcut>{translate('Create Desktop Shortcut')}</li>}
                     <li #forget-password>{translate('Forget Password')}</li>
                     {(!this.type || this.type == "fav") && <li #add-fav>{translate('Add to Favorites')}</li>}
@@ -509,7 +509,7 @@ class SessionList: Reactor.Component {
             }
         } else if (action == "forget-password") {
             handler.forget_password(id);
-        } else if (action == "copy-id") {
+        } else if (action == "copy-peer-id") {
             view.clipboard(#put, id);			
         } else if (action == "shortcut") {
             handler.create_shortcut(id);

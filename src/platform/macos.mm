@@ -261,6 +261,12 @@ extern "C" bool MacSetMode(CGDirectDisplayID display, uint32_t width, uint32_t h
     if (currentMode == NULL) {
         return ret;
     }
+
+    if (CGDisplayModeGetWidth(currentMode) == width && CGDisplayModeGetHeight(currentMode) == height) {
+        CGDisplayModeRelease(currentMode);
+        return true;
+    }
+
     CFArrayRef allModes = getAllModes(display);
 
     if (allModes == NULL) {

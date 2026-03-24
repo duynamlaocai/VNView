@@ -91,22 +91,36 @@ fn main() {
 
     #[cfg(all(feature = "packui", ))]
     {
-        // Download packfolder if it doesn't exist
+        // Download packfolder if it doesn't exist (Linux only)
         #[cfg(target_os = "linux")]
-		let packfolder = "https://github.com/c-smile/sciter-sdk/raw/9f1724a45f5a53c4d513b02ed01cdbdab08fa0e5/bin.lnx/packfolder";
-        let output = "target/packfolder";
-        let path = PathBuf::from(output);
-        #[cfg(target_os = "linux")]
-		if !path.exists() {
-			Command::new("wget").args([packfolder, "-O", output]).output().expect("wget packfolder failed");
-			Command::new("chmod").args(["+x", output]).output().expect("chmod failed");
-        }
+		{
+			let packfolder_url = "https://github.com/c-smile/sciter-sdk/raw/9f1724a45f5a53c4d513b02ed01cdbdab08fa0e5/bin.lnx/packfolder";
+			let packfolder_out = "target/packfolder";
+			let packfolder_path = PathBuf::from(packfolder_out);
+			if !packfolder_path.exists() {
+				Command::new("wget").args([packfolder_url, "-O", packfolder_out]).output().expect("wget packfolder failed");
+				Command::new("chmod").args(["+x", packfolder_out]).output().expect("chmod failed");
+			}
+		}
 
         // Run packfolder to create target/resources.rc
+		let rc_path = PathBuf::from("target/resources.rc");
 		if cfg!(target_arch = "arm") {
 
+		} else if rc_path.exists() {
+			println!("cargo:warning=target/resources.rc already exists, skipping packfolder");
 		} else {
-			Command::new(path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis;*.jpg;*.png", "-v", "resources", "-binary",]).output().expect("packfolder failed!");
+			#[cfg(windows)]
+			let pf_path = PathBuf::from("target/packfolder.exe");
+			#[cfg(not(windows))]
+			let pf_path = PathBuf::from("target/packfolder");
+			if !pf_path.exists() {
+				panic!("packfolder not found at {:?} — place it in target/ before building with packui", pf_path);
+			}
+			let pf_output = Command::new(&pf_path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis;*.jpg;*.png", "-v", "resources", "-binary",]).output().expect("packfolder failed to execute!");
+			if !pf_output.status.success() {
+				panic!("packfolder failed with status {}: {}", pf_output.status, String::from_utf8_lossy(&pf_output.stderr));
+			}
 		}
     }
 

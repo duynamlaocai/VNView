@@ -247,8 +247,10 @@ fn main() {
 			6_036_992
 		} else if cfg!(target_arch = "x86_64") {
 			8_296_448
+		} else if cfg!(target_arch = "aarch64") {
+			8_326_192
 		} else {
-			0 // Default size for other architectures, or handle differently
+			0
 		};
 
 		let file_size_matches = if let Ok(metadata) = fs::metadata(&dll_path) {

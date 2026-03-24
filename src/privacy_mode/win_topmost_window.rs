@@ -242,6 +242,7 @@ impl PrivacyModeImpl {
 
 		let program_name = "privacyhelper.exe";
 		let exe_file = std::env::current_exe()?;
+		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
 
 		let start_in_directory = if !crate::platform::is_installed() {
 			log::warn!("Starting in tmp dir");
@@ -254,27 +255,27 @@ impl PrivacyModeImpl {
 				.to_string_lossy()
 				.to_string()
 		};
-		
+
 		let mut program_path = PathBuf::from(&start_in_directory).join(program_name);
-		
+
 		if !program_path.exists() {
 			program_path = PathBuf::from(&env::temp_dir().to_string_lossy().to_string()).join(program_name);
-		} 
-		
+		}
+
 		if !program_path.exists() {
 			program_path = PathBuf::from(&exe_file.parent().unwrap().to_string_lossy().to_string()).join(program_name);
 		}
-		
+
 		//log::info!("Program path: {:?}", program_path);
 
 		if crate::platform::is_installed() {
 			log::info!("Is installed: true");
 		}
-		
+
 		if !program_path.exists() {
 			log::info!("File does not exist: {:?}", program_path);
 		}
-	
+
 		if !program_path.exists() {
 			let exe_path = env::current_exe()?;
 			program_path = exe_path.parent().map(|p| p.join(program_name)).unwrap_or(program_path);
@@ -286,6 +287,7 @@ impl PrivacyModeImpl {
 		//log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
 		use std::os::windows::process::CommandExt;
 		match Command::new(&program_path)
+			.arg(&appname)
 			.current_dir(&start_in_directory)
 			.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
 			.spawn()
@@ -305,9 +307,8 @@ impl PrivacyModeImpl {
 		}
 
 		let task_name = "PrivacyHelper";
-		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
 
-		// Use the same program_path we determined earlier, not recalculating
+		// Use the same program_path and appname we determined earlier
 		let cmd = format!(
 			r#"/create /tn "{}" /tr "{} {}" /sc once /st 00:05 /f"#,
 			task_name,

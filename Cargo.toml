@@ -47,7 +47,7 @@ lazy_static = "1.4"
 sha2 = "0.10"
 repng = "0.2"
 parity-tokio-ipc = { git = "https://github.com/rustdesk-org/parity-tokio-ipc" }
-magnum-opus = { git = "https://github.com/rustdesk-org/magnum-opus" }
+magnum-opus = { path = "libs/magnum-opus" }
 dasp = { version = "0.11", features = ["signal", "interpolate-linear", "interpolate"], optional = true }
 rubato = { version = "0.12", optional = true }
 samplerate = { version = "0.2", optional = true }
@@ -121,12 +121,7 @@ windows = { version = "0.61.1", features = [
     "Win32_System_Diagnostics",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
-    "Data_Pdf",
-    "Graphics_Imaging",
-    "Storage",
-    "Storage_Streams",
     "Win32_Graphics_Gdi",
-    "Foundation",
 ] }
 winreg = "0.50"
 windows-service = "0.6"
@@ -199,11 +194,12 @@ android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 openssl = { version = "0.10.66", features = ["vendored"] }
 
 [workspace]
-members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/turn", "libs/privacyhelper"]
+members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/stun", "libs/turn", "libs/magnum-opus", "libs/privacyhelper"]
 exclude = ["vdi/host", "examples/custom_plugin"]
 
 [patch.crates-io]
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
+stun = { path = "libs/stun" }
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © 2026 Begonia Holdings.  Copyright © 2026 Purslane Ltd."

@@ -163,8 +163,17 @@ fn read_dir_recursive(
                         &prefix.join(&entry.name),
                         include_hidden,
                     ) {
-                        for entry in tmp.drain(0..) {
-                            files.push(entry);
+                        if tmp.is_empty() {
+                            // Empty directory — add marker so it gets created on remote
+                            let mut dir_entry = FileEntry::new();
+                            dir_entry.name = get_string(&prefix.join(&entry.name)) + "/";
+                            dir_entry.entry_type = FileType::Dir.into();
+                            dir_entry.size = 0;
+                            files.push(dir_entry);
+                        } else {
+                            for entry in tmp.drain(0..) {
+                                files.push(entry);
+                            }
                         }
                     }
                 }
@@ -541,6 +550,15 @@ impl TransferJob {
 
     #[inline]
     pub fn set_files(&mut self, files: Vec<FileEntry>) {
+        // Create empty directories upfront (Dir marker entries have trailing "/")
+        if let DataSource::FilePath(p) = &self.data_source {
+            for f in &files {
+                if f.name.ends_with('/') {
+                    let dir_path = Self::join(p, &f.name);
+                    std::fs::create_dir_all(&dir_path).ok();
+                }
+            }
+        }
         self.files = files;
     }
 
@@ -637,6 +655,13 @@ impl TransferJob {
                 if file_num >= self.files.len() {
                     bail!("Wrong file number");
                 }
+                // Empty directory marker — create dir and skip file handling
+                if self.files[file_num].name.ends_with('/') {
+                    let dir_path = Self::join(p, &self.files[file_num].name);
+                    std::fs::create_dir_all(&dir_path).ok();
+                    self.file_num = block.file_num;
+                    return Ok(());
+                }
                 if file_num != self.file_num as usize || self.data_stream.is_none() {
                     self.modify_time();
                     if let Some(DataStream::FileStream(file)) = self.data_stream.as_mut() {
@@ -731,6 +756,18 @@ impl TransferJob {
                     return Ok(None);
                 };
                 name = &self.files[file_num].name;
+                // Skip empty directory markers — no data to send
+                if name.ends_with('/') {
+                    self.file_num += 1;
+                    self.file_confirmed = false;
+                    self.file_is_waiting = false;
+                    return Ok(Some(FileTransferBlock {
+                        id: self.id,
+                        file_num: file_num as _,
+                        data: bytes::Bytes::new(),
+                        ..Default::default()
+                    }));
+                }
                 if self.data_stream.is_none() {
                     match File::open(Self::join(p, name)).await {
                         Ok(file) => {

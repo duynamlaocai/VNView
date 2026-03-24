@@ -464,13 +464,37 @@ async fn _connect_both(
         let mut peer_nat_type = NatType::UNKNOWN_NAT;
         let mut peer_lan_ipv4 = None;
         let my_nat_type = crate::get_nat_type(100).await;
+        let mut ws_dead = false;
         for _i in 1..=3 {
+            if ws_dead {
+                log::info!("#{} WebSocket dead, reconnecting to signal server...", _i);
+                match crate::rendezvous_ws::create_websocket_with_peer_id(
+                    &rendezvous_server, &my_peer_id
+                ).await {
+                    Ok((_new_addr, _, new_ws)) => {
+                        let (new_sender, new_receiver) = new_ws.split();
+                        sender = new_sender;
+                        receiver = new_receiver;
+                        ws_dead = false;
+                        log::info!("#{} reconnected to signal server", _i);
+                    }
+                    Err(e) => {
+                        log::warn!("#{} failed to reconnect: {}, retrying...", _i, e);
+                        continue;
+                    }
+                }
+            }
             log::info!("#{} punch attempt with {}, id: {}", _i, my_addr, peer);
-            sender
+            if let Err(e) = sender
                 .send(WsMessage::Text(
                     rendezvous_messages::ConnectRequest::new(peer, &my_peer_id).to_json(),
                 ))
-                .await?;
+                .await
+            {
+                log::warn!("#{} send failed: {}, will reconnect", _i, e);
+                ws_dead = true;
+                continue;
+            }
             use hbb_common::protobuf::Enum;
             match timeout(RENDEZVOUS_TIMEOUT, receiver.next()).await {
                 Ok(Some(r)) => {
@@ -495,11 +519,12 @@ async fn _connect_both(
                         }
                     } else {
                         log::warn!("#{} signal response not text: {:?}", _i, msg);
+                        ws_dead = true;
                     }
                 }
                 Ok(None) => {
-                    log::info!("#{} signal server connection closed", _i);
-                    break;
+                    log::info!("#{} signal server connection closed, will reconnect", _i);
+                    ws_dead = true;
                 }
                 Err(_) => log::info!("#{} punch attempt timed out, retrying...", _i),
             }

@@ -15,14 +15,14 @@ rust-version = "1.63.0"
 [dependencies]
 futures = "0.3.21"
 util = { version = "0.7.0", package = "webrtc-util", default-features = false, features = ["conn", "vnet"] }
-stun = "0.4.3"
+stun = { path = "../stun" }
 
 tokio = { version = "1.19", features = ["full"] }
 async-trait = "0.1.56"
 log = "0.4.16"
 base64 = "0.21.2"
 rand = "0.8.5"
-ring = "0.16.20"
+ring = "0.17"
 md-5 = "0.10.1"
 thiserror = "1.0"
 tokio-rustls = "0.24"

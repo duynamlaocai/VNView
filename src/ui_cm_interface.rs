@@ -895,6 +895,13 @@ async fn handle_fs(
             total_size,
             conn_id,
         } => {
+            // Create empty directories upfront (Dir marker entries have trailing "/")
+            for (name, _) in files.iter() {
+                if name.ends_with('/') {
+                    let dir_path = PathBuf::from(&path).join(name);
+                    std::fs::create_dir_all(&dir_path).ok();
+                }
+            }
             // cm has no show_hidden context
             // dummy remote, show_hidden, is_remote
             let mut job = fs::TransferJob::new_write(

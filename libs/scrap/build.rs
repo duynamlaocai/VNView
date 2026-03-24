@@ -38,7 +38,7 @@ fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
     } else {
         target_arch = "arm".to_owned();
     }
-    let mut target = if target_os == "macos" {
+    let target = if target_os == "macos" {
         if target_arch == "x64" {
             "x64-osx".to_owned()
         } else if target_arch == "arm64" {
@@ -47,13 +47,10 @@ fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
             format!("{}-{}", target_arch, target_os)
         }
     } else if target_os == "windows" {
-        "x64-windows-static".to_owned()
+        format!("{}-windows-static", target_arch)
     } else {
         format!("{}-{}", target_arch, target_os)
     };
-    if target_arch == "x86" {
-        target = target.replace("x64", "x86");
-    }
     println!("cargo:info={}", target);
     if let Ok(vcpkg_root) = std::env::var("VCPKG_INSTALLED_ROOT") {
         path = vcpkg_root.into();
@@ -158,8 +155,27 @@ fn generate_bindings(
         b = b.clang_arg(format!("-I{}", dir.display()));
     }
 
-    b.generate().unwrap().write_to_file(ffi_rs).unwrap();
-    fs::copy(ffi_rs, exact_file).ok(); // ignore failure
+    match b.generate() {
+        Ok(bindings) => {
+            bindings.write_to_file(ffi_rs).unwrap();
+            // Check if bindgen produced opaque types (broken bindings)
+            let content = fs::read_to_string(ffi_rs).unwrap_or_default();
+            if content.contains("pub _address") && exact_file.exists() {
+                println!("cargo:warning=bindgen produced opaque types, using pre-generated bindings");
+                fs::copy(exact_file, ffi_rs).unwrap();
+            } else {
+                fs::copy(ffi_rs, exact_file).ok();
+            }
+        }
+        Err(_) => {
+            if exact_file.exists() {
+                println!("cargo:warning=bindgen failed, using pre-generated bindings");
+                fs::copy(exact_file, ffi_rs).unwrap();
+            } else {
+                panic!("bindgen failed and no pre-generated bindings available");
+            }
+        }
+    }
 }
 
 fn gen_vcpkg_package(package: &str, ffi_header: &str, generated: &str, regex: &str) {

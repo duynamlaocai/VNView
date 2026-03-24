@@ -866,8 +866,7 @@ class App: Reactor.Component
         handler.update_temporary_password();
         var tempPw = handler.temporary_password();
         password_cache[0] = tempPw;
-        var el = $(#pw-random-display);
-        if (el) el.text = tempPw;
+        app.update();
         passwordArea.update();
     }
     event click $(#pw-len-6) { this.setTempPwLength('6'); }
@@ -878,11 +877,7 @@ class App: Reactor.Component
         handler.update_temporary_password();
         var tempPw = handler.temporary_password();
         password_cache[0] = tempPw;
-        var el = $(#pw-random-display);
-        if (el) el.text = tempPw;
-        for (var el in $$(div.pw-length-btn)) {
-            el.attributes.toggleClass("selected", el.id == "pw-len-" + len);
-        }
+        app.update();
         passwordArea.update();
     }
 

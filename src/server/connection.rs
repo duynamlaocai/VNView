@@ -3101,16 +3101,22 @@ impl Connection {
                     Some(misc::Union::SwitchSidesRequest(s)) => {
                         log::info!("[SwitchSides Peer] Received MISC SwitchSidesRequest with UUID: {:?}", s.uuid);
                         if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
+                            let peer_id = self.lr.my_id.clone();
+                            let uuid_str = uuid.to_string();
+                            // Close old session FIRST so the remote server is free to accept
+                            // the new incoming connection (fixes first-attempt failure)
+                            log::info!("[SwitchSides] Closing old session before spawning new client");
+                            self.on_close("switch sides", false).await;
+                            // Brief delay to let the remote side clean up
+                            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                             crate::run_me(vec![
                                 "--connect",
-                                &self.lr.my_id,
+                                &peer_id,
                                 "--switch_uuid",
-                                uuid.to_string().as_ref(),
+                                &uuid_str,
                             ])
                             .ok();
-                            log::info!("[SwitchSides Peer B] Calling run_me with args: {} - {}", &self.lr.my_id, uuid.to_string());
-                            log::info!("[SwitchSides Peer] run_me called. Old connection will be closed.");
-                            self.on_close("switch sides", false).await;
+                            log::info!("[SwitchSides] Spawned new client: {} - {}", &peer_id, &uuid_str);
                             return false;
                         }
                     }
@@ -3483,6 +3489,13 @@ impl Connection {
                         ((display.width() as f64) / scale).round() as _,
                         (display.height() as f64 / scale).round() as _,
                     );
+                    // On macOS, skip if requested resolution matches current logical resolution
+                    // to prevent CoreGraphics display mode switch from minimizing maximized windows
+                    #[cfg(target_os = "macos")]
+                    if original.0 == r.width && original.1 == r.height {
+                        log::info!("Skipping resolution change on macOS: already at {}x{}", r.width, r.height);
+                        return;
+                    }
                     if record_changed {
                         display_service::set_last_changed_resolution(
                             &name,

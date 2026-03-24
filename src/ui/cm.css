@@ -93,7 +93,7 @@ div.permissions {
 
 div.permissions > div {
     size: 48px;
-    background: color(accent);
+    background: color(button);
 }
 
 div.permissions icon {

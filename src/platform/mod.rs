@@ -63,14 +63,12 @@ pub fn breakdown_callback() {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn change_resolution(name: &str, width: usize, height: usize) -> ResultType<()> {
     let cur_resolution = current_resolution(name)?;
-    // For MacOS
-    // to-do: Make sure the following comparison works. 
-    // For Linux
-    // Just run "xrandr", dpi may not be taken into consideration.
-    // For Windows
-    // dmPelsWidth and dmPelsHeight is the same to width and height
-    // Because this process is running in dpi awareness mode.
+    hbb_common::log::info!(
+        "change_resolution requested: display='{}', current={}x{}, requested={}x{}",
+        name, cur_resolution.width, cur_resolution.height, width, height
+    );
     if cur_resolution.width as usize == width && cur_resolution.height as usize == height {
+        hbb_common::log::info!("change_resolution skipped: already at requested resolution");
         return Ok(());
     }
     hbb_common::log::warn!("Change resolution of '{}' to ({},{})", name, width, height);

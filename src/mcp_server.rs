@@ -666,6 +666,19 @@ fn handle_tools_list() -> Value {
                         "required": ["path"]
                     },
                     "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "run_command",
+                    "description": "Execute a shell command on this device. Runs via cmd.exe on Windows or /bin/sh on Unix. Device must be enrolled with a dashboard. Output is truncated to 64KB.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "command": { "type": "string", "description": "The shell command to execute" },
+                            "timeout": { "type": "integer", "description": "Timeout in seconds (default: 30, max: 120)" }
+                        },
+                        "required": ["command"]
+                    },
+                    "annotations": { "readOnlyHint": false, "destructiveHint": true, "confirmationHint": true }
                 }
             ]
         }
@@ -702,6 +715,7 @@ fn handle_tools_call(request: &Value) -> Value {
         "list_incoming_connections" => tool_list_incoming_connections(),
         "list_local_files" => tool_list_local_files(arguments),
         "read_local_file" => tool_read_local_file(arguments),
+        "run_command" => tool_run_command(arguments),
         _ => Err(format!("Unknown tool: {}", tool_name)),
     };
 
@@ -2099,6 +2113,91 @@ fn exec_run_update_check() -> Result<String, String> {
     { run_command("sh", &["-c", "softwareupdate -l 2>&1 | head -20"], 60) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "apt list --upgradable 2>/dev/null | head -20 || yum check-update 2>/dev/null | head -20 || echo 'Package manager not found'"], 60) }
+}
+
+// ─── Run Command Tool ────────────────────────────────────────────────────────
+
+fn tool_run_command(args: &Value) -> Result<Value, String> {
+    let command = args["command"].as_str().unwrap_or("");
+    if command.is_empty() {
+        return Err("command is required".to_string());
+    }
+
+    let dashboard_user_id = hbb_common::config::Config::get_option("dashboard_user_id");
+    if dashboard_user_id.is_empty() {
+        return Err("run_command requires dashboard enrollment".to_string());
+    }
+
+    let timeout_secs = args["timeout"].as_u64().unwrap_or(30).min(120);
+
+    eprintln!("[mcp] run_command: {:?} (timeout: {}s)", command, timeout_secs);
+
+    let output = {
+        use std::process::Command;
+
+        #[cfg(windows)]
+        let child = Command::new("cmd")
+            .args(&["/C", command])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+
+        #[cfg(not(windows))]
+        let child = Command::new("sh")
+            .args(&["-c", command])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+
+        match child {
+            Ok(child) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(child.wait_with_output());
+                });
+                match rx.recv_timeout(Duration::from_secs(timeout_secs)) {
+                    Ok(Ok(output)) => Ok(output),
+                    Ok(Err(e)) => Err(format!("Command failed: {}", e)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        Err(format!("Command timed out after {}s", timeout_secs))
+                    }
+                    Err(_) => Err("Command thread disconnected".to_string()),
+                }
+            }
+            Err(e) => Err(format!("Failed to spawn command: {}", e)),
+        }
+    };
+
+    match output {
+        Ok(output) => {
+            let max_bytes = 64 * 1024;
+            let stdout_raw = String::from_utf8_lossy(&output.stdout);
+            let stderr_raw = String::from_utf8_lossy(&output.stderr);
+            let truncated = stdout_raw.len() > max_bytes || stderr_raw.len() > max_bytes;
+            let stdout = if stdout_raw.len() > max_bytes { &stdout_raw[..max_bytes] } else { &stdout_raw };
+            let stderr = if stderr_raw.len() > max_bytes { &stderr_raw[..max_bytes] } else { &stderr_raw };
+            let exit_code = output.status.code().unwrap_or(-1);
+
+            let response = json!({
+                "command": command,
+                "exit_code": exit_code,
+                "stdout": stdout,
+                "stderr": stderr,
+                "truncated": truncated
+            });
+            Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&response).unwrap_or_default() }]))
+        }
+        Err(msg) => {
+            let response = json!({
+                "command": command,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": msg,
+                "truncated": false
+            });
+            Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&response).unwrap_or_default() }]))
+        }
+    }
 }
 
 // ─── Clipboard Tools ────────────────────────────────────────────────────────

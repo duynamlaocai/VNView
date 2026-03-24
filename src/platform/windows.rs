@@ -1164,14 +1164,6 @@ fn get_default_install_path() -> String {
     format!("{}\\{}", pf, crate::get_app_name())
 }
 
-fn get_system32_path() -> &'static str {
-    if cfg!(target_pointer_width = "32") {
-        r"C:\Windows\Sysnative\"
-    } else {
-        r"C:\Windows\System32\"
-    }
-}
-		
 pub fn check_update_broker_process() -> ResultType<()> {
     let process_exe = rbexe();
     let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
@@ -1205,7 +1197,9 @@ pub fn check_update_broker_process() -> ResultType<()> {
 			}
 		}
 
-		let rbsource = format!("{}RuntimeBroker.exe", get_system32_path());
+		// Use System32 directly (not Sysnative) so WOW64 gives us the
+		// architecture-matching RuntimeBroker for DLL injection compatibility
+		let rbsource = r"C:\Windows\System32\RuntimeBroker.exe".to_string();
 		let rb_path = format!("{}\\RuntimeBroker_{}.exe", tmp_path, crate::get_app_name().replace(" ", "").to_lowercase());
 		let should_copy = fs::metadata(&rbsource).ok()
 			.map(|src| fs::metadata(&rb_path).ok().map_or(true, |dst| src.len() != dst.len()))
@@ -3107,239 +3101,12 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
     send_raw_data_to_printer_spooler(&target_printer, &data)
 }
 
-/// Print PDF data to a physical printer using native Windows APIs.
-/// Tries WinRT PDF rendering + GDI printing first (works on Windows 10+),
-/// falls back to ShellExecuteW "printto" if WinRT is unavailable.
+/// Print PDF data to a physical printer using ShellExecuteW "printto" verb.
 fn print_pdf_to_printer(data: &[u8], printer_name: &str) -> ResultType<()> {
-    match print_pdf_native(data, printer_name) {
-        Ok(()) => return Ok(()),
-        Err(e) => {
-            log::warn!("Native PDF printing failed: {}, falling back to ShellExecute", e);
-        }
-    }
     print_pdf_via_shell(data, printer_name)
 }
 
-/// Print PDF by rendering pages via WinRT PdfDocument and printing bitmaps via GDI.
-/// Requires Windows 10+ (uses Windows.Data.Pdf and Windows.Graphics.Imaging).
-fn print_pdf_native(data: &[u8], printer_name: &str) -> ResultType<()> {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-
-    fn to_wide(s: &str) -> Vec<u16> {
-        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
-    }
-
-    #[repr(C)]
-    #[allow(non_snake_case)]
-    struct DOCINFOW {
-        cbSize: i32,
-        lpszDocName: *const u16,
-        lpszOutput: *const u16,
-        lpszDatatype: *const u16,
-        fwType: u32,
-    }
-
-    #[repr(C)]
-    #[allow(non_snake_case)]
-    struct BITMAPINFOHEADER {
-        biSize: u32,
-        biWidth: i32,
-        biHeight: i32,
-        biPlanes: u16,
-        biBitCount: u16,
-        biCompression: u32,
-        biSizeImage: u32,
-        biXPelsPerMeter: i32,
-        biYPelsPerMeter: i32,
-        biClrUsed: u32,
-        biClrImportant: u32,
-    }
-
-    #[link(name = "gdi32")]
-    extern "system" {
-        fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, devmode: *const u8) -> HANDLE;
-        fn DeleteDC(hdc: HANDLE) -> i32;
-        fn StartDocW(hdc: HANDLE, lpdi: *const DOCINFOW) -> i32;
-        fn EndDoc(hdc: HANDLE) -> i32;
-        fn StartPage(hdc: HANDLE) -> i32;
-        fn EndPage(hdc: HANDLE) -> i32;
-        fn GetDeviceCaps(hdc: HANDLE, index: i32) -> i32;
-        fn StretchDIBits(
-            hdc: HANDLE,
-            xDest: i32, yDest: i32, DestWidth: i32, DestHeight: i32,
-            xSrc: i32, ySrc: i32, SrcWidth: i32, SrcHeight: i32,
-            lpBits: *const u8,
-            lpbmi: *const BITMAPINFOHEADER,
-            iUsage: u32,
-            rop: u32,
-        ) -> i32;
-    }
-
-    const HORZRES: i32 = 8;
-    const VERTRES: i32 = 10;
-    const DIB_RGB_COLORS: u32 = 0;
-    const SRCCOPY: u32 = 0x00CC0020;
-    const BI_RGB: u32 = 0;
-    const RENDER_DPI: f64 = 300.0;
-
-    // Save PDF to temp file for WinRT to open
-    let temp_dir = std::env::temp_dir();
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let temp_path = temp_dir.join(format!("HopToDesk_Print_{}.pdf", ts));
-    std::fs::write(&temp_path, data)?;
-    log::info!("Saved temp PDF for native rendering: {}", temp_path.display());
-
-    let result = (|| -> ResultType<()> {
-        use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
-        use windows::Graphics::Imaging::BitmapDecoder;
-        use windows::Storage::StorageFile;
-        use windows::Storage::Streams::{Buffer, DataReader, InMemoryRandomAccessStream};
-        use windows::core::HSTRING;
-
-        // Load PDF via WinRT
-        let path_str = temp_path.to_string_lossy().to_string();
-        let hpath = HSTRING::from(&path_str);
-        let file = StorageFile::GetFileFromPathAsync(&hpath)?.get()?;
-        let pdf_doc = PdfDocument::LoadFromFileAsync(&file)?.get()?;
-        let page_count = pdf_doc.PageCount()?;
-
-        if page_count == 0 {
-            bail!("PDF has no pages");
-        }
-
-        log::info!("PDF loaded: {} pages", page_count);
-
-        // Create printer DC
-        let printer_wide = to_wide(printer_name);
-        let hdc = unsafe { CreateDCW(std::ptr::null(), printer_wide.as_ptr(), std::ptr::null(), std::ptr::null()) };
-        if hdc.is_null() {
-            bail!("Failed to create printer DC for '{}'", printer_name);
-        }
-
-        let page_w = unsafe { GetDeviceCaps(hdc, HORZRES) };
-        let page_h = unsafe { GetDeviceCaps(hdc, VERTRES) };
-
-        log::info!("Printer page: {}x{} pixels", page_w, page_h);
-
-        // Start print document
-        let doc_name = to_wide("HopToDesk Remote Print");
-        let di = DOCINFOW {
-            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
-            lpszDocName: doc_name.as_ptr(),
-            lpszOutput: std::ptr::null(),
-            lpszDatatype: std::ptr::null(),
-            fwType: 0,
-        };
-
-        if unsafe { StartDocW(hdc, &di) } <= 0 {
-            unsafe { DeleteDC(hdc); }
-            bail!("StartDoc failed");
-        }
-
-        // Render and print each page
-        for i in 0..page_count {
-            let page = pdf_doc.GetPage(i)?;
-            let page_size = page.Size()?;
-
-            // Render at 300 DPI (PDF pages are in DIPs at 96 DPI)
-            let scale = RENDER_DPI / 96.0;
-            let render_w = (page_size.Width as f64 * scale) as u32;
-            let render_h = (page_size.Height as f64 * scale) as u32;
-
-            log::info!("Page {}: rendering at {}x{} ({} DPI)", i + 1, render_w, render_h, RENDER_DPI as u32);
-
-            // Set render options for high DPI output
-            let options = PdfPageRenderOptions::new()?;
-            options.SetDestinationWidth(render_w)?;
-            options.SetDestinationHeight(render_h)?;
-
-            // Render page to stream
-            let stream = InMemoryRandomAccessStream::new()?;
-            page.RenderWithOptionsToStreamAsync(&stream, &options)?.get()?;
-
-            // Decode the rendered image to get raw pixel data
-            stream.Seek(0)?;
-            let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
-            let bitmap = decoder.GetSoftwareBitmapAsync()?.get()?;
-
-            let bmp_w = bitmap.PixelWidth()? as u32;
-            let bmp_h = bitmap.PixelHeight()? as u32;
-            let pixel_count = (bmp_w * bmp_h * 4) as usize;
-
-            // Copy pixel data to buffer
-            let buffer = Buffer::Create(pixel_count as u32)?;
-            bitmap.CopyToBuffer(&buffer)?;
-
-            // Read raw bytes from buffer
-            let reader = DataReader::FromBuffer(&buffer)?;
-            let mut pixels = vec![0u8; pixel_count];
-            reader.ReadBytes(&mut pixels)?;
-
-            // BGRA → swap B and R for StretchDIBits (which expects BGRX with BI_RGB)
-            // Actually BGRA from SoftwareBitmap matches BI_RGB 32-bit format (both are B,G,R,X order)
-            // No swap needed.
-
-            // Set up BITMAPINFOHEADER for StretchDIBits
-            let bmi = BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: bmp_w as i32,
-                biHeight: -(bmp_h as i32), // negative = top-down bitmap
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                biSizeImage: pixel_count as u32,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
-            };
-
-            unsafe {
-                if StartPage(hdc) <= 0 {
-                    log::error!("StartPage failed for page {}", i + 1);
-                    continue;
-                }
-
-                let result = StretchDIBits(
-                    hdc,
-                    0, 0, page_w, page_h,       // dest: fill printer page
-                    0, 0, bmp_w as i32, bmp_h as i32, // src: full bitmap
-                    pixels.as_ptr(),
-                    &bmi,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-
-                if result == 0 {
-                    log::error!("StretchDIBits failed for page {}: {}", i + 1, io::Error::last_os_error());
-                }
-
-                EndPage(hdc);
-            }
-
-            log::info!("Page {} printed successfully", i + 1);
-        }
-
-        unsafe {
-            EndDoc(hdc);
-            DeleteDC(hdc);
-        }
-
-        log::info!("All {} pages sent to printer '{}' via native rendering", page_count, printer_name);
-        Ok(())
-    })();
-
-    // Clean up temp file
-    let _ = std::fs::remove_file(&temp_path);
-
-    result
-}
-
-/// Fallback: print PDF using ShellExecuteW "printto" verb via system PDF handler.
+/// Print PDF using ShellExecuteW "printto" verb via system PDF handler.
 /// Requires a PDF application (Adobe, Foxit, etc.) that supports the "printto" verb.
 fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
     #[link(name = "shell32")]

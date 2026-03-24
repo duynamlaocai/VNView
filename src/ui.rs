@@ -364,6 +364,12 @@ pub fn start(args: &mut [String]) {
         page
     ));
 	frame.run_app();
+	#[cfg(windows)]
+	{
+		if let (6, 1, _) = nt_version::get() {
+			std::process::exit(0);
+		}
+	}
 }
 
 fn resolve_hostname(hostname: &str) -> Option<String> {
