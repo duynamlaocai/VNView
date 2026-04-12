@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "数字のワンタイムパスワード"),
         ("Enable IPv6 P2P connection", "IPv6 P2P接続を有効にする"),
         ("Enable UDP hole punching", "UDPホールパンチを有効にする"),
-        ("View Camera", ""),
+        ("View Camera", "カメラを表示"),
         ("Enable Camera", "カメラを有効にする"),
         ("No cameras", "カメラが見つかりません"),
         ("view_camera_unsupported_tip", "リモートデバイスはカメラ表示に対応していません。"),
-        ("Terminal", "ターミナル"),
+        ("Remote Terminal", "ターミナル"),
         ("Enable terminal", "ターミナルを有効化"),
         ("New tab", "新しいタブ"),
         ("Keep terminal sessions on disconnect", "切断時にターミナルセッションを維持する"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "デバイス"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "デバイスのBIOS/UEFI設定でWoLを有効にする必要があります"),
+        ("Are you sure you want to delete", "削除してもよろしいですか"),
+        ("Please enter a local port number", "ローカルポート番号を入力してください"),
+        ("Please enter a remote port number", "リモートポート番号を入力してください"),
+        ("Please enter local and remote port numbers", "ローカルとリモートのポート番号を入力してください"),
+        ("Copy", "コピー"),
+        ("Proxy Settings", "プロキシ設定"),
     ].iter().cloned().collect();
 }

@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Číselné jednorazové heslo"),
         ("Enable IPv6 P2P connection", "Povoliť pripojenie P2P IPv6"),
         ("Enable UDP hole punching", "Povoliť prebíjanie dier UDP"),
-        ("View Camera", ""),
+        ("View Camera", "Zobraziť kameru"),
         ("Enable Camera", "Povoliť kameru"),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", "Vzdialené zariadenie nepodporuje zobrazenie kamery."),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminál"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Zariadenie"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL musí byť povolený v nastaveniach BIOS/UEFI zariadenia"),
+        ("Are you sure you want to delete", "Naozaj chcete odstrániť"),
+        ("Please enter a local port number", "Zadajte číslo miestneho portu"),
+        ("Please enter a remote port number", "Zadajte číslo vzdialeného portu"),
+        ("Please enter local and remote port numbers", "Zadajte čísla miestneho a vzdialeného portu"),
+        ("Copy", "Kopírovať"),
+        ("Proxy Settings", "Nastavenia proxy"),
     ].iter().cloned().collect();
 }

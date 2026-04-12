@@ -161,7 +161,7 @@ fn generate_bindings(
             // Check if bindgen produced opaque types (broken bindings)
             let content = fs::read_to_string(ffi_rs).unwrap_or_default();
             if content.contains("pub _address") && exact_file.exists() {
-                println!("cargo:warning=bindgen produced opaque types, using pre-generated bindings");
+                eprintln!("Note: bindgen produced opaque types, using pre-generated bindings");
                 fs::copy(exact_file, ffi_rs).unwrap();
             } else {
                 fs::copy(ffi_rs, exact_file).ok();

@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Sayısal tek kullanımlık şifre"),
         ("Enable IPv6 P2P connection", "IPv6 P2P bağlantısını etkinleştir"),
         ("Enable UDP hole punching", "UDP hole punching'i etkinleştir"),
-        ("View Camera", ""),
+        ("View Camera", "Kamerayı Görüntüle"),
         ("Enable Camera", "Kamerayı etkinleştir"),
         ("No cameras", "Kamera yok"),
         ("view_camera_unsupported_tip", "Bağlı cihaz kamera görüntüsünü desteklemiyor."),
-        ("Terminal", "Terminal"),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Terminali etkinleştir"),
         ("New tab", "Yeni sekme"),
         ("Keep terminal sessions on disconnect", "Bağlantı kesildiğinde uçbirim oturumlarını açık tut"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Cihaz"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL, cihazın BIOS/UEFI ayarlarında etkinleştirilmelidir"),
+        ("Are you sure you want to delete", "Silmek istediğinizden emin misiniz"),
+        ("Please enter a local port number", "Lütfen yerel port numarası girin"),
+        ("Please enter a remote port number", "Lütfen uzak port numarası girin"),
+        ("Please enter local and remote port numbers", "Lütfen yerel ve uzak port numaralarını girin"),
+        ("Copy", "Kopyala"),
+        ("Proxy Settings", "Proxy Ayarları"),
     ].iter().cloned().collect();
 }

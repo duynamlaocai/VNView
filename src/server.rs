@@ -51,8 +51,8 @@ mod camera {
 }
 
 pub mod audio_service;
-//#[cfg(not(any(target_os = "android", target_os = "ios")))]
-//pub mod terminal_service;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod terminal_service;
 cfg_if::cfg_if! {
 if #[cfg(not(target_os = "ios"))] {
 mod clipboard_service;

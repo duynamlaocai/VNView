@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Numerikus, egyszer használatos jelszó"),
         ("Enable IPv6 P2P connection", "IPv6 P2P kapcsolat engedélyezése"),
         ("Enable UDP hole punching", "UDP résszűrés engedélyezése"),
-        ("View Camera", ""),
+        ("View Camera", "Kamera megtekintése"),
         ("Enable Camera", "Kamera engedélyezése"),
         ("No cameras", "Nincs kamera"),
         ("view_camera_unsupported_tip", "A kameranézet nem támogatott"),
-        ("Terminal", "Terminál"),
+        ("Remote Terminal", "Terminál"),
         ("Enable terminal", "Terminál engedélyezése"),
         ("New tab", "Új lap"),
         ("Keep terminal sessions on disconnect", "Terminál munkamenetek megtartása leválasztáskor"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Eszköz"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "A WoL-t engedélyezni kell az eszköz BIOS/UEFI beállításaiban"),
+        ("Are you sure you want to delete", "Biztosan törölni szeretné"),
+        ("Please enter a local port number", "Kérjük, adja meg a helyi port számát"),
+        ("Please enter a remote port number", "Kérjük, adja meg a távoli port számát"),
+        ("Please enter local and remote port numbers", "Kérjük, adja meg a helyi és távoli portszámokat"),
+        ("Copy", "Másolás"),
+        ("Proxy Settings", "Proxy beállítások"),
     ].iter().cloned().collect();
 }

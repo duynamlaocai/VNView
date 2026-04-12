@@ -166,6 +166,30 @@ svg#settings-gear:hover {
     vertical-align: middle;
 }
 
+.unlink-pill {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 4px;
+    background: #E3F2FD;
+    border-radius: 12px;
+    padding: 3px 12px 3px 9px;
+    cursor: pointer;
+    font-size: 0.85em;
+    color: #1565C0;
+    font-weight: 700;
+}
+
+.unlink-pill:hover {
+    background: #BBDEFB;
+}
+
+.unlink-pill svg {
+    width: 12px;
+    height: 12px;
+    color: #1565C0;
+    vertical-align: middle;
+}
+
 .copy-btn {
     width: 16px;
     height: 16px;
@@ -1025,6 +1049,19 @@ html.darktheme .toggle-slider {
 
 html.darktheme .toggle-switch input:checked + .toggle-slider {
     background: #3B82F6;
+}
+
+html.darktheme .unlink-pill {
+    background: #1E3A5F;
+    color: #60A5FA;
+}
+
+html.darktheme .unlink-pill:hover {
+    background: #254A73;
+}
+
+html.darktheme .unlink-pill svg {
+    color: #60A5FA;
 }
 
 html.darktheme .copy-pill {

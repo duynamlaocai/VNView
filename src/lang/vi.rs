@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Mật khẩu số dùng một lần"),
         ("Enable IPv6 P2P connection", "Cho phép kết nốt IPv6 P2P"),
         ("Enable UDP hole punching", "Bật UDP Hole Punching"),
-        ("View Camera", ""),
+        ("View Camera", "Xem camera"),
         ("Enable Camera", "Kích hoạt máy ảnh"),
         ("No cameras", "Không có máy ảnh"),
         ("view_camera_unsupported_tip", "Đối tác chưa hỗ trợ xem camera."),
-        ("Terminal", "Bảng điều khiển"),
+        ("Remote Terminal", "Bảng điều khiển"),
         ("Enable terminal", "Kích hoạt bảng điều khiển"),
         ("New tab", "Tab mới"),
         ("Keep terminal sessions on disconnect", "Giữ các phiên của bảng điều khiển ngắt kết nối"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Thiết bị"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL phải được bật trong cài đặt BIOS/UEFI của thiết bị"),
+        ("Are you sure you want to delete", "Bạn có chắc chắn muốn xóa không"),
+        ("Please enter a local port number", "Vui lòng nhập số cổng cục bộ"),
+        ("Please enter a remote port number", "Vui lòng nhập số cổng từ xa"),
+        ("Please enter local and remote port numbers", "Vui lòng nhập số cổng cục bộ và từ xa"),
+        ("Copy", "Sao chép"),
+        ("Proxy Settings", "Cài đặt Proxy"),
     ].iter().cloned().collect();
 }

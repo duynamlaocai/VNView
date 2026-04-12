@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Mot de passe à usage unique numérique"),
         ("Enable IPv6 P2P connection", "Activer la connexion P2P IPv6"),
         ("Enable UDP hole punching", "Activer le « hole punching » UDP"),
-        ("View Camera", ""),
+        ("View Camera", "Voir la caméra"),
         ("Enable Camera", "Activer la caméra"),
         ("No cameras", "Aucune caméra"),
         ("view_camera_unsupported_tip", "L’appareil distant ne prend pas en charge l’affichage de la caméra."),
-        ("Terminal", "Terminal"),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Activer le terminal"),
         ("New tab", "Nouvel onglet"),
         ("Keep terminal sessions on disconnect", "Maintenir les sessions du terminal lors de la déconnexion"),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Appareil"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL doit être activé dans les paramètres BIOS/UEFI de l'appareil"),
+        ("Are you sure you want to delete", "Êtes-vous sûr de vouloir supprimer"),
+        ("Please enter a local port number", "Veuillez entrer un numéro de port local"),
+        ("Please enter a remote port number", "Veuillez entrer un numéro de port distant"),
+        ("Please enter local and remote port numbers", "Veuillez entrer les numéros de port local et distant"),
+        ("Copy", "Copier"),
+        ("Proxy Settings", "Paramètres du proxy"),
     ].iter().cloned().collect();
 }

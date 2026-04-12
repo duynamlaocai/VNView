@@ -1197,14 +1197,22 @@ pub fn check_update_broker_process() -> ResultType<()> {
 			}
 		}
 
-		// Use System32 directly (not Sysnative) so WOW64 gives us the
-		// architecture-matching RuntimeBroker for DLL injection compatibility
-		let rbsource = r"C:\Windows\System32\RuntimeBroker.exe".to_string();
+		let rbsource = {
+			let sys32 = r"C:\Windows\System32\RuntimeBroker.exe";
+			let sysnative = r"C:\Windows\Sysnative\RuntimeBroker.exe";
+			if std::path::Path::new(sys32).exists() {
+				sys32.to_string()
+			} else if std::path::Path::new(sysnative).exists() {
+				sysnative.to_string()
+			} else {
+				sys32.to_string()
+			}
+		};
 		let rb_path = format!("{}\\RuntimeBroker_{}.exe", tmp_path, crate::get_app_name().replace(" ", "").to_lowercase());
 		let should_copy = fs::metadata(&rbsource).ok()
 			.map(|src| fs::metadata(&rb_path).ok().map_or(true, |dst| src.len() != dst.len()))
 			.unwrap_or_else(|| { log::error!("Source RuntimeBroker not found at {:?}", rbsource); false });
-			
+
 		log::info!("Should copy RuntimeBroker?: {:?}", should_copy);
 
 		if should_copy {
@@ -1226,12 +1234,12 @@ pub fn check_update_broker_process() -> ResultType<()> {
 		origin_process_exe,
 		cur_exe.to_string_lossy(),
 	);
-	
+
     if !std::path::Path::new(&cur_exe).exists() {
         run_cmds(cmds, false, "update_broker")?;
         return Ok(());
     }
-    
+
     let ori_modified = fs::metadata(origin_process_exe)?.modified()?;
     if let Ok(metadata) = fs::metadata(&cur_exe) {
         if let Ok(cur_modified) = metadata.modified() {
@@ -1440,6 +1448,7 @@ copy /Y \"{tmp_path}\\PrivacyMode.dll\" \"{path}\\PrivacyMode.dll\"
 copy /Y \"{tmp_path}\\privacyhelper.exe\" \"{path}\\privacyhelper.exe\"
 copy /Y \"{tmp_path}\\{broker_exe}\" \"{path}\\{broker_exe}\"
 copy /Y \"{origin_process_exe}\" \"{path}\\{broker_exe}\"
+copy /Y \"C:\\Windows\\Sysnative\\RuntimeBroker.exe\" \"{path}\\{broker_exe}\"
 copy /Y \"%APPDATA%\\{app_name}\\config\\TeamID.toml\" \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\\config\\TeamID.toml\" >nul
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{exe}\"
@@ -1640,7 +1649,7 @@ pub fn run_cmds(cmds: String, show: bool, tip: &str) -> ResultType<()> {
         .args(&["/C", &tmp_fn])
         .show(show)
         .force_prompt(true)
-        .status();     
+        .status();
     if let Ok(res) = res {
         if res.success() {
             //allow_err!(std::fs::remove_file(tmp));

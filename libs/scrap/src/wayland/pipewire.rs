@@ -826,6 +826,13 @@ fn on_select_devices_response(
         }
         args.insert("types".into(), Variant(Box::new(1u32))); //| 2u32)));
 
+        // Enable embedded cursor for Wayland capture via RemoteDesktop portal
+        get_available_cursor_modes().ok().map(|modes| {
+            if modes & 0x2 != 0 {
+                args.insert("cursor_mode".to_string(), Variant(Box::new(2u32)));
+            }
+        });
+
         let session = session.clone();
         let path = portal.select_sources(session.clone(), args)?;
         handle_response(

@@ -130,6 +130,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _timer?.cancel();
     _timerDidChangeMetrics?.cancel();
     gFFI.dialogManager.dismissAll();
+    await SystemChrome.setPreferredOrientations([]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
     if (!isWeb) {
@@ -643,6 +644,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       TTextMenu(
         child: Text(translate('Power')),
         onPressed: () => gFFI.inputModel.onMobilePower(),
+      ),
+      TTextMenu(
+        child: Text(
+          gFFI.ffiModel.gameMode
+              ? translate('Game Mode (ON)')
+              : translate('Game Mode (OFF)'),
+        ),
+        onPressed: () {
+          setState(() {
+            gFFI.ffiModel.toggleGameMode();
+            final v = gFFI.ffiModel.gameMode ? 'Y' : '';
+            bind.sessionPeerOption(
+                sessionId: sessionId,
+                name: kOptionGameMode,
+                value: v);
+          });
+        },
       ),
     ];
   }

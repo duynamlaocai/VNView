@@ -3,7 +3,7 @@ use hbb_common::{password_security, bytes::Bytes};
 use hbb_common::{
     allow_err,
     //bytes::Bytes,
-    config::{self, keys::*, option2bool, Config, LocalConfig, PeerConfig},
+    config::{self, keys::*, Config, LocalConfig, PeerConfig},
     directories_next, 
     //futures::future::join_all,
     log, 
@@ -529,6 +529,7 @@ pub fn get_socks() -> Vec<String> {
                 v.push(s.proxy);
                 v.push(s.username);
                 v.push(s.password);
+                v.push(s.proxy_type.as_str().to_string());
                 v
             }
         }
@@ -537,17 +538,18 @@ pub fn get_socks() -> Vec<String> {
 
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn set_socks(proxy: String, username: String, password: String) {
+pub fn set_socks(proxy: String, username: String, password: String, proxy_type: String) {
     ipc::set_socks(config::Socks5Server {
         proxy,
         username,
         password,
+        proxy_type: config::ProxyType::from_str(&proxy_type),
     })
     .ok();
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub fn set_socks(_: String, _: String, _: String) {}
+pub fn set_socks(_: String, _: String, _: String, _: String) {}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[inline]
@@ -1234,7 +1236,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                 {
                                     let b = OPTIONS.lock().unwrap().get(OPTION_ENABLE_FILE_TRANSFER).map(|x| x.to_string()).unwrap_or_default();
                                     if b != enable_file_transfer {
-                                        clipboard::ContextSend::enable(option2bool(OPTION_ENABLE_FILE_TRANSFER, &b));
+                                        clipboard::ContextSend::enable(hbb_common::config::option2bool(OPTION_ENABLE_FILE_TRANSFER, &b));
                                         enable_file_transfer = b;
                                     }
                                 }

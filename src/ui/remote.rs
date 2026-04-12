@@ -459,6 +459,29 @@ impl InvokeUiSession for SciterHandler {
     fn handle_screenshot_resp(&self, _sid: String, msg: String) {
         self.call("screenshot", &make_args!(msg));
     }
+
+    fn handle_terminal_response(&self, resp: TerminalResponse) {
+        use hbb_common::message_proto::terminal_response::Union;
+        match resp.union {
+            Some(Union::Opened(opened)) => {
+                self.call("terminalOpened", &make_args!(opened.terminal_id, opened.success, opened.message));
+            }
+            Some(Union::Data(data)) => {
+                let output = if data.compressed {
+                    hbb_common::compress::decompress(&data.data)
+                } else { data.data.to_vec() };
+                let text = String::from_utf8_lossy(&output).to_string();
+                self.call("terminalData", &make_args!(data.terminal_id, text));
+            }
+            Some(Union::Closed(closed)) => {
+                self.call("terminalClosed", &make_args!(closed.terminal_id, closed.exit_code));
+            }
+            Some(Union::Error(error)) => {
+                self.call("terminalError", &make_args!(error.terminal_id, error.message));
+            }
+            _ => {}
+        }
+    }
 }
 
 pub struct SciterSession {
@@ -559,6 +582,11 @@ impl sciter::EventHandler for SciterSession {
         fn is_port_forward();
         fn is_view_camera();
         fn is_rdp();
+        fn is_terminal();
+        fn send_terminal_open(i32, i32, i32);
+        fn send_terminal_input(i32, String);
+        fn send_terminal_close(i32);
+        fn send_terminal_resize(i32, i32, i32);
         fn login(String, String, String, bool);
         fn send2fa(String, bool);
         fn get_enable_trusted_devices();
@@ -582,6 +610,7 @@ impl sciter::EventHandler for SciterSession {
         fn remove_dir(i32, String, bool);
         fn create_dir(i32, String, bool);
         fn remove_file(i32, String, i32, bool);
+        fn rename_file(i32, String, String, bool);
         fn read_remote_dir(String, bool);
         fn send_chat(String);
         fn switch_display(i32);
@@ -678,6 +707,8 @@ impl SciterSession {
             ConnType::PORT_FORWARD
         } else if cmd.eq("--rdp") {
             ConnType::RDP
+        } else if cmd.eq("--terminal") {
+            ConnType::TERMINAL
         } else {
             ConnType::DEFAULT_CONN
         };

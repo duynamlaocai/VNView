@@ -3,7 +3,9 @@ use hbb_common::{
     anyhow::{anyhow, Context, Result},
     compress,
 };
-use portable_pty::{Child, CommandBuilder, PtySize};
+use portable_pty::Child;
+#[cfg(not(target_os = "windows"))]
+use portable_pty::{CommandBuilder, PtySize};
 use std::{
     collections::{HashMap, VecDeque},
     io::{Read, Write},
@@ -50,7 +52,6 @@ pub fn generate_service_id() -> String {
     format!("ts_{}", uuid::Uuid::new_v4())
 }
 
-/*
 fn get_default_shell() -> String {
     #[cfg(target_os = "windows")]
     {
@@ -97,14 +98,14 @@ fn get_default_shell() -> String {
         // Final fallback to /bin/sh which should exist on all POSIX systems
         "/bin/sh".to_string()
     }
-}*/
+}
 
 pub fn is_service_specified_user(service_id: &str) -> Option<bool> {
     get_service(service_id).map(|s| s.lock().unwrap().is_specified_user)
 }
 
 /// Get or create a persistent terminal service
-fn get_or_create_service(
+pub fn get_or_create_service(
     service_id: String,
     is_persistent: bool,
     is_specified_user: bool,
@@ -447,6 +448,9 @@ pub struct TerminalSession {
     input_tx: Option<SyncSender<Vec<u8>>>,
     // Channel for receiving output from the reader thread
     output_rx: Option<Receiver<Vec<u8>>>,
+    // Channel for echoing input back (Windows piped mode)
+    #[cfg(target_os = "windows")]
+    output_tx: Option<SyncSender<Vec<u8>>>,
     exiting: Arc<AtomicBool>,
     // Thread handles
     reader_thread: Option<thread::JoinHandle<()>>,
@@ -459,6 +463,11 @@ pub struct TerminalSession {
     // Track if we've already sent the closed message
     closed_message_sent: bool,
     is_opened: bool,
+    // Buffer for detecting command lines (keystroke-by-keystroke)
+    command_buffer: String,
+    // Line buffer for Windows piped mode (no PTY line editing)
+    #[cfg(target_os = "windows")]
+    line_buffer: String,
 }
 
 impl TerminalSession {
@@ -470,6 +479,8 @@ impl TerminalSession {
             child: None,
             input_tx: None,
             output_rx: None,
+            #[cfg(target_os = "windows")]
+            output_tx: None,
             exiting: Arc::new(AtomicBool::new(false)),
             reader_thread: None,
             writer_thread: None,
@@ -480,6 +491,9 @@ impl TerminalSession {
             cols,
             closed_message_sent: false,
             is_opened: false,
+            command_buffer: String::new(),
+            #[cfg(target_os = "windows")]
+            line_buffer: String::new(),
         }
     }
 
@@ -504,6 +518,8 @@ impl TerminalSession {
             drop(input_tx);
         }
         self.output_rx = None;
+        #[cfg(target_os = "windows")]
+        { self.output_tx = None; }
 
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
@@ -523,9 +539,21 @@ impl TerminalSession {
             let _ = writer_thread.join();
         }
 
+        #[allow(unused_mut)]
         if let Some(mut child) = self.child.take() {
-            // Kill the process
-            let _ = child.kill();
+            // Kill entire process tree on Windows
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("taskkill")
+                    .args(&["/T", "/F", "/PID", &self.pid.to_string()])
+                    .creation_flags(0x08000000)
+                    .output();
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = child.kill();
+            }
             add_to_reaper(child);
         }
     }
@@ -616,6 +644,7 @@ pub struct TerminalServiceProxy {
     service_id: String,
     is_persistent: bool,
     #[cfg(target_os = "windows")]
+    #[allow(dead_code)] // Will be used when portable-pty supports set_user_token
     user_token: Option<UserToken>,
 }
 
@@ -699,10 +728,20 @@ impl TerminalServiceProxy {
         service: &mut PersistentTerminalService,
         open: &OpenTerminal,
     ) -> Result<Option<TerminalResponse>> {
-        Ok(None)
-		/*let mut response = TerminalResponse::new();
+        let mut response = TerminalResponse::new();
 
         // Check if terminal already exists
+        if let Some(session_arc) = service.sessions.get(&open.terminal_id) {
+            // Check if the session's process is still alive
+            let is_dead = {
+                let session = session_arc.lock().unwrap();
+                session.child.is_none() || session.closed_message_sent
+            };
+            if is_dead {
+                // Remove dead session so we create a fresh one below
+                service.sessions.remove(&open.terminal_id);
+            }
+        }
         if let Some(session_arc) = service.sessions.get(&open.terminal_id) {
             // Reconnect to existing terminal
             let mut session = session_arc.lock().unwrap();
@@ -715,8 +754,6 @@ impl TerminalServiceProxy {
             opened.service_id = self.service_id.clone();
             if service.needs_session_sync {
                 if service.sessions.len() > 1 {
-                    // No need to include the current terminal in the list.
-                    // Because the `persistent_sessions` is used to restore the other sessions.
                     opened.persistent_sessions = service
                         .sessions
                         .keys()
@@ -747,135 +784,192 @@ impl TerminalServiceProxy {
         let mut session =
             TerminalSession::new(open.terminal_id, open.rows as u16, open.cols as u16);
 
-        let pty_size = PtySize {
-            rows: open.rows as u16,
-            cols: open.cols as u16,
-            pixel_width: 0,
-            pixel_height: 0,
-        };
-
-        log::debug!("Opening PTY with size: {}x{}", open.rows, open.cols);
-        let pty_system = portable_pty::native_pty_system();
-        let pty_pair = pty_system.openpty(pty_size).context("Failed to open PTY")?;
-
         // Use default shell for the platform
         let shell = get_default_shell();
         log::debug!("Using shell: {}", shell);
-
-        #[allow(unused_mut)]
-        let mut cmd = CommandBuilder::new(&shell);
-
-        #[cfg(target_os = "windows")]
-        if let Some(token) = &self.user_token {
-            cmd.set_user_token(*token as _);
-        }
-
-        log::debug!("Spawning shell process...");
-        let child = pty_pair
-            .slave
-            .spawn_command(cmd)
-            .context("Failed to spawn command")?;
-
-        let writer = pty_pair
-            .master
-            .take_writer()
-            .context("Failed to get writer")?;
-
-        let reader = pty_pair
-            .master
-            .try_clone_reader()
-            .context("Failed to get reader")?;
-
-        session.pid = child.process_id().unwrap_or(0) as u32;
 
         // Create channels for input/output
         let (input_tx, input_rx) = mpsc::sync_channel::<Vec<u8>>(CHANNEL_BUFFER_SIZE);
         let (output_tx, output_rx) = mpsc::sync_channel::<Vec<u8>>(CHANNEL_BUFFER_SIZE);
 
-        // Spawn writer thread
-        let terminal_id = open.terminal_id;
-        let writer_thread = thread::spawn(move || {
-            let mut writer = writer;
-            // Write initial carriage return:
-            // 1. Windows requires at least one carriage return for `drop()` to work properly.
-            //    Without this, the reader may fail to read the buffer after `input_tx.send(b"\r\n".to_vec()).ok();`.
-            // 2. This also refreshes the terminal interface on the controlling side (workaround for blank content on connect).
-            if let Err(e) = writer.write_all(b"\r") {
-                log::error!("Terminal {} initial write error: {}", terminal_id, e);
-            } else {
-                if let Err(e) = writer.flush() {
-                    log::error!("Terminal {} initial flush error: {}", terminal_id, e);
-                }
-            }
-            while let Ok(data) = input_rx.recv() {
-                if let Err(e) = writer.write_all(&data) {
-                    log::error!("Terminal {} write error: {}", terminal_id, e);
-                    break;
-                }
-                if let Err(e) = writer.flush() {
-                    log::error!("Terminal {} flush error: {}", terminal_id, e);
-                }
-            }
-            log::debug!("Terminal {} writer thread exiting", terminal_id);
-        });
+        // On Windows, ConPTY crashes when running as a service (Session 0).
+        // Use piped process directly. On other platforms, use PTY for full terminal support.
+        #[cfg(not(target_os = "windows"))]
+        {
+            let pty_size = PtySize {
+                rows: open.rows as u16,
+                cols: open.cols as u16,
+                pixel_width: 0,
+                pixel_height: 0,
+            };
+            log::debug!("Opening PTY with size: {}x{}", open.rows, open.cols);
+            let pty_system = portable_pty::native_pty_system();
+            let pty_pair = pty_system.openpty(pty_size).context("Failed to open PTY")?;
+            let mut cmd = CommandBuilder::new(&shell);
+            cmd.env("TERM", "xterm-256color");
+            log::debug!("Spawning shell process via PTY...");
+            let child = pty_pair.slave.spawn_command(cmd).context("Failed to spawn command")?;
 
-        let exiting = session.exiting.clone();
-        // Spawn reader thread
-        let terminal_id = open.terminal_id;
-        let reader_thread = thread::spawn(move || {
-            let mut reader = reader;
-            let mut buf = vec![0u8; 4096];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => {
-                        // EOF
-                        // This branch can be reached when the child process exits on macOS.
-                        // But not on Linux and Windows in my tests.
+            let writer = pty_pair
+                .master
+                .take_writer()
+                .context("Failed to get writer")?;
+
+            let reader = pty_pair
+                .master
+                .try_clone_reader()
+                .context("Failed to get reader")?;
+
+            session.pid = child.process_id().unwrap_or(0) as u32;
+
+            let terminal_id = open.terminal_id;
+            let writer_thread = thread::spawn(move || {
+                let mut writer = writer;
+                if let Err(e) = writer.write_all(b"\r") {
+                    log::error!("Terminal {} initial write error: {}", terminal_id, e);
+                } else {
+                    let _ = writer.flush();
+                }
+                while let Ok(data) = input_rx.recv() {
+                    if let Err(e) = writer.write_all(&data) {
+                        log::error!("Terminal {} write error: {}", terminal_id, e);
                         break;
                     }
-                    Ok(n) => {
-                        if exiting.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        let data = buf[..n].to_vec();
-                        // Try to send, if channel is full, drop the data
-                        match output_tx.try_send(data) {
-                            Ok(_) => {}
-                            Err(mpsc::TrySendError::Full(_)) => {
-                                log::debug!(
-                                    "Terminal {} output channel full, dropping data",
-                                    terminal_id
-                                );
-                            }
-                            Err(mpsc::TrySendError::Disconnected(_)) => {
-                                log::debug!("Terminal {} output channel disconnected", terminal_id);
+                    let _ = writer.flush();
+                }
+                log::debug!("Terminal {} writer thread exiting", terminal_id);
+            });
+
+            let exiting = session.exiting.clone();
+            let terminal_id = open.terminal_id;
+            let reader_thread = thread::spawn(move || {
+                let mut reader = reader;
+                let mut buf = vec![0u8; 4096];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if exiting.load(Ordering::SeqCst) {
                                 break;
                             }
+                            match output_tx.try_send(buf[..n].to_vec()) {
+                                Ok(_) => {}
+                                Err(mpsc::TrySendError::Full(_)) => {}
+                                Err(mpsc::TrySendError::Disconnected(_)) => break,
+                            }
                         }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        // This branch is not reached in my tests, but we still add `exiting` check to ensure we can exit.
-                        if exiting.load(Ordering::SeqCst) {
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            if exiting.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(e) => {
+                            log::error!("Terminal {} read error: {}", terminal_id, e);
                             break;
                         }
-                        // For non-blocking I/O, sleep briefly
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(e) => {
-                        log::error!("Terminal {} read error: {}", terminal_id, e);
-                        break;
                     }
                 }
-            }
-            log::debug!("Terminal {} reader thread exiting", terminal_id);
-        });
+                log::debug!("Terminal {} reader thread exiting", terminal_id);
+            });
 
-        session.pty_pair = Some(pty_pair);
-        session.child = Some(child);
+            session.pty_pair = Some(pty_pair);
+            session.child = Some(child);
+            session.reader_thread = Some(reader_thread);
+            session.writer_thread = Some(writer_thread);
+        }
+
+        // Windows: use piped process. CREATE_NEW_CONSOLE gives the child its own console
+        // (invisible in Session 0) so GenerateConsoleCtrlEvent can send Ctrl+C to it.
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x00000010;
+
+            log::info!("Spawning piped shell process for terminal {}", open.terminal_id);
+            let mut child_proc = std::process::Command::new(&shell)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .creation_flags(CREATE_NEW_CONSOLE)
+                .spawn()
+                .context("Failed to spawn shell process")?;
+
+            session.pid = child_proc.id();
+
+            let stdin = child_proc.stdin.take().context("Failed to get stdin")?;
+            let stdout = child_proc.stdout.take().context("Failed to get stdout")?;
+            let stderr = child_proc.stderr.take().context("Failed to get stderr")?;
+
+            let terminal_id = open.terminal_id;
+            let writer_thread = thread::spawn(move || {
+                let mut stdin = stdin;
+                while let Ok(data) = input_rx.recv() {
+                    if let Err(e) = stdin.write_all(&data) {
+                        log::error!("Terminal {} stdin write error: {}", terminal_id, e);
+                        break;
+                    }
+                    let _ = stdin.flush();
+                }
+                log::debug!("Terminal {} writer thread exiting", terminal_id);
+            });
+
+            let exiting = session.exiting.clone();
+            let output_tx2 = output_tx.clone();
+            let output_tx_echo = output_tx.clone();
+            let terminal_id = open.terminal_id;
+            let reader_thread = thread::spawn(move || {
+                let mut stdout = stdout;
+                let mut buf = vec![0u8; 4096];
+                loop {
+                    match stdout.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if exiting.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            match output_tx.try_send(buf[..n].to_vec()) {
+                                Ok(_) => {}
+                                Err(mpsc::TrySendError::Full(_)) => {}
+                                Err(mpsc::TrySendError::Disconnected(_)) => break,
+                            }
+                        }
+                        Err(e) => {
+                            log::error!("Terminal {} stdout read error: {}", terminal_id, e);
+                            break;
+                        }
+                    }
+                }
+                log::debug!("Terminal {} stdout reader thread exiting", terminal_id);
+            });
+
+            let exiting2 = session.exiting.clone();
+            let terminal_id = open.terminal_id;
+            thread::spawn(move || {
+                let mut stderr = stderr;
+                let mut buf = vec![0u8; 4096];
+                loop {
+                    match stderr.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if exiting2.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            let _ = output_tx2.try_send(buf[..n].to_vec());
+                        }
+                        Err(_) => break,
+                    }
+                }
+                log::debug!("Terminal {} stderr reader thread exiting", terminal_id);
+            });
+
+            session.reader_thread = Some(reader_thread);
+            session.writer_thread = Some(writer_thread);
+            session.output_tx = Some(output_tx_echo);
+        }
+
         session.input_tx = Some(input_tx);
         session.output_rx = Some(output_rx);
-        session.reader_thread = Some(reader_thread);
-        session.writer_thread = Some(writer_thread);
         session.is_opened = true;
 
         let mut opened = TerminalOpened::new();
@@ -903,7 +997,7 @@ impl TerminalServiceProxy {
             .sessions
             .insert(open.terminal_id, Arc::new(Mutex::new(session)));
 
-        Ok(Some(response))*/
+        Ok(Some(response))
     }
 
     fn handle_resize(
@@ -917,6 +1011,7 @@ impl TerminalServiceProxy {
             session.rows = resize.rows as u16;
             session.cols = resize.cols as u16;
 
+            #[cfg(not(target_os = "windows"))]
             if let Some(pty_pair) = &session.pty_pair {
                 pty_pair.master.resize(PtySize {
                     rows: resize.rows as u16,
@@ -929,27 +1024,170 @@ impl TerminalServiceProxy {
         Ok(None)
     }
 
+    /// Send Ctrl+C to a Windows process by attaching to its console
+    #[cfg(target_os = "windows")]
+    fn send_ctrl_c(pid: u32) {
+        extern "system" {
+            fn FreeConsole() -> i32;
+            fn AttachConsole(dwProcessId: u32) -> i32;
+            fn GenerateConsoleCtrlEvent(dwCtrlEvent: u32, dwProcessGroupId: u32) -> i32;
+            fn SetConsoleCtrlHandler(
+                HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
+                Add: i32,
+            ) -> i32;
+        }
+        const CTRL_C_EVENT: u32 = 0;
+        unsafe {
+            // Detach from our console (service may not have one, that's ok)
+            FreeConsole();
+            // Attach to the child process's console
+            if AttachConsole(pid) != 0 {
+                // Disable Ctrl+C handling in our own process so we don't kill ourselves
+                SetConsoleCtrlHandler(None, 1);
+                // Send Ctrl+C to all processes on the attached console
+                GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+                // Re-enable Ctrl+C handling
+                SetConsoleCtrlHandler(None, 0);
+                // Detach from the child's console
+                FreeConsole();
+            }
+        }
+    }
+
+    fn get_fullscreen_command_hint(cmd: &str) -> Option<String> {
+        let cmd_name = cmd.trim().split_whitespace().next().unwrap_or("");
+        // Strip any path prefix (e.g. /usr/bin/top -> top)
+        let base = cmd_name.rsplit('/').next().unwrap_or(cmd_name);
+        match base {
+            "top" => Some(
+                "\r\n\x1b[33m[Hint: If 'top' doesn't display correctly, try 'top -b' for scrolling output or 'top -b -n 1' for a snapshot.]\x1b[0m\r\n"
+                    .to_string(),
+            ),
+            "htop" => Some(
+                "\r\n\x1b[33m[Hint: If 'htop' doesn't display correctly, try 'top -b' or 'ps aux --sort=-%cpu | head -20'.]\x1b[0m\r\n"
+                    .to_string(),
+            ),
+            _ => None,
+        }
+    }
+
     fn handle_data(
         &self,
         session: Option<Arc<Mutex<TerminalSession>>>,
         data: &TerminalData,
     ) -> Result<Option<TerminalResponse>> {
+        let mut hint_response: Option<TerminalResponse> = None;
+
         if let Some(session_arc) = session {
             let mut session = session_arc.lock().unwrap();
             session.update_activity();
-            if let Some(input_tx) = &session.input_tx {
-                // Send data to writer thread
-                if let Err(e) = input_tx.send(data.data.to_vec()) {
-                    log::error!(
-                        "Failed to send data to terminal {}: {}",
-                        data.terminal_id,
-                        e
-                    );
+
+            let input_str = String::from_utf8_lossy(&data.data);
+
+            // On Windows piped mode, do local line editing since the pipe doesn't handle it
+            #[cfg(target_os = "windows")]
+            {
+                let mut echo = String::new();
+                for ch in input_str.chars() {
+                    if ch == '\r' || ch == '\n' {
+                        // Send the buffered line + newline to the process
+                        let line = std::mem::take(&mut session.line_buffer);
+                        echo.push_str("\r\n");
+                        if let Some(input_tx) = &session.input_tx {
+                            let mut to_send = line.clone();
+                            to_send.push_str("\r\n");
+                            let _ = input_tx.send(to_send.into_bytes());
+                        }
+                        // Check for fullscreen command hints
+                        session.command_buffer = line;
+                        if let Some(hint) = Self::get_fullscreen_command_hint(&session.command_buffer) {
+                            let mut response = TerminalResponse::new();
+                            let mut terminal_data = TerminalData::new();
+                            terminal_data.terminal_id = data.terminal_id;
+                            terminal_data.data = bytes::Bytes::from(hint);
+                            response.set_data(terminal_data);
+                            hint_response = Some(response);
+                        }
+                        session.command_buffer.clear();
+                    } else if ch == '\x7f' || ch == '\x08' {
+                        // Backspace — remove last char from line buffer
+                        if session.line_buffer.pop().is_some() {
+                            // Echo: move cursor back, overwrite with space, move back again
+                            echo.push_str("\x08 \x08");
+                        }
+                    } else if ch == '\x15' {
+                        // Ctrl+U — clear line
+                        let len = session.line_buffer.len();
+                        session.line_buffer.clear();
+                        for _ in 0..len {
+                            echo.push_str("\x08 \x08");
+                        }
+                    } else if ch == '\x03' {
+                        // Ctrl+C — send real console ctrl event to interrupt running command
+                        session.line_buffer.clear();
+                        Self::send_ctrl_c(session.pid);
+                    } else if ch == '\t' {
+                        // Tab — ignore in piped mode (no tab completion)
+                    } else if ch >= ' ' {
+                        session.line_buffer.push(ch);
+                        echo.push(ch);
+                    }
+                }
+                // Echo typed characters back to the terminal display
+                if !echo.is_empty() {
+                    if let Some(output_tx) = &session.output_tx {
+                        let _ = output_tx.try_send(echo.into_bytes());
+                    }
+                }
+            }
+
+            // On Unix with PTY, send raw data — the PTY handles line editing and echo
+            #[cfg(not(target_os = "windows"))]
+            {
+                // Buffer keystrokes to detect command lines
+                for ch in input_str.chars() {
+                    if ch == '\r' || ch == '\n' {
+                        if let Some(hint) = Self::get_fullscreen_command_hint(&session.command_buffer) {
+                            let mut response = TerminalResponse::new();
+                            let mut terminal_data = TerminalData::new();
+                            terminal_data.terminal_id = data.terminal_id;
+                            terminal_data.data = bytes::Bytes::from(hint);
+                            response.set_data(terminal_data);
+                            hint_response = Some(response);
+                        }
+                        session.command_buffer.clear();
+                    } else if ch == '\x7f' || ch == '\x08' {
+                        session.command_buffer.pop();
+                    } else if ch == '\x15' {
+                        session.command_buffer.clear();
+                    } else if ch == '\x17' {
+                        let pos = session.command_buffer.trim_end().rfind(' ');
+                        if let Some(pos) = pos {
+                            session.command_buffer.truncate(pos);
+                        } else {
+                            session.command_buffer.clear();
+                        }
+                    } else if ch >= ' ' {
+                        session.command_buffer.push(ch);
+                        if session.command_buffer.len() > 1024 {
+                            session.command_buffer.clear();
+                        }
+                    }
+                }
+
+                if let Some(input_tx) = &session.input_tx {
+                    if let Err(e) = input_tx.send(data.data.to_vec()) {
+                        log::error!(
+                            "Failed to send data to terminal {}: {}",
+                            data.terminal_id,
+                            e
+                        );
+                    }
                 }
             }
         }
 
-        Ok(None)
+        Ok(hint_response)
     }
 
     fn handle_close(
@@ -962,8 +1200,22 @@ impl TerminalServiceProxy {
         // Always close and remove the terminal
         if let Some(session_arc) = service.sessions.remove(&close.terminal_id) {
             let mut session = session_arc.lock().unwrap();
+            #[allow(unused_mut)]
             let exit_code = if let Some(mut child) = session.child.take() {
-                child.kill()?;
+                // Kill entire process tree (not just the shell, but also its children)
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let pid = session.pid;
+                    let _ = std::process::Command::new("taskkill")
+                        .args(&["/T", "/F", "/PID", &pid.to_string()])
+                        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                        .output();
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = child.kill();
+                }
                 add_to_reaper(child);
                 -1 // -1 indicates forced termination
             } else {

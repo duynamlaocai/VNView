@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.45.10"
+version = "1.45.20"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -97,6 +97,7 @@ arboard = { git = "https://github.com/rustdesk-org/arboard", features = ["waylan
 clipboard-master = { git = "https://github.com/rustdesk-org/clipboard-master" }
 system_shutdown = "4.0"
 qrcode-generator = "4.1"
+portable-pty = "0.8"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = { version = "0.3", features = [
@@ -122,6 +123,10 @@ windows = { version = "0.61.1", features = [
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Graphics_Gdi",
+    "Win32_System_WinRT",
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Globalization",
 ] }
 winreg = "0.50"
 windows-service = "0.6"

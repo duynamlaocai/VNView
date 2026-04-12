@@ -38,6 +38,7 @@ var system_error = "";
 var showingupdate = "";
 var settingsPanelOpen = false;
 var passwordSettingsOpen = false;
+var dashboard_linked = handler.get_option("dashboard_user_id") != "";
 
 var svg_menu = <svg #menu title={translate('Menu')} tabindex="0" viewBox="0 0 512 512">
 	<circle cx="256" cy="256" r="64"/>
@@ -128,8 +129,8 @@ class DirectServer: Reactor.Component {
     }
 
     function onClick() {
-        if (is_edit_rdp_port) {
-            is_edit_rdp_port = false;
+        if (is_edit_direct_access_port) {
+            is_edit_direct_access_port = false;
             return;
         }
         handler.set_option("direct-server", handler.get_option("direct-server") == "Y" ? "" : "Y");
@@ -195,109 +196,6 @@ class AudioInputs: Reactor.Component {
     }
 };
 
-class Languages: Reactor.Component {
-    function render() {
-        var langs = JSON.parse(handler.get_langs());
-		var cur = handler.get_local_option("lang") || "default";
-		var noneng;
-        var me = this;
-        self.timer(1ms, function() { me.toggleMenuState() });
-		if (cur != "en" && cur != "default") {
-			noneng = " " + "(Language)";
-		}
-				
-        return <li>{translate('Language')} {noneng}
-            <menu #languages key={langs.length}>
-                {langs.map(function(lang) {
-                return <li id={lang[0]} title={lang[1]}><span>{svg_checkmark}</span>{lang[1]}</li>;
-                })}
-            </menu>
-        </li>;
-    }
-
-
-    function toggleMenuState() {
-        var cur = handler.get_local_option("lang") || "default";
-        for (var el in this.$$(menu#languages>li)) {
-            var selected = cur == el.id;
-            el.attributes.toggleClass("selected", selected);
-        }
-    }
-
-    event click $(menu#languages>li) (_, me) {
-        var v = me.id;
-        if (v == "default") v = "";
-        handler.set_local_option("lang", v);
-        app.update();
-        this.toggleMenuState();
-    }
-}
-
-var enhancementsMenu;
-class Enhancements: Reactor.Component {
-    function this() {
-        enhancementsMenu = this;
-    }
-
-    function render() {
-        var support_remove_wallpaper = handler.support_remove_wallpaper();
-        var me = this;
-        self.timer(1ms, function() { me.toggleMenuState() });
-        return <li>{translate('Enhancements')}
-            <menu #enhancements-menu>
-                <li #enable-abr><span>{svg_checkmark}</span>{translate("Adaptive Bitrate")} (beta)</li>
-                <li #screen-recording>{translate("Recording")}</li>
-                {support_remove_wallpaper ? <li #allow-remove-wallpaper><span>{svg_checkmark}</span>{translate("Remove wallpaper during incoming sessions")}</li> : ""}
-            </menu>
-        </li>;
-    }
-
-    function toggleMenuState() {
-        for (var el in $$(menu#enhancements-menu>li)) {
-            if (el.id && el.id.indexOf("enable-") == 0) {
-                var enabled = handler.get_option(el.id) != "N";
-                el.attributes.toggleClass("selected", enabled);
-            } else if (el.id && el.id.indexOf("allow-") == 0) {
-                var enabled = handler.get_option(el.id) == "Y";
-                el.attributes.toggleClass("selected", enabled);
-            }
-        }
-
-    }
-
-    event click $(menu#enhancements-menu>li) (_, me) {
-        var v = me.id;
-        if (v.indexOf("enable-") == 0) {
-            handler.set_option(v, handler.get_option(v) != 'N' ? 'N' : '');
-        } else if (v.indexOf("allow-") == 0) {
-            handler.set_option(v, handler.get_option(v) == 'Y' ? '' : 'Y');
-        } else if (v == 'screen-recording') {
-            var show_root_dir = is_win && handler.is_installed();
-            var user_dir = handler.video_save_directory(false);
-            var root_dir = show_root_dir ? handler.video_save_directory(true) : "";
-            var ts0 = handler.get_option("enable-record-session") == '' ? { checked: true } : {};
-            var ts1 = handler.get_option("allow-auto-record-incoming") == 'Y' ? { checked: true } : {};
-            msgbox("custom-recording", translate('Recording'),
-                <div .form>
-                    <div><button|checkbox(enable_record_session) {ts0}>{translate('Enable recording session')}</button></div>
-                    <div><button|checkbox(auto_record_incoming) {ts1}>{translate('Automatically record incoming sessions')}</button></div>
-                    <div>
-                        {show_root_dir ? <div style="word-wrap:break-word"><span>{translate("Incoming")}:&nbsp;&nbsp;</span><span>{root_dir}</span></div> : ""}
-                        <div style="word-wrap:break-word"><span>{translate(show_root_dir ? "Outgoing" : "Directory")}:&nbsp;&nbsp;</span><span #folderPath>{user_dir}</span></div>
-                        <div> <button #select_directory .link>{translate('Change')}</button> </div>
-                    </div>
-                </div>
-                , "", function(res=null) {
-                if (!res) return;
-                handler.set_option("enable-record-session", res.enable_record_session ? '' : 'N');
-                handler.set_option("allow-auto-record-incoming", res.auto_record_incoming ? 'Y' : '');
-                handler.set_option("video-save-directory", $(#folderPath).text);
-            });
-        }
-        this.toggleMenuState();
-    }
-}
-
 function getUserName() {
     try {
         return JSON.parse(handler.get_local_option("user_info")).name;
@@ -322,37 +220,9 @@ class MyIdMenu: Reactor.Component {
     }
 
     function render() {
-        return <div #myid style={is_osx ? "overflow:hidden;height:0px;" : "display:none;"}>
-            {this.renderPop()}
+        return <div #myid style="display:none;">
             {svg_menu}
         </div>;
-    }
-
-    function renderPop() {
-        var menu = <menu.context #config-options title={translate('Menu')}>
-                <li #enable-keyboard tabindex="0"><span>{svg_checkmark}</span>{translate('Enable Keyboard/Mouse')}</li>
-                <li #enable-clipboard title={translate('Enable Clipboard')}><span>{svg_checkmark}</span>{translate('Enable Clipboard')}</li>
-                <li #enable-file-transfer title={translate('Enable File Transfer')}><span>{svg_checkmark}</span>{translate('Enable File Transfer')}</li>
-                <li #enable-remote-restart title={translate('Enable Remote Restart')}><span>{svg_checkmark}</span>{translate('Enable Remote Restart')}</li>
-                <li #enable-tunnel title={translate('Enable TCP Tunneling')}><span>{svg_checkmark}</span>{translate('Enable TCP Tunneling')}</li>
-                <li #enable-lan-discovery title={translate('Enable LAN Discovery')}><span>{svg_checkmark}</span>{translate('Enable LAN Discovery')}</li>
-                <AudioInputs />
-                <div .separator />
-                <li #custom-api-url title={translate('Choose Network')}>{translate('Choose Network')}</li>
-                <li #whitelist style="display:none" title={translate('whitelist_tip')}>{translate('IP Whitelisting')}</li>
-                <li #socks5-server title={translate('SOCKS5 Proxy')}>{translate('SOCKS5 Proxy')}</li>
-                <div .separator />
-				<li #enable-remote-printing style="display:none" title={translate('Enable Remote Printing')}><span>{svg_checkmark}</span>{translate("Enable Remote Printing")}</li>
-				<li #enable-wol title={translate('Enable Wake On LAN')}><span>{svg_checkmark}</span>{translate("Enable Wake On LAN")}</li>
-                <li #stop-service title={translate('Allow Incoming Connections')} class={service_stopped ? "line-through" : "selected"}><span>{svg_checkmark}</span>{translate("Allow Incoming Connections")}</li>
-                <li #tfa title={translate('enable-2fa-title')} class={!handler.has_valid_2fa() ? "" : "selected"}><span>{svg_checkmark}</span>{translate('enable-2fa-title')}</li>
-                <DirectServer />
-                <div .separator />
-                <li #allow-darktheme><span>{svg_checkmark}</span>{translate('Dark Theme')}</li>
-                <Languages />
-                <li #about title={translate('About')}>{translate('About')} {" "} {handler.get_app_name()}</li>
-            </menu>;
-        return menu;
     }
 
     event click $(svg#menu) (_, me) {
@@ -374,47 +244,8 @@ class MyIdMenu: Reactor.Component {
 		}
 	}
 	
-	event focusout $(svg#menu) (evt)
-	{
-		this.toggleMenuState();
-	}	
-
     function showSettingMenu() {
         showSettingsPanel();
-    }
-/*
-    event click $(li#login) () {
-        login();
-    }
-
-    event click $(li#logout) () {
-        logout();
-    }
-*/
-
-    function toggleMenuState() {
-		for (var el in $$(menu#config-options>li)) {
-			if (el.id && el.id.indexOf("enable-") == 0) {
-				// Remote printing defaults to OFF (must be explicitly "Y" to enable)
-				var enabled;
-				if (el.id == "enable-remote-printing") {
-					enabled = handler.get_option(el.id) == "Y";
-				} else {
-					enabled = handler.get_option(el.id) != "N";
-				}
-                if (enabled) {
-					el.attributes["title"] = translate(el.value) + " " + "(On)";
-				} else {
-					el.attributes["title"] = translate(el.value) + " " + "(Off)";
-				}
-
-				el.attributes.toggleClass("selected", enabled);
-                el.attributes.toggleClass("line-through", !enabled);
-            } else if (el.id && el.id === "stop-service") {
-                el.attributes.toggleClass("selected", !service_stopped);
-                el.attributes.toggleClass("line-through", service_stopped);
-            }
-        }
     }
 
     function showGen2FA() {
@@ -528,12 +359,6 @@ class MyIdMenu: Reactor.Component {
     }	
 
     function handleMenuClick(me) {
-        if (me.id && me.id.indexOf("enable-") == 0) {
-            handler.set_option(me.id, handler.get_option(me.id) == "N" ? "" : "N");
-        }
-        if (me.id && me.id.indexOf("allow-") == 0) {
-            handler.set_option(me.id, handler.get_option(me.id) == "Y" ? "" : "Y");
-        }
         if (me.id == "whitelist") {
             var old_value = handler.get_option("whitelist").split(",").join("\n");
             msgbox("custom-whitelist", translate("IP Whitelisting"), "<div .form> \
@@ -636,44 +461,33 @@ class MyIdMenu: Reactor.Component {
             var old_proxy = socks5[0] || "";
             var old_username = socks5[1] || "";
             var old_password = socks5[2] || "";
-            msgbox("custom-server", "SOCKS5 Proxy", <div .form .set-password>
+            var old_proxy_type = socks5[3] || "auto";
+            msgbox("custom-server", translate("Proxy Settings"), <div .form .set-password>
             <div><span>{translate("Hostname")}:</span><input|text name='proxy' value={old_proxy} /></div>
             <div><span>{translate("Username")}:</span><input|text name='username' value={old_username} /></div>
             <div><span>{translate("Password")}:</span><PasswordComponent value={old_password} /></div>
+            <div><span>{translate("Type")}:</span><select name='proxy_type'>
+                <option value="auto" {old_proxy_type == "auto" ? "selected" : ""}>{translate("Auto Detect")}</option>
+                <option value="socks5" {old_proxy_type == "socks5" ? "selected" : ""}>SOCKS5</option>
+                <option value="http" {old_proxy_type == "http" ? "selected" : ""}>HTTP</option>
+            </select></div>
             </div>
             , "", function(res=null) {
                 if (!res) return;
 				var proxy = (res.proxy || "").trim();
                 var username = (res.username || "").trim();
                 var password = (res.password || "").trim();
-                if (proxy == old_proxy && username == old_username && password == old_password) return;
+                var proxy_type = (res.proxy_type || "auto").trim();
+                if (proxy == old_proxy && username == old_username && password == old_password && proxy_type == old_proxy_type) return;
                 if (proxy) {
                     var err = handler.test_if_valid_server(proxy);
                     if (err) return translate("Server") + ": " + err;
                 }
-                handler.set_socks(proxy, username, password);
+                handler.set_socks(proxy, username, password, proxy_type);
             }, 240);
-        } else if (me.id == "stop-service") {
-            handler.set_option("stop-service", service_stopped ? "" : "Y");
-        } else if (me.id == "allow-darktheme") {
-            updateTheme();
-        } else if (me.id == "tfa") {
-            this.showGen2FA()
-        } else if (me.id == "about") {
-            this.showAbout()
-        } else if (me.id == "enable-remote-printing") {
-            var enable_remote_printing = handler.get_option("enable-remote-printing") == "Y" ? "N" : "Y";
-            handler.set_option("enable-remote-printing", enable_remote_printing);
-        } else if (me.id == "enable-wol") {
-            var wasEnabled = handler.get_option("enable-wol") == "Y";
-            handler.set_option("enable-wol", wasEnabled ? "N" : "Y");
-            handler.set_option("wol-enabled", wasEnabled ? "" : "true");
         }
     }
 
-    event click $(menu#config-options>li) (_, me) {
-        this.handleMenuClick(me);
-    }
 }
 
 var is_edit_direct_access_port;
@@ -744,8 +558,8 @@ class App: Reactor.Component
                                         <div .id-label>{translate('Your ID')}</div>
                                         <div .id-row>
                                             {key_confirmed ? <div #idbox .idbox readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="font-size: 1em; color: #2D81D4;">{translate("Generating ...")}</div>}
-                                            {key_confirmed ? <div #copy-id .copy-pill title={translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy</div> : ""}
-                                            {key_confirmed && !isquicksupport ? <div #invite-pill .invite-pill title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Invite</div> : ""}
+                                            {key_confirmed ? <div #copy-id .copy-pill title={translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
+                                            {key_confirmed && !isquicksupport ? <div #invite-pill .invite-pill title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
                                         </div>
                                     </div>
                                     <PasswordArea />
@@ -931,7 +745,7 @@ class App: Reactor.Component
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
                         <div .setting-row .setting-action id="action-custom-api-url"><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>
-                        <div .setting-row .setting-action id="action-socks5-server"><span .setting-name>{translate("SOCKS5 Proxy")}</span><span .setting-arrow>&#x203A;</span></div>
+                        <div .setting-row .setting-action id="action-socks5-server"><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row id="toggle-direct-server"><span .setting-name>{translate("Direct IP Access")}</span><div .toggle-switch style={toggleBg(isEnabled("direct-server"))}><div .toggle-knob style={knobStyle(isEnabled("direct-server"))} /></div></div>
                         <div .setting-row .setting-action id="action-enable-lan-discovery"><span .setting-name>{translate("LAN Discovery")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-lan-discovery"))}><div .toggle-knob style={knobStyle(isEnabled("enable-lan-discovery"))} /></div></div>
                     </div>
@@ -972,9 +786,6 @@ class App: Reactor.Component
 		showSettings();
 	}
 
-	event click $(menu#config-options>li) (_, me) {
-		myIdMenu.handleMenuClick(me);
-	}
 
 	event click $(button#connect) {
         this.newRemote("connect");
@@ -1508,7 +1319,15 @@ function self.ready() {
     }
 	//refreshCurrentUser();
     updateTheme();
-	
+    if (!dashboard_linked) {
+        self.timer(10s, function() {
+            if (handler.get_option("dashboard_user_id") != "") {
+                dashboard_linked = true;
+                app.update();
+            }
+        });
+    }
+
 	var (sxm, sym, swm, shm) = view.screenBox(#workarea, #rectw);
 	if (swm <= 800) {
 		var el = $(#installtip);
@@ -1557,7 +1376,12 @@ function handleSettingsToggle(id) {
     } else if (optionId == "enable-remote-printing") {
         handler.set_option("enable-remote-printing", handler.get_option("enable-remote-printing") == "Y" ? "N" : "Y");
     } else if (optionId == "direct-server") {
-        handler.set_option("direct-server", handler.get_option("direct-server") == "Y" ? "" : "Y");
+        var wasEnabled = handler.get_option("direct-server") == "Y";
+        handler.set_option("direct-server", wasEnabled ? "" : "Y");
+        if (!wasEnabled) {
+            closeSettingsPanel();
+            self.timer(100ms, editDirectAccessPort);
+        }
     } else if (optionId == "enable-audio") {
         handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
     } else if (optionId.indexOf("enable-") == 0) {
@@ -1608,27 +1432,32 @@ function showDashboardLinkDialog() {
     var isLinked = handler.get_option("dashboard_user_id") != "";
     if (isLinked) {
         var dashId = handler.get_option("dashboard_user_id");
-        msgbox("custom-dashboard-info", translate("Dashboard"),
-            "<div .form>" +
-            "<div style='margin-bottom:0.5em;'>" + translate("This device is linked to a dashboard.") + "</div>" +
-            "<div style='font-family:monospace; font-size:0.9em; color:#666; margin-bottom:1em; word-break:break-all;'>" + dashId + "</div>" +
-            "<div style='color:#888; font-size:0.85em;'>" + translate("To change, enter a new invite code:") + "</div>" +
-            "<input|text(invite_code) style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='16' placeholder='" + translate("16-character invite code") + "' />" +
+        msgbox("custom-nocancel-nook-hasclose", translate("Dashboard"),
+            "<div style='line-height: 1.8em'>" +
+            "<div>" + translate("Status") + ": <b>" + translate("Linked") + "</b></div>" +
+            "<div style='font-family:monospace; font-size:0.85em; color:#666; word-break:break-all; line-height:1.4em; margin-bottom:0.5em;'>" + dashId + "</div>" +
+            "<div .unlink-pill .custom-event action='unlink'>" +
+                "<svg viewBox='0 0 24 24'><path fill='currentColor' d='M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.97 2.63-2.29 2.99l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16zM2 4.27l3.11 3.11C3.29 8.12 2 9.91 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.59 1.21-2.9 2.76-3.07L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4.01 1.41-1.41L3.41 2.86 2 4.27z'/></svg>" +
+                translate("Unlink") +
+            "</div>" +
             "</div>",
             null,
-            function(res) {
-                if (!res) return;
-                if (res && typeof res.invite_code !== 'undefined') {
-                    var code = (res.invite_code || "").replace(/\s/g, "");
-                    if (code.length == 0) return;
-                    if (!validateInviteCode(code)) {
-                        msgbox("custom-error", translate("Error"), translate("Invalid invite code. Must be 16 characters (letters and numbers)."));
-                        return;
-                    }
-                    handler.set_option("invite_code", code);
-                    msgbox("custom-success-noedit", translate("Dashboard"), translate("Linking to dashboard... This device will appear in the dashboard shortly."));
+            function(me) {
+                if (me && me.attributes && me.attributes["action"] == "unlink") {
+                    msgbox("custom-hasno-hasyes-nocancel-nook", translate("Dashboard"),
+                        translate("Are you sure you want to unlink this device from the dashboard?"),
+                        null,
+                        function(res) {
+                            if (res) {
+                                handler.set_option("dashboard_user_id", "");
+                                handler.set_option("invite_code", "");
+                                msgbox("custom-nocancel-nook-hasclose", translate("Dashboard"),
+                                    translate("Device has been unlinked from the dashboard."),
+                                    null, function() { showSettingsPanel(); });
+                            }
+                        });
                 }
-            }, 360);
+            }, 220, 500, false, "size: *; margin: 0;");
     } else {
         msgbox("custom-dashboard-link", translate("Dashboard"),
             "<div .form>" +
@@ -1649,7 +1478,7 @@ function showDashboardLinkDialog() {
                     handler.set_option("invite_code", code);
                     msgbox("custom-success-noedit", translate("Dashboard"), translate("Linking to dashboard... This device will appear in the dashboard shortly."));
                 }
-            }, 360);
+            }, 240, 500, false, "size: *; margin: 0;");
     }
 }
 

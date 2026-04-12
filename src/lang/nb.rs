@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", ""),
         ("Enable IPv6 P2P connection", ""),
         ("Enable UDP hole punching", ""),
-        ("View Camera", ""),
+        ("View Camera", "Vis kamera"),
         ("Enable Camera", "Skru på kamera"),
         ("No cameras", "Ingen kameraer"),
         ("view_camera_unsupported_tip", "Fjernenheten støtter ikke kameravisning."),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", ""),
         ("New tab", "Ny fane"),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Enhet"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL må være aktivert i enhetens BIOS/UEFI-innstillinger"),
+        ("Are you sure you want to delete", "Er du sikker på at du vil slette"),
+        ("Please enter a local port number", "Vennligst skriv inn et lokalt portnummer"),
+        ("Please enter a remote port number", "Vennligst skriv inn et eksternt portnummer"),
+        ("Please enter local and remote port numbers", "Vennligst skriv inn lokale og eksterne portnumre"),
+        ("Copy", "Kopier"),
+        ("Proxy Settings", "Proxy-innstillinger"),
     ].iter().cloned().collect();
 }

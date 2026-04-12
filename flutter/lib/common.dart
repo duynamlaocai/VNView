@@ -2223,8 +2223,29 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
       final password = uri.path.substring("/".length);
       if (password.isNotEmpty) {
         Timer(Duration(seconds: 1), () async {
-          await bind.mainSetPermanentPassword(password: password);
-          showToast(translate('Successful'));
+          final context = Get.context;
+          if (context == null) return;
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(translate('Warning')),
+              content: Text(translate('A link is trying to change your permanent password. Allow this?')),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(translate('Cancel')),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(translate('OK')),
+                ),
+              ],
+            ),
+          );
+          if (confirmed == true) {
+            await bind.mainSetPermanentPassword(password: password);
+            showToast(translate('Successful'));
+          }
         });
       }
     }

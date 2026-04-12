@@ -1256,12 +1256,24 @@ SettingsTile _getPopupDialogRadioEntry({
   );
 }
 
+Future<bool> _testTcpReachable(String host, int port, {int timeoutSec = 5}) async {
+  try {
+    final socket = await Socket.connect(host, port,
+        timeout: Duration(seconds: timeoutSec));
+    socket.destroy();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<String?> changeCustomApiUrl(String currentUrl) async {
   final controller = TextEditingController(text: currentUrl);
   final result =
       await gFFI.dialogManager.show<String>((setState, close, context) {
     var errorText = '';
     var isValidating = false;
+    var validationStatus = '';
     return CustomAlertDialog(
       title: Text(translate("Custom Network URL")),
       content: Column(
@@ -1292,6 +1304,11 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
             const SizedBox(height: 8.0),
             const LinearProgressIndicator(),
           ],
+          if (validationStatus.isNotEmpty) ...[
+            const SizedBox(height: 8.0),
+            Text(validationStatus,
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
         ],
       ),
       actions: [
@@ -1320,6 +1337,7 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                     setState(() {
                       isValidating = true;
                       errorText = '';
+                      validationStatus = 'Fetching network settings...';
                     });
 
                     try {
@@ -1333,22 +1351,109 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                       httpClient.close();
 
                       final json = jsonDecode(body);
-                      if (json is Map &&
-                          json.containsKey('turnservers') &&
-                          json.containsKey('rendezvous')) {
-                        await bind.mainSetOption(
-                            key: kOptionCustomApiUrl, value: url);
-                        close(url);
-                      } else {
+                      if (json is! Map ||
+                          !json.containsKey('turnservers') ||
+                          !json.containsKey('rendezvous')) {
                         setState(() {
                           isValidating = false;
+                          validationStatus = '';
                           errorText =
                               "The custom network URL did not return a correct response.";
                         });
+                        return;
                       }
+
+                      // Validate rendezvous server reachability
+                      String? rendezvousHost;
+                      int? rendezvousPort;
+                      final rendezvousObj = json['rendezvous'];
+                      if (rendezvousObj is Map &&
+                          rendezvousObj['host'] != null &&
+                          rendezvousObj['port'] != null) {
+                        rendezvousHost = rendezvousObj['host'].toString();
+                        rendezvousPort =
+                            int.tryParse(rendezvousObj['port'].toString());
+                      }
+
+                      // Count TURN servers
+                      int turnCount = 0;
+                      final turnServers = json['turnservers'];
+                      if (turnServers is List) {
+                        turnCount = turnServers.length;
+                      }
+
+                      if (rendezvousHost == null || rendezvousPort == null) {
+                        setState(() {
+                          isValidating = false;
+                          validationStatus = '';
+                          errorText =
+                              "Rendezvous server not found in response. Expected 'rendezvous' with 'host' and 'port'.";
+                        });
+                        return;
+                      }
+
+                      setState(() {
+                        validationStatus =
+                            'Testing rendezvous server $rendezvousHost:$rendezvousPort...';
+                      });
+
+                      final rendezvousOk = await _testTcpReachable(
+                          rendezvousHost, rendezvousPort);
+
+                      // Test first TURN server if available
+                      bool? turnOk;
+                      String turnAddr = '';
+                      if (turnServers is List && turnServers.isNotEmpty) {
+                        final firstTurn = turnServers[0];
+                        if (firstTurn is Map &&
+                            firstTurn['host'] != null &&
+                            firstTurn['port'] != null) {
+                          final turnHost = firstTurn['host'].toString();
+                          final turnPort =
+                              int.tryParse(firstTurn['port'].toString());
+                          if (turnPort != null) {
+                            turnAddr = '$turnHost:$turnPort';
+                            setState(() {
+                              validationStatus =
+                                  'Testing TURN server $turnAddr...';
+                            });
+                            turnOk =
+                                await _testTcpReachable(turnHost, turnPort);
+                          }
+                        }
+                      }
+
+                      if (!rendezvousOk) {
+                        setState(() {
+                          isValidating = false;
+                          validationStatus = '';
+                          errorText =
+                              "Rendezvous server $rendezvousHost:$rendezvousPort is not reachable. Please check the server is running and accessible.";
+                        });
+                        return;
+                      }
+
+                      // Rendezvous OK — save and report
+                      var statusParts = <String>[];
+                      statusParts.add(
+                          'Rendezvous: $rendezvousHost:$rendezvousPort OK');
+                      if (turnOk == true) {
+                        statusParts.add('TURN: $turnAddr OK ($turnCount server${turnCount != 1 ? 's' : ''})');
+                      } else if (turnOk == false) {
+                        statusParts.add(
+                            'Warning: TURN server $turnAddr not reachable. Relay connections may not work.');
+                      } else if (turnCount == 0) {
+                        statusParts.add(
+                            'Warning: No TURN servers configured. Relay connections will not work.');
+                      }
+
+                      await bind.mainSetOption(
+                          key: kOptionCustomApiUrl, value: url);
+                      close(url);
                     } catch (e) {
                       setState(() {
                         isValidating = false;
+                        validationStatus = '';
                         errorText =
                             "The custom network URL provided was not valid, please try again.";
                       });

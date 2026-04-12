@@ -1,6 +1,3 @@
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-use crate::input::{MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP, MOUSE_TYPE_WHEEL};
-	
 use crate::{
     common::is_keyboard_mode_supported,
     ui_interface::use_texture_render,
@@ -12,7 +9,7 @@ use bytes::Bytes;
 use hbb_common::fs;
 use hbb_common::{
     allow_err,
-    config::{keys, Config, PeerConfig},
+    config::{Config, PeerConfig},
     get_version_number, log,
     message_proto::*,
     rendezvous_proto::ConnType,
@@ -391,7 +388,7 @@ impl<T: InvokeUiSession> Session<T> {
     pub fn toggle_option(&self, name: String) {
         let msg = self.lc.write().unwrap().toggle_option(name.clone());
         #[cfg(all(target_os = "windows", not(feature = "flutter")))]
-        if name == keys::OPTION_ENABLE_FILE_COPY_PASTE {
+        if name == hbb_common::config::keys::OPTION_ENABLE_FILE_COPY_PASTE {
             self.send(Data::ToggleClipboardFile);
         }
         if let Some(msg) = msg {
@@ -813,6 +810,52 @@ impl<T: InvokeUiSession> Session<T> {
         });
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
+        self.send(Data::Message(msg_out));
+    }
+
+    pub fn send_terminal_open(&self, terminal_id: i32, rows: i32, cols: i32) {
+        log::debug!("send_terminal_open: id={}, rows={}, cols={}", terminal_id, rows, cols);
+        let mut action = TerminalAction::new();
+        let mut open = OpenTerminal::new();
+        open.terminal_id = terminal_id;
+        open.rows = rows as u32;
+        open.cols = cols as u32;
+        action.set_open(open);
+        let mut msg_out = Message::new();
+        msg_out.set_terminal_action(action);
+        self.send(Data::Message(msg_out));
+    }
+
+    pub fn send_terminal_input(&self, terminal_id: i32, data: String) {
+        let mut action = TerminalAction::new();
+        let mut td = TerminalData::new();
+        td.terminal_id = terminal_id;
+        td.data = bytes::Bytes::from(data.into_bytes());
+        action.set_data(td);
+        let mut msg_out = Message::new();
+        msg_out.set_terminal_action(action);
+        self.send(Data::Message(msg_out));
+    }
+
+    pub fn send_terminal_close(&self, terminal_id: i32) {
+        let mut action = TerminalAction::new();
+        let mut close = CloseTerminal::new();
+        close.terminal_id = terminal_id;
+        action.set_close(close);
+        let mut msg_out = Message::new();
+        msg_out.set_terminal_action(action);
+        self.send(Data::Message(msg_out));
+    }
+
+    pub fn send_terminal_resize(&self, terminal_id: i32, rows: i32, cols: i32) {
+        let mut action = TerminalAction::new();
+        let mut resize = ResizeTerminal::new();
+        resize.terminal_id = terminal_id;
+        resize.rows = rows as u32;
+        resize.cols = cols as u32;
+        action.set_resize(resize);
+        let mut msg_out = Message::new();
+        msg_out.set_terminal_action(action);
         self.send(Data::Message(msg_out));
     }
 
@@ -1694,6 +1737,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn update_empty_dirs(&self, _res: ReadEmptyDirsResponse) {}
     fn handle_screenshot_resp(&self, sid: String, msg: String);
     fn printer_request(&self, _id: i32, _path: String) {}
+    fn handle_terminal_response(&self, _resp: TerminalResponse) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {
@@ -1781,9 +1825,9 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         // Save recent peers, then push event to flutter. So flutter can refresh peer page.
         self.lc.write().unwrap().handle_peer_info(&pi);
         self.set_peer_info(&pi);
-        if self.is_file_transfer() {
+        if self.is_file_transfer() || self.is_terminal() {
             self.close_success();
-        } else if !self.is_port_forward() && !self.is_terminal() {
+        } else if !self.is_port_forward() {
             self.msgbox(
                 "success",
                 "Successful",
@@ -1792,6 +1836,13 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             );
         }
         self.on_connected(self.lc.read().unwrap().conn_type);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if self.is_terminal() {
+            // Send terminal open after connection is fully established.
+            // Cannot rely on UI self.ready() timing as the sender channel
+            // may not be set up yet when the page loads.
+            self.send_terminal_open(0, 24, 80);
+        }
         #[cfg(windows)]
         {
             let mut path = std::env::temp_dir();

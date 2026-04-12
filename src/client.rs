@@ -20,7 +20,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     //io,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
     ops::Deref,
     str::FromStr,
     sync::{
@@ -211,21 +211,17 @@ impl Peer {
         let peer_public_addr = peer_addr;
         let peer_nat_type = NatType::UNKNOWN_NAT;
         if peer_addr.port() == 0 {
-            if let Ok(pa) = peer_id.parse() {
+            let normalized = socket_client::check_port(peer_id, 21118);
+            if let Ok(pa) = normalized.parse() {
                 peer_addr = pa;
-            } else {
-                // For IPv6 addresses, wrap in brackets for proper SocketAddr parsing
-                let peer_sock_addr = if is_ipv6 {
-                    format!("[{}]:21118", peer_id.trim_matches(|c| c == '[' || c == ']'))
+            } else if let Ok(mut addrs) = normalized.to_socket_addrs() {
+                if let Some(addr) = addrs.next() {
+                    peer_addr = addr;
                 } else {
-                    format!("{}:21118", peer_id)
-                };
-                if let Ok(pa) = peer_sock_addr.parse() {
-                    peer_addr = pa
-                } else {
-                    //bail!("Unable to connect to the remote partner.");
-					log::warn!("cant connect directly with addr {}, will try relay", peer_addr);
+                    log::warn!("cant connect directly with addr {}, will try relay", peer_addr);
                 }
+            } else {
+                log::warn!("cant connect directly with addr {}, will try relay", peer_addr);
             }
         }
 
@@ -531,16 +527,17 @@ async fn _connect_both(
         }
         if peer_addr.port() == 0 {
             log::info!("get_peer_info, peer_addr.port = 0");
-			if let Ok(pa) = peer.parse() {
+            let normalized = socket_client::check_port(peer, 21118);
+            if let Ok(pa) = normalized.parse() {
                 peer_addr = pa;
-            } else {
-                let peer_sock_addr = format!("{}:21118", peer);
-                if let Ok(pa) = peer_sock_addr.parse() {
-                    peer_addr = pa
+            } else if let Ok(mut addrs) = normalized.to_socket_addrs() {
+                if let Some(addr) = addrs.next() {
+                    peer_addr = addr;
                 } else {
                     log::info!("cant connect to {} with addr {}", peer, peer_addr);
-                    //bail!("Unable to connect to the remote partner.");
                 }
+            } else {
+                log::info!("cant connect to {} with addr {}", peer, peer_addr);
             }
         }
         let time_used = start.elapsed().as_millis() as u64;
@@ -2630,6 +2627,10 @@ impl LoginConfigHandler {
             ConnType::PORT_FORWARD | ConnType::RDP => lr.set_port_forward(PortForward {
                 host: self.port_forward.0.clone(),
                 port: self.port_forward.1,
+                ..Default::default()
+            }),
+            ConnType::TERMINAL => lr.set_terminal(Terminal {
+                service_id: self.get_option(self.get_key_terminal_service_id()).to_owned(),
                 ..Default::default()
             }),
             _ => {}

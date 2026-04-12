@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:dynamic_layouts/dynamic_layouts.dart';
 import 'package:flutter/foundation.dart';
@@ -375,6 +376,24 @@ abstract class BasePeersView extends StatelessWidget {
   }
 }
 
+RxList<Peer> _loadRecentPeersSync() {
+  try {
+    final data = jsonDecode(bind.mainLoadRecentPeersSync());
+    if (data is Map && data.containsKey('peers')) {
+      dynamic peerData = data['peers'];
+      if (peerData is String) peerData = jsonDecode(peerData);
+      if (peerData is List) {
+        return RxList<Peer>.from(
+          peerData.map((p) => Peer.fromJson(Map<String, dynamic>.from(p)))
+        );
+      }
+    }
+  } catch (e) {
+    debugPrint('_loadRecentPeersSync error: $e');
+  }
+  return RxList<Peer>();
+}
+
 class RecentPeersView extends BasePeersView {
   RecentPeersView(
       {Key? key, EdgeInsets? menuPadding, ScrollController? scrollController})
@@ -386,7 +405,7 @@ class RecentPeersView extends BasePeersView {
             peer: peer,
             menuPadding: menuPadding,
           ),
-          getInitPeers: null,
+          getInitPeers: _loadRecentPeersSync,
         );
 
   @override

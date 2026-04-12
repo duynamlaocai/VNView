@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", ""),
         ("Enable IPv6 P2P connection", ""),
         ("Enable UDP hole punching", ""),
-        ("View Camera", ""),
+        ("View Camera", "Ver cámara"),
         ("Enable Camera", "Habilitar cámara"),
         ("No cameras", "No hay cámaras"),
         ("view_camera_unsupported_tip", "El dispositivo remoto no soporta la visualización de la cámara."),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Habilitar terminal"),
         ("New tab", "Nueva pestaña"),
         ("Keep terminal sessions on disconnect", "Mantener sesiones de terminal al desconectar"),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Dispositivo"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL debe estar habilitado en la configuración BIOS/UEFI del dispositivo"),
+        ("Are you sure you want to delete", "¿Está seguro de que desea eliminar"),
+        ("Please enter a local port number", "Introduzca un número de puerto local"),
+        ("Please enter a remote port number", "Introduzca un número de puerto remoto"),
+        ("Please enter local and remote port numbers", "Introduzca los números de puerto local y remoto"),
+        ("Copy", "Copiar"),
+        ("Proxy Settings", "Configuración de proxy"),
     ].iter().cloned().collect();
 }

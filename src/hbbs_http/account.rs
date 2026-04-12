@@ -133,11 +133,7 @@ impl OidcSession {
         let client = {
             let mut builder = Client::builder();
             if let Some(conf) = Config::get_socks() {
-                let proxy_url = if !conf.username.is_empty() {
-                    format!("socks5://{}:{}@{}", conf.username, conf.password, conf.proxy)
-                } else {
-                    format!("socks5://{}", conf.proxy)
-                };
+                let proxy_url = hbb_common::proxy::proxy_url(&conf);
                 if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
                     builder = builder.proxy(proxy);
                 }

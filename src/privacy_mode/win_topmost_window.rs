@@ -92,7 +92,7 @@ impl PrivacyMode for PrivacyModeImpl {
             log::debug!("Privacy mode of conn {} is already on", conn_id);
             return Ok(true);
         }
-	
+
         let exe_file = std::env::current_exe()?;
         if let Some(_cur_dir) = exe_file.parent() {
 			#[cfg(not(feature = "standalone"))]
@@ -106,7 +106,7 @@ impl PrivacyMode for PrivacyModeImpl {
 				if fs::metadata(&dll_path).is_err() {
 					fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
 				}
-		
+
 				if !env::temp_dir().join("PrivacyMode.dll").exists() {
 					return Ok(false);
 				}
@@ -117,14 +117,31 @@ impl PrivacyMode for PrivacyModeImpl {
                 exe_file.to_string_lossy().as_ref()
             );
         }
-		
+
         if self.handlers.is_default() {
             log::info!("turn_on_privacy not running, try to start");
             self.start()?;
-            std::thread::sleep(std::time::Duration::from_millis(1_000));
         }
 
-        let hwnd = wait_find_privacy_hwnd(0)?;
+        let mut hwnd = wait_find_privacy_hwnd(5_000)?;
+        if hwnd.is_null() && crate::platform::is_installed() {
+            let exe_dir = exe_file.parent().unwrap();
+            let tmp = env::temp_dir();
+            let fallback_dirs: Vec<(std::path::PathBuf, std::path::PathBuf)> = vec![
+                (exe_dir.to_path_buf(), exe_dir.join("privacyhelper.exe")),
+                (tmp.clone(), tmp.join("privacyhelper.exe")),
+            ];
+            for (dir, helper) in &fallback_dirs {
+                if helper.exists() {
+                    self.handlers.reset();
+                    self.start_from_dir(&dir.to_string_lossy(), helper)?;
+                    hwnd = wait_find_privacy_hwnd(5_000)?;
+                    if !hwnd.is_null() {
+                        break;
+                    }
+                }
+            }
+        }
         if hwnd.is_null() {
             bail!("No privacy window created");
         }
@@ -141,7 +158,7 @@ impl PrivacyMode for PrivacyModeImpl {
 			#[cfg(target_arch = "x86_64")]
 			{
 				let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as isize;
-				let new_ex_style = ex_style | (WS_EX_LAYERED as isize) | (WS_EX_TRANSPARENT as isize); // Cast constants to isize
+				let new_ex_style = ex_style | (WS_EX_LAYERED as isize) | (WS_EX_TRANSPARENT as isize);
 				SetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE, new_ex_style);
 				SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
 			}
@@ -150,11 +167,9 @@ impl PrivacyMode for PrivacyModeImpl {
 		unsafe {
 			ShowWindow(hwnd as _, SW_SHOW);
 		}
-		
+
 		self.conn_id = conn_id;
         self.hwnd = hwnd as _;
-        // Get a handle to the RuntimeBroker process that owns the privacy window,
-        // so turn_off_privacy can kill it via TerminateProcess without UAC elevation.
         unsafe {
             let mut pid: DWORD = 0;
             GetWindowThreadProcessId(hwnd as HWND, &mut pid);
@@ -198,6 +213,21 @@ impl PrivacyMode for PrivacyModeImpl {
         }
 		
 		self.handlers.reset();
+
+		// Clean up the scheduled task and any remaining RuntimeBroker processes
+		{
+			use std::os::windows::process::CommandExt;
+			let _ = Command::new("schtasks")
+				.args(&["/delete", "/tn", "PrivacyHelper", "/f"])
+				.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+				.output();
+			let rb_name = format!("RuntimeBroker_{}.exe", crate::get_app_name().replace(" ", "").to_lowercase());
+			let _ = Command::new("taskkill")
+				.args(&["/f", "/im", &rb_name])
+				.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+				.output();
+		}
+
         Ok(())
     }
 
@@ -237,23 +267,21 @@ impl PrivacyModeImpl {
 
         log::info!("Start privacy mode window broker, check_update_broker_process");
         if let Err(_e) = crate::platform::windows::check_update_broker_process() {
-            //log::warn!("Failed to check update broker process. Privacy mode may not work properly. {}", e);
         }
 
 		let program_name = "privacyhelper.exe";
 		let exe_file = std::env::current_exe()?;
 		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
 
-		let start_in_directory = if !crate::platform::is_installed() {
-			log::warn!("Starting in tmp dir");
-			env::temp_dir().to_string_lossy().to_string()
+		let start_in_directory = if crate::platform::is_installed() {
+			let tmp = env::temp_dir();
+			if tmp.join("privacyhelper.exe").exists() {
+				tmp.to_string_lossy().to_string()
+			} else {
+				exe_file.parent().unwrap().to_string_lossy().to_string()
+			}
 		} else {
-			log::warn!("Starting in installed dir");
-			exe_file
-				.parent()
-				.unwrap()
-				.to_string_lossy()
-				.to_string()
+			env::temp_dir().to_string_lossy().to_string()
 		};
 
 		let mut program_path = PathBuf::from(&start_in_directory).join(program_name);
@@ -266,25 +294,32 @@ impl PrivacyModeImpl {
 			program_path = PathBuf::from(&exe_file.parent().unwrap().to_string_lossy().to_string()).join(program_name);
 		}
 
-		//log::info!("Program path: {:?}", program_path);
-
-		if crate::platform::is_installed() {
-			log::info!("Is installed: true");
-		}
-
-		if !program_path.exists() {
-			log::info!("File does not exist: {:?}", program_path);
-		}
-
 		if !program_path.exists() {
 			let exe_path = env::current_exe()?;
 			program_path = exe_path.parent().map(|p| p.join(program_name)).unwrap_or(program_path);
-			if !program_path.exists() {
-				log::info!("Program not found at: {:?}", program_path);
+		}
+
+		if let Some(helper_dir) = program_path.parent() {
+			let tmp = env::temp_dir();
+			let dll_name = "PrivacyMode.dll";
+			let dll_in_helper_dir = helper_dir.join(dll_name);
+			let dll_in_tmp = tmp.join(dll_name);
+			if !dll_in_helper_dir.exists() && dll_in_tmp.exists() {
+				let _ = std::fs::copy(&dll_in_tmp, &dll_in_helper_dir);
+			}
+			let rb_name = format!("RuntimeBroker_{}.exe", &appname);
+			let rb_in_helper_dir = helper_dir.join(&rb_name);
+			let rb_in_tmp = tmp.join(&rb_name);
+			if !rb_in_helper_dir.exists() && rb_in_tmp.exists() {
+				let _ = std::fs::copy(&rb_in_tmp, &rb_in_helper_dir);
 			}
 		}
 
-		//log::info!("Starting {:?} in {:?}", program_path, start_in_directory);
+		self.start_from_dir(&start_in_directory, &program_path)
+    }
+
+    fn start_from_dir(&mut self, start_in_directory: &str, program_path: &PathBuf) -> ResultType<()> {
+		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
 		use std::os::windows::process::CommandExt;
 		match Command::new(&program_path)
 			.arg(&appname)
@@ -297,7 +332,7 @@ impl PrivacyModeImpl {
 			}
 			Err(e) => {
 				let error_msg = match e.raw_os_error() {
-					Some(216) => format!("Architecture mismatch - Privacy Mode not compatible with this {}-bit application", 
+					Some(216) => format!("Architecture mismatch - Privacy Mode not compatible with this {}-bit application",
 						if cfg!(target_pointer_width = "64") { "64" } else { "32" }),
 					_ => format!("{}", e)
 				};
@@ -307,21 +342,17 @@ impl PrivacyModeImpl {
 		}
 
 		let task_name = "PrivacyHelper";
-
-		// Use the same program_path and appname we determined earlier
 		let cmd = format!(
 			r#"/create /tn "{}" /tr "{} {}" /sc once /st 00:05 /f"#,
 			task_name,
-			program_path.to_string_lossy(),  // Use program_path instead of app_path
+			program_path.to_string_lossy(),
 			appname
 		);
 
 		let args = vec![cmd.as_str()];
 		let _ = crate::platform::run_task_user(args.clone());
-		//log::info!("Created Task cmd {:?}", cmd);
 
-		//Run task
-		let cmdruntask = format!(r#"/run /tn {}"#, task_name);			
+		let cmdruntask = format!(r#"/run /tn {}"#, task_name);
 		let argsrun = vec![cmdruntask.as_str()];
 		let _ = crate::platform::run_task_user(argsrun.clone());
 
@@ -387,6 +418,8 @@ unsafe fn inject_dll<'a>(hproc: HANDLE, hthread: HANDLE, dll_file: &'a str) -> R
 }
 */
 pub(super) fn wait_find_privacy_hwnd(msecs: u128) -> ResultType<HWND> {
+    crate::platform::try_change_desktop();
+
     let tm_begin = Instant::now();
     let wndname = CString::new(PRIVACY_WINDOW_NAME)?;
     loop {

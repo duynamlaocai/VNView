@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Številčno enkratno geslo"),
         ("Enable IPv6 P2P connection", "Omogoči povezavo P2P IPv6"),
         ("Enable UDP hole punching", "Omogoči prebijanje lukenj UDP"),
-        ("View Camera", ""),
+        ("View Camera", "Prikaži kamero"),
         ("Enable Camera", "Omogoči kamero"),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", "Oddaljena naprava ne podpira ogleda kamere."),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Naprava"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL mora biti omogočen v nastavitvah BIOS/UEFI naprave"),
+        ("Are you sure you want to delete", "Ali ste prepričani, da želite izbrisati"),
+        ("Please enter a local port number", "Vnesite številko lokalnih vrat"),
+        ("Please enter a remote port number", "Vnesite številko oddaljenih vrat"),
+        ("Please enter local and remote port numbers", "Vnesite številke lokalnih in oddaljenih vrat"),
+        ("Copy", "Kopiraj"),
+        ("Proxy Settings", "Nastavitve proxyja"),
     ].iter().cloned().collect();
 }

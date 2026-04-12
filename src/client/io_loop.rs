@@ -2012,7 +2012,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             lc.set_option(key, opened.service_id.clone());
                         }
                     }
-                    //self.handler.handle_terminal_response(response);
+                    self.handler.handle_terminal_response(response);
                 }
                 _ => {}
             }

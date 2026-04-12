@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Contrasenya numèrica d'un sol ús"),
         ("Enable IPv6 P2P connection", "Activa la connexió P2P IPv6"),
         ("Enable UDP hole punching", "Activa el forat UDP"),
-        ("View Camera", ""),
+        ("View Camera", "Veure càmera"),
         ("Enable Camera", "Habilita la càmera"),
         ("No cameras", "No hi ha càmeres"),
         ("view_camera_unsupported_tip", "El dispositiu remot no admet la visualització de la càmera."),
-        ("Terminal", "Terminal"),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Habilita el terminal"),
         ("New tab", "Nova finestra"),
         ("Keep terminal sessions on disconnect", "Mantingues les sessions de terminal desconnectades"),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Dispositiu"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL ha d'estar activat a la configuració BIOS/UEFI del dispositiu"),
+        ("Are you sure you want to delete", "Esteu segur que voleu suprimir"),
+        ("Please enter a local port number", "Introduïu un número de port local"),
+        ("Please enter a remote port number", "Introduïu un número de port remot"),
+        ("Please enter local and remote port numbers", "Introduïu els números de port local i remot"),
+        ("Copy", "Copiar"),
+        ("Proxy Settings", "Configuració del proxy"),
     ].iter().cloned().collect();
 }

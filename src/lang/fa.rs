@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "رمز عبور یک‌بار مصرف عددی"),
         ("Enable IPv6 P2P connection", "فعال‌سازی اتصال همتا‌به‌همتای IPv6"),
         ("Enable UDP hole punching", "فعال‌سازی تکنیک UDP hole punching"),
-        ("View Camera", ""),
+        ("View Camera", "مشاهده دوربین"),
         ("Enable Camera", "فعال کردن دوربین"),
         ("No cameras", "هیچ دوربینی یافت نشد"),
         ("view_camera_unsupported_tip", "دوربین در این دستگاه پشتیبانی نمی‌شود"),
-        ("Terminal", "ترمینال"),
+        ("Remote Terminal", "ترمینال"),
         ("Enable terminal", "فعال‌سازی ترمینال"),
         ("New tab", "زبانه جدید"),
         ("Keep terminal sessions on disconnect", "حفظ جلسات ترمینال پس از قطع اتصال"),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "دستگاه"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL باید در تنظیمات BIOS/UEFI دستگاه فعال باشد"),
+        ("Are you sure you want to delete", "آیا مطمئن هستید که می‌خواهید حذف کنید"),
+        ("Please enter a local port number", "لطفاً شماره پورت محلی را وارد کنید"),
+        ("Please enter a remote port number", "لطفاً شماره پورت راه دور را وارد کنید"),
+        ("Please enter local and remote port numbers", "لطفاً شماره پورت‌های محلی و راه دور را وارد کنید"),
+        ("Copy", "کپی"),
+        ("Proxy Settings", "تنظیمات پروکسی"),
     ].iter().cloned().collect();
 }

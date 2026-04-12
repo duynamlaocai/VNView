@@ -1,12 +1,51 @@
 use std::io::{self, BufRead, Write};
 use serde_json::{json, Value};
 use std::time::Duration;
+use std::time::Instant;
+use std::collections::HashMap;
+use std::sync::Mutex;
 use hbb_common::tokio;
 use hbb_common::config::PeerConfig;
+use lazy_static::lazy_static;
+
+// Workflow recording state
+struct WorkflowStep {
+    tool_name: String,
+    arguments: Value,
+    timestamp_ms: u64,
+}
+
+struct WorkflowState {
+    recording: bool,
+    steps: Vec<WorkflowStep>,
+    start_time: Option<Instant>,
+}
+
+lazy_static! {
+    // Static storage for screen_diff_summary references (reference_id -> (rgba, width, height, created))
+    static ref DIFF_REFS: Mutex<HashMap<String, (Vec<u8>, u32, u32, Instant)>> =
+        Mutex::new(HashMap::new());
+
+    static ref WORKFLOW_STATE: Mutex<WorkflowState> =
+        Mutex::new(WorkflowState {
+            recording: false,
+            steps: Vec::new(),
+            start_time: None,
+        });
+}
 
 const SERVER_NAME: &str = "hoptodesk-mcp";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL_VERSION: &str = "2024-11-05";
+
+fn parse_crop_region(args: &Value) -> Option<(i32, i32, i32, i32)> {
+    Some((
+        args["x"].as_i64()? as i32,
+        args["y"].as_i64()? as i32,
+        args["width"].as_i64()? as i32,
+        args["height"].as_i64()? as i32,
+    ))
+}
 
 /// Stdio mode: reads JSON-RPC from stdin, writes to stdout
 pub fn run() {
@@ -55,9 +94,10 @@ pub fn run_tcp(port: u16) {
                 continue;
             }
         };
-        let reader = io::BufReader::new(stream.try_clone().unwrap_or_else(|_| {
-            std::process::exit(1);
-        }));
+        let reader = io::BufReader::new(match stream.try_clone() {
+            Ok(s) => s,
+            Err(_) => continue,
+        });
         let mut writer = stream;
         let mut authenticated = false;
 
@@ -124,6 +164,11 @@ fn process_line(line: &str) -> Option<String> {
         "initialize" => handle_initialize(&request),
         "tools/list" => handle_tools_list(),
         "tools/call" => handle_tools_call(&request),
+        "prompts/list" => handle_prompts_list(),
+        "prompts/get" => handle_prompts_get(&request),
+        "resources/list" => handle_resources_list(),
+        "resources/read" => handle_resources_read(&request),
+        "roots/list" => handle_roots_list(),
         "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
         _ => json!({
             "jsonrpc": "2.0",
@@ -295,13 +340,244 @@ fn handle_initialize(_request: &Value) -> Value {
         "result": {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {
-                "tools": {}
+                "tools": {},
+                "prompts": {},
+                "resources": {},
+                "roots": { "listChanged": false }
             },
             "serverInfo": {
                 "name": SERVER_NAME,
                 "version": SERVER_VERSION
             }
         }
+    })
+}
+
+fn handle_prompts_list() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "result": {
+            "prompts": [
+                { "name": "device_health_check", "description": "Check device health: CPU, memory, disk, and connectivity status" },
+                { "name": "automate_ui_task", "description": "Step-by-step UI automation using screenshot, find, click, and verify pattern" },
+                { "name": "monitor_screen", "description": "Watch a screen region for changes and report when something happens" },
+                { "name": "connect_and_verify", "description": "Connect to a remote peer and verify the session is working properly" },
+                { "name": "diagnose_connection", "description": "Diagnose why a remote connection is failing or performing poorly" },
+                { "name": "file_operations", "description": "Transfer and manage files between local and remote devices" },
+                { "name": "run_maintenance", "description": "Run standard maintenance tasks: clear temp files, check updates, restart services" },
+                { "name": "screen_interaction", "description": "Best practice pattern for screen interaction: screenshot → identify → click → verify" },
+                { "name": "batch_device_check", "description": "Check status of multiple devices via dashboard API" }
+            ]
+        }
+    })
+}
+
+fn handle_prompts_get(request: &Value) -> Value {
+    let name = request["params"]["name"].as_str().unwrap_or("");
+    let messages = match name {
+        "device_health_check" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Check this device's health. Use get_device_info for basic status, then exec_operation with 'get_system_info' for CPU/memory, 'disk_usage' for storage, and 'network_info' for connectivity. Summarize any issues found." }
+        }]),
+        "automate_ui_task" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "To automate a UI task: 1) Take a screenshot to understand the current state. 2) Identify the target element's coordinates. 3) Use mouse_click or type_text to interact. 4) Use verify_action_result to confirm the action worked. 5) Repeat for each step. Use wait_for_screen_change between steps to avoid acting too fast." }
+        }]),
+        "monitor_screen" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Monitor a screen region for changes. Use screen_diff_summary to capture a baseline, then periodically call it again with the reference_id to check for changes. Use wait_for_screen_change for event-driven monitoring with a specific region (x, y, width, height). Report what changed and where." }
+        }]),
+        "connect_and_verify" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Connect to a remote peer: 1) Use list_peers to find the target device. 2) Use connect_to_peer with the peer_id. 3) Use wait_for_event with 'connection_ready' to wait for video. 4) Use get_ui_state to verify toolbar, quality metrics, and permissions. 5) Take a screenshot to confirm the remote desktop is visible." }
+        }]),
+        "diagnose_connection" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Diagnose a connection issue: 1) Use get_device_info to check signal server status. 2) Use list_active_connections to see current sessions. 3) Use get_ui_state to check quality metrics (fps, delay, codec). 4) Use exec_operation with 'ping_test' to check network. 5) Use exec_operation with 'network_info' for interface details. Report findings and suggest fixes." }
+        }]),
+        "file_operations" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "For file operations: 1) Use list_local_files to browse directories. 2) Use read_local_file to read file contents (max 1MB). 3) For remote file transfer, use connect_to_peer with connection_type 'file-transfer'. 4) Use get_clipboard/set_clipboard for small text transfers between machines." }
+        }]),
+        "run_maintenance" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Run maintenance tasks: 1) exec_operation 'get_system_info' to check current state. 2) exec_operation 'clear_temp_files' to free disk space. 3) exec_operation 'run_update_check' to check for updates. 4) exec_operation 'flush_dns' if having DNS issues. 5) exec_operation 'restart_hoptodesk' if the service needs a refresh. Report results of each step." }
+        }]),
+        "screen_interaction" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "Best practice for screen interaction: 1) screenshot to see current state. 2) Identify target coordinates from the screenshot. 3) mouse_click or type_text to interact. 4) verify_action_result to confirm something changed. 5) screenshot again if needed. Use scroll to navigate long content. Use mouse_drag for selection or drag-and-drop. Use wait_for_screen_change to wait for animations/loading to complete before taking the next action." }
+        }]),
+        "batch_device_check" => json!([{
+            "role": "user",
+            "content": { "type": "text", "text": "To check multiple devices: 1) Use list_peers to get all known devices. 2) For each device, use connect_to_peer, wait_for_event 'connection_ready', then exec_operation 'get_system_info'. 3) disconnect_peer when done. 4) Compile a summary report of all device statuses. For dashboard-enrolled devices, the dashboard API can query device status without connecting." }
+        }]),
+        _ => {
+            return json!({
+                "jsonrpc": "2.0",
+                "error": { "code": -32602, "message": format!("Unknown prompt: {}", name) }
+            });
+        }
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "result": {
+            "description": format!("Prompt: {}", name),
+            "messages": messages
+        }
+    })
+}
+
+fn handle_resources_list() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "result": {
+            "resources": [
+                {
+                    "uri": "hoptodesk://device/info",
+                    "name": "Device Info",
+                    "description": "Device ID, version, platform, hostname, and signal server status",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "hoptodesk://device/config",
+                    "name": "Device Configuration",
+                    "description": "HopToDesk configuration: device ID, dashboard enrollment, options",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "hoptodesk://device/peers",
+                    "name": "Known Peers",
+                    "description": "List of known peers from recent sessions, favorites, and LAN discovery",
+                    "mimeType": "application/json"
+                },
+                {
+                    "uri": "hoptodesk://device/connections",
+                    "name": "Active Connections",
+                    "description": "Currently active remote desktop connections",
+                    "mimeType": "application/json"
+                }
+            ]
+        }
+    })
+}
+
+fn handle_resources_read(request: &Value) -> Value {
+    let uri = request["params"]["uri"].as_str().unwrap_or("");
+    let (content_text, mime) = match uri {
+        "hoptodesk://device/info" => {
+            let id = hbb_common::config::Config::get_id();
+            let version = env!("CARGO_PKG_VERSION");
+            let platform = std::env::consts::OS;
+            let hostname = crate::common::hostname();
+            let status = crate::ui_interface::get_connect_status();
+            let status_text = match status.status_num {
+                1 => "online",
+                0 => "connecting",
+                _ => "offline",
+            };
+            let info = json!({
+                "device_id": id,
+                "version": version,
+                "platform": platform,
+                "hostname": hostname,
+                "status": status_text,
+                "status_num": status.status_num
+            });
+            (serde_json::to_string_pretty(&info).unwrap_or_default(), "application/json")
+        },
+        "hoptodesk://device/config" => {
+            let id = hbb_common::config::Config::get_id();
+            let dashboard_user_id = hbb_common::config::Config::get_option("dashboard_user_id");
+            let config_dir = hbb_common::config::Config::path("").to_string_lossy().to_string();
+            let config = json!({
+                "device_id": id,
+                "dashboard_user_id": if dashboard_user_id.is_empty() { Value::Null } else { Value::String(dashboard_user_id) },
+                "config_directory": config_dir,
+                "version": env!("CARGO_PKG_VERSION"),
+                "platform": std::env::consts::OS
+            });
+            (serde_json::to_string_pretty(&config).unwrap_or_default(), "application/json")
+        },
+        "hoptodesk://device/peers" => {
+            let peers: Vec<Value> = PeerConfig::peers(None)
+                .into_iter()
+                .map(|(id, modified, config)| {
+                    let last_seen = modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    json!({
+                        "id": id,
+                        "username": config.info.username,
+                        "hostname": config.info.hostname,
+                        "platform": config.info.platform,
+                        "last_seen_epoch": last_seen
+                    })
+                })
+                .collect();
+            (serde_json::to_string_pretty(&peers).unwrap_or_default(), "application/json")
+        },
+        "hoptodesk://device/connections" => {
+            match tool_list_active_connections() {
+                Ok(content) => {
+                    let text = content.as_array()
+                        .and_then(|arr| arr.first())
+                        .and_then(|c| c["text"].as_str())
+                        .unwrap_or("[]")
+                        .to_string();
+                    (text, "application/json")
+                },
+                Err(e) => (format!("{{\"error\": \"{}\"}}", e), "application/json"),
+            }
+        },
+        _ => {
+            return json!({
+                "jsonrpc": "2.0",
+                "error": { "code": -32602, "message": format!("Unknown resource URI: {}", uri) }
+            });
+        }
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "result": {
+            "contents": [{
+                "uri": uri,
+                "mimeType": mime,
+                "text": content_text
+            }]
+        }
+    })
+}
+
+fn handle_roots_list() -> Value {
+    let mut roots = Vec::new();
+
+    // Home directory
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let path = std::path::PathBuf::from(home);
+        roots.push(json!({
+            "uri": format!("file://{}", path.to_string_lossy()),
+            "name": "Home Directory"
+        }));
+    }
+
+    // HopToDesk config directory
+    let config_dir = hbb_common::config::Config::path("");
+    roots.push(json!({
+        "uri": format!("file://{}", config_dir.to_string_lossy()),
+        "name": "HopToDesk Config"
+    }));
+
+    // Temp directory
+    let tmp = std::env::temp_dir();
+    roots.push(json!({
+        "uri": format!("file://{}", tmp.to_string_lossy()),
+        "name": "Temp Directory"
+    }));
+
+    json!({
+        "jsonrpc": "2.0",
+        "result": { "roots": roots }
     })
 }
 
@@ -679,6 +955,218 @@ fn handle_tools_list() -> Value {
                         "required": ["command"]
                     },
                     "annotations": { "readOnlyHint": false, "destructiveHint": true, "confirmationHint": true }
+                },
+                {
+                    "name": "scroll",
+                    "description": "Scroll the mouse wheel at a position. Move the mouse to (x, y) first if provided, then scroll in the given direction.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "integer", "description": "X coordinate to scroll at. Omit to scroll at current position." },
+                            "y": { "type": "integer", "description": "Y coordinate to scroll at. Omit to scroll at current position." },
+                            "direction": {
+                                "type": "string",
+                                "enum": ["up", "down", "left", "right"],
+                                "description": "Scroll direction. Default: down"
+                            },
+                            "amount": { "type": "integer", "description": "Number of scroll lines. Default: 3" }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "mouse_drag",
+                    "description": "Click and drag from one point to another. Useful for selecting text, moving windows, resizing, or drag-and-drop operations.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "start_x": { "type": "integer", "description": "Start X coordinate" },
+                            "start_y": { "type": "integer", "description": "Start Y coordinate" },
+                            "end_x": { "type": "integer", "description": "End X coordinate" },
+                            "end_y": { "type": "integer", "description": "End Y coordinate" },
+                            "button": {
+                                "type": "string",
+                                "enum": ["left", "right", "middle"],
+                                "description": "Mouse button. Default: left"
+                            },
+                            "steps": { "type": "integer", "description": "Number of intermediate move steps for smooth drag. Default: 10" }
+                        },
+                        "required": ["start_x", "start_y", "end_x", "end_y"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "wait_for_screen_change",
+                    "description": "Block until pixels change on the screen (or in a region). Use after performing an action to wait for the UI to update instead of polling with screenshots. Returns when the screen changes or timeout is reached.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "integer", "description": "Region left X coordinate" },
+                            "y": { "type": "integer", "description": "Region top Y coordinate" },
+                            "width": { "type": "integer", "description": "Region width" },
+                            "height": { "type": "integer", "description": "Region height" },
+                            "timeout_ms": { "type": "integer", "description": "Max wait time in milliseconds. Default: 10000. Max: 60000." },
+                            "threshold": { "type": "number", "description": "Percentage of pixels that must change to trigger. Default: 1.0" }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "screen_diff_summary",
+                    "description": "Two-phase screen comparison. Call once with no reference_id to capture a baseline (returns a reference_id). Then perform your action. Then call again with the reference_id to compare — returns which grid sectors changed and by how much. References expire after 60 seconds.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "reference_id": { "type": "string", "description": "Reference ID from a previous baseline capture. Omit to capture a new baseline." },
+                            "x": { "type": "integer", "description": "Region left X coordinate" },
+                            "y": { "type": "integer", "description": "Region top Y coordinate" },
+                            "width": { "type": "integer", "description": "Region width" },
+                            "height": { "type": "integer", "description": "Region height" }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "verify_action_result",
+                    "description": "Verify that a screen action had an effect. Captures the current screen, then polls for pixel changes. Returns whether the screen changed and which regions were affected. Use immediately after clicking a button or performing an action.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "integer", "description": "Region left X coordinate" },
+                            "y": { "type": "integer", "description": "Region top Y coordinate" },
+                            "width": { "type": "integer", "description": "Region width" },
+                            "height": { "type": "integer", "description": "Region height" },
+                            "timeout_ms": { "type": "integer", "description": "Max wait time in milliseconds. Default: 3000. Max: 30000." },
+                            "threshold": { "type": "number", "description": "Percentage of pixels that must change. Default: 1.0" }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "start_recording",
+                    "description": "Start recording MCP tool calls into a workflow. All subsequent tool calls (except recording tools) will be captured with their arguments and relative timestamps. Call stop_recording to get the recorded workflow.",
+                    "inputSchema": { "type": "object", "properties": {} },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "stop_recording",
+                    "description": "Stop recording and return the captured workflow as a JSON array of steps. Each step has tool_name, arguments, and delay_ms (time since previous step). The returned workflow can be passed to replay_workflow.",
+                    "inputSchema": { "type": "object", "properties": {} },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "replay_workflow",
+                    "description": "Replay a previously recorded workflow. Executes each step in sequence with the recorded delays. Use delay_multiplier to speed up (0.5) or slow down (2.0) playback.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "steps": {
+                                "type": "array",
+                                "description": "Array of workflow steps from stop_recording. Each: {tool_name, arguments, delay_ms}",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "tool_name": { "type": "string" },
+                                        "arguments": { "type": "object" },
+                                        "delay_ms": { "type": "integer" }
+                                    },
+                                    "required": ["tool_name", "arguments"]
+                                }
+                            },
+                            "delay_multiplier": { "type": "number", "description": "Multiply all delays by this factor. Default: 1.0. Use 0 for no delays." }
+                        },
+                        "required": ["steps"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "read_screen_text",
+                    "description": "OCR the primary display (or a cropped region) and return recognized text. Uses native OS OCR (Windows Media.Ocr / macOS Vision framework). Useful for reading dialog text, error messages, labels, or any on-screen text.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "integer", "description": "Crop region left X coordinate in pixels" },
+                            "y": { "type": "integer", "description": "Crop region top Y coordinate in pixels" },
+                            "width": { "type": "integer", "description": "Crop region width in pixels" },
+                            "height": { "type": "integer", "description": "Crop region height in pixels" },
+                            "language": { "type": "string", "description": "BCP-47 language tag (e.g. 'en', 'ja'). Default: system default" }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "get_screen_size",
+                    "description": "Get the primary display resolution in pixels. Returns width and height.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {}
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "find_element",
+                    "description": "OCR the screen and find text matching a query. Returns matching text blocks with their pixel coordinates and center points, useful for clicking. Case-insensitive substring match by default.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "text": { "type": "string", "description": "Text to search for on screen" },
+                            "exact": { "type": "boolean", "description": "Require exact match instead of substring. Default: false" }
+                        },
+                        "required": ["text"]
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "click_text",
+                    "description": "OCR the screen, find the specified text, and click its center in one step. Reduces 3 round-trips (screenshot + find + click) to 1.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "text": { "type": "string", "description": "Text to find and click" },
+                            "button": { "type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button. Default: left" },
+                            "occurrence": { "type": "integer", "description": "Which occurrence to click if text appears multiple times (1-based). Default: 1" }
+                        },
+                        "required": ["text"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "wait_for_text",
+                    "description": "Block until specific text appears on screen via OCR polling. Returns when text is found or timeout is reached.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "text": { "type": "string", "description": "Text to wait for (case-insensitive substring match)" },
+                            "timeout_ms": { "type": "integer", "description": "Maximum wait time in ms. Default: 10000, max: 60000" },
+                            "interval_ms": { "type": "integer", "description": "Polling interval in ms. Default: 500" }
+                        },
+                        "required": ["text"]
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "key_hold",
+                    "description": "Press and hold a key without releasing it. Use with key_release for modifier+click workflows (e.g. Ctrl+click, Shift+drag).",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "key": { "type": "string", "description": "Key to hold (e.g. 'ctrl', 'shift', 'alt', 'meta', or any key name from key_press)" }
+                        },
+                        "required": ["key"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "key_release",
+                    "description": "Release a previously held key. Must be paired with a prior key_hold call.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "key": { "type": "string", "description": "Key to release (must match a prior key_hold)" }
+                        },
+                        "required": ["key"]
+                    },
+                    "annotations": { "readOnlyHint": false }
                 }
             ]
         }
@@ -716,8 +1204,39 @@ fn handle_tools_call(request: &Value) -> Value {
         "list_local_files" => tool_list_local_files(arguments),
         "read_local_file" => tool_read_local_file(arguments),
         "run_command" => tool_run_command(arguments),
+        "scroll" => tool_scroll(arguments),
+        "mouse_drag" => tool_mouse_drag(arguments),
+        "wait_for_screen_change" => tool_wait_for_screen_change(arguments),
+        "screen_diff_summary" => tool_screen_diff_summary(arguments),
+        "verify_action_result" => tool_verify_action_result(arguments),
+        "start_recording" => tool_start_recording(),
+        "stop_recording" => tool_stop_recording(),
+        "replay_workflow" => tool_replay_workflow(arguments),
+        "read_screen_text" => tool_read_screen_text(arguments),
+        "get_screen_size" => tool_get_screen_size(),
+        "find_element" => tool_find_element(arguments),
+        "click_text" => tool_click_text(arguments),
+        "wait_for_text" => tool_wait_for_text(arguments),
+        "key_hold" => tool_key_hold(arguments),
+        "key_release" => tool_key_release(arguments),
         _ => Err(format!("Unknown tool: {}", tool_name)),
     };
+
+    // Record tool call if recording is active (skip recording tools themselves)
+    if !matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
+        if let Ok(mut state) = WORKFLOW_STATE.lock() {
+            if state.recording {
+                let elapsed = state.start_time
+                    .map(|t| t.elapsed().as_millis() as u64)
+                    .unwrap_or(0);
+                state.steps.push(WorkflowStep {
+                    tool_name: tool_name.to_string(),
+                    arguments: arguments.clone(),
+                    timestamp_ms: elapsed,
+                });
+            }
+        }
+    }
 
     match result {
         Ok(content) => json!({
@@ -775,13 +1294,7 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
         }
 
         // Check for crop region
-        let crop = args["x"].as_i64().is_some() && args["y"].as_i64().is_some()
-            && args["width"].as_i64().is_some() && args["height"].as_i64().is_some();
-        let (src_x, src_y, cap_w, cap_h) = if crop {
-            let cx = args["x"].as_i64().unwrap() as i32;
-            let cy = args["y"].as_i64().unwrap() as i32;
-            let cw = args["width"].as_i64().unwrap() as i32;
-            let ch = args["height"].as_i64().unwrap() as i32;
+        let (src_x, src_y, cap_w, cap_h) = if let Some((cx, cy, cw, ch)) = parse_crop_region(args) {
             // Clamp to screen bounds
             let cx = cx.max(0).min(screen_w);
             let cy = cy.max(0).min(screen_h);
@@ -911,6 +1424,232 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
         "data": b64,
         "mimeType": "image/png"
     }]))
+}
+
+/// Capture raw RGBA pixels from the screen (or a region).
+/// Returns (rgba_bytes, width, height).
+fn capture_rgba(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
+    #[cfg(windows)]
+    {
+        if let Ok(result) = capture_rgba_gdi(region) {
+            return Ok(result);
+        }
+    }
+    capture_rgba_scrap(region)
+}
+
+#[cfg(windows)]
+fn capture_rgba_gdi(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
+    #[allow(clashing_extern_declarations)]
+    extern "system" {
+        fn GetDC(hwnd: isize) -> isize;
+        fn ReleaseDC(hwnd: isize, hdc: isize) -> i32;
+        fn CreateCompatibleDC(hdc: isize) -> isize;
+        fn CreateCompatibleBitmap(hdc: isize, w: i32, h: i32) -> isize;
+        fn SelectObject(hdc: isize, obj: isize) -> isize;
+        fn BitBlt(dst: isize, x: i32, y: i32, w: i32, h: i32, src: isize, sx: i32, sy: i32, rop: u32) -> i32;
+        fn DeleteDC(hdc: isize) -> i32;
+        fn DeleteObject(obj: isize) -> i32;
+        fn GetSystemMetrics(idx: i32) -> i32;
+        fn GetDIBits(hdc: isize, hbm: isize, start: u32, lines: u32, bits: *mut u8, bi: *mut u8, usage: u32) -> i32;
+    }
+    const SM_CXSCREEN: i32 = 0;
+    const SM_CYSCREEN: i32 = 1;
+    const SRCCOPY: u32 = 0x00CC0020;
+
+    unsafe {
+        let screen_w = GetSystemMetrics(SM_CXSCREEN);
+        let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        if screen_w <= 0 || screen_h <= 0 {
+            return Err("No display available".to_string());
+        }
+        let (src_x, src_y, cap_w, cap_h) = match region {
+            Some((rx, ry, rw, rh)) => {
+                let cx = rx.max(0).min(screen_w);
+                let cy = ry.max(0).min(screen_h);
+                let cw = rw.min(screen_w - cx).max(1);
+                let ch = rh.min(screen_h - cy).max(1);
+                (cx, cy, cw, ch)
+            }
+            None => (0, 0, screen_w, screen_h),
+        };
+        let screen_dc = GetDC(0);
+        if screen_dc == 0 { return Err("GetDC failed".to_string()); }
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        let bitmap = CreateCompatibleBitmap(screen_dc, cap_w, cap_h);
+        let old = SelectObject(mem_dc, bitmap);
+        BitBlt(mem_dc, 0, 0, cap_w, cap_h, screen_dc, src_x, src_y, SRCCOPY);
+
+        let mut bmi = [0u8; 44];
+        bmi[0] = 40;
+        bmi[4..8].copy_from_slice(&cap_w.to_le_bytes());
+        let neg_h = (-cap_h).to_le_bytes();
+        bmi[8..12].copy_from_slice(&neg_h);
+        bmi[12..14].copy_from_slice(&1u16.to_le_bytes());
+        bmi[14..16].copy_from_slice(&32u16.to_le_bytes());
+
+        let mut pixels = vec![0u8; (cap_w * cap_h * 4) as usize];
+        let ret = GetDIBits(mem_dc, bitmap, 0, cap_h as u32, pixels.as_mut_ptr(), bmi.as_mut_ptr(), 0);
+        SelectObject(mem_dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(mem_dc);
+        ReleaseDC(0, screen_dc);
+        if ret == 0 { return Err("GetDIBits failed".to_string()); }
+
+        // Convert BGRA to RGBA
+        let mut rgba = Vec::with_capacity(pixels.len());
+        for chunk in pixels.chunks(4) {
+            rgba.push(chunk[2]);
+            rgba.push(chunk[1]);
+            rgba.push(chunk[0]);
+            rgba.push(255);
+        }
+        Ok((rgba, cap_w as u32, cap_h as u32))
+    }
+}
+
+fn capture_rgba_scrap(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
+    use scrap::{Capturer, Display, TraitCapturer, TraitPixelBuffer};
+
+    let displays = Display::all().map_err(|e| format!("Failed to get displays: {}", e))?;
+    if displays.is_empty() {
+        return Err("No displays found".to_string());
+    }
+    let display = displays.into_iter().next().unwrap();
+    let w = display.width();
+    let h = display.height();
+    let mut capturer = Capturer::new(display).map_err(|e| format!("Failed to create capturer: {}", e))?;
+
+    let mut frame_data = None;
+    for _ in 0..30 {
+        match capturer.frame(Duration::from_millis(200)) {
+            Ok(frame) => {
+                let pixbuf = match &frame {
+                    scrap::Frame::PixelBuffer(pb) => pb,
+                    _ => return Err("GPU texture frames not supported".to_string()),
+                };
+                let bgra = pixbuf.data();
+                let stride = pixbuf.stride()[0];
+                let mut rgba = Vec::with_capacity(w * h * 4);
+                for row in 0..h {
+                    for col in 0..w {
+                        let i = stride * row + 4 * col;
+                        if i + 3 < bgra.len() {
+                            rgba.push(bgra[i + 2]);
+                            rgba.push(bgra[i + 1]);
+                            rgba.push(bgra[i]);
+                            rgba.push(bgra[i + 3]);
+                        }
+                    }
+                }
+                frame_data = Some(rgba);
+                break;
+            }
+            Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            Err(e) => return Err(format!("Capture error: {}", e)),
+        }
+    }
+    let full_rgba = frame_data.ok_or("Failed to capture frame after retries")?;
+
+    // Crop if region specified
+    if let Some((rx, ry, rw, rh)) = region {
+        let rx = rx.max(0) as usize;
+        let ry = ry.max(0) as usize;
+        let rw = (rw as usize).min(w.saturating_sub(rx));
+        let rh = (rh as usize).min(h.saturating_sub(ry));
+        if rw == 0 || rh == 0 {
+            return Err("Crop region out of bounds".to_string());
+        }
+        let mut cropped = Vec::with_capacity(rw * rh * 4);
+        for row in ry..(ry + rh) {
+            let start = (row * w + rx) * 4;
+            let end = start + rw * 4;
+            if end <= full_rgba.len() {
+                cropped.extend_from_slice(&full_rgba[start..end]);
+            }
+        }
+        return Ok((cropped, rw as u32, rh as u32));
+    }
+
+    Ok((full_rgba, w as u32, h as u32))
+}
+
+/// Compare two RGBA buffers and return the percentage of pixels that differ.
+fn pixel_diff_percentage(buf1: &[u8], buf2: &[u8], threshold: u8) -> f64 {
+    if buf1.len() != buf2.len() || buf1.is_empty() {
+        return 100.0;
+    }
+    let pixel_count = buf1.len() / 4;
+    let mut changed = 0usize;
+    for i in (0..buf1.len()).step_by(4) {
+        let dr = (buf1[i] as i16 - buf2[i] as i16).unsigned_abs() as u8;
+        let dg = (buf1[i+1] as i16 - buf2[i+1] as i16).unsigned_abs() as u8;
+        let db = (buf1[i+2] as i16 - buf2[i+2] as i16).unsigned_abs() as u8;
+        if dr > threshold || dg > threshold || db > threshold {
+            changed += 1;
+        }
+    }
+    (changed as f64 / pixel_count as f64) * 100.0
+}
+
+/// Analyze which grid sectors changed between two RGBA buffers.
+fn grid_diff(buf1: &[u8], buf2: &[u8], width: u32, height: u32) -> Vec<Value> {
+    let cols = 3u32;
+    let rows = 3u32;
+    let cell_w = width / cols;
+    let cell_h = height / rows;
+    let labels = ["top-left", "top-center", "top-right",
+                  "middle-left", "center", "middle-right",
+                  "bottom-left", "bottom-center", "bottom-right"];
+    let mut regions = Vec::new();
+
+    for gy in 0..rows {
+        for gx in 0..cols {
+            let mut changed_pixels = 0u32;
+            let mut total_pixels = 0u32;
+            let x0 = gx * cell_w;
+            let y0 = gy * cell_h;
+            let x1 = if gx == cols - 1 { width } else { x0 + cell_w };
+            let y1 = if gy == rows - 1 { height } else { y0 + cell_h };
+            for row in y0..y1 {
+                for col in x0..x1 {
+                    let i = ((row * width + col) * 4) as usize;
+                    if i + 3 < buf1.len() && i + 3 < buf2.len() {
+                        total_pixels += 1;
+                        let dr = (buf1[i] as i16 - buf2[i] as i16).unsigned_abs();
+                        let dg = (buf1[i+1] as i16 - buf2[i+1] as i16).unsigned_abs();
+                        let db = (buf1[i+2] as i16 - buf2[i+2] as i16).unsigned_abs();
+                        if dr > 10 || dg > 10 || db > 10 {
+                            changed_pixels += 1;
+                        }
+                    }
+                }
+            }
+            if total_pixels > 0 {
+                let pct = (changed_pixels as f64 / total_pixels as f64) * 100.0;
+                if pct > 0.5 {
+                    let intensity = if pct > 30.0 { "high" } else if pct > 5.0 { "medium" } else { "low" };
+                    let idx = (gy * cols + gx) as usize;
+                    regions.push(json!({
+                        "area": labels[idx],
+                        "changed_percentage": (pct * 10.0).round() / 10.0,
+                        "intensity": intensity,
+                    }));
+                }
+            }
+        }
+    }
+    regions
+}
+
+/// Clean up expired diff references (older than 60 seconds)
+fn cleanup_diff_refs() {
+    if let Ok(mut refs) = DIFF_REFS.lock() {
+        refs.retain(|_, (_, _, _, created)| created.elapsed() < Duration::from_secs(60));
+    }
 }
 
 fn tool_get_window_list() -> Result<Value, String> {
@@ -2257,7 +2996,7 @@ fn tool_switch_permission(args: &Value) -> Result<Value, String> {
 // ─── Incoming Connections Tool ──────────────────────────────────────────────
 
 fn tool_list_incoming_connections() -> Result<Value, String> {
-    let clients = crate::ui_cm_interface::CLIENTS.read().unwrap();
+    let clients = crate::ui_cm_interface::CLIENTS.read().map_err(|e| format!("Lock failed: {}", e))?;
     let connections: Vec<Value> = clients.iter().map(|(id, client)| {
         json!({
             "conn_id": id,
@@ -2375,5 +3114,809 @@ fn tool_read_local_file(args: &Value) -> Result<Value, String> {
             let b64 = hbb_common::base64::engine::general_purpose::STANDARD.encode(&bytes);
             Ok(json!([{ "type": "text", "text": format!("base64:{}", b64) }]))
         }
+    }
+}
+
+// ─── Scroll Tool ────────────────────────────────────────────────────────────
+
+fn tool_scroll(args: &Value) -> Result<Value, String> {
+    use enigo::{Enigo, MouseControllable};
+
+    let x = args["x"].as_i64().unwrap_or(-1) as i32;
+    let y = args["y"].as_i64().unwrap_or(-1) as i32;
+    let direction = args["direction"].as_str().unwrap_or("down");
+    let amount = args["amount"].as_i64().unwrap_or(3) as i32;
+
+    let mut enigo = Enigo::new();
+    if x >= 0 && y >= 0 {
+        enigo.mouse_move_to(x, y);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    match direction {
+        "up" => MouseControllable::mouse_scroll_y(&mut enigo, -amount),
+        "down" => MouseControllable::mouse_scroll_y(&mut enigo, amount),
+        "left" => MouseControllable::mouse_scroll_x(&mut enigo, -amount),
+        "right" => MouseControllable::mouse_scroll_x(&mut enigo, amount),
+        _ => return Err(format!("Invalid direction: {}. Use up/down/left/right.", direction)),
+    }
+
+    Ok(json!([{ "type": "text", "text": format!("Scrolled {} by {} lines at ({}, {})", direction, amount, x, y) }]))
+}
+
+// ─── Mouse Drag Tool ────────────────────────────────────────────────────────
+
+fn tool_mouse_drag(args: &Value) -> Result<Value, String> {
+    use enigo::{Enigo, MouseButton, MouseControllable};
+
+    let start_x = args["start_x"].as_i64().ok_or("Missing start_x")? as i32;
+    let start_y = args["start_y"].as_i64().ok_or("Missing start_y")? as i32;
+    let end_x = args["end_x"].as_i64().ok_or("Missing end_x")? as i32;
+    let end_y = args["end_y"].as_i64().ok_or("Missing end_y")? as i32;
+    let steps = args["steps"].as_i64().unwrap_or(10).max(1) as i32;
+    let button_str = args["button"].as_str().unwrap_or("left");
+    let button = match button_str {
+        "right" => MouseButton::Right,
+        "middle" => MouseButton::Middle,
+        _ => MouseButton::Left,
+    };
+
+    let mut enigo = Enigo::new();
+    enigo.mouse_move_to(start_x, start_y);
+    std::thread::sleep(Duration::from_millis(20));
+    enigo.mouse_down(button).map_err(|e| format!("mouse_down failed: {}", e))?;
+    std::thread::sleep(Duration::from_millis(20));
+
+    for step in 1..=steps {
+        let t = step as f64 / steps as f64;
+        let ix = start_x as f64 + (end_x - start_x) as f64 * t;
+        let iy = start_y as f64 + (end_y - start_y) as f64 * t;
+        enigo.mouse_move_to(ix as i32, iy as i32);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    enigo.mouse_up(button);
+
+    Ok(json!([{ "type": "text", "text": format!("Dragged from ({}, {}) to ({}, {}) in {} steps", start_x, start_y, end_x, end_y, steps) }]))
+}
+
+// ─── Wait for Screen Change Tool ────────────────────────────────────────────
+
+fn tool_wait_for_screen_change(args: &Value) -> Result<Value, String> {
+    let region = parse_crop_region(args);
+    let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(10000).min(60000);
+    let threshold = args["threshold"].as_f64().unwrap_or(1.0);
+
+    let (baseline, _, _) = capture_rgba(region)?;
+    let start = Instant::now();
+
+    loop {
+        if start.elapsed().as_millis() as u64 >= timeout_ms {
+            let result = json!({ "changed": false, "elapsed_ms": start.elapsed().as_millis() as u64, "status": "timeout" });
+            return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        if let Ok((current, _, _)) = capture_rgba(region) {
+            let diff = pixel_diff_percentage(&baseline, &current, 10);
+            if diff >= threshold {
+                let result = json!({ "changed": true, "elapsed_ms": start.elapsed().as_millis() as u64, "changed_percentage": (diff * 10.0).round() / 10.0 });
+                return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+            }
+        }
+    }
+}
+
+// ─── Screen Diff Summary Tool ───────────────────────────────────────────────
+
+fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
+    cleanup_diff_refs();
+
+    let reference_id = args["reference_id"].as_str();
+    let region = parse_crop_region(args);
+
+    match reference_id {
+        None => {
+            // Phase 1: Capture baseline and return reference_id
+            let (rgba, w, h) = capture_rgba(region)?;
+            let id = format!("{:x}", std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+            if let Ok(mut refs) = DIFF_REFS.lock() {
+                refs.insert(id.clone(), (rgba, w, h, Instant::now()));
+            }
+            let result = json!({ "reference_id": id, "status": "baseline_captured", "width": w, "height": h });
+            Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+        }
+        Some(ref_id) => {
+            // Phase 2: Compare current screen to baseline
+            let baseline = {
+                let refs = DIFF_REFS.lock().map_err(|_| "Lock error")?;
+                refs.get(ref_id).map(|(rgba, w, h, _)| (rgba.clone(), *w, *h))
+            };
+            let (base_rgba, base_w, base_h) = baseline.ok_or_else(|| format!("Reference '{}' not found or expired", ref_id))?;
+            let (current_rgba, cur_w, cur_h) = capture_rgba(region)?;
+
+            if base_w != cur_w || base_h != cur_h {
+                return Err("Screen dimensions changed since baseline capture".to_string());
+            }
+
+            let changed_pct = pixel_diff_percentage(&base_rgba, &current_rgba, 10);
+            let changed_regions = grid_diff(&base_rgba, &current_rgba, base_w, base_h);
+
+            // Clean up used reference
+            if let Ok(mut refs) = DIFF_REFS.lock() {
+                refs.remove(ref_id);
+            }
+
+            let result = json!({
+                "changed_percentage": (changed_pct * 10.0).round() / 10.0,
+                "changed": changed_pct > 0.5,
+                "changed_regions": changed_regions,
+            });
+            Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+        }
+    }
+}
+
+// ─── Verify Action Result Tool ──────────────────────────────────────────────
+
+fn tool_verify_action_result(args: &Value) -> Result<Value, String> {
+    let region = parse_crop_region(args);
+    let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(3000).min(30000);
+    let threshold = args["threshold"].as_f64().unwrap_or(1.0);
+
+    let (baseline, w, h) = capture_rgba(region)?;
+    let start = Instant::now();
+
+    loop {
+        if start.elapsed().as_millis() as u64 >= timeout_ms {
+            let result = json!({ "changed": false, "elapsed_ms": start.elapsed().as_millis() as u64, "changed_percentage": 0.0, "status": "no_change_detected" });
+            return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        if let Ok((current, _, _)) = capture_rgba(region) {
+            let diff = pixel_diff_percentage(&baseline, &current, 10);
+            if diff >= threshold {
+                let regions = grid_diff(&baseline, &current, w, h);
+                let result = json!({
+                    "changed": true,
+                    "elapsed_ms": start.elapsed().as_millis() as u64,
+                    "changed_percentage": (diff * 10.0).round() / 10.0,
+                    "changed_regions": regions,
+                    "status": "change_detected",
+                });
+                return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+            }
+        }
+    }
+}
+
+// ─── Workflow Recording Tools ────────────────────────────────────────────────
+
+fn tool_start_recording() -> Result<Value, String> {
+    let mut state = WORKFLOW_STATE.lock().map_err(|e| format!("lock error: {}", e))?;
+    state.recording = true;
+    state.steps.clear();
+    state.start_time = Some(Instant::now());
+    Ok(json!([{ "type": "text", "text": "Recording started. All tool calls will be captured. Use stop_recording to finish." }]))
+}
+
+fn tool_stop_recording() -> Result<Value, String> {
+    let mut state = WORKFLOW_STATE.lock().map_err(|e| format!("lock error: {}", e))?;
+    state.recording = false;
+
+    // Compute relative delays between steps
+    let mut steps_json: Vec<Value> = Vec::new();
+    let mut prev_ts = 0u64;
+    for step in state.steps.drain(..) {
+        let delay_ms = step.timestamp_ms.saturating_sub(prev_ts);
+        prev_ts = step.timestamp_ms;
+        steps_json.push(json!({
+            "tool_name": step.tool_name,
+            "arguments": step.arguments,
+            "delay_ms": delay_ms,
+            "timestamp_ms": step.timestamp_ms
+        }));
+    }
+    let count = steps_json.len();
+    state.start_time = None;
+    let result = json!({ "steps": steps_json, "count": count });
+    Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+}
+
+fn tool_replay_workflow(args: &Value) -> Result<Value, String> {
+    let steps = args["steps"].as_array().ok_or("steps array is required")?;
+    let multiplier = args["delay_multiplier"].as_f64().unwrap_or(1.0);
+    let mut results = Vec::new();
+
+    for (i, step) in steps.iter().enumerate() {
+        let tool_name = step["tool_name"].as_str().unwrap_or("");
+        let arguments = &step["arguments"];
+        let delay_ms = step["delay_ms"].as_u64().unwrap_or(0);
+
+        // Skip recording tools to prevent recursion
+        if matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
+            continue;
+        }
+
+        // Apply delay (skip for first step)
+        if i > 0 && delay_ms > 0 && multiplier > 0.0 {
+            let actual_delay = (delay_ms as f64 * multiplier) as u64;
+            std::thread::sleep(Duration::from_millis(actual_delay));
+        }
+
+        // Execute the tool
+        let fake_request = json!({
+            "params": { "name": tool_name, "arguments": arguments }
+        });
+        let response = handle_tools_call(&fake_request);
+        let is_error = response["result"]["isError"].as_bool().unwrap_or(false);
+        results.push(json!({
+            "step": i,
+            "tool_name": tool_name,
+            "success": !is_error
+        }));
+    }
+
+    let result = json!({ "replayed": results.len(), "results": results });
+    Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+}
+
+fn tool_read_screen_text(args: &Value) -> Result<Value, String> {
+    let region = parse_crop_region(args);
+
+    let language = args["language"].as_str().map(|s| s.to_string());
+    let (rgba, w, h) = capture_rgba(region)?;
+    let text = run_ocr(&rgba, w, h, language.as_deref())?;
+
+    Ok(json!([{ "type": "text", "text": text }]))
+}
+
+#[cfg(target_os = "windows")]
+fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Result<String, String> {
+    use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode, BitmapBufferAccessMode};
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Globalization::Language;
+    use windows::core::HSTRING;
+
+    // Convert RGBA to BGRA (OcrEngine requires Bgra8)
+    let mut bgra = Vec::with_capacity(rgba.len());
+    for chunk in rgba.chunks(4) {
+        bgra.push(chunk[2]); // B
+        bgra.push(chunk[1]); // G
+        bgra.push(chunk[0]); // R
+        bgra.push(chunk[3]); // A
+    }
+
+    let bitmap = SoftwareBitmap::CreateWithAlpha(
+        BitmapPixelFormat::Bgra8,
+        width as i32,
+        height as i32,
+        BitmapAlphaMode::Premultiplied,
+    ).map_err(|e| format!("SoftwareBitmap::Create failed: {}", e))?;
+
+    // Lock buffer and copy pixel data in
+    {
+        let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::Write)
+            .map_err(|e| format!("LockBuffer failed: {}", e))?;
+        let reference = buffer.CreateReference()
+            .map_err(|e| format!("CreateReference failed: {}", e))?;
+
+        let byte_access: windows::Win32::System::WinRT::IMemoryBufferByteAccess =
+            windows::core::Interface::cast(&reference)
+                .map_err(|e| format!("Cast to IMemoryBufferByteAccess failed: {}", e))?;
+
+        unsafe {
+            let mut ptr = std::ptr::null_mut();
+            let mut capacity = 0u32;
+            byte_access.GetBuffer(&mut ptr, &mut capacity)
+                .map_err(|e| format!("GetBuffer failed: {}", e))?;
+            let len = bgra.len().min(capacity as usize);
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr, len);
+        }
+    } // buffer lock dropped before RecognizeAsync
+
+    let engine = if let Some(lang) = language {
+        let lang = Language::CreateLanguage(&HSTRING::from(lang))
+            .map_err(|e| format!("Language create failed: {}", e))?;
+        OcrEngine::TryCreateFromLanguage(&lang)
+            .map_err(|e| format!("OcrEngine create failed: {}", e))?
+    } else {
+        OcrEngine::TryCreateFromUserProfileLanguages()
+            .map_err(|e| format!("OcrEngine create failed: {}", e))?
+    };
+
+    let result = engine.RecognizeAsync(&bitmap)
+        .map_err(|e| format!("RecognizeAsync failed: {}", e))?
+        .get()
+        .map_err(|e| format!("OCR recognition failed: {}", e))?;
+
+    let text = result.Text()
+        .map_err(|e| format!("Text() failed: {}", e))?
+        .to_string();
+
+    Ok(text)
+}
+
+#[cfg(target_os = "macos")]
+fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Result<String, String> {
+    use objc::{class, msg_send, sel, sel_impl, runtime::Object};
+    use core_graphics::color_space::CGColorSpace;
+    use core_graphics::data_provider::CGDataProvider;
+    use core_graphics::image::CGImage;
+    use foreign_types::ForeignType;
+    use std::os::raw::c_char;
+    use std::sync::Arc;
+
+    unsafe {
+        let pool: *mut Object = msg_send![class!(NSAutoreleasePool), new];
+
+        // Create CGImage from RGBA pixels
+        let color_space = CGColorSpace::create_device_rgb();
+        let rgba_owned: Arc<Vec<u8>> = Arc::new(rgba.to_vec());
+        let provider = CGDataProvider::from_buffer(rgba_owned);
+        let bytes_per_row = width as usize * 4;
+        let cg_image = CGImage::new(
+            width as usize,
+            height as usize,
+            8,              // bits per component
+            32,             // bits per pixel
+            bytes_per_row,
+            &color_space,
+            core_graphics::base::kCGBitmapByteOrderDefault | core_graphics::base::kCGImageAlphaLast,
+            &provider,
+            false,          // should_interpolate
+            0,              // kCGRenderingIntentDefault
+        );
+
+        // VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:options:]
+        let empty_dict: *mut Object = msg_send![class!(NSDictionary), dictionary];
+        let handler: *mut Object = {
+            let alloc: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
+            msg_send![alloc, initWithCGImage:cg_image.as_ptr() options:empty_dict]
+        };
+        if handler.is_null() {
+            let _: () = msg_send![pool, drain];
+            return Err("Failed to create VNImageRequestHandler".to_string());
+        }
+
+        // VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init]
+        let request: *mut Object = {
+            let alloc: *mut Object = msg_send![class!(VNRecognizeTextRequest), alloc];
+            msg_send![alloc, init]
+        };
+        if request.is_null() {
+            let _: () = msg_send![pool, drain];
+            return Err("Failed to create VNRecognizeTextRequest".to_string());
+        }
+
+        // request.recognitionLevel = VNRequestTextRecognitionLevelAccurate (0)
+        let _: () = msg_send![request, setRecognitionLevel: 0i64];
+
+        // Set language if specified
+        if let Some(lang) = language {
+            let ns_lang: *mut Object = {
+                let s: *mut Object = msg_send![class!(NSString), alloc];
+                let bytes = lang.as_bytes();
+                msg_send![s, initWithBytes:bytes.as_ptr() length:bytes.len() encoding:4u64] // NSUTF8StringEncoding = 4
+            };
+            let lang_array: *mut Object = msg_send![class!(NSArray), arrayWithObject: ns_lang];
+            let _: () = msg_send![request, setRecognitionLanguages: lang_array];
+        }
+
+        // [handler performRequests:@[request] error:&error]
+        let requests: *mut Object = msg_send![class!(NSArray), arrayWithObject: request];
+        let mut error: *mut Object = std::ptr::null_mut();
+        let ok: bool = msg_send![handler, performRequests:requests error:&mut error];
+        if !ok {
+            let err_msg = if !error.is_null() {
+                let desc: *mut Object = msg_send![error, localizedDescription];
+                let cstr: *const c_char = msg_send![desc, UTF8String];
+                std::ffi::CStr::from_ptr(cstr).to_string_lossy().to_string()
+            } else {
+                "Unknown error".to_string()
+            };
+            let _: () = msg_send![pool, drain];
+            return Err(format!("Vision OCR failed: {}", err_msg));
+        }
+
+        // Extract text from observations
+        let results: *mut Object = msg_send![request, results];
+        let text = if results.is_null() {
+            String::new()
+        } else {
+            let count: usize = msg_send![results, count];
+            let mut lines = Vec::with_capacity(count);
+            for i in 0..count {
+                let obs: *mut Object = msg_send![results, objectAtIndex: i];
+                let candidates: *mut Object = msg_send![obs, topCandidates: 1usize];
+                let cand_count: usize = msg_send![candidates, count];
+                if cand_count > 0 {
+                    let top: *mut Object = msg_send![candidates, objectAtIndex: 0usize];
+                    let ns_string: *mut Object = msg_send![top, string];
+                    if !ns_string.is_null() {
+                        let cstr: *const c_char = msg_send![ns_string, UTF8String];
+                        if !cstr.is_null() {
+                            lines.push(std::ffi::CStr::from_ptr(cstr).to_string_lossy().to_string());
+                        }
+                    }
+                }
+            }
+            lines.join("\n")
+        };
+
+        let _: () = msg_send![pool, drain];
+        Ok(text)
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn run_ocr(_rgba: &[u8], _width: u32, _height: u32, _language: Option<&str>) -> Result<String, String> {
+    Err("OCR is not supported on this platform. Available on Windows and macOS only.".to_string())
+}
+
+// --- OCR with bounding boxes ---
+
+struct OcrTextBlock {
+    text: String,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+#[cfg(target_os = "windows")]
+fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTextBlock>, String> {
+    use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode, BitmapBufferAccessMode};
+    use windows::Media::Ocr::OcrEngine;
+
+    let mut bgra = Vec::with_capacity(rgba.len());
+    for chunk in rgba.chunks(4) {
+        bgra.push(chunk[2]);
+        bgra.push(chunk[1]);
+        bgra.push(chunk[0]);
+        bgra.push(chunk[3]);
+    }
+
+    let bitmap = SoftwareBitmap::CreateWithAlpha(
+        BitmapPixelFormat::Bgra8, width as i32, height as i32, BitmapAlphaMode::Premultiplied,
+    ).map_err(|e| format!("SoftwareBitmap create failed: {}", e))?;
+
+    {
+        let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::Write)
+            .map_err(|e| format!("LockBuffer failed: {}", e))?;
+        let reference = buffer.CreateReference()
+            .map_err(|e| format!("CreateReference failed: {}", e))?;
+        let byte_access: windows::Win32::System::WinRT::IMemoryBufferByteAccess =
+            windows::core::Interface::cast(&reference)
+                .map_err(|e| format!("Cast failed: {}", e))?;
+        unsafe {
+            let mut ptr = std::ptr::null_mut();
+            let mut capacity = 0u32;
+            byte_access.GetBuffer(&mut ptr, &mut capacity)
+                .map_err(|e| format!("GetBuffer failed: {}", e))?;
+            let len = bgra.len().min(capacity as usize);
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr, len);
+        }
+    }
+
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|e| format!("OcrEngine create failed: {}", e))?;
+
+    let result = engine.RecognizeAsync(&bitmap)
+        .map_err(|e| format!("RecognizeAsync failed: {}", e))?
+        .get()
+        .map_err(|e| format!("OCR failed: {}", e))?;
+
+    let mut blocks = Vec::new();
+    if let Ok(lines) = result.Lines() {
+        for line in lines {
+            let text = line.Text().map(|s| s.to_string()).unwrap_or_default();
+            // Aggregate bounding rect from words
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = 0i32;
+            let mut max_y = 0i32;
+            if let Ok(words) = line.Words() {
+                for word in words {
+                    if let Ok(rect) = word.BoundingRect() {
+                        let wx = rect.X as i32;
+                        let wy = rect.Y as i32;
+                        let wr = wx + rect.Width as i32;
+                        let wb = wy + rect.Height as i32;
+                        min_x = min_x.min(wx);
+                        min_y = min_y.min(wy);
+                        max_x = max_x.max(wr);
+                        max_y = max_y.max(wb);
+                    }
+                }
+            }
+            if min_x < i32::MAX {
+                blocks.push(OcrTextBlock {
+                    text,
+                    x: min_x,
+                    y: min_y,
+                    width: max_x - min_x,
+                    height: max_y - min_y,
+                });
+            }
+        }
+    }
+    Ok(blocks)
+}
+
+#[cfg(target_os = "macos")]
+fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTextBlock>, String> {
+    use objc::{class, msg_send, sel, sel_impl, runtime::Object};
+    use core_graphics::color_space::CGColorSpace;
+    use core_graphics::data_provider::CGDataProvider;
+    use core_graphics::image::CGImage;
+    use foreign_types::ForeignType;
+    use std::os::raw::c_char;
+    use std::sync::Arc;
+
+    unsafe {
+        let pool: *mut Object = msg_send![class!(NSAutoreleasePool), new];
+
+        let color_space = CGColorSpace::create_device_rgb();
+        let rgba_owned: Arc<Vec<u8>> = Arc::new(rgba.to_vec());
+        let provider = CGDataProvider::from_buffer(rgba_owned);
+        let bytes_per_row = width as usize * 4;
+        let cg_image = CGImage::new(
+            width as usize, height as usize, 8, 32, bytes_per_row,
+            &color_space,
+            core_graphics::base::kCGBitmapByteOrderDefault | core_graphics::base::kCGImageAlphaLast,
+            &provider, false, 0,
+        );
+
+        let empty_dict: *mut Object = msg_send![class!(NSDictionary), dictionary];
+        let handler: *mut Object = {
+            let alloc: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
+            msg_send![alloc, initWithCGImage:cg_image.as_ptr() options:empty_dict]
+        };
+        if handler.is_null() {
+            let _: () = msg_send![pool, drain];
+            return Err("Failed to create VNImageRequestHandler".to_string());
+        }
+
+        let request: *mut Object = {
+            let alloc: *mut Object = msg_send![class!(VNRecognizeTextRequest), alloc];
+            msg_send![alloc, init]
+        };
+        if request.is_null() {
+            let _: () = msg_send![pool, drain];
+            return Err("Failed to create VNRecognizeTextRequest".to_string());
+        }
+        let _: () = msg_send![request, setRecognitionLevel: 0i64];
+
+        let requests: *mut Object = msg_send![class!(NSArray), arrayWithObject: request];
+        let mut error: *mut Object = std::ptr::null_mut();
+        let ok: bool = msg_send![handler, performRequests:requests error:&mut error];
+        if !ok {
+            let err_msg = if !error.is_null() {
+                let desc: *mut Object = msg_send![error, localizedDescription];
+                let cstr: *const c_char = msg_send![desc, UTF8String];
+                std::ffi::CStr::from_ptr(cstr).to_string_lossy().to_string()
+            } else {
+                "Unknown error".to_string()
+            };
+            let _: () = msg_send![pool, drain];
+            return Err(format!("Vision OCR failed: {}", err_msg));
+        }
+
+        let results: *mut Object = msg_send![request, results];
+        let mut blocks = Vec::new();
+        if !results.is_null() {
+            let count: usize = msg_send![results, count];
+            let img_w = width as f64;
+            let img_h = height as f64;
+            for i in 0..count {
+                let obs: *mut Object = msg_send![results, objectAtIndex: i];
+                let candidates: *mut Object = msg_send![obs, topCandidates: 1usize];
+                let cand_count: usize = msg_send![candidates, count];
+                if cand_count > 0 {
+                    let top: *mut Object = msg_send![candidates, objectAtIndex: 0usize];
+                    let ns_string: *mut Object = msg_send![top, string];
+                    if !ns_string.is_null() {
+                        let cstr: *const c_char = msg_send![ns_string, UTF8String];
+                        if !cstr.is_null() {
+                            let text = std::ffi::CStr::from_ptr(cstr).to_string_lossy().to_string();
+                            // boundingBox is a CGRect with normalized coords (origin bottom-left)
+                            #[repr(C)]
+                            struct CGRect { x: f64, y: f64, w: f64, h: f64 }
+                            let bbox: CGRect = msg_send![obs, boundingBox];
+                            let px = (bbox.x * img_w) as i32;
+                            let py = ((1.0 - bbox.y - bbox.h) * img_h) as i32;
+                            let pw = (bbox.w * img_w) as i32;
+                            let ph = (bbox.h * img_h) as i32;
+                            blocks.push(OcrTextBlock { text, x: px, y: py, width: pw, height: ph });
+                        }
+                    }
+                }
+            }
+        }
+
+        let _: () = msg_send![pool, drain];
+        Ok(blocks)
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn run_ocr_with_boxes(_rgba: &[u8], _width: u32, _height: u32) -> Result<Vec<OcrTextBlock>, String> {
+    Err("OCR is not supported on this platform.".to_string())
+}
+
+// --- New tool implementations ---
+
+fn tool_get_screen_size() -> Result<Value, String> {
+    #[cfg(windows)]
+    {
+        #[allow(clashing_extern_declarations)]
+        extern "system" {
+            fn GetSystemMetrics(idx: i32) -> i32;
+        }
+        let w = unsafe { GetSystemMetrics(0) }; // SM_CXSCREEN
+        let h = unsafe { GetSystemMetrics(1) }; // SM_CYSCREEN
+        if w > 0 && h > 0 {
+            let result = json!({ "width": w, "height": h });
+            return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+        }
+    }
+    // Fallback / non-Windows
+    {
+        use scrap::Display;
+        let displays = Display::all().map_err(|e| format!("Failed to get displays: {}", e))?;
+        if displays.is_empty() {
+            return Err("No display found".to_string());
+        }
+        let d = &displays[0];
+        let result = json!({ "width": d.width(), "height": d.height() });
+        Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+    }
+}
+
+fn parse_enigo_key(key_str: &str) -> Result<enigo::Key, String> {
+    use enigo::Key;
+    match key_str.to_lowercase().as_str() {
+        "ctrl" | "control" => Ok(Key::Control),
+        "alt" => Ok(Key::Alt),
+        "shift" => Ok(Key::Shift),
+        "meta" | "super" | "win" | "cmd" => Ok(Key::Meta),
+        "return" | "enter" => Ok(Key::Return),
+        "escape" | "esc" => Ok(Key::Escape),
+        "tab" => Ok(Key::Tab),
+        "backspace" => Ok(Key::Backspace),
+        "delete" => Ok(Key::Delete),
+        "up" => Ok(Key::UpArrow),
+        "down" => Ok(Key::DownArrow),
+        "left" => Ok(Key::LeftArrow),
+        "right" => Ok(Key::RightArrow),
+        "home" => Ok(Key::Home),
+        "end" => Ok(Key::End),
+        "pageup" => Ok(Key::PageUp),
+        "pagedown" => Ok(Key::PageDown),
+        "space" => Ok(Key::Space),
+        "f1" => Ok(Key::F1), "f2" => Ok(Key::F2), "f3" => Ok(Key::F3),
+        "f4" => Ok(Key::F4), "f5" => Ok(Key::F5), "f6" => Ok(Key::F6),
+        "f7" => Ok(Key::F7), "f8" => Ok(Key::F8), "f9" => Ok(Key::F9),
+        "f10" => Ok(Key::F10), "f11" => Ok(Key::F11), "f12" => Ok(Key::F12),
+        s if s.len() == 1 => Ok(Key::Layout(s.chars().next().unwrap())),
+        _ => Err(format!("Unknown key: {}", key_str)),
+    }
+}
+
+fn tool_key_hold(args: &Value) -> Result<Value, String> {
+    use enigo::{Enigo, KeyboardControllable};
+    let key_str = args["key"].as_str().ok_or("Missing key")?;
+    let key = parse_enigo_key(key_str)?;
+    let mut enigo = Enigo::new();
+    let _ = enigo.key_down(key);
+    Ok(json!([{ "type": "text", "text": format!("Holding {}", key_str) }]))
+}
+
+fn tool_key_release(args: &Value) -> Result<Value, String> {
+    use enigo::{Enigo, KeyboardControllable};
+    let key_str = args["key"].as_str().ok_or("Missing key")?;
+    let key = parse_enigo_key(key_str)?;
+    let mut enigo = Enigo::new();
+    enigo.key_up(key);
+    Ok(json!([{ "type": "text", "text": format!("Released {}", key_str) }]))
+}
+
+fn find_elements_on_screen(text: &str, exact: bool) -> Result<Vec<OcrTextBlock>, String> {
+    let (rgba, w, h) = capture_rgba(None)?;
+    let blocks = run_ocr_with_boxes(&rgba, w, h)?;
+    let query = text.to_lowercase();
+    let matched: Vec<OcrTextBlock> = blocks.into_iter().filter(|b| {
+        if exact {
+            b.text.to_lowercase() == query
+        } else {
+            b.text.to_lowercase().contains(&query)
+        }
+    }).collect();
+    Ok(matched)
+}
+
+fn tool_find_element(args: &Value) -> Result<Value, String> {
+    let text = args["text"].as_str().ok_or("Missing text")?;
+    let exact = args["exact"].as_bool().unwrap_or(false);
+
+    let matched = find_elements_on_screen(text, exact)?;
+
+    if matched.is_empty() {
+        return Ok(json!([{ "type": "text", "text": format!("No elements found matching \"{}\"", text) }]));
+    }
+
+    let results: Vec<Value> = matched.iter().map(|b| {
+        json!({
+            "text": b.text,
+            "x": b.x, "y": b.y,
+            "width": b.width, "height": b.height,
+            "center_x": b.x + b.width / 2,
+            "center_y": b.y + b.height / 2,
+        })
+    }).collect();
+
+    Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&json!({ "matches": results })).unwrap_or_default() }]))
+}
+
+fn tool_click_text(args: &Value) -> Result<Value, String> {
+    use enigo::{Enigo, MouseButton, MouseControllable};
+
+    let text = args["text"].as_str().ok_or("Missing text")?;
+    let button_str = args["button"].as_str().unwrap_or("left");
+    let occurrence = args["occurrence"].as_i64().unwrap_or(1).max(1) as usize;
+
+    let matched = find_elements_on_screen(text, false)?;
+
+    if matched.is_empty() {
+        return Err(format!("Text \"{}\" not found on screen", text));
+    }
+    if occurrence > matched.len() {
+        return Err(format!("Only {} occurrences found, requested #{}", matched.len(), occurrence));
+    }
+
+    let target = &matched[occurrence - 1];
+    let cx = target.x + target.width / 2;
+    let cy = target.y + target.height / 2;
+
+    let button = match button_str {
+        "right" => MouseButton::Right,
+        "middle" => MouseButton::Middle,
+        _ => MouseButton::Left,
+    };
+
+    let mut enigo = Enigo::new();
+    enigo.mouse_move_to(cx, cy);
+    std::thread::sleep(Duration::from_millis(10));
+    enigo.mouse_click(button);
+
+    let result = json!({ "clicked": true, "text": target.text, "x": cx, "y": cy });
+    Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
+}
+
+fn tool_wait_for_text(args: &Value) -> Result<Value, String> {
+    let text = args["text"].as_str().ok_or("Missing text")?;
+    let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(10000).min(60000);
+    let interval_ms = args["interval_ms"].as_u64().unwrap_or(500).max(200);
+
+    let query = text.to_lowercase();
+    let start = std::time::Instant::now();
+
+    loop {
+        if start.elapsed().as_millis() as u64 >= timeout_ms {
+            let result = json!({ "found": false, "elapsed_ms": start.elapsed().as_millis() as u64, "status": "timeout" });
+            return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+        }
+
+        if let Ok((rgba, w, h)) = capture_rgba(None) {
+            if let Ok(ocr_text) = run_ocr(&rgba, w, h, None) {
+                if ocr_text.to_lowercase().contains(&query) {
+                    let result = json!({ "found": true, "elapsed_ms": start.elapsed().as_millis() as u64 });
+                    return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
+                }
+            }
+        }
+
+        std::thread::sleep(Duration::from_millis(interval_ms));
     }
 }

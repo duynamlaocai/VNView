@@ -83,6 +83,7 @@ class InputService : AccessibilityService() {
     private val wheelActionsQueue = LinkedList<GestureDescription>()
     private var isWheelActionsPolling = false
     private var isWaitingLongPress = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var fakeEditTextForTextStateCalculation: EditText? = null
 
@@ -113,12 +114,10 @@ class InputService : AccessibilityService() {
         // left button down, was up
         if (mask == LEFT_DOWN) {
             isWaitingLongPress = true
-            timer.schedule(object : TimerTask() {
-                override fun run() {
-                    if (isWaitingLongPress) {
-                        isWaitingLongPress = false
-                        continueGesture(mouseX, mouseY)
-                    }
+            mainHandler.postDelayed({
+                if (isWaitingLongPress) {
+                    isWaitingLongPress = false
+                    continueGesture(mouseX, mouseY)
                 }
             }, longPressDuration)
 

@@ -23,6 +23,8 @@ use std::{
 
 type Message = RendezvousMessage;
 
+const DISCOVERY_APP_ID: &str = "HopToDesk";
+
 #[cfg(not(target_os = "ios"))]
 pub(super) fn start_listening() -> ResultType<()> {
     let addr = SocketAddr::from(([0, 0, 0, 0], get_broadcast_port()));
@@ -59,6 +61,7 @@ pub(super) fn start_listening() -> ResultType<()> {
                                     hostname,
                                     username: crate::platform::get_active_username(),
                                     platform: whoami::platform().to_string(),
+                                    misc: DISCOVERY_APP_ID.to_owned(),
                                     ..Default::default()
                                 };
                                 msg_out.set_peer_discovery(peer);
@@ -206,6 +209,7 @@ fn send_query() -> ResultType<Vec<UdpSocket>> {
     let peer = PeerDiscovery {
         cmd: "ping".to_owned(),
         id,
+        misc: DISCOVERY_APP_ID.to_owned(),
         ..Default::default()
     };
     msg_out.set_peer_discovery(peer);

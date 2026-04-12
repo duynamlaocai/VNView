@@ -206,7 +206,8 @@ pub fn start(args: &mut [String]) {
         || args[0] == "--file-transfer"
         || args[0] == "--port-forward"
         || args[0] == "--rdp"
-        || args[0] == "--view-camera")
+        || args[0] == "--view-camera"
+        || args[0] == "--terminal")
         && args.len() > 1
     {
         log::info!("[UI::start] args: {:?}", args);
@@ -373,9 +374,23 @@ pub fn start(args: &mut [String]) {
 }
 
 fn resolve_hostname(hostname: &str) -> Option<String> {
-	let mut addrs = (hostname, 0).to_socket_addrs().ok()?;
-    let ip = addrs.next()?.ip().to_string();
-    Some(ip)
+	// Split off port if present (e.g. "rmt.myddns.com:21118" → host="rmt.myddns.com", port="21118")
+	let (host, port) = if let Some(colon_pos) = hostname.rfind(':') {
+		let after = &hostname[colon_pos + 1..];
+		if after.chars().all(|c| c.is_ascii_digit()) && !after.is_empty() {
+			(&hostname[..colon_pos], Some(after))
+		} else {
+			(hostname, None)
+		}
+	} else {
+		(hostname, None)
+	};
+	let mut addrs = (host, 0).to_socket_addrs().ok()?;
+	let ip = addrs.next()?.ip().to_string();
+	match port {
+		Some(p) => Some(format!("{}:{}", ip, p)),
+		None => Some(ip),
+	}
 }
 
 fn is_numeric_id(peer_id: &str) -> bool {
@@ -574,8 +589,8 @@ impl UI {
         Value::from_iter(get_socks())
     }
 
-    fn set_socks(&self, proxy: String, username: String, password: String) {
-        set_socks(proxy, username, password)
+    fn set_socks(&self, proxy: String, username: String, password: String, proxy_type: String) {
+        set_socks(proxy, username, password, proxy_type)
     }
 
     fn is_installed(&self) -> bool {
@@ -1101,7 +1116,7 @@ impl sciter::EventHandler for UI {
         fn is_installed();
         fn is_root();
         fn is_release();
-        fn set_socks(String, String, String);
+        fn set_socks(String, String, String, String);
         fn get_socks();
         fn is_share_rdp();
         fn set_share_rdp(bool);

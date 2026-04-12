@@ -340,6 +340,7 @@ class SessionList: Reactor.Component {
                     <li #connect>{translate('Connect')}</li>
                     <li #transfer>{translate('Transfer File')}</li>
                     <li #viewcamera>{translate('View Camera')}</li>
+                    <li #terminal>{translate('Remote Terminal')}</li>
                     <li #tunnel>{translate('TCP Tunneling')}</li>
                     <li #rdp>RDP<EditRdpPort /></li>
                     <li #wol>{translate('WOL')}</li>
@@ -473,7 +474,9 @@ class SessionList: Reactor.Component {
         } else if (action == "transfer") {
             createNewConnect(id, "file-transfer");
         } else if (action == "viewcamera") {
-            createNewConnect(id, "view-camera");            
+            createNewConnect(id, "view-camera");
+        } else if (action == "terminal") {
+            createNewConnect(id, "terminal");
         } else if (action == "wol") {
             handler.send_wol(id);
         } else if (action == "remove") {

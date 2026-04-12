@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Numeerinen kertakäyttösalasana"),
         ("Enable IPv6 P2P connection", "Ota IPv6 P2P yhteys käyttöön"),
         ("Enable UDP hole punching", "Ota käyttöön UDP hole punching  tekniikka"),
-        ("View Camera", ""),
+        ("View Camera", "Näytä kamera"),
         ("Enable Camera", "Ota kamera käyttöön"),
         ("No cameras", "Ei kameroita"),
         ("view_camera_unsupported_tip", "Kameranäkymä ei ole tuettu tällä alustalla"),
-        ("Terminal", "Pääte"),
+        ("Remote Terminal", "Pääte"),
         ("Enable terminal", "Ota pääte käyttöön"),
         ("New tab", "Uusi välilehti"),
         ("Keep terminal sessions on disconnect", "Säilytä pääteistunnot yhteyden katketessa"),
@@ -885,6 +885,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Laite"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL on otettava käyttöön laitteen BIOS/UEFI-asetuksissa"),
+        ("Are you sure you want to delete", "Haluatko varmasti poistaa"),
+        ("Please enter a local port number", "Anna paikallinen porttinumero"),
+        ("Please enter a remote port number", "Anna etäporttinumero"),
+        ("Please enter local and remote port numbers", "Anna paikalliset ja etäporttinumerot"),
+        ("Copy", "Kopioi"),
+        ("Proxy Settings", "Välityspalvelimen asetukset"),
     ].iter().cloned().collect();
 }
 

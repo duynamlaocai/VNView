@@ -2,6 +2,7 @@ var cursor_img = $(img#cursor);
 is_file_transfer = handler.is_file_transfer();
 var is_port_forward = handler.is_port_forward();
 var is_view_camera = handler.is_view_camera();
+var is_terminal = handler.is_terminal();
 var input_blocked = false;
 var screenshot_auto_clipboard = false;
 var display_width = 0;
@@ -60,7 +61,7 @@ function checkAutoPan(mouse_x, mouse_y) {
         return;
     }
     
-    if (is_file_transfer || is_port_forward || is_view_camera) {
+    if (is_file_transfer || is_port_forward || is_view_camera || is_terminal) {
         stopAutoPan();
         return;
     }
@@ -299,7 +300,7 @@ function vkName(code) {
 }
 
 var entered = false;
-if (!is_file_transfer && !is_port_forward && !is_view_camera) {
+if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     self.onKey = function(evt) {
         // Intercept Ctrl+Shift shortcuts for local toolbar actions (before entered check)
         if (evt.type == Event.KEY_DOWN && evt.ctrlKey && evt.shiftKey) {
@@ -394,7 +395,7 @@ function accWheel(v, is_x) {
 function handler.onMouse(evt)
 {
     is_mouse_event_triggered = true;
-    if (is_file_transfer || is_port_forward || is_view_camera) return false;
+    if (is_file_transfer || is_port_forward || is_view_camera || is_terminal) return false;
     if (view.windowState == View.WINDOW_FULL_SCREEN && !dragging) {
         var dy = evt.y - scroll_body.scroll(#top);
         if (dy <= 1) {
@@ -698,7 +699,7 @@ handler.setCursorPosition = function(x, y) {
 function self.ready() {
     var w = scaleIt(960);
     var h = scaleIt(640);
-    if (is_file_transfer || is_port_forward) {
+    if (is_file_transfer || is_port_forward || is_terminal) {
         var r = handler.get_size();
         if (isReasonableSize(r) && r[2] > 0) {
             view.move(r[0], r[1], r[2], r[3]);
@@ -711,6 +712,7 @@ function self.ready() {
     if (!is_port_forward) connecting();
     if (is_file_transfer) initializeFileTransfer();
     if (is_port_forward) initializePortForward();
+    if (is_terminal) initializeTerminal();
 }
 
 var workarea_offset = 0;
@@ -750,8 +752,9 @@ handler.adaptSize = function() {
 function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
     if (is_file_transfer) save_file_transfer_close_state();
-    if (is_file_transfer || is_port_forward || size_adapted) handler.save_size(x, y, w, h);
+    if (is_file_transfer || is_port_forward || is_terminal || size_adapted) handler.save_size(x, y, w, h);
     if (recording) handler.record_screen(false, 0, display_width, display_height);
+    if (is_terminal && terminal_opened) handler.send_terminal_close(terminal_id);
 }
 
 var qualityMonitor;

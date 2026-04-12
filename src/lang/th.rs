@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "รหัสผ่านครั้งเดียวแบบตัวเลข"),
         ("Enable IPv6 P2P connection", "เปิดใช้งานการเชื่อมต่อ P2P IPv6"),
         ("Enable UDP hole punching", "เปิดใช้งาน UDP hole punching"),
-        ("View Camera", ""),
+        ("View Camera", "ดูกล้อง"),
         ("Enable Camera", "เปิดใช้งานกล้อง"),
         ("No cameras", "ไม่มีอุปกรณ์กล้อง"),
         ("view_camera_unsupported_tip", "อุปกรณ์ที่เชื่อมต่อไม่รองรับการแสดงกล้อง"),
-        ("Terminal", ""),
+        ("Remote Terminal", "เทอร์มินัล"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "อุปกรณ์"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "ต้องเปิดใช้งาน WoL ในการตั้งค่า BIOS/UEFI ของอุปกรณ์"),
+        ("Are you sure you want to delete", "คุณแน่ใจหรือว่าต้องการลบ"),
+        ("Please enter a local port number", "กรุณาใส่หมายเลขพอร์ตภายใน"),
+        ("Please enter a remote port number", "กรุณาใส่หมายเลขพอร์ตระยะไกล"),
+        ("Please enter local and remote port numbers", "กรุณาใส่หมายเลขพอร์ตภายในและระยะไกล"),
+        ("Copy", "คัดลอก"),
+        ("Proxy Settings", "การตั้งค่าพร็อกซี"),
     ].iter().cloned().collect();
 }

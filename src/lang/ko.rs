@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "일회용 비밀번호"),
         ("Enable IPv6 P2P connection", "IPv6 P2P 연결 사용"),
         ("Enable UDP hole punching", "UDP 홀 펀칭 사용"),
-        ("View Camera", ""),
+        ("View Camera", "카메라 보기"),
         ("Enable Camera", "카메라 보기 허용"),
         ("No cameras", "카메라 없음"),
         ("view_camera_unsupported_tip", "원격 기기에서 카메라 보기를 지원하지 않습니다."),
-        ("Terminal", "터미널"),
+        ("Remote Terminal", "터미널"),
         ("Enable terminal", "터미널 사용함"),
         ("New tab", "새 탭"),
         ("Keep terminal sessions on disconnect", "연결이 끊어져도 터미널 세션 유지"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "장치"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "장치의 BIOS/UEFI 설정에서 WoL을 활성화해야 합니다"),
+        ("Are you sure you want to delete", "삭제하시겠습니까"),
+        ("Please enter a local port number", "로컬 포트 번호를 입력하세요"),
+        ("Please enter a remote port number", "원격 포트 번호를 입력하세요"),
+        ("Please enter local and remote port numbers", "로컬 및 원격 포트 번호를 입력하세요"),
+        ("Copy", "복사"),
+        ("Proxy Settings", "프록시 설정"),
     ].iter().cloned().collect();
 }

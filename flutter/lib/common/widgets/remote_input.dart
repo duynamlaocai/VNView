@@ -383,7 +383,7 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if ((isDesktop || isWebDesktop)) {
+    if ((isDesktop || isWebDesktop) || ffiModel.gameMode) {
       final scale = ((d.scale - _scale) * 1000).toInt();
       _scale = d.scale;
 
@@ -408,7 +408,7 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if ((isDesktop || isWebDesktop)) {
+    if ((isDesktop || isWebDesktop) || ffiModel.gameMode) {
       if (widget.isCamera) return;
       await bind.sessionSendPointer(
           sessionId: sessionId,

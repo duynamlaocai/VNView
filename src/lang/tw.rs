@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "數字一次性密碼"),
         ("Enable IPv6 P2P connection", "啟用 IPv6 P2P 連線"),
         ("Enable UDP hole punching", "啟用 UDP 打洞"),
-        ("View Camera", ""),
+        ("View Camera", "檢視攝影機"),
         ("Enable Camera", "允許查看鏡頭"),
         ("No cameras", "沒有鏡頭"),
         ("view_camera_unsupported_tip", "您的遠端設備不支援查看鏡頭"),
-        ("Terminal", "終端機"),
+        ("Remote Terminal", "終端機"),
         ("Enable terminal", "啟用終端機"),
         ("New tab", "新分頁"),
         ("Keep terminal sessions on disconnect", "在斷線時保持終端機的工作階段"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "裝置"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "必須在裝置的 BIOS/UEFI 設定中啟用 WoL"),
+        ("Are you sure you want to delete", "您確定要刪除嗎"),
+        ("Please enter a local port number", "請輸入本機連接埠號碼"),
+        ("Please enter a remote port number", "請輸入遠端連接埠號碼"),
+        ("Please enter local and remote port numbers", "請輸入本機和遠端連接埠號碼"),
+        ("Copy", "複製"),
+        ("Proxy Settings", "代理設定"),
     ].iter().cloned().collect();
 }

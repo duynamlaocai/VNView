@@ -686,7 +686,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Camera", "Kamera zulassen"),
         ("No cameras", "Keine Kameras"),
         ("view_camera_unsupported_tip", "Das entfernte Gerät kann die Kamera nicht anzeigen."),
-        ("Terminal", "Terminal"),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Terminal zulassen"),
         ("New tab", "Neuer Tab"),
         ("Keep terminal sessions on disconnect", "Terminalsitzungen beim Trennen der Verbindung beibehalten"),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Gerät"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL muss in den BIOS/UEFI-Einstellungen des Geräts aktiviert sein"),
+        ("Are you sure you want to delete", "Sind Sie sicher, dass Sie löschen möchten"),
+        ("Please enter a local port number", "Bitte geben Sie eine lokale Portnummer ein"),
+        ("Please enter a remote port number", "Bitte geben Sie eine Remote-Portnummer ein"),
+        ("Please enter local and remote port numbers", "Bitte geben Sie lokale und Remote-Portnummern ein"),
+        ("Copy", "Kopieren"),
+        ("Proxy Settings", "Proxy-Einstellungen"),
     ].iter().cloned().collect();
 }

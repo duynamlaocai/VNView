@@ -220,7 +220,7 @@ class Header: Reactor.Component {
     }
 
     function renderActionPop() {
-        var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera();
+        var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera() && !is_terminal;
         var menu = <menu.context #action-options>
                 {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}</li> : ""}
@@ -630,7 +630,7 @@ if (is_osx) {
     $(header).content(<Header />);
     $(header).attributes["role"] = "window-caption";
 } else {
-    if (is_file_transfer || is_port_forward) {
+    if (is_file_transfer || is_port_forward || is_terminal) {
         $(caption).content(<Header />);
     } else {
         $(div.window-toolbar).content(<Header />);
@@ -645,7 +645,7 @@ header.update = function() {
     updateWindowToolbarPosition();
 };
 
-if (!(is_file_transfer || is_port_forward)) {
+if (!(is_file_transfer || is_port_forward || is_terminal)) {
     $(header).style.set {
         height: "32px",
     };

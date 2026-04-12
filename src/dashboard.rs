@@ -99,6 +99,21 @@ pub async fn register_device(
         .unwrap_or("")
         .to_string();
     log::info!("Device registered with dashboard successfully (user_id={})", dashboard_user_id);
+
+    // Apply deployment profile settings if provided
+    if let Some(settings) = resp.get("deployment_settings") {
+        if settings["enable_unattended_access"].as_bool() == Some(true) {
+            Config::set_option("unattended-access".to_owned(), "true".to_owned());
+            log::info!("Deployment profile: enabled unattended access");
+        }
+        if let Some(password) = settings["default_password"].as_str() {
+            if !password.is_empty() {
+                Config::set_permanent_password(password);
+                log::info!("Deployment profile: set default password");
+            }
+        }
+    }
+
     Ok(dashboard_user_id)
 }
 

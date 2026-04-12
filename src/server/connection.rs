@@ -287,14 +287,7 @@ pub struct Connection {
     printer_data: Vec<(Instant, String, Vec<u8>)>,
     security_numbers: String,
     pending_invite_password_to_connect_to_inviter: Option<String>,
-    //terminal_service_id: String,
-    //terminal_persistent: bool,
-    // The user token must be set when terminal is enabled.
-    // 0 indicates SYSTEM user
-    // other values indicate current user
-    //#[cfg(not(any(target_os = "android", target_os = "ios")))]
-    //terminal_user_token: Option<TerminalUserToken>,
-    //terminal_generic_service: Option<Box<GenericService>>,
+    terminal_service_id: String,
 }
 
 impl ConnInner {
@@ -452,11 +445,7 @@ impl Connection {
             retina: Retina::default(),
             pending_invite_password_to_connect_to_inviter: None,
             printer_data: Vec::new(),
-            //terminal_service_id: "".to_owned(),
-            //terminal_persistent: false,
-            //#[cfg(not(any(target_os = "android", target_os = "ios")))]
-            //terminal_user_token: None,
-            //terminal_generic_service: None,
+            terminal_service_id: "".to_owned(),
         };
         let addr = hbb_common::try_into_v4(addr);
         if !conn.on_open(addr).await {
@@ -898,6 +887,19 @@ impl Connection {
                         }
                     }
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    if conn.terminal && conn.authorized && !conn.terminal_service_id.is_empty() {
+                        let proxy = crate::terminal_service::TerminalServiceProxy::new(
+                            conn.terminal_service_id.clone(), None, None,
+                        );
+                        for response in proxy.read_outputs() {
+                            let mut msg_out = Message::new();
+                            msg_out.set_terminal_response(response);
+                            if let Err(e) = conn.send(msg_out).await {
+                                log::error!("Failed to send terminal output: {}", e);
+                            }
+                        }
+                    }
                     #[cfg(feature = "hwcodec")]
                     conn.update_supported_encoding();
                 }
@@ -1362,6 +1364,8 @@ impl Connection {
             (2, AuthConnType::PortForward)
         } else if self.view_camera {
             (3, AuthConnType::ViewCamera)
+        } else if self.terminal {
+            (4, AuthConnType::Terminal)
         } else {
             (0, AuthConnType::Remote)
         };
@@ -1546,7 +1550,7 @@ impl Connection {
         let mut wait_session_id_confirm = false;
         #[cfg(windows)]
         self.handle_windows_specific_session(&mut pi, &mut wait_session_id_confirm);
-        if self.file_transfer.is_some() {
+        if self.file_transfer.is_some() || self.terminal {
             res.set_peer_info(pi);
         } else if self.view_camera {
             let supported_encoding = scrap::codec::Encoder::supported_encoding();
@@ -2228,13 +2232,35 @@ impl Connection {
                         }
                     }
                 }
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                Some(login_request::Union::Terminal(t)) => {
+                    if !Connection::permission("enable-tunnel") {
+                        self.send_login_error("Terminal is not enabled on the remote machine").await;
+                        sleep(1.).await;
+                        return false;
+                    }
+                    self.terminal = true;
+                    let service_id = if t.service_id.is_empty() {
+                        crate::terminal_service::generate_service_id()
+                    } else {
+                        t.service_id.clone()
+                    };
+                    if let Err(e) = crate::terminal_service::get_or_create_service(
+                        service_id.clone(), false, false,
+                    ) {
+                        self.send_login_error(format!("Failed to create terminal service: {}", e)).await;
+                        sleep(1.).await;
+                        return false;
+                    }
+                    self.terminal_service_id = service_id;
+                }
                 _ => {
                     if !self.check_privacy_mode_on().await {
                         return false;
                     }
                 }
             }
-            
+
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             self.try_start_cm_ipc();
             
@@ -2969,6 +2995,29 @@ impl Connection {
                                 )));
                             }
                             _ => {}
+                        }
+                    }
+                }
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                Some(message::Union::TerminalAction(action)) => {
+                    log::debug!("Received TerminalAction: terminal={}, authorized={}", self.terminal, self.authorized);
+                    if self.terminal && self.authorized {
+                        let mut proxy = crate::terminal_service::TerminalServiceProxy::new(
+                            self.terminal_service_id.clone(), None, None,
+                        );
+                        match proxy.handle_action(&action) {
+                            Ok(Some(response)) => {
+                                let mut msg_out = Message::new();
+                                msg_out.set_terminal_response(response);
+                                let _ = self.send(msg_out).await;
+                            }
+                            Ok(None) => {}
+                            Err(e) => { log::error!("Terminal action error: {}", e); }
+                        }
+                        for response in proxy.read_outputs() {
+                            let mut msg_out = Message::new();
+                            msg_out.set_terminal_response(response);
+                            let _ = self.send(msg_out).await;
                         }
                     }
                 }

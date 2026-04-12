@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Αριθμητικός κωδικός μίας χρήσης"),
         ("Enable IPv6 P2P connection", "Ενεργοποίηση σύνδεσης P2P μέσω IPv6"),
         ("Enable UDP hole punching", "Ενεργοποίηση UDP hole punching"),
-        ("View Camera", ""),
+        ("View Camera", "Προβολή κάμερας"),
         ("Enable Camera", "Ενεργοποίηση κάμερας"),
         ("No cameras", "Δεν υπάρχουν κάμερες"),
         ("view_camera_unsupported_tip", "Η προβολή της κάμερας δεν υποστηρίζεται"),
-        ("Terminal", ""),
+        ("Remote Terminal", "Τερμινάλ"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Συσκευή"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "Το WoL πρέπει να είναι ενεργοποιημένο στις ρυθμίσεις BIOS/UEFI της συσκευής"),
+        ("Are you sure you want to delete", "Είστε σίγουροι ότι θέλετε να διαγράψετε"),
+        ("Please enter a local port number", "Εισαγάγετε έναν αριθμό τοπικής θύρας"),
+        ("Please enter a remote port number", "Εισαγάγετε έναν αριθμό απομακρυσμένης θύρας"),
+        ("Please enter local and remote port numbers", "Εισαγάγετε τους αριθμούς τοπικής και απομακρυσμένης θύρας"),
+        ("Copy", "Αντιγραφή"),
+        ("Proxy Settings", "Ρυθμίσεις Proxy"),
     ].iter().cloned().collect();
 }

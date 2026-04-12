@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Nombra unufoja pasvorto"),
         ("Enable IPv6 P2P connection", "Ebligu IPv6 P2P-konekton"),
         ("Enable UDP hole punching", "Ebligu UDP-truoprobadon"),
-        ("View Camera", ""),
+        ("View Camera", "Vidi kameraon"),
         ("Enable Camera", "Ebligi fotilon"),
         ("No cameras", "Neniuj fotiloj trovitaj"),
         ("view_camera_unsupported_tip", "Rigardo de la fotilo ne estas subtenata"),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminalo"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Aparato"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL devas esti ebligita en la BIOS/UEFI-agordoj de la aparato"),
+        ("Are you sure you want to delete", "Ĉu vi certas, ke vi volas forigi"),
+        ("Please enter a local port number", "Bonvolu enigi lokan portnumeron"),
+        ("Please enter a remote port number", "Bonvolu enigi foran portnumeron"),
+        ("Please enter local and remote port numbers", "Bonvolu enigi lokajn kaj forajn portnumerojn"),
+        ("Copy", "Kopii"),
+        ("Proxy Settings", "Proksi agordoj"),
     ].iter().cloned().collect();
 }

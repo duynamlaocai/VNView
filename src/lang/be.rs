@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Лічбавы аднаразовы пароль"),
         ("Enable IPv6 P2P connection", "Уключыць P2P-злучэнне IPv6"),
         ("Enable UDP hole punching", "Уключыць прабіванне дзірак UDP"),
-        ("View Camera", ""),
+        ("View Camera", "Прагляд камеры"),
         ("Enable Camera", ""),
         ("No cameras", ""),
         ("view_camera_unsupported_tip", "Аддаленае прылада не падтрымлівае прагляд камеры."),
-        ("Terminal", ""),
+        ("Remote Terminal", "Тэрмінал"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -885,5 +885,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "Прылада"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL павінен быць уключаны ў наладах BIOS/UEFI прылады"),
+        ("Are you sure you want to delete", "Вы ўпэўнены, што хочаце выдаліць"),
+        ("Please enter a local port number", "Калі ласка, увядзіце нумар лакальнага порта"),
+        ("Please enter a remote port number", "Калі ласка, увядзіце нумар аддаленага порта"),
+        ("Please enter local and remote port numbers", "Калі ласка, увядзіце нумары лакальнага і аддаленага партоў"),
+        ("Copy", "Капіяваць"),
+        ("Proxy Settings", "Налады проксі"),
     ].iter().cloned().collect();
 }

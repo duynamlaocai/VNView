@@ -686,7 +686,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Camera", "Iespējot kameru"),
         ("No cameras", "Nav kameru"),
         ("view_camera_unsupported_tip", "Attālā ierīce neatbalsta kameras skatīšanos."),
-        ("Terminal", "Terminālis"),
+        ("Remote Terminal", "Terminālis"),
         ("Enable terminal", "Iespējot termināli"),
         ("New tab", "Jauna cilne"),
         ("Keep terminal sessions on disconnect", "Atvienojoties saglabāt termināļa sesijas"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Ierīce"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL jābūt iespējotam ierīces BIOS/UEFI iestatījumos"),
+        ("Are you sure you want to delete", "Vai tiešām vēlaties dzēst"),
+        ("Please enter a local port number", "Lūdzu, ievadiet vietējā porta numuru"),
+        ("Please enter a remote port number", "Lūdzu, ievadiet attālā porta numuru"),
+        ("Please enter local and remote port numbers", "Lūdzu, ievadiet vietējā un attālā porta numurus"),
+        ("Copy", "Kopēt"),
+        ("Proxy Settings", "Starpniekservera iestatījumi"),
     ].iter().cloned().collect();
 }

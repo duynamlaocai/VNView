@@ -23,15 +23,11 @@ impl<E: std::error::Error> From<E> for ApiError {
     }
 }
 
-/// Build an HTTP client that routes through the SOCKS5 proxy when configured.
+/// Build an HTTP client that routes through the proxy when configured.
 pub fn make_http_client() -> reqwest::Client {
     let mut builder = reqwest::Client::builder();
     if let Some(conf) = Config::get_socks() {
-        let proxy_url = if !conf.username.is_empty() {
-            format!("socks5://{}:{}@{}", conf.username, conf.password, conf.proxy)
-        } else {
-            format!("socks5://{}", conf.proxy)
-        };
+        let proxy_url = crate::proxy::proxy_url(&conf);
         if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
             builder = builder.proxy(proxy);
         }

@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "Kata sandi satu kali berbentuk angka"),
         ("Enable IPv6 P2P connection", "Aktifkan koneksi P2P IPv6"),
         ("Enable UDP hole punching", "Aktifkan UDP hole punching"),
-        ("View Camera", ""),
+        ("View Camera", "Lihat Kamera"),
         ("Enable Camera", "Aktifkan kamera"),
         ("No cameras", "Tidak ada kamera"),
         ("view_camera_unsupported_tip", "Perangkat yang terhubung tidak mendukung tampilan kamera."),
-        ("Terminal", "Terminal"),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", "Aktifkan terminal"),
         ("New tab", "Tab baru"),
         ("Keep terminal sessions on disconnect", "Pertahankan sesi terminal saat terputus"),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Perangkat"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL harus diaktifkan di pengaturan BIOS/UEFI perangkat"),
+        ("Are you sure you want to delete", "Apakah Anda yakin ingin menghapus"),
+        ("Please enter a local port number", "Masukkan nomor port lokal"),
+        ("Please enter a remote port number", "Masukkan nomor port jarak jauh"),
+        ("Please enter local and remote port numbers", "Masukkan nomor port lokal dan jarak jauh"),
+        ("Copy", "Salin"),
+        ("Proxy Settings", "Pengaturan Proxy"),
     ].iter().cloned().collect();
 }

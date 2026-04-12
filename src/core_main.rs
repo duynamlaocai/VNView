@@ -146,7 +146,10 @@ pub fn core_main() -> Option<Vec<String>> {
     // Attach to parent console early for --mcp stdio mode on Windows.
     // Must happen before any Rust I/O so stdin/stdout handles are valid.
     #[cfg(windows)]
-    if args.contains(&"--mcp".to_string()) {
+    if args.contains(&"--mcp".to_string())
+        || args.contains(&"--get-id".to_string())
+        || args.contains(&"--version".to_string())
+    {
         crate::platform::attach_console_for_stdio();
     }
     if args.len() > 0 && args[0] == "--version" {

@@ -2,7 +2,7 @@
 use crate::ipc::ClipboardNonFile;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::ipc::Connection;
-#[cfg(not(any(target_os = "ios")))]
+#[cfg(target_os = "windows")]
 use crate::clipboard::ClipboardSide;
 use crate::ipc::{self, Data};
 #[cfg(target_os = "windows")]

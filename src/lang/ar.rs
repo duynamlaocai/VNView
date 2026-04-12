@@ -682,11 +682,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numeric one-time password", "كلمة مرور رقمية لمرة واحدة"),
         ("Enable IPv6 P2P connection", "تمكين اتصال نظير إلى نظير عبر IPv6"),
         ("Enable UDP hole punching", "تمكين تقنية حفر الثغرات عبر UDP"),
-        ("View Camera", ""),
+        ("View Camera", "عرض الكاميرا"),
         ("Enable Camera", "تمكين الكاميرا"),
         ("No cameras", "لا توجد كاميرات"),
         ("view_camera_unsupported_tip", "عرض الكاميرا غير مدعوم في هذا الجهاز"),
-        ("Terminal", "الطرفية"),
+        ("Remote Terminal", "الطرفية"),
         ("Enable terminal", "تمكين الطرفية"),
         ("New tab", "تبويب جديد"),
         ("Keep terminal sessions on disconnect", "الاحتفاظ بجلسات الطرفية عند قطع الاتصال"),
@@ -885,6 +885,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 		
         ("Device", "جهاز"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "يجب تمكين WoL في إعدادات BIOS/UEFI للجهاز"),
+        ("Are you sure you want to delete", "هل أنت متأكد أنك تريد الحذف"),
+        ("Please enter a local port number", "يرجى إدخال رقم المنفذ المحلي"),
+        ("Please enter a remote port number", "يرجى إدخال رقم المنفذ البعيد"),
+        ("Please enter local and remote port numbers", "يرجى إدخال أرقام المنافذ المحلية والبعيدة"),
+        ("Copy", "نسخ"),
+        ("Proxy Settings", "إعدادات البروكسي"),
     ].iter().cloned().collect();
 }
 

@@ -686,7 +686,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Camera", "Activează camera"),
         ("No cameras", "Nicio cameră"),
         ("view_camera_unsupported_tip", "Dispozitivul conectat nu suportă vizualizarea camerei"),
-        ("Terminal", ""),
+        ("Remote Terminal", "Terminal"),
         ("Enable terminal", ""),
         ("New tab", ""),
         ("Keep terminal sessions on disconnect", ""),
@@ -883,5 +883,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
 
         ("Device", "Dispozitiv"),
         ("WoL must be enabled in the device's BIOS/UEFI settings", "WoL trebuie activat în setările BIOS/UEFI ale dispozitivului"),
+        ("Are you sure you want to delete", "Sunteți sigur că doriți să ștergeți"),
+        ("Please enter a local port number", "Introduceți un număr de port local"),
+        ("Please enter a remote port number", "Introduceți un număr de port la distanță"),
+        ("Please enter local and remote port numbers", "Introduceți numerele porturilor locale și la distanță"),
+        ("Copy", "Copiere"),
+        ("Proxy Settings", "Setări proxy"),
     ].iter().cloned().collect();
 }

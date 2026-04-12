@@ -410,6 +410,13 @@ fn main() {
     }
     if let Some(args) = crate::core_main::core_main().as_mut() {
         ui::start(args);
+    } else {
+        // core_main returned None — check if this was a simple CLI command
+        // (--get-id, --version) that should exit without sciter cleanup.
+        let args: Vec<String> = env::args().collect();
+        if args.iter().any(|a| a == "--get-id" || a == "--version") {
+            return;
+        }
     }
 	common::global_clean();
 	#[cfg(feature = "standalone")]

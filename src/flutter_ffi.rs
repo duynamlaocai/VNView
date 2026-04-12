@@ -927,6 +927,19 @@ pub fn main_set_option(key: String, value: String) {
         crate::rendezvous_mediator::RendezvousMediator::restart();
         #[cfg(any(target_os = "android", target_os = "ios", feature = "cli"))]
         crate::common::test_rendezvous_server();
+    } else if key.eq("custom-api-url") {
+        set_option(key, value.clone());
+        std::thread::spawn(|| {
+            if let Ok(rt) = hbb_common::tokio::runtime::Runtime::new() {
+                rt.block_on(hbb_common::api::erase_api());
+            }
+        });
+        #[cfg(target_os = "android")]
+        crate::rendezvous_mediator::RendezvousMediator::restart();
+        #[cfg(any(target_os = "android", target_os = "ios", feature = "cli"))]
+        if !value.is_empty() {
+            crate::common::test_rendezvous_server();
+        }
     } else {
         set_option(key, value.clone());
     }
@@ -952,7 +965,7 @@ pub fn main_test_if_valid_server(server: String) -> String {
 }
 
 pub fn main_set_socks(proxy: String, username: String, password: String) {
-    set_socks(proxy, username, password)
+    set_socks(proxy, username, password, "auto".to_string())
 }
 
 pub fn main_get_proxy_status() -> bool {

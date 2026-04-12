@@ -386,16 +386,18 @@ class MainService : Service() {
                     4
                 ).apply {
                     setOnImageAvailableListener({ imageReader: ImageReader ->
-                        try {
-                            // If not call acquireLatestImage, listener will not be called again
-                            imageReader.acquireLatestImage().use { image ->
-                                if (image == null || !isStart) return@setOnImageAvailableListener
-                                val planes = image.planes
-                                val buffer = planes[0].buffer
-                                buffer.rewind()
-                                FFI.onVideoFrameUpdate(buffer)
+                        synchronized(this@MainService) {
+                            try {
+                                // If not call acquireLatestImage, listener will not be called again
+                                imageReader.acquireLatestImage().use { image ->
+                                    if (image == null || !isStart) return@setOnImageAvailableListener
+                                    val planes = image.planes
+                                    val buffer = planes[0].buffer
+                                    buffer.rewind()
+                                    FFI.onVideoFrameUpdate(buffer)
+                                }
+                            } catch (ignored: java.lang.Exception) {
                             }
-                        } catch (ignored: java.lang.Exception) {
                         }
                     }, serviceHandler)
                 }

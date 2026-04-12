@@ -108,6 +108,8 @@ class FfiModel with ChangeNotifier {
   bool? _secure;
   bool? _direct;
   bool _touchMode = false;
+  bool _gameMode = false;
+  bool _autoRotate = false;
   Timer? _timer;
   var _reconnects = 1;
   bool _viewOnly = false;
@@ -145,6 +147,10 @@ class FfiModel with ChangeNotifier {
   bool get inputBlocked => _inputBlocked;
 
   bool get touchMode => _touchMode;
+
+  bool get gameMode => _gameMode;
+
+  bool get autoRotate => _autoRotate;
 
   bool get isPeerAndroid => _pi.platform == kPeerPlatformAndroid;
   bool get isPeerMobile => isPeerAndroid;
@@ -193,6 +199,39 @@ class FfiModel with ChangeNotifier {
     if (!isPeerAndroid) {
       _touchMode = !_touchMode;
       notifyListeners();
+    }
+  }
+
+  toggleGameMode() {
+    _gameMode = !_gameMode;
+    notifyListeners();
+  }
+
+  toggleAutoRotate() {
+    _autoRotate = !_autoRotate;
+    if (_autoRotate) {
+      _updateOrientationForRemoteDisplay();
+    } else {
+      SystemChrome.setPreferredOrientations([]);
+    }
+    notifyListeners();
+  }
+
+  _updateOrientationForRemoteDisplay() {
+    if (!isMobile) return;
+    if (!_autoRotate) return;
+    final display = _pi.tryGetDisplayIfNotAllDisplay();
+    if (display == null) return;
+    if (display.width > display.height) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
     }
   }
 
@@ -567,6 +606,7 @@ class FfiModel with ChangeNotifier {
             updateCursorPos: updateCursorPos);
       }
       _rect = newRect;
+      _updateOrientationForRemoteDisplay();
       parent.target?.canvasModel
           .updateViewStyle(refreshMousePos: updateCursorPos);
       _updateSessionWidthHeight(sessionId);
@@ -903,9 +943,17 @@ class FfiModel with ChangeNotifier {
     final connType = parent.target?.connType;
     if (isPeerAndroid) {
       _touchMode = true;
+      _gameMode = await bind.sessionGetOption(
+              sessionId: sessionId, arg: kOptionGameMode) !=
+          '';
     } else {
       _touchMode = await bind.sessionGetOption(
               sessionId: sessionId, arg: kOptionTouchMode) !=
+          '';
+    }
+    if (isMobile) {
+      _autoRotate = await bind.sessionGetOption(
+              sessionId: sessionId, arg: kOptionAutoRotate) !=
           '';
     }
     // FIXME: handle ViewCamera ConnType independently.

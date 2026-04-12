@@ -1076,7 +1076,11 @@ pub fn get_default_pa_source() -> Option<(String, String)> {
 }
 
 pub fn lock_screen() {
-    Command::new("xdg-screensaver").arg("lock").spawn().ok();
+    // loginctl lock-session works on both X11 and Wayland
+    if Command::new("loginctl").arg("lock-session").spawn().is_err() {
+        // fallback to xdg-screensaver for older systems
+        Command::new("xdg-screensaver").arg("lock").spawn().ok();
+    }
 }
 
 pub fn toggle_blank_screen(_v: bool) {
