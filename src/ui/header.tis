@@ -638,7 +638,6 @@ if (is_osx) {
     setWindowButontsAndIcon();
 }
 
-// Re-center toolbar after Reactor re-renders
 var _origHeaderUpdate = header.update;
 header.update = function() {
     _origHeaderUpdate.call(header);
@@ -657,7 +656,6 @@ if (!(is_file_transfer || is_port_forward || is_terminal)) {
 }
 
 
-// MCP commands: check for dismiss, click_button, chat, password, and query_state via stdin pipe
 function checkMcpCommands() {
     try {
         if (handler.check_mcp_dismiss()) {
@@ -783,7 +781,6 @@ function gatherAndWriteMcpState() {
                     var hw = hdr.box(#width, #border);
                     var tl = toolbar.box(#left, #border, #parent);
                     var centered = hw > 0 && tw > 0 ? Math.abs(tl - (hw - tw) / 2) < 5 : null;
-                    // Collect visible buttons
                     var btns = [];
                     for (var el in toolbar.$$(button[id])) {
                         if (el.style["display"] != "none") btns.push(el.attributes["id"]);
@@ -817,13 +814,11 @@ function clickToolbarButton(btnId) {
         return;
     }
     stdout.println("MCP: clicking button '" + btnId + "'");
-    // Dispatch known actions directly (no DOM element needed)
     if (btnId == "screenshot") { screenshot_auto_clipboard = true; handler.take_screenshot(pi.current_display, ""); return; }
     if (btnId == "chat") { startChat(); return; }
     if (btnId == "transfer-file") { handler.transfer_file(); return; }
     if (btnId == "remote-print") { showPrinterDialog(); return; }
     if (btnId == "recording") { header.update(); handler.record_screen(!recording); return; }
-    // Actions that need the toolbar element for popup menus or fallback click
     var toolbar = $(div.window-toolbar) || $(header);
     if (!toolbar) { stdout.println("MCP: no toolbar element found"); return; }
     var el = toolbar.$(button#{btnId});
@@ -930,48 +925,25 @@ handler.setCurrentDisplay = function(v) {
 }
 
 handler.screenshot = function(msg) {
-    if (screenshot_auto_clipboard) {
-        screenshot_auto_clipboard = false;
-        if (!msg) {
-            handler.handle_screenshot("1");
-            // Flash icon green and show toast above toolbar
-            var btn = $(button#screenshot);
-            if (btn) {
-                btn.style.set { color: "#28A745" };
-                // Create floating toast
-                var existing = $(div#screenshot-toast);
-                if (existing) existing.remove();
-                var toast = new Element("div");
-                toast.attributes["id"] = "screenshot-toast";
-                toast.attributes["class"] = "screenshot-toast";
-                toast.text = translate("Screenshot saved to clipboard");
-                var toolbar = $(div#toolbar) || btn.parent;
-                if (toolbar) toolbar.insert(toast);
-                self.timer(2500ms, function() {
-                    btn.style.set { color: undefined };
-                    var t = $(div#screenshot-toast);
-                    if (t) t.remove();
-                });
-            }
-        }
-        return;
+    screenshot_auto_clipboard = false;
+    if (msg) return;
+    handler.handle_screenshot("1");
+    var btn = $(button#screenshot);
+    if (btn) {
+        btn.style.set { color: "#28A745" };
+        self.timer(1800ms, function() {
+            btn.style.set { color: undefined };
+        });
     }
-    if (msg) {
-        msgbox(
-            "custom-nocancel-nook-hasclose-error",
-            translate("Take screenshot"),
-            msg,
-            "",
-            function() {}
-        );
-    } else {
-        msgbox(
-            "custom-take-screenshot-nocancel-nook",
-            translate("Take screenshot"),
-            translate("screenshot-action-tip"),
-            "",
-            function() {}
-        );
+    var body = $(body);
+    if (body) {
+        var existing = $(div.screenshot-toast);
+        if (existing) try { existing.detach(); } catch(e) {}
+        body.$append(<div .screenshot-toast>{translate("Screenshot saved to clipboard")}</div>);
+        self.timer(1800ms, function() {
+            var t = $(div.screenshot-toast);
+            if (t) try { t.detach(); } catch(e) {}
+        });
     }
 }
 
@@ -1046,7 +1018,7 @@ function updateWindowToolbarPosition() {
         var el = $(div.window-toolbar);
         var w1 = el.box(#width, #border);
         var w2 = $(header).box(#width, #border);
-        var x = (w2 - w1) / 2;
+        var x = (w2 - w1) / 2 / scaleFactor;
         el.style.set {
             left: x + "px",
             display: "block",

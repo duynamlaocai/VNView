@@ -435,9 +435,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed && isMobile) {
       debugPrint("App resumed from background, refreshing peer lists");
-      // Reload recent peers so the list is populated immediately
       bind.mainLoadRecentPeers();
-      // Also reload favorites in case they were the active tab
       bind.mainLoadFavPeers();
     }
   }

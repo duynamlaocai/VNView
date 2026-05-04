@@ -38,9 +38,7 @@ static MCP_QUERY_STATE_FLAG: AtomicBool = AtomicBool::new(false);
 lazy_static::lazy_static! {
     // MCP click button command: button ID to click, consumed by Sciter timer
     static ref MCP_CLICK_BUTTON: Mutex<String> = Mutex::new(String::new());
-    // MCP chat message: set by stdin reader, consumed by Sciter timer to send via handler
     static ref MCP_CHAT_MSG: Mutex<String> = Mutex::new(String::new());
-    // MCP password: set by stdin reader, consumed by Sciter timer to submit password dialog
     static ref MCP_PASSWORD: Mutex<String> = Mutex::new(String::new());
     // MCP debug output: TIS writes here, MCP reads for diagnostics
     static ref MCP_DEBUG: Mutex<String> = Mutex::new(String::new());
@@ -80,9 +78,6 @@ pub fn start_stdin_command_reader() {
     });
 }
 
-/// Start a background thread that polls a command file for MCP commands.
-/// This allows external scripts to trigger toolbar actions (screenshot, etc.)
-/// by writing commands to a temp file, bypassing rdev keyboard hook interception.
 pub fn start_file_command_watcher() {
     std::thread::spawn(|| {
         let cmd_file = std::env::temp_dir().join("htd-mcp-cmd.txt");
@@ -732,7 +727,6 @@ impl SciterSession {
 
         // Start stdin command reader for MCP dismiss_dialog support
         start_stdin_command_reader();
-        // Start file-based command watcher for external script automation
         start_file_command_watcher();
 
         SciterSession {

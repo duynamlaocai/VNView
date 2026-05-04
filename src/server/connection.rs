@@ -3968,7 +3968,7 @@ impl Connection {
     fn is_remote_printing_supported() -> bool {
         #[cfg(target_os = "windows")]
         {
-            Config::get_option("enable-remote-printing") == "Y"
+            Config::get_option("enable-remote-printing") != "N"
         }
         #[cfg(not(target_os = "windows"))]
         {

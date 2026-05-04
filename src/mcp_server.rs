@@ -8,7 +8,6 @@ use hbb_common::tokio;
 use hbb_common::config::PeerConfig;
 use lazy_static::lazy_static;
 
-// Workflow recording state
 struct WorkflowStep {
     tool_name: String,
     arguments: Value,
@@ -22,7 +21,7 @@ struct WorkflowState {
 }
 
 lazy_static! {
-    // Static storage for screen_diff_summary references (reference_id -> (rgba, width, height, created))
+
     static ref DIFF_REFS: Mutex<HashMap<String, (Vec<u8>, u32, u32, Instant)>> =
         Mutex::new(HashMap::new());
 
@@ -47,7 +46,6 @@ fn parse_crop_region(args: &Value) -> Option<(i32, i32, i32, i32)> {
     ))
 }
 
-/// Stdio mode: reads JSON-RPC from stdin, writes to stdout
 pub fn run() {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -69,8 +67,6 @@ pub fn run() {
     }
 }
 
-/// TCP mode: listens on localhost with token authentication.
-/// First line from each connection must be: {"auth":"TOKEN"}
 pub fn run_tcp(port: u16) {
     use std::net::TcpListener;
 
@@ -110,7 +106,7 @@ pub fn run_tcp(port: u16) {
             };
 
             if !authenticated {
-                // First line must be {"auth": "TOKEN"}
+
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if v["auth"].as_str() == Some(&token) {
                         authenticated = true;
@@ -134,13 +130,10 @@ pub fn run_tcp(port: u16) {
     }
 }
 
-/// Public entry point for processing MCP requests from other modules (e.g. dashboard relay).
-/// Takes a JSON-RPC string, returns the response JSON string or None for notifications.
 pub fn handle_mcp_request(json_str: &str) -> Option<String> {
     process_line(json_str)
 }
 
-/// Process a single JSON-RPC line, return response string or None for notifications
 fn process_line(line: &str) -> Option<String> {
     let line = line.trim();
     if line.is_empty() {
@@ -185,9 +178,6 @@ fn process_line(line: &str) -> Option<String> {
     Some(serde_json::to_string(&resp).unwrap_or_default())
 }
 
-/// Local WebSocket MCP server (localhost-only, auth token required).
-/// Generates a random auth token printed to stderr. AI agents connect via
-/// ws://127.0.0.1:PORT, send {"auth":"TOKEN"} as first message, then JSON-RPC.
 #[tokio::main(flavor = "current_thread")]
 pub async fn run_ws_local(port: u16) {
     use hbb_common::tokio::net::TcpListener;
@@ -202,7 +192,6 @@ pub async fn run_ws_local(port: u16) {
         }
     };
 
-    // Generate random auth token
     let token = generate_auth_token();
 
     write_discovery_file(port, &token, "websocket");
@@ -245,7 +234,7 @@ pub async fn run_ws_local(port: u16) {
             };
 
             if !authenticated {
-                // First message must be {"auth": "TOKEN"}
+
                 if let Ok(v) = serde_json::from_str::<Value>(&text) {
                     if v["auth"].as_str() == Some(&token_clone) {
                         authenticated = true;
@@ -262,7 +251,6 @@ pub async fn run_ws_local(port: u16) {
                 break;
             }
 
-            // Authenticated — process MCP JSON-RPC
             if let Some(resp) = process_line(&text) {
                 if let Err(_) = ws_sender.send(WsMessage::Text(resp)).await {
                     break;
@@ -272,7 +260,6 @@ pub async fn run_ws_local(port: u16) {
     }
 }
 
-/// Generate a random 32-character alphanumeric auth token
 fn generate_auth_token() -> String {
     use hbb_common::rand::Rng;
     let mut rng = hbb_common::rand::thread_rng();
@@ -288,7 +275,6 @@ fn generate_auth_token() -> String {
         .collect()
 }
 
-/// Guard that deletes mcp.json when dropped (server shutdown).
 struct McpFileGuard;
 
 impl Drop for McpFileGuard {
@@ -301,9 +287,6 @@ impl Drop for McpFileGuard {
     }
 }
 
-/// Write a JSON discovery file (mcp.json) to the HopToDesk config directory
-/// (same dir as hoptodesk.toml). Contains connection info + auth token.
-/// Sets owner-only permissions (0600) on Unix.
 fn write_discovery_file(port: u16, token: &str, transport: &str) {
     let url = match transport {
         "websocket" => format!("ws://127.0.0.1:{}", port),
@@ -330,6 +313,14 @@ fn write_discovery_file(port: u16, token: &str, transport: &str) {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
             }
+
+            let _ = writeln!(
+                std::io::stderr(),
+                "HopToDesk MCP {} on {} — discovery file: {}",
+                transport,
+                url,
+                path.display()
+            );
         }
     }
 }
@@ -552,7 +543,6 @@ fn handle_resources_read(request: &Value) -> Value {
 fn handle_roots_list() -> Value {
     let mut roots = Vec::new();
 
-    // Home directory
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let path = std::path::PathBuf::from(home);
         roots.push(json!({
@@ -561,14 +551,12 @@ fn handle_roots_list() -> Value {
         }));
     }
 
-    // HopToDesk config directory
     let config_dir = hbb_common::config::Config::path("");
     roots.push(json!({
         "uri": format!("file://{}", config_dir.to_string_lossy()),
         "name": "HopToDesk Config"
     }));
 
-    // Temp directory
     let tmp = std::env::temp_dir();
     roots.push(json!({
         "uri": format!("file://{}", tmp.to_string_lossy()),
@@ -1222,7 +1210,6 @@ fn handle_tools_call(request: &Value) -> Value {
         _ => Err(format!("Unknown tool: {}", tool_name)),
     };
 
-    // Record tool call if recording is active (skip recording tools themselves)
     if !matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
         if let Ok(mut state) = WORKFLOW_STATE.lock() {
             if state.recording {
@@ -1254,7 +1241,7 @@ fn handle_tools_call(request: &Value) -> Value {
 }
 
 fn tool_screenshot(args: &Value) -> Result<Value, String> {
-    // Try platform-specific capture first, fall back to scrap
+
     #[cfg(windows)]
     {
         if let Ok(result) = screenshot_gdi(args) {
@@ -1293,9 +1280,8 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
             return Err("No display available".to_string());
         }
 
-        // Check for crop region
         let (src_x, src_y, cap_w, cap_h) = if let Some((cx, cy, cw, ch)) = parse_crop_region(args) {
-            // Clamp to screen bounds
+
             let cx = cx.max(0).min(screen_w);
             let cy = cy.max(0).min(screen_h);
             let cw = cw.min(screen_w - cx).max(1);
@@ -1314,14 +1300,13 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
         let old = SelectObject(mem_dc, bitmap);
         BitBlt(mem_dc, 0, 0, cap_w, cap_h, screen_dc, src_x, src_y, SRCCOPY);
 
-        // BITMAPINFOHEADER (40 bytes)
         let mut bmi = [0u8; 44];
-        bmi[0] = 40; // biSize = 40
+        bmi[0] = 40;
         bmi[4..8].copy_from_slice(&cap_w.to_le_bytes());
-        let neg_h = (-cap_h).to_le_bytes(); // top-down
+        let neg_h = (-cap_h).to_le_bytes();
         bmi[8..12].copy_from_slice(&neg_h);
-        bmi[12..14].copy_from_slice(&1u16.to_le_bytes()); // biPlanes
-        bmi[14..16].copy_from_slice(&32u16.to_le_bytes()); // biBitCount
+        bmi[12..14].copy_from_slice(&1u16.to_le_bytes());
+        bmi[14..16].copy_from_slice(&32u16.to_le_bytes());
 
         let mut pixels = vec![0u8; (cap_w * cap_h * 4) as usize];
         let ret = GetDIBits(mem_dc, bitmap, 0, cap_h as u32, pixels.as_mut_ptr(), bmi.as_mut_ptr(), 0);
@@ -1335,13 +1320,12 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
             return Err("GetDIBits failed".to_string());
         }
 
-        // Convert BGRA to RGBA
         let mut rgba = Vec::with_capacity(pixels.len());
         for chunk in pixels.chunks(4) {
-            rgba.push(chunk[2]); // R
-            rgba.push(chunk[1]); // G
-            rgba.push(chunk[0]); // B
-            rgba.push(255);      // A
+            rgba.push(chunk[2]);
+            rgba.push(chunk[1]);
+            rgba.push(chunk[0]);
+            rgba.push(255);
         }
 
         let mut png = Vec::new();
@@ -1374,7 +1358,6 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
 
     let mut capturer = Capturer::new(display).map_err(|e| format!("Failed to create capturer: {}", e))?;
 
-    // Try to capture a frame (may need several attempts for DXGI init)
     let mut frame_data = None;
     for _attempt in 0..30 {
         match capturer.frame(Duration::from_millis(200)) {
@@ -1383,7 +1366,7 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
                     scrap::Frame::PixelBuffer(pb) => pb,
                     _ => return Err("GPU texture frames not supported in MCP mode".to_string()),
                 };
-                // Convert BGRA to RGBA
+
                 let bgra = pixbuf.data();
                 let stride = pixbuf.stride()[0];
                 let mut rgba = Vec::with_capacity(w * h * 4);
@@ -1391,10 +1374,10 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
                     for x in 0..w {
                         let i = stride * y + 4 * x;
                         if i + 3 < bgra.len() {
-                            rgba.push(bgra[i + 2]); // R
-                            rgba.push(bgra[i + 1]); // G
-                            rgba.push(bgra[i]);     // B
-                            rgba.push(bgra[i + 3]); // A
+                            rgba.push(bgra[i + 2]);
+                            rgba.push(bgra[i + 1]);
+                            rgba.push(bgra[i]);
+                            rgba.push(bgra[i + 3]);
                         }
                     }
                 }
@@ -1411,12 +1394,10 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
 
     let rgba = frame_data.ok_or("Failed to capture frame after retries. The desktop may be locked or inaccessible.")?;
 
-    // Encode as PNG
     let mut png = Vec::new();
     repng::encode(&mut png, w as _, h as _, &rgba)
         .map_err(|e| format!("PNG encode error: {}", e))?;
 
-    // Base64 encode
     let b64 = hbb_common::base64::engine::general_purpose::STANDARD.encode(&png);
 
     Ok(json!([{
@@ -1426,16 +1407,51 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
     }]))
 }
 
-/// Capture raw RGBA pixels from the screen (or a region).
-/// Returns (rgba_bytes, width, height).
 fn capture_rgba(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
+
+    #[cfg(windows)]
+    let check_blank = region.is_none();
     #[cfg(windows)]
     {
         if let Ok(result) = capture_rgba_gdi(region) {
+            if check_blank && is_blank_capture(&result.0) {
+                return Err(blank_capture_error_message());
+            }
             return Ok(result);
         }
     }
-    capture_rgba_scrap(region)
+    let result = capture_rgba_scrap(region)?;
+    #[cfg(windows)]
+    if check_blank && is_blank_capture(&result.0) {
+        return Err(blank_capture_error_message());
+    }
+    Ok(result)
+}
+
+#[cfg(windows)]
+fn is_blank_capture(rgba: &[u8]) -> bool {
+    if rgba.len() < 4 {
+        return false;
+    }
+
+    let stride = (rgba.len() / (256 * 4)).max(1) * 4;
+    let mut i = 0;
+    while i + 3 < rgba.len() {
+        if rgba[i] != 0 || rgba[i + 1] != 0 || rgba[i + 2] != 0 {
+            return false;
+        }
+        i += stride;
+    }
+    true
+}
+
+#[cfg(windows)]
+fn blank_capture_error_message() -> String {
+    "Screen capture returned an empty (all-black) buffer. This usually means the \
+     process has no access to the interactive desktop — e.g. it was launched from \
+     an SSH session, a Windows service (Session 0), or before a user logged in. \
+     Run HopToDesk from the user's interactive session (double-click, scheduled \
+     task with the user's login token, or `psexec -i -s`).".to_string()
 }
 
 #[cfg(windows)]
@@ -1496,7 +1512,6 @@ fn capture_rgba_gdi(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u3
         ReleaseDC(0, screen_dc);
         if ret == 0 { return Err("GetDIBits failed".to_string()); }
 
-        // Convert BGRA to RGBA
         let mut rgba = Vec::with_capacity(pixels.len());
         for chunk in pixels.chunks(4) {
             rgba.push(chunk[2]);
@@ -1554,7 +1569,6 @@ fn capture_rgba_scrap(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, 
     }
     let full_rgba = frame_data.ok_or("Failed to capture frame after retries")?;
 
-    // Crop if region specified
     if let Some((rx, ry, rw, rh)) = region {
         let rx = rx.max(0) as usize;
         let ry = ry.max(0) as usize;
@@ -1577,7 +1591,6 @@ fn capture_rgba_scrap(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, 
     Ok((full_rgba, w as u32, h as u32))
 }
 
-/// Compare two RGBA buffers and return the percentage of pixels that differ.
 fn pixel_diff_percentage(buf1: &[u8], buf2: &[u8], threshold: u8) -> f64 {
     if buf1.len() != buf2.len() || buf1.is_empty() {
         return 100.0;
@@ -1595,7 +1608,6 @@ fn pixel_diff_percentage(buf1: &[u8], buf2: &[u8], threshold: u8) -> f64 {
     (changed as f64 / pixel_count as f64) * 100.0
 }
 
-/// Analyze which grid sectors changed between two RGBA buffers.
 fn grid_diff(buf1: &[u8], buf2: &[u8], width: u32, height: u32) -> Vec<Value> {
     let cols = 3u32;
     let rows = 3u32;
@@ -1645,7 +1657,6 @@ fn grid_diff(buf1: &[u8], buf2: &[u8], width: u32, height: u32) -> Vec<Value> {
     regions
 }
 
-/// Clean up expired diff references (older than 60 seconds)
 fn cleanup_diff_refs() {
     if let Ok(mut refs) = DIFF_REFS.lock() {
         refs.retain(|_, (_, _, _, created)| created.elapsed() < Duration::from_secs(60));
@@ -1748,7 +1759,6 @@ fn tool_key_press(args: &Value) -> Result<Value, String> {
 
     let mut enigo = Enigo::new();
 
-    // Press modifiers
     for m in &modifiers {
         let _ = match m.to_lowercase().as_str() {
             "ctrl" | "control" => enigo.key_down(Key::Control),
@@ -1761,7 +1771,6 @@ fn tool_key_press(args: &Value) -> Result<Value, String> {
 
     enigo.key_click(key);
 
-    // Release modifiers in reverse
     for m in modifiers.iter().rev() {
         match m.to_lowercase().as_str() {
             "ctrl" | "control" => enigo.key_up(Key::Control),
@@ -1774,8 +1783,6 @@ fn tool_key_press(args: &Value) -> Result<Value, String> {
 
     Ok(json!([{ "type": "text", "text": format!("Pressed {}{}", if modifiers.is_empty() { String::new() } else { format!("{}+", modifiers.join("+")) }, key_str) }]))
 }
-
-// --- Agent-friendly tools ---
 
 fn tool_get_device_info() -> Result<Value, String> {
     let id = hbb_common::config::Config::get_id();
@@ -1892,7 +1899,7 @@ fn tool_list_active_connections() -> Result<Value, String> {
     let connections: Vec<Value> = crate::ui::list_active_connections()
         .into_iter()
         .map(|(id, conn_type, alive)| {
-            // Check if remote connection is actually established (not just process alive)
+
             let connected = if alive {
                 query_child_state(&id)
                     .map(|s| s["video"]["width"].as_i64().unwrap_or(0) > 0)
@@ -1917,8 +1924,6 @@ fn tool_list_active_connections() -> Result<Value, String> {
     Err("list_active_connections not available in this build".to_string())
 }
 
-// --- UI State tool ---
-
 #[cfg(not(any(feature = "flutter", feature = "cli")))]
 fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
     let filter_peer = args["peer_id"].as_str();
@@ -1926,12 +1931,10 @@ fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
     let windows = get_window_list_platform()?;
     let windows_arr = windows.as_array().cloned().unwrap_or_default();
 
-    // Find main HopToDesk window
     let main_win = windows_arr.iter().find(|w| {
         w["title"].as_str() == Some("HopToDesk")
     }).cloned();
 
-    // Query child processes for rich state data
     let mut state_files: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
     for (pid, _, alive) in &connections {
         if !alive { continue; }
@@ -1943,7 +1946,6 @@ fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
         }
     }
 
-    // Build state for each active connection
     let mut conn_states = Vec::new();
     for (peer_id, conn_type, alive) in &connections {
         if let Some(filter) = filter_peer {
@@ -1956,10 +1958,8 @@ fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
 
         let toolbar = get_toolbar_buttons(conn_type);
 
-        // Merge the rich state from child process if available
-        // Determine if remote connection is actually established (not just process alive)
         let connected = if let Some(rich_state) = state_files.get(peer_id) {
-            // Connection is established if we have video dimensions from the remote
+
             rich_state["video"]["width"].as_i64().unwrap_or(0) > 0
         } else {
             false
@@ -1994,8 +1994,6 @@ fn tool_get_ui_state(_args: &Value) -> Result<Value, String> {
     Err("get_ui_state not available in this build".to_string())
 }
 
-// --- Wait for Event tool ---
-
 fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
     let event = args["event"].as_str().ok_or("Missing event")?;
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
@@ -2024,7 +2022,7 @@ fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
                 "connection_ready" => {
                     if let Some((_, _, alive)) = conn {
                         if *alive {
-                            // Connection exists and is alive — query state to check if video is active
+
                             if let Some(state) = query_child_state(peer_id) {
                                 let video_w = state["video"]["width"].as_i64().unwrap_or(0);
                                 if video_w > 0 {
@@ -2111,8 +2109,6 @@ fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
     }
 }
 
-/// Query a child connection's UI state via the temp file mechanism.
-/// Sends "query_state" to child, waits up to 1s for the state file.
 #[cfg(not(any(feature = "flutter", feature = "cli")))]
 fn query_child_state(peer_id: &str) -> Option<Value> {
     let path = std::env::temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
@@ -2132,8 +2128,6 @@ fn query_child_state(peer_id: &str) -> Option<Value> {
     None
 }
 
-// --- Dismiss Dialog tool ---
-
 fn tool_dismiss_dialog(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
 
@@ -2152,13 +2146,10 @@ fn tool_dismiss_dialog(args: &Value) -> Result<Value, String> {
     return Err("dismiss_dialog not available in this build".to_string());
 }
 
-// --- Click Toolbar Button tool ---
-
 fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     let button_id = args["button_id"].as_str().ok_or("Missing button_id")?;
 
-    // Validate: either a top-level button ID or "menu:item" format for submenu items
     let valid_buttons = ["fullscreen", "chat", "action", "display", "keyboard",
                          "recording", "securitycode", "transfer-file", "remote-print",
                          "screenshot", "switch-sides", "privacy-mode"];
@@ -2203,8 +2194,6 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     return Err("click_toolbar_button not available in this build".to_string());
 }
 
-// --- Test Print tool ---
-
 fn tool_test_print(args: &Value) -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {
@@ -2216,7 +2205,6 @@ fn tool_test_print(args: &Value) -> Result<Value, String> {
             return Err("No printer configured. Use set_remote_printer first.".to_string());
         }
 
-        // Use GDI printing to send a text page to the printer
         let result = print_text_to_printer(&printer, text);
         match result {
             Ok(path) => Ok(json!([{ "type": "text", "text": format!("Test print job sent to '{}'. Output: {}", printer, path) }])),
@@ -2264,7 +2252,6 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    // Determine output path for PDF printers
     let output_path = if printer_name.to_lowercase().contains("print to pdf") {
         let docs = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Public".into());
         let ts = std::time::SystemTime::now()
@@ -2311,11 +2298,9 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
             return Err("StartPage failed".to_string());
         }
 
-        // Get page dimensions
-        let page_w = GetDeviceCaps(hdc, 8); // HORZRES
-        let page_h = GetDeviceCaps(hdc, 10); // VERTRES
+        let page_w = GetDeviceCaps(hdc, 8);
+        let page_h = GetDeviceCaps(hdc, 10);
 
-        // Build the full text with timestamp
         let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let full_text = format!("{}{}", text, ts);
         let text_wide = to_wide(&full_text);
@@ -2327,7 +2312,6 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
             bottom: page_h - 100,
         };
 
-        // DT_WORDBREAK = 0x10
         DrawTextW(hdc, text_wide.as_ptr(), -1, &mut rect, 0x10);
 
         EndPage(hdc);
@@ -2338,8 +2322,6 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
     Ok(output_path.unwrap_or_else(|| "sent to printer spool".to_string()))
 }
 
-// --- Set Remote Printer tool ---
-
 fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {
@@ -2349,7 +2331,6 @@ fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
         let printer_name = args["printer_name"].as_str().unwrap_or("");
         let auto_print = args["auto_print"].as_bool().unwrap_or(true);
 
-        // If no printer_name, just list available printers
         if printer_name.is_empty() {
             let current = LocalConfig::get_option(keys::OPTION_PRINTER_SELECTED_NAME);
             let auto_enabled = LocalConfig::get_option(keys::OPTION_PRINTER_ALLOW_AUTO_PRINT) == "Y";
@@ -2361,7 +2342,6 @@ fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
             return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
         }
 
-        // Handle "auto" — select the only printer
         let selected = if printer_name == "auto" {
             if printers.is_empty() {
                 return Err("No printers available".to_string());
@@ -2371,14 +2351,13 @@ fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
             }
             printers[0].clone()
         } else {
-            // Validate printer exists
+
             if !printers.iter().any(|p| p == printer_name) {
                 return Err(format!("Printer '{}' not found. Available: {:?}", printer_name, printers));
             }
             printer_name.to_string()
         };
 
-        // Save settings
         LocalConfig::set_option(keys::OPTION_PRINTER_SELECTED_NAME.to_string(), selected.clone());
         if auto_print {
             LocalConfig::set_option(keys::OPTION_PRINTER_ALLOW_AUTO_PRINT.to_string(), "Y".to_string());
@@ -2393,13 +2372,12 @@ fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
     Err("set_remote_printer is only available on Windows".to_string())
 }
 
-/// Get toolbar button list for a connection. Use click_toolbar_button tool to interact.
 fn get_toolbar_buttons(conn_type: &str) -> Value {
     let is_file_transfer = conn_type == "file-transfer";
     let is_view_camera = conn_type == "view-camera";
 
     let mut buttons = Vec::new();
-    // Standard buttons for a remote desktop session
+
     if !is_file_transfer {
         buttons.push("fullscreen");
     }
@@ -2496,7 +2474,6 @@ fn add_submenu_info(item: &mut Value, id: &str) {
     }
 }
 
-// Platform-specific window list
 #[cfg(windows)]
 fn get_window_list_platform() -> Result<Value, String> {
     use std::ffi::OsString;
@@ -2588,15 +2565,12 @@ fn get_window_list_platform() -> Result<Value, String> {
     Err("Window listing not supported on this platform".to_string())
 }
 
-// ─── Remote Exec Operations ─────────────────────────────────────────────────
-
 fn tool_exec_operation(args: &Value) -> Result<Value, String> {
     let operation = args["operation"].as_str().unwrap_or("");
     if operation.is_empty() {
         return Err("operation is required".to_string());
     }
 
-    // Check if device is enrolled with a dashboard (authorization is enforced dashboard-side)
     let dashboard_user_id = hbb_common::config::Config::get_option("dashboard_user_id");
     if dashboard_user_id.is_empty() {
         return Err("Remote execution requires dashboard enrollment".to_string());
@@ -2641,7 +2615,6 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
     }
 }
 
-/// Run a shell command with timeout and capture output
 fn run_command(cmd: &str, args: &[&str], _timeout_secs: u64) -> Result<String, String> {
     use std::process::Command;
 
@@ -2736,7 +2709,7 @@ fn exec_get_service_logs(args: &Value) -> Result<String, String> {
 
     #[cfg(windows)]
     {
-        // Try reading the log file
+
         let log_path = format!("{}\\HopToDesk\\hoptodesk.log",
             std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".to_string()));
         run_command("cmd", &["/C", &format!("type \"{}\" 2>nul | more", log_path)], 10)
@@ -2759,7 +2732,7 @@ fn exec_ping_test(args: &Value) -> Result<String, String> {
     if host.is_empty() {
         return Err("host parameter is required".to_string());
     }
-    // Validate host — no shell metacharacters
+
     if host.chars().any(|c| ";|&`$(){}[]\\!#~<>\"'".contains(c)) {
         return Err("Invalid host".to_string());
     }
@@ -2798,7 +2771,6 @@ fn exec_kill_process(args: &Value) -> Result<String, String> {
         return Err("process_name or pid is required".to_string());
     }
 
-    // Validate process name — no shell metacharacters
     if !process_name.is_empty() && process_name.chars().any(|c| ";|&`$(){}[]\\!#~<>\"'".contains(c)) {
         return Err("Invalid process name".to_string());
     }
@@ -2853,8 +2825,6 @@ fn exec_run_update_check() -> Result<String, String> {
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "apt list --upgradable 2>/dev/null | head -20 || yum check-update 2>/dev/null | head -20 || echo 'Package manager not found'"], 60) }
 }
-
-// ─── Run Command Tool ────────────────────────────────────────────────────────
 
 fn tool_run_command(args: &Value) -> Result<Value, String> {
     let command = args["command"].as_str().unwrap_or("");
@@ -2939,8 +2909,6 @@ fn tool_run_command(args: &Value) -> Result<Value, String> {
     }
 }
 
-// ─── Clipboard Tools ────────────────────────────────────────────────────────
-
 fn tool_get_clipboard() -> Result<Value, String> {
     let mut clipboard = arboard::Clipboard::new()
         .map_err(|e| format!("Failed to access clipboard: {}", e))?;
@@ -2957,8 +2925,6 @@ fn tool_set_clipboard(args: &Value) -> Result<Value, String> {
         .map_err(|e| format!("Failed to set clipboard: {}", e))?;
     Ok(json!([{ "type": "text", "text": format!("Clipboard set ({} chars)", text.len()) }]))
 }
-
-// ─── Chat Tool ──────────────────────────────────────────────────────────────
 
 #[cfg(not(any(feature = "flutter", feature = "cli")))]
 fn tool_send_chat_message(args: &Value) -> Result<Value, String> {
@@ -2977,8 +2943,6 @@ fn tool_send_chat_message(_args: &Value) -> Result<Value, String> {
     Err("send_chat_message not available in this build".to_string())
 }
 
-// ─── Permission Tool ────────────────────────────────────────────────────────
-
 fn tool_switch_permission(args: &Value) -> Result<Value, String> {
     let conn_id = args["conn_id"].as_i64().ok_or("Missing conn_id")? as i32;
     let permission = args["permission"].as_str().ok_or("Missing permission")?;
@@ -2992,8 +2956,6 @@ fn tool_switch_permission(args: &Value) -> Result<Value, String> {
     crate::ui_cm_interface::switch_permission(conn_id, permission.to_string(), enabled);
     Ok(json!([{ "type": "text", "text": format!("Permission '{}' {} for connection {}", permission, if enabled { "enabled" } else { "disabled" }, conn_id) }]))
 }
-
-// ─── Incoming Connections Tool ──────────────────────────────────────────────
 
 fn tool_list_incoming_connections() -> Result<Value, String> {
     let clients = crate::ui_cm_interface::CLIENTS.read().map_err(|e| format!("Lock failed: {}", e))?;
@@ -3015,8 +2977,6 @@ fn tool_list_incoming_connections() -> Result<Value, String> {
     drop(clients);
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&connections).unwrap_or_default() }]))
 }
-
-// ─── File Tools ─────────────────────────────────────────────────────────────
 
 fn tool_list_local_files(args: &Value) -> Result<Value, String> {
     let path = args["path"].as_str().unwrap_or("");
@@ -3068,7 +3028,6 @@ fn tool_list_local_files(args: &Value) -> Result<Value, String> {
         }));
     }
 
-    // Sort: directories first, then alphabetical
     entries.sort_by(|a, b| {
         let a_dir = a["type"].as_str() == Some("directory");
         let b_dir = b["type"].as_str() == Some("directory");
@@ -3106,7 +3065,6 @@ fn tool_read_local_file(args: &Value) -> Result<Value, String> {
     let bytes = std::fs::read(file_path)
         .map_err(|e| format!("Failed to read file: {}", e))?;
 
-    // Try UTF-8 first, fall back to base64
     match String::from_utf8(bytes.clone()) {
         Ok(text) => Ok(json!([{ "type": "text", "text": text }])),
         Err(_) => {
@@ -3116,8 +3074,6 @@ fn tool_read_local_file(args: &Value) -> Result<Value, String> {
         }
     }
 }
-
-// ─── Scroll Tool ────────────────────────────────────────────────────────────
 
 fn tool_scroll(args: &Value) -> Result<Value, String> {
     use enigo::{Enigo, MouseControllable};
@@ -3143,8 +3099,6 @@ fn tool_scroll(args: &Value) -> Result<Value, String> {
 
     Ok(json!([{ "type": "text", "text": format!("Scrolled {} by {} lines at ({}, {})", direction, amount, x, y) }]))
 }
-
-// ─── Mouse Drag Tool ────────────────────────────────────────────────────────
 
 fn tool_mouse_drag(args: &Value) -> Result<Value, String> {
     use enigo::{Enigo, MouseButton, MouseControllable};
@@ -3180,8 +3134,6 @@ fn tool_mouse_drag(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": format!("Dragged from ({}, {}) to ({}, {}) in {} steps", start_x, start_y, end_x, end_y, steps) }]))
 }
 
-// ─── Wait for Screen Change Tool ────────────────────────────────────────────
-
 fn tool_wait_for_screen_change(args: &Value) -> Result<Value, String> {
     let region = parse_crop_region(args);
     let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(10000).min(60000);
@@ -3206,8 +3158,6 @@ fn tool_wait_for_screen_change(args: &Value) -> Result<Value, String> {
     }
 }
 
-// ─── Screen Diff Summary Tool ───────────────────────────────────────────────
-
 fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
     cleanup_diff_refs();
 
@@ -3216,7 +3166,7 @@ fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
 
     match reference_id {
         None => {
-            // Phase 1: Capture baseline and return reference_id
+
             let (rgba, w, h) = capture_rgba(region)?;
             let id = format!("{:x}", std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
@@ -3227,7 +3177,7 @@ fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
             Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
         }
         Some(ref_id) => {
-            // Phase 2: Compare current screen to baseline
+
             let baseline = {
                 let refs = DIFF_REFS.lock().map_err(|_| "Lock error")?;
                 refs.get(ref_id).map(|(rgba, w, h, _)| (rgba.clone(), *w, *h))
@@ -3242,7 +3192,6 @@ fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
             let changed_pct = pixel_diff_percentage(&base_rgba, &current_rgba, 10);
             let changed_regions = grid_diff(&base_rgba, &current_rgba, base_w, base_h);
 
-            // Clean up used reference
             if let Ok(mut refs) = DIFF_REFS.lock() {
                 refs.remove(ref_id);
             }
@@ -3256,8 +3205,6 @@ fn tool_screen_diff_summary(args: &Value) -> Result<Value, String> {
         }
     }
 }
-
-// ─── Verify Action Result Tool ──────────────────────────────────────────────
 
 fn tool_verify_action_result(args: &Value) -> Result<Value, String> {
     let region = parse_crop_region(args);
@@ -3290,8 +3237,6 @@ fn tool_verify_action_result(args: &Value) -> Result<Value, String> {
     }
 }
 
-// ─── Workflow Recording Tools ────────────────────────────────────────────────
-
 fn tool_start_recording() -> Result<Value, String> {
     let mut state = WORKFLOW_STATE.lock().map_err(|e| format!("lock error: {}", e))?;
     state.recording = true;
@@ -3304,7 +3249,6 @@ fn tool_stop_recording() -> Result<Value, String> {
     let mut state = WORKFLOW_STATE.lock().map_err(|e| format!("lock error: {}", e))?;
     state.recording = false;
 
-    // Compute relative delays between steps
     let mut steps_json: Vec<Value> = Vec::new();
     let mut prev_ts = 0u64;
     for step in state.steps.drain(..) {
@@ -3333,18 +3277,15 @@ fn tool_replay_workflow(args: &Value) -> Result<Value, String> {
         let arguments = &step["arguments"];
         let delay_ms = step["delay_ms"].as_u64().unwrap_or(0);
 
-        // Skip recording tools to prevent recursion
         if matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
             continue;
         }
 
-        // Apply delay (skip for first step)
         if i > 0 && delay_ms > 0 && multiplier > 0.0 {
             let actual_delay = (delay_ms as f64 * multiplier) as u64;
             std::thread::sleep(Duration::from_millis(actual_delay));
         }
 
-        // Execute the tool
         let fake_request = json!({
             "params": { "name": tool_name, "arguments": arguments }
         });
@@ -3372,70 +3313,7 @@ fn tool_read_screen_text(args: &Value) -> Result<Value, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Result<String, String> {
-    use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode, BitmapBufferAccessMode};
-    use windows::Media::Ocr::OcrEngine;
-    use windows::Globalization::Language;
-    use windows::core::HSTRING;
-
-    // Convert RGBA to BGRA (OcrEngine requires Bgra8)
-    let mut bgra = Vec::with_capacity(rgba.len());
-    for chunk in rgba.chunks(4) {
-        bgra.push(chunk[2]); // B
-        bgra.push(chunk[1]); // G
-        bgra.push(chunk[0]); // R
-        bgra.push(chunk[3]); // A
-    }
-
-    let bitmap = SoftwareBitmap::CreateWithAlpha(
-        BitmapPixelFormat::Bgra8,
-        width as i32,
-        height as i32,
-        BitmapAlphaMode::Premultiplied,
-    ).map_err(|e| format!("SoftwareBitmap::Create failed: {}", e))?;
-
-    // Lock buffer and copy pixel data in
-    {
-        let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::Write)
-            .map_err(|e| format!("LockBuffer failed: {}", e))?;
-        let reference = buffer.CreateReference()
-            .map_err(|e| format!("CreateReference failed: {}", e))?;
-
-        let byte_access: windows::Win32::System::WinRT::IMemoryBufferByteAccess =
-            windows::core::Interface::cast(&reference)
-                .map_err(|e| format!("Cast to IMemoryBufferByteAccess failed: {}", e))?;
-
-        unsafe {
-            let mut ptr = std::ptr::null_mut();
-            let mut capacity = 0u32;
-            byte_access.GetBuffer(&mut ptr, &mut capacity)
-                .map_err(|e| format!("GetBuffer failed: {}", e))?;
-            let len = bgra.len().min(capacity as usize);
-            std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr, len);
-        }
-    } // buffer lock dropped before RecognizeAsync
-
-    let engine = if let Some(lang) = language {
-        let lang = Language::CreateLanguage(&HSTRING::from(lang))
-            .map_err(|e| format!("Language create failed: {}", e))?;
-        OcrEngine::TryCreateFromLanguage(&lang)
-            .map_err(|e| format!("OcrEngine create failed: {}", e))?
-    } else {
-        OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|e| format!("OcrEngine create failed: {}", e))?
-    };
-
-    let result = engine.RecognizeAsync(&bitmap)
-        .map_err(|e| format!("RecognizeAsync failed: {}", e))?
-        .get()
-        .map_err(|e| format!("OCR recognition failed: {}", e))?;
-
-    let text = result.Text()
-        .map_err(|e| format!("Text() failed: {}", e))?
-        .to_string();
-
-    Ok(text)
-}
+use crate::ocr_winrt::{run_ocr, run_ocr_with_boxes};
 
 #[cfg(target_os = "macos")]
 fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Result<String, String> {
@@ -3450,7 +3328,6 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
     unsafe {
         let pool: *mut Object = msg_send![class!(NSAutoreleasePool), new];
 
-        // Create CGImage from RGBA pixels
         let color_space = CGColorSpace::create_device_rgb();
         let rgba_owned: Arc<Vec<u8>> = Arc::new(rgba.to_vec());
         let provider = CGDataProvider::from_buffer(rgba_owned);
@@ -3458,17 +3335,16 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
         let cg_image = CGImage::new(
             width as usize,
             height as usize,
-            8,              // bits per component
-            32,             // bits per pixel
+            8,
+            32,
             bytes_per_row,
             &color_space,
             core_graphics::base::kCGBitmapByteOrderDefault | core_graphics::base::kCGImageAlphaLast,
             &provider,
-            false,          // should_interpolate
-            0,              // kCGRenderingIntentDefault
+            false,
+            0,
         );
 
-        // VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:options:]
         let empty_dict: *mut Object = msg_send![class!(NSDictionary), dictionary];
         let handler: *mut Object = {
             let alloc: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
@@ -3479,7 +3355,6 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
             return Err("Failed to create VNImageRequestHandler".to_string());
         }
 
-        // VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init]
         let request: *mut Object = {
             let alloc: *mut Object = msg_send![class!(VNRecognizeTextRequest), alloc];
             msg_send![alloc, init]
@@ -3489,21 +3364,18 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
             return Err("Failed to create VNRecognizeTextRequest".to_string());
         }
 
-        // request.recognitionLevel = VNRequestTextRecognitionLevelAccurate (0)
         let _: () = msg_send![request, setRecognitionLevel: 0i64];
 
-        // Set language if specified
         if let Some(lang) = language {
             let ns_lang: *mut Object = {
                 let s: *mut Object = msg_send![class!(NSString), alloc];
                 let bytes = lang.as_bytes();
-                msg_send![s, initWithBytes:bytes.as_ptr() length:bytes.len() encoding:4u64] // NSUTF8StringEncoding = 4
+                msg_send![s, initWithBytes:bytes.as_ptr() length:bytes.len() encoding:4u64]
             };
             let lang_array: *mut Object = msg_send![class!(NSArray), arrayWithObject: ns_lang];
             let _: () = msg_send![request, setRecognitionLanguages: lang_array];
         }
 
-        // [handler performRequests:@[request] error:&error]
         let requests: *mut Object = msg_send![class!(NSArray), arrayWithObject: request];
         let mut error: *mut Object = std::ptr::null_mut();
         let ok: bool = msg_send![handler, performRequests:requests error:&mut error];
@@ -3519,7 +3391,6 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
             return Err(format!("Vision OCR failed: {}", err_msg));
         }
 
-        // Extract text from observations
         let results: *mut Object = msg_send![request, results];
         let text = if results.is_null() {
             String::new()
@@ -3551,97 +3422,15 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn run_ocr(_rgba: &[u8], _width: u32, _height: u32, _language: Option<&str>) -> Result<String, String> {
-    Err("OCR is not supported on this platform. Available on Windows and macOS only.".to_string())
+    Err("OCR is not supported on this platform.".to_string())
 }
 
-// --- OCR with bounding boxes ---
-
-struct OcrTextBlock {
-    text: String,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-}
-
-#[cfg(target_os = "windows")]
-fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTextBlock>, String> {
-    use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode, BitmapBufferAccessMode};
-    use windows::Media::Ocr::OcrEngine;
-
-    let mut bgra = Vec::with_capacity(rgba.len());
-    for chunk in rgba.chunks(4) {
-        bgra.push(chunk[2]);
-        bgra.push(chunk[1]);
-        bgra.push(chunk[0]);
-        bgra.push(chunk[3]);
-    }
-
-    let bitmap = SoftwareBitmap::CreateWithAlpha(
-        BitmapPixelFormat::Bgra8, width as i32, height as i32, BitmapAlphaMode::Premultiplied,
-    ).map_err(|e| format!("SoftwareBitmap create failed: {}", e))?;
-
-    {
-        let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::Write)
-            .map_err(|e| format!("LockBuffer failed: {}", e))?;
-        let reference = buffer.CreateReference()
-            .map_err(|e| format!("CreateReference failed: {}", e))?;
-        let byte_access: windows::Win32::System::WinRT::IMemoryBufferByteAccess =
-            windows::core::Interface::cast(&reference)
-                .map_err(|e| format!("Cast failed: {}", e))?;
-        unsafe {
-            let mut ptr = std::ptr::null_mut();
-            let mut capacity = 0u32;
-            byte_access.GetBuffer(&mut ptr, &mut capacity)
-                .map_err(|e| format!("GetBuffer failed: {}", e))?;
-            let len = bgra.len().min(capacity as usize);
-            std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr, len);
-        }
-    }
-
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-        .map_err(|e| format!("OcrEngine create failed: {}", e))?;
-
-    let result = engine.RecognizeAsync(&bitmap)
-        .map_err(|e| format!("RecognizeAsync failed: {}", e))?
-        .get()
-        .map_err(|e| format!("OCR failed: {}", e))?;
-
-    let mut blocks = Vec::new();
-    if let Ok(lines) = result.Lines() {
-        for line in lines {
-            let text = line.Text().map(|s| s.to_string()).unwrap_or_default();
-            // Aggregate bounding rect from words
-            let mut min_x = i32::MAX;
-            let mut min_y = i32::MAX;
-            let mut max_x = 0i32;
-            let mut max_y = 0i32;
-            if let Ok(words) = line.Words() {
-                for word in words {
-                    if let Ok(rect) = word.BoundingRect() {
-                        let wx = rect.X as i32;
-                        let wy = rect.Y as i32;
-                        let wr = wx + rect.Width as i32;
-                        let wb = wy + rect.Height as i32;
-                        min_x = min_x.min(wx);
-                        min_y = min_y.min(wy);
-                        max_x = max_x.max(wr);
-                        max_y = max_y.max(wb);
-                    }
-                }
-            }
-            if min_x < i32::MAX {
-                blocks.push(OcrTextBlock {
-                    text,
-                    x: min_x,
-                    y: min_y,
-                    width: max_x - min_x,
-                    height: max_y - min_y,
-                });
-            }
-        }
-    }
-    Ok(blocks)
+pub(crate) struct OcrTextBlock {
+    pub(crate) text: String,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
 }
 
 #[cfg(target_os = "macos")]
@@ -3720,7 +3509,7 @@ fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTex
                         let cstr: *const c_char = msg_send![ns_string, UTF8String];
                         if !cstr.is_null() {
                             let text = std::ffi::CStr::from_ptr(cstr).to_string_lossy().to_string();
-                            // boundingBox is a CGRect with normalized coords (origin bottom-left)
+
                             #[repr(C)]
                             struct CGRect { x: f64, y: f64, w: f64, h: f64 }
                             let bbox: CGRect = msg_send![obs, boundingBox];
@@ -3742,10 +3531,8 @@ fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTex
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn run_ocr_with_boxes(_rgba: &[u8], _width: u32, _height: u32) -> Result<Vec<OcrTextBlock>, String> {
-    Err("OCR is not supported on this platform.".to_string())
+    Err("OCR is not supported in this build.".to_string())
 }
-
-// --- New tool implementations ---
 
 fn tool_get_screen_size() -> Result<Value, String> {
     #[cfg(windows)]
@@ -3754,14 +3541,14 @@ fn tool_get_screen_size() -> Result<Value, String> {
         extern "system" {
             fn GetSystemMetrics(idx: i32) -> i32;
         }
-        let w = unsafe { GetSystemMetrics(0) }; // SM_CXSCREEN
-        let h = unsafe { GetSystemMetrics(1) }; // SM_CYSCREEN
+        let w = unsafe { GetSystemMetrics(0) };
+        let h = unsafe { GetSystemMetrics(1) };
         if w > 0 && h > 0 {
             let result = json!({ "width": w, "height": h });
             return Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]));
         }
     }
-    // Fallback / non-Windows
+
     {
         use scrap::Display;
         let displays = Display::all().map_err(|e| format!("Failed to get displays: {}", e))?;

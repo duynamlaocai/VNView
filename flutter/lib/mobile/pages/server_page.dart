@@ -15,6 +15,9 @@ import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 import 'home_page.dart';
 
+const bool kIncludeInputControl =
+    bool.fromEnvironment('INCLUDE_INPUT_CONTROL', defaultValue: false);
+
 class ServerPage extends StatefulWidget implements PageShape {
   @override
   final title = translate("Share Screen");
@@ -161,9 +164,6 @@ class _ServerPageState extends State<ServerPage> {
     }
   }
 
-  /// Listen for broadcast start/stop events from the native iOS layer.
-  /// When the ReplayKit broadcast extension starts, we get "broadcast_started"
-  /// and trigger startService() so the ID/password become visible.
   void _setupIOSBroadcastListener() {
     const channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
     channel.setMethodCallHandler((call) async {
@@ -184,7 +184,6 @@ class _ServerPageState extends State<ServerPage> {
           if (gFFI.serverModel.isStart) {
             gFFI.serverModel.stopService();
           }
-          // Delay clearing the guard to prevent late broadcast_started re-triggers
           Future.delayed(const Duration(seconds: 3), () {
             gFFI.serverModel.setBroadcastStopRequested(false);
           });
@@ -273,9 +272,6 @@ class ServiceNotRunningNotification extends StatelessWidget {
   }
 }
 
-/// Blue "Start Screen Share" button that triggers the native iOS broadcast
-/// picker via a method channel. The RPSystemBroadcastPickerView is hidden
-/// off-screen and its internal button is triggered programmatically.
 class IOSBroadcastPickerButton extends StatelessWidget {
   static const _channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
 
@@ -353,7 +349,6 @@ class ServerInfo extends StatelessWidget {
     }
 
     return Column(children: [
-      // Broadcasting status banner (iOS only, shown when broadcast is active)
       if (isIOS && serverModel.isBroadcasting)
         PaddingCard(
           child: Row(
@@ -493,8 +488,9 @@ class _PermissionCheckerState extends State<PermissionChecker> {
               : SizedBox.shrink(),
           PermissionRow(translate("Screen Capture"), serverModel.mediaOk,
               serverModel.toggleService),
-          /*PermissionRow(translate("Input Control"), serverModel.inputOk,
-              serverModel.toggleInput),*/
+          if (kIncludeInputControl)
+            PermissionRow(translate("Input Control"), serverModel.inputOk,
+                serverModel.toggleInput),
           PermissionRow(translate("Transfer File"), serverModel.fileOk,
               serverModel.toggleFile),
           hasAudioPermission

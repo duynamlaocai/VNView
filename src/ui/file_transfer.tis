@@ -812,7 +812,6 @@ class FolderView : Reactor.Component {
         : translate('Are you sure you want to delete') + " " + count + " " + translate('items') + "?";
       msgbox("custom-skip", "Confirm Delete", "<div .form><div>" + msg + "</div></div>", "", function(res=null) {
         if (!res) return;
-        // Clean up history entries for deleted paths
         for (var i = 0; i < items.length; ++i) {
           var path = items[i].path;
           var new_history = [];
@@ -822,13 +821,11 @@ class FolderView : Reactor.Component {
           }
           me.history = new_history;
         }
-        // Fire all delete operations immediately (bypasses transfer job queue)
         var jt = file_transfer.job_table;
         for (var i = 0; i < items.length; ++i) {
           var id = handler.get_next_job_id();
           var item = items[i];
           if (item.type == 1) {
-            // Register in job_map so confirmDeleteFiles callback can find it
             jt.job_map[id] = { type: "del-dir", id: id, path: item.path, is_remote: is_remote, confirmed: true };
             handler.remove_dir_all(id, item.path, is_remote, true);
           } else {
@@ -836,7 +833,6 @@ class FolderView : Reactor.Component {
             deleting_single_file_jobs[id] = { is_remote: is_remote, path: item.path };
           }
         }
-        // Directory refreshes via jobDone/updateJobStatus callbacks
       });
     }
 
@@ -1075,7 +1071,7 @@ handler.confirmDeleteFiles = function(id, i, name) {
         <div>" + translate('Deleting') + " #" + (i + 1) + " / " + n + " " + translate('files') + ".</div> \
         <div>" + translate('Are you sure you want to delete this file?') + "</div> \
         <div.ellipsis style=\"font-weight: bold;\" .text>" + file_path + "</div> \
-        <div><button|checkbox(remember) {ts}>" + translate('Do this for all conflicts') + "</button></div> \
+        <div><button|checkbox(remember)>" + translate('Do this for all conflicts') + "</button></div> \
     </div>", "", function(res=null) {
       if (!res) {
         jt.updateJobStatus(id, i - 1, "cancel");
@@ -1109,7 +1105,7 @@ handler.overrideFileConfirm = function(id, file_num, to, is_upload, is_identical
         <div>" + translate('This file exists, skip or overwrite this file?') + "</div> \
         <div.ellipsis style=\"font-weight: bold;\" .text>" + to + "</div> \
         <div>" + identical_msg + "</div> \
-        <div><button|checkbox(remember) {ts}>" + translate('Do this for all conflicts') + "</button></div> \
+        <div><button|checkbox(remember)>" + translate('Do this for all conflicts') + "</button></div> \
     </div>", "", function(res=null) {
       if (!res) {
         jt.updateJobStatus(id, -1, "cancel");

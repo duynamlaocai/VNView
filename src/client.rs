@@ -607,23 +607,19 @@ async fn _connect_both(
             addrs_to_try.push(peer.peer_addr);
         }
         if peer.peer_public_addr.port() != 0 && !addrs_to_try.contains(&peer.peer_public_addr) {
-            if peer.is_local() {
-                log::info!("LAN peer, skipping public address");
+            #[cfg(not(target_os = "ios"))]
+            let same_network = match turn_client::get_public_ip().await {
+                Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
+                None => false,
+            };
+            #[cfg(target_os = "ios")]
+            let same_network = false;
+            if same_network {
+                log::info!(
+                    "Same public IP detected, skipping public address to avoid NAT loopback"
+                );
             } else {
-                #[cfg(not(target_os = "ios"))]
-                let same_network = match turn_client::get_public_ip().await {
-                    Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
-                    None => false,
-                };
-                #[cfg(target_os = "ios")]
-                let same_network = false;
-                if same_network {
-                    log::info!(
-                        "Same public IP detected, skipping public address to avoid NAT loopback"
-                    );
-                } else {
-                    addrs_to_try.push(peer.peer_public_addr);
-                }
+                addrs_to_try.push(peer.peer_public_addr);
             }
         }
 
@@ -761,9 +757,36 @@ async fn _connect_both(
                 // Couldn't get the public key, so return without actually securing the connection
                 Ok((security_numbers, avatar_image))
             },
-            Some(sign_pk) => {               
-                log::info!("Start secure connection");              
-                if let Ok((id, their_pk_b)) = decode_id_pk(&signed_id.id, &sign_pk) {
+            Some(sign_pk) => {
+                log::info!("Start secure connection");
+                let mut sign_pk = sign_pk;
+                let mut decoded = decode_id_pk(&signed_id.id, &sign_pk);
+                if decoded.is_err() {
+                    log::warn!("signal pk did not verify signed_id; requesting peer's current pk");
+                    let mut req = Message::new();
+                    set_direct_initial_public_key_request(&mut req);
+                    if timeout(CONNECT_TIMEOUT, conn.send(&req)).await.is_ok() {
+                        if let Ok(Some(Ok(bytes))) = timeout(CONNECT_TIMEOUT, conn.next()).await {
+                            if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
+                                if let Some(message::Union::Misc(Misc {
+                                    union: Some(misc::Union::UnauthenticatedInitialPublicKeyResponse(ref resp, ..)),
+                                    ..
+                                })) = msg_in.union {
+                                    if resp.unauthenticated_initial_public_key.len() == sign::PUBLICKEYBYTES {
+                                        let mut fresh = [0u8; sign::PUBLICKEYBYTES];
+                                        fresh[..].copy_from_slice(&resp.unauthenticated_initial_public_key);
+                                        sign_pk = sign::PublicKey(fresh);
+                                        decoded = decode_id_pk(&signed_id.id, &sign_pk);
+                                        if decoded.is_ok() {
+                                            log::info!("verified signed_id with peer-provided pk");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Ok((id, their_pk_b)) = decoded {
                     if id == peer_id {
                         let their_pk_b = box_::PublicKey(their_pk_b);
                         let (our_pk_b, out_sk_b) = box_::gen_keypair();
@@ -781,15 +804,14 @@ async fn _connect_both(
                         security_numbers = hbb_common::password_security::compute_security_code(&out_sk_b, &their_pk_b,);
                         log::info!("Connection is secured: {}", conn.is_secured());
                     } else {
-						log::error!("Handshake failed: sign failure");
+                        log::error!("Handshake failed: sign failure");
                         conn.send(&Message::new()).await?;
                     }
                 } else {
-                    // fall back to non-secure connection in case pk mismatch
-                    log::info!("pk mismatch, fall back to non-secure");
                     let mut msg_out = Message::new();
                     msg_out.set_public_key(PublicKey::new());
-                    timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
+                    let _ = timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await;
+                    bail!("encrypted handshake failed: peer identity could not be verified");
                 }
                 Ok((security_numbers, avatar_image))
             }

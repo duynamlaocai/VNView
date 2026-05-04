@@ -1064,7 +1064,9 @@ class CustomAlertDialog extends StatelessWidget {
         } else if (!tabTapped &&
             onSubmit != null &&
             (key.logicalKey == LogicalKeyboardKey.enter ||
-                key.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                key.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                key.logicalKey == LogicalKeyboardKey.select ||
+                key.logicalKey == LogicalKeyboardKey.gameButtonA)) {
           if (key is RawKeyDownEvent) onSubmit?.call();
           return KeyEventResult.handled;
         } else if (key.logicalKey == LogicalKeyboardKey.tab) {

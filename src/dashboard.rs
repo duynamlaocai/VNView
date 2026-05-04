@@ -267,12 +267,14 @@ pub async fn start() {
     }
 
     if !get_invite_code().is_empty() {
+        let used_code = get_invite_code();
         if let Err(e) = link_device().await {
             log::error!("Failed to link device: {}", e);
             DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
         Config::set_option("invite_code".to_owned(), String::new());
+        Config::set_option("last_enrolled_invite_code".to_owned(), used_code);
         std::fs::remove_file(Config::path("InviteCode.toml")).ok();
     }
 
@@ -346,7 +348,6 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     if !open_text.starts_with('0') {
         hbb_common::bail!("Expected Engine.IO open packet, got: {}", open_text);
     }
-    log::debug!("Engine.IO open: {}", open_text);
 
     sender
         .send(WsMessage::Text("40/device,".to_string()))
@@ -493,9 +494,7 @@ fn handle_incoming_message(text: &str) -> ResultType<Option<(String, serde_json:
                             }
                         }
                     }
-                    "heartbeat_ack" => {
-                        log::debug!("Dashboard: heartbeat acknowledged");
-                    }
+                    "heartbeat_ack" => {}
                     "unlinked" => {
                         log::warn!("Dashboard: device has been permanently deleted, unlinking");
                         Config::set_option("dashboard_user_id".to_owned(), String::new());

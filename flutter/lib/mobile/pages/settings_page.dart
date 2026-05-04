@@ -1363,7 +1363,6 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                         return;
                       }
 
-                      // Validate rendezvous server reachability
                       String? rendezvousHost;
                       int? rendezvousPort;
                       final rendezvousObj = json['rendezvous'];
@@ -1375,7 +1374,6 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                             int.tryParse(rendezvousObj['port'].toString());
                       }
 
-                      // Count TURN servers
                       int turnCount = 0;
                       final turnServers = json['turnservers'];
                       if (turnServers is List) {
@@ -1400,7 +1398,6 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                       final rendezvousOk = await _testTcpReachable(
                           rendezvousHost, rendezvousPort);
 
-                      // Test first TURN server if available
                       bool? turnOk;
                       String turnAddr = '';
                       if (turnServers is List && turnServers.isNotEmpty) {
@@ -1433,7 +1430,6 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                         return;
                       }
 
-                      // Rendezvous OK — save and report
                       var statusParts = <String>[];
                       statusParts.add(
                           'Rendezvous: $rendezvousHost:$rendezvousPort OK');

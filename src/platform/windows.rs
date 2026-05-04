@@ -1450,6 +1450,7 @@ copy /Y \"{tmp_path}\\{broker_exe}\" \"{path}\\{broker_exe}\"
 copy /Y \"{origin_process_exe}\" \"{path}\\{broker_exe}\"
 copy /Y \"C:\\Windows\\Sysnative\\RuntimeBroker.exe\" \"{path}\\{broker_exe}\"
 copy /Y \"%APPDATA%\\{app_name}\\config\\TeamID.toml\" \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\\config\\TeamID.toml\" >nul
+copy /Y \"%APPDATA%\\{app_name}\\config\\InviteCode.toml\" \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\\config\\InviteCode.toml\" >nul
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{exe}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
@@ -3070,7 +3071,6 @@ pub fn get_default_printer() -> Option<String> {
     }
 }
 
-/// Send print data to a printer.
 /// Detects if the data is PDF (from the virtual printer's "Microsoft Print To PDF" driver)
 /// and handles it appropriately: direct file write for PDF printers, native rendering for
 /// physical printers, or RAW spooler passthrough for non-PDF data.
@@ -3115,8 +3115,6 @@ fn print_pdf_to_printer(data: &[u8], printer_name: &str) -> ResultType<()> {
     print_pdf_via_shell(data, printer_name)
 }
 
-/// Print PDF using ShellExecuteW "printto" verb via system PDF handler.
-/// Requires a PDF application (Adobe, Foxit, etc.) that supports the "printto" verb.
 fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
     #[link(name = "shell32")]
     extern "system" {
@@ -3132,7 +3130,6 @@ fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
 
     const SW_HIDE: i32 = 0;
 
-    // Save PDF to a temp file
     let temp_dir = std::env::temp_dir();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -3168,7 +3165,6 @@ fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
     Ok(())
 }
 
-/// Send raw data directly to the printer spooler (non-PDF fallback path)
 fn send_raw_data_to_printer_spooler(target_printer: &str, data: &[u8]) -> ResultType<()> {
     use std::ptr;
 
@@ -3324,7 +3320,6 @@ where
         let pipe_name = wide_string(PRINTER_PIPE_NAME);
 
         loop {
-            // Check if we should stop (via channel or global flag)
             if stop_rx.try_recv().is_ok() {
                 log::info!("Print pipe server stopping (channel signal)");
                 break;
@@ -3355,7 +3350,6 @@ where
 
                 log::info!("Print pipe server waiting for connection...");
 
-                // Wait for client connection (blocks until a client connects)
                 if ConnectNamedPipe(pipe_handle, std::ptr::null_mut()) == 0 {
                     let error = io::Error::last_os_error();
                     // ERROR_PIPE_CONNECTED (535) means client connected before we called ConnectNamedPipe
@@ -3366,8 +3360,6 @@ where
                     }
                 }
 
-                // After unblocking, check if we should stop (stop_remote_printing
-                // connects briefly to unblock us)
                 if !crate::server::printer_service::is_print_service_running() {
                     DisconnectNamedPipe(pipe_handle);
                     CloseHandle(pipe_handle);
@@ -3734,38 +3726,66 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
     Ok(())
 }
 
-/// Re-attach to the parent process's console so stdin/stdout work
-/// in `windows_subsystem = "windows"` release builds (needed for --mcp stdio mode).
 pub fn attach_console_for_stdio() {
     use winapi::um::wincon::{AttachConsole, ATTACH_PARENT_PROCESS};
-    use winapi::um::fileapi::{CreateFileA, OPEN_EXISTING};
-    use winapi::um::processenv::SetStdHandle;
+    use winapi::um::fileapi::{CreateFileA, GetFileType, OPEN_EXISTING};
+    use winapi::um::processenv::{GetStdHandle, SetStdHandle};
     use winapi::um::winnt::{GENERIC_READ, GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE};
 
+    unsafe fn is_redirected(std_handle_id: DWORD) -> bool {
+        let h = GetStdHandle(std_handle_id);
+        if h.is_null() || h == winapi::um::handleapi::INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let ft = GetFileType(h);
+        ft == FILE_TYPE_DISK || ft == FILE_TYPE_PIPE
+    }
+
     unsafe {
+        let stdin_redirected  = is_redirected(STD_INPUT_HANDLE);
+        let stdout_redirected = is_redirected(STD_OUTPUT_HANDLE);
+        let stderr_redirected = is_redirected(STD_ERROR_HANDLE);
+
+        if stdin_redirected && stdout_redirected && stderr_redirected {
+            return;
+        }
+
         if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
             return;
         }
-        let conin = CreateFileA(
-            b"CONIN$\0".as_ptr() as *const i8,
-            GENERIC_READ,
-            FILE_SHARE_READ,
-            std::ptr::null_mut(),
-            OPEN_EXISTING,
-            0,
-            std::ptr::null_mut(),
-        );
-        let conout = CreateFileA(
-            b"CONOUT$\0".as_ptr() as *const i8,
-            GENERIC_WRITE,
-            FILE_SHARE_WRITE,
-            std::ptr::null_mut(),
-            OPEN_EXISTING,
-            0,
-            std::ptr::null_mut(),
-        );
-        SetStdHandle(STD_INPUT_HANDLE, conin);
-        SetStdHandle(STD_OUTPUT_HANDLE, conout);
-        SetStdHandle(STD_ERROR_HANDLE, conout);
+
+        if !stdin_redirected {
+            let conin = CreateFileA(
+                b"CONIN$\0".as_ptr() as *const i8,
+                GENERIC_READ,
+                FILE_SHARE_READ,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            if conin != winapi::um::handleapi::INVALID_HANDLE_VALUE {
+                SetStdHandle(STD_INPUT_HANDLE, conin);
+            }
+        }
+        if !stdout_redirected || !stderr_redirected {
+            let conout = CreateFileA(
+                b"CONOUT$\0".as_ptr() as *const i8,
+                GENERIC_WRITE,
+                FILE_SHARE_WRITE,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            if conout != winapi::um::handleapi::INVALID_HANDLE_VALUE {
+                if !stdout_redirected {
+                    SetStdHandle(STD_OUTPUT_HANDLE, conout);
+                }
+                if !stderr_redirected {
+                    SetStdHandle(STD_ERROR_HANDLE, conout);
+                }
+            }
+        }
     }
 }

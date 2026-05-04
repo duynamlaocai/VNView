@@ -837,13 +837,13 @@ impl UI {
 			tempexepath.push("HopToDesk-update.exe");
 			log::info!("Saving update to: {:?}", tempexepath);
 			let random_value = rand::random::<u64>().to_string();
-			let bitness = if cfg!(target_pointer_width = "64") {
-				"64"
+			let url = if cfg!(target_arch = "aarch64") {
+				format!("https://download.hoptodesk.com/hoptodesk-arm64.exe?update={}", random_value)
+			} else if cfg!(target_pointer_width = "64") {
+				format!("https://www.hoptodesk.com/update-windows64?update={}", random_value)
 			} else {
-				""
+				format!("https://www.hoptodesk.com/update-windows?update={}", random_value)
 			};
-
-			let url = format!("https://www.hoptodesk.com/update-windows{}?update={}", bitness, random_value);
 			let rt = Runtime::new().unwrap();
 			rt.block_on(async {
 				log::info!("Downloading update...");

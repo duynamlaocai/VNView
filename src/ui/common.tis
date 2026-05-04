@@ -521,10 +521,6 @@ class MultipleSessionComponent extends Reactor.Component {
 }
 
 /******************** start of popup menu overlay ************************/
-// Sciter's native <popup> is broken on macOS ARM64 and on Windows DirectDraw
-// paints over native popup HWNDs. Use in-window overlay with position:fixed.
-// Sciter's position:fixed does NOT escape overflow ancestors, so we temporarily
-// override overflow on clipping ancestors while the popup is shown.
 var _activePopup = null;
 var _overflowOverrides = [];
 
@@ -536,7 +532,6 @@ function showPopupMenu(anchor, menu) {
 
     var (ax, ay, aw, ah) = anchor.box(#rectw, #border, #view);
 
-    // Walk ancestors and temporarily set overflow:visible on any that clip.
     _overflowOverrides = [];
     var el = menu.parent;
     while (el && el.tag != "body") {
@@ -582,8 +577,8 @@ function showPopupMenu(anchor, menu) {
 
     menu.style.set {
         visibility: "visible",
-        left: left + "px",
-        top: top + "px",
+        left: (left / scaleFactor) + "px",
+        top: (top / scaleFactor) + "px",
     };
 }
 
@@ -611,11 +606,8 @@ function closePopupMenu() {
         } catch(e) {}
     }
     _overflowOverrides = [];
-    if (typeof updateWindowToolbarPosition == "function") updateWindowToolbarPosition();
 }
 
-// Auto-close popup when a menu item is clicked
 self.on("click", "menu.context.osx-popup-active li", function() {
     self.timer(1ms, closePopupMenu);
 });
-/******************** end of popup menu overlay *****************************/

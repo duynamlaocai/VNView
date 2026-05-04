@@ -54,8 +54,11 @@ svg#settings-gear {
     background: none;
 }
 
-svg#settings-gear:hover {
+svg#settings-gear:hover, svg#settings-gear:focus {
     color: #1E3A5F;
+    outline: 1px solid #2C8CFF;
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
 .main-content {
@@ -131,8 +134,9 @@ svg#settings-gear:hover {
     margin-left: 8px;
 }
 
-.copy-pill:hover {
+.copy-pill:hover, .copy-pill:focus {
     background: #BBDEFB;
+    outline: 1px solid #2C8CFF;
 }
 
 .copy-pill svg {
@@ -155,8 +159,9 @@ svg#settings-gear:hover {
     font-weight: 700;
 }
 
-.invite-pill:hover {
+.invite-pill:hover, .invite-pill:focus {
     background: #D0E3FF;
+    outline: 1px solid #2C8CFF;
 }
 
 .invite-pill svg {
@@ -289,7 +294,6 @@ svg#settings-gear:hover {
     vertical-align: middle;
 }
 
-/* Password Settings Modal */
 .pw-modal {
     width: 320px;
     max-height: 80%;
@@ -935,8 +939,11 @@ html.darktheme svg#settings-gear {
     color: #64748B;
 }
 
-html.darktheme svg#settings-gear:hover {
+html.darktheme svg#settings-gear:hover, html.darktheme svg#settings-gear:focus {
     color: #E2E8F0;
+    outline: 1px solid #60A5FA;
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
 html.darktheme .card-device, html.darktheme .card-remote {
@@ -1069,8 +1076,9 @@ html.darktheme .copy-pill {
     color: #60A5FA;
 }
 
-html.darktheme .copy-pill:hover {
+html.darktheme .copy-pill:hover, html.darktheme .copy-pill:focus {
     background: #254A73;
+    outline: 1px solid #60A5FA;
 }
 
 html.darktheme .copy-pill svg {
@@ -1082,8 +1090,9 @@ html.darktheme .invite-pill {
     color: #60A5FA;
 }
 
-html.darktheme .invite-pill:hover {
+html.darktheme .invite-pill:hover, html.darktheme .invite-pill:focus {
     background: #254A73;
+    outline: 1px solid #60A5FA;
 }
 
 html.darktheme .invite-pill svg {
@@ -1225,8 +1234,11 @@ popup[role="tooltip"] {
     vertical-align: middle;
 }
 
-#ticket-icon:hover {
+#ticket-icon:hover, #ticket-icon:focus {
     color: #0056b3;
+    outline: 1px solid #2C8CFF;
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
 #ticket-icon.disabled {
@@ -1242,8 +1254,11 @@ html.darktheme #ticket-icon {
     color: #60A5FA;
 }
 
-html.darktheme #ticket-icon:hover {
+html.darktheme #ticket-icon:hover, html.darktheme #ticket-icon:focus {
     color: #93C5FD;
+    outline: 1px solid #60A5FA;
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
 html.darktheme #ticket-icon.disabled {
@@ -1765,7 +1780,7 @@ li:disabled, li:disabled:hover {
     border-radius: 6px;
 }
 
-.setting-row:hover {
+.setting-row:hover, .setting-row:focus {
     background: #F1F5F9;
 }
 
@@ -1842,7 +1857,7 @@ html.darktheme .settings-close:hover {
     color: #E2E8F0;
 }
 
-html.darktheme .setting-row:hover {
+html.darktheme .setting-row:hover, html.darktheme .setting-row:focus {
     background: #334155;
 }
 

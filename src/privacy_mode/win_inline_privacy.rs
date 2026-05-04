@@ -25,21 +25,20 @@ const WM_USER_DESTROY_PRIVACY: u32 = WM_USER + 100;
 static PRIVACY_PNG: &[u8] = include_bytes!("../../res/PrivacyMode.png");
 
 struct BitmapData {
-    pixels: Vec<u8>, // BGRA pixels, top-down
+    pixels: Vec<u8>,
     width: u32,
     height: u32,
 }
 
-/// Decode the embedded PNG into BGRA pixel data for GDI rendering.
 fn decode_privacy_image() -> Option<BitmapData> {
     use image::GenericImageView;
     let img = image::load_from_memory(PRIVACY_PNG).ok()?;
     let (w, h) = img.dimensions();
     let rgba = img.to_rgba8();
-    // Convert RGBA to BGRA (GDI expects BGR ordering)
+
     let mut bgra = rgba.into_raw();
     for chunk in bgra.chunks_exact_mut(4) {
-        chunk.swap(0, 2); // R <-> B
+        chunk.swap(0, 2);
     }
     Some(BitmapData {
         pixels: bgra,
@@ -82,12 +81,10 @@ unsafe extern "system" fn wnd_proc(
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
 
-            // Fill background dark first
             let brush = CreateSolidBrush(RGB(24, 24, 24));
             FillRect(hdc, &ps.rcPaint, brush);
             DeleteObject(brush as _);
 
-            // Draw the privacy mode image if available
             #[cfg(target_pointer_width = "32")]
             let ptr = GetWindowLongW(hwnd, GWL_USERDATA) as *const BitmapData;
             #[cfg(target_pointer_width = "64")]
@@ -103,12 +100,11 @@ unsafe extern "system" fn wnd_proc(
                 let mut bmi: BITMAPINFO = std::mem::zeroed();
                 bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
                 bmi.bmiHeader.biWidth = bmp.width as i32;
-                bmi.bmiHeader.biHeight = -(bmp.height as i32); // negative = top-down
+                bmi.bmiHeader.biHeight = -(bmp.height as i32);
                 bmi.bmiHeader.biPlanes = 1;
                 bmi.bmiHeader.biBitCount = 32;
                 bmi.bmiHeader.biCompression = BI_RGB;
 
-                // Center the image maintaining aspect ratio
                 let scale_x = win_w as f64 / bmp.width as f64;
                 let scale_y = win_h as f64 / bmp.height as f64;
                 let scale = if scale_x < scale_y { scale_x } else { scale_y };
@@ -168,7 +164,6 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData) -> ResultType<HWND>
         );
     }
 
-    // Virtual screen bounds spanning all monitors
     let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
     let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
     let cx = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -200,16 +195,13 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData) -> ResultType<HWND>
         );
     }
 
-    // Store bitmap data pointer in window user data for WM_PAINT
     #[cfg(target_pointer_width = "32")]
     SetWindowLongW(hwnd, GWL_USERDATA, bmp_data as i32);
     #[cfg(target_pointer_width = "64")]
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, bmp_data as isize);
 
-    // Fully opaque, click-through
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
 
-    // Exclude from screen capture so remote user sees the real desktop
     if let Err(e) = set_display_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
         log::error!("set_display_affinity failed: {}", e);
         DestroyWindow(hwnd);
@@ -268,7 +260,6 @@ impl PrivacyMode for PrivacyModeImpl {
             return Ok(true);
         }
 
-        // Decode the privacy image before spawning the window thread
         let bmp_data = decode_privacy_image();
         if bmp_data.is_none() {
             log::warn!("Failed to decode PrivacyMode.png, privacy window will show dark background only");
@@ -278,7 +269,7 @@ impl PrivacyMode for PrivacyModeImpl {
 
         std::thread::spawn(move || unsafe {
             let tid = winapi::um::processthreadsapi::GetCurrentThreadId();
-            // Box the bitmap data so it lives for the window's lifetime
+
             let bmp_box = bmp_data.map(Box::new);
             let bmp_ptr = bmp_box
                 .as_ref()
@@ -288,7 +279,7 @@ impl PrivacyMode for PrivacyModeImpl {
             match create_privacy_window(bmp_ptr) {
                 Ok(hwnd) => {
                     let _ = tx.send(Ok((hwnd as u64, tid)));
-                    // Message loop
+
                     let mut msg: MSG = std::mem::zeroed();
                     while GetMessageA(&mut msg, NULL as _, 0, 0) != 0 {
                         if msg.message == WM_USER_DESTROY_PRIVACY {
@@ -297,13 +288,13 @@ impl PrivacyMode for PrivacyModeImpl {
                         TranslateMessage(&msg);
                         DispatchMessageA(&msg);
                     }
-                    // Cleanup
+
                     if IsWindow(hwnd) != 0 {
                         DestroyWindow(hwnd);
                     }
                     let hinstance = GetModuleHandleA(NULL as _);
                     UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance as _);
-                    // bmp_box is dropped here, after the window is destroyed
+
                     drop(bmp_box);
                 }
                 Err(e) => {

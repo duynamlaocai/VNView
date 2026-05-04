@@ -73,5 +73,8 @@ pub mod privacy_mode;
 pub mod mcp_server;
 
 #[cfg(windows)]
+pub mod ocr_winrt;
+
+#[cfg(windows)]
 pub mod virtual_display_manager;
 

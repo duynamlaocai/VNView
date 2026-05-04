@@ -110,6 +110,7 @@ enum ConnectionState {
 pub struct ConnectionRoundState {
     round: u32,
     state: ConnectionState,
+    pub ever_connected: bool,
 }
 
 impl ConnectionRoundState {
@@ -121,6 +122,7 @@ impl ConnectionRoundState {
 
     pub fn set_connected(&mut self) {
         self.state = ConnectionState::Connected;
+        self.ever_connected = true;
     }
 
     pub fn is_round_gt(&self, round: u32) -> bool {
@@ -146,6 +148,7 @@ impl Default for ConnectionRoundState {
         Self {
             round: 0,
             state: ConnectionState::Connecting,
+            ever_connected: false,
         }
     }
 }
@@ -1310,7 +1313,7 @@ impl<T: InvokeUiSession> Session<T> {
         }
         let round = connection_round_state_lock.new_round();
         drop(connection_round_state_lock);
-        
+
         let cloned = self.clone();
         // override only if true
         //if true == force_relay {
@@ -1770,7 +1773,43 @@ impl<T: InvokeUiSession> Interface for Session<T> {
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
         let retry = check_if_retry(msgtype, title, text);
-		self.ui_handler.msgbox(msgtype, title, text, link, retry);
+        let ever_connected = self
+            .connection_round_state
+            .lock()
+            .unwrap()
+            .ever_connected;
+        if retry
+            && msgtype == "error"
+            && title == "Connection Error"
+            && !self.is_file_transfer()
+            && !self.is_port_forward()
+            && ever_connected
+        {
+            let cloned = self.clone();
+            let round = cloned.connection_round_state.lock().unwrap().round;
+            let n = cloned.reconnect_count.load(Ordering::SeqCst) as u32;
+            let delay = std::cmp::min(1u64 << (n.min(4) + 1), 30); // 2, 4, 8, 16, 30 (cap)
+            log::info!(
+                "auto-reconnect scheduled in {}s (attempt {}): {}",
+                delay, n + 1, text
+            );
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(delay));
+                if !cloned
+                    .connection_round_state
+                    .lock()
+                    .unwrap()
+                    .is_round_gt(round)
+                {
+                    cloned.reconnect();
+                }
+            });
+            // Reuse the existing "connecting" msgtype — spinner, no OK, Cancel ok.
+            self.ui_handler
+                .msgbox("connecting", "Reconnecting", "Reconnecting...", "", false);
+            return;
+        }
+        self.ui_handler.msgbox(msgtype, title, text, link, retry);
     }
 
     fn handle_login_error(&self, err: &str) -> bool {
@@ -1783,6 +1822,13 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     
     fn handle_peer_info(&self, mut pi: PeerInfo) {
         log::debug!("handle_peer_info :{:?}", pi);
+        // Track whether this is the initial PeerInfo (first handle_peer_info
+        // call) so we only show the "Connected, waiting for image…" dialog
+        // once per session. Subsequent PeerInfo messages — e.g. after a
+        // screenshot request triggers the server's video-service SWITCH —
+        // would otherwise re-open the dialog, which flashes briefly before
+        // the next video frame dismisses it.
+        let is_initial_peer_info = self.lc.read().unwrap().peer_info.is_none();
         self.lc.write().unwrap().peer_info = Some(pi.clone());
         if pi.current_display as usize >= pi.displays.len() {
             pi.current_display = 0;
@@ -1828,12 +1874,18 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         if self.is_file_transfer() || self.is_terminal() {
             self.close_success();
         } else if !self.is_port_forward() {
-            self.msgbox(
-                "success",
-                "Successful",
-                "Connected, waiting for image...",
-                "",
-            );
+            if is_initial_peer_info {
+                self.msgbox(
+                    "success",
+                    "Successful",
+                    "Connected, waiting for image...",
+                    "",
+                );
+            } else {
+                // Later PeerInfo during an active session — don't re-show
+                // the "Connected" dialog. Close any stale one to be safe.
+                self.close_success();
+            }
         }
         self.on_connected(self.lc.read().unwrap().conn_type);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -9,6 +9,12 @@ fn build_windows() {
 	cc::Build::new().file(file).compile("windows");
 	println!("cargo:rustc-link-lib=WtsApi32");
 	println!("cargo:rerun-if-changed={}", file);
+
+	let target = std::env::var("TARGET").unwrap_or_default();
+	if target == "i686-pc-windows-msvc" {
+		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll");
+		println!("cargo:rustc-link-arg-bins=delayimp.lib");
+	}
 }
 
 #[cfg(target_os = "ios")]
@@ -136,6 +142,7 @@ fn main() {
         #[cfg(target_os = "macos")]
         build_mac();
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
+        println!("cargo:rustc-link-lib=framework=Vision");
     }
     println!("cargo:rerun-if-changed=build.rs");
 }

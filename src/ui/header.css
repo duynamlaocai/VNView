@@ -133,17 +133,22 @@ button:disabled {
 }
 
 .screenshot-toast {
-  position: absolute;
-  bottom: 110%;
-  margin: 0 auto;
-  background: rgba(0,0,0,0.85);
-  color: #4ADE80;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 6px 14px;
-  border-radius: 6px;
+  position: fixed;
+  top: 44px;
+  left: 0;
+  right: 0;
+  margin-left: auto;
+  margin-right: auto;
+  width: max-content;
+  background: rgba(33,37,41,0.92);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 4px;
   white-space: nowrap;
-  z-index: 200;
+  z-index: 10000;
+  border: 1px solid rgba(255,255,255,0.1);
 }
 
 menu li:not(.toggle-option) {

@@ -482,7 +482,6 @@ Future<void> stopService() async {
   }
 }
 
-  /// Update the iOS broadcast state (called from method channel handler)
   void setBroadcasting(bool value) {
     if (_isBroadcasting != value) {
       _isBroadcasting = value;

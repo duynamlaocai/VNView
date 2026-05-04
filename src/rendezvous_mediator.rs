@@ -190,7 +190,8 @@ impl RendezvousMediator {
                             break;
                         }
                     }
-                    if now_utc - last_data_received > chrono::Duration::seconds(90) {
+                    if last_healthcheck_sent.is_none()
+                        && now_utc - last_data_received > chrono::Duration::seconds(90) {
                         log::info!("Sending healthcheck.");
                         if let Err(error) = sender.send(WsMessage::Text(HEALTHCHECK.to_owned())).await {
                             log::info!("Send error: {error}, disconnect.");

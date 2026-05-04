@@ -10,7 +10,6 @@ var pf_conn_error = "";
 var pf_conn_start_time = null;
 var pf_duration_timer = null;
 
-// Per-tunnel status: port -> { state: "listening"|"connected"|"error", error: "" }
 var pf_tunnel_status = {};
 
 function formatDuration(ms) {
@@ -300,10 +299,8 @@ function initializePortForward()
         if (origUpdatePi) origUpdatePi.call(handler, v);
     };
 
-    // Hook into msgbox_retry to capture errors and per-tunnel status
     var origMsgboxRetry = handler.msgbox_retry;
     handler.msgbox_retry = function(type, title, text, link, hasRetry) {
-        // Intercept port-forward-status info messages (connected notification)
         if (type == "info" && title == "port-forward-status") {
             var match = text.match(/\[port:(\d+)\]/);
             if (match) {
@@ -315,7 +312,6 @@ function initializePortForward()
             return; // don't show a visible msgbox
         }
 
-        // Intercept port-tagged errors for per-tunnel status
         if (type == "error") {
             var match = text.match(/\[port:(\d+)\]\s*(.*)/);
             if (match) {

@@ -345,7 +345,6 @@ table#port-forward tr.value td {
   color: black;
 }
 
-/* -- Per-tunnel status dots ----------------------- */
 
 .pf-status-dot {
   size: 8px;

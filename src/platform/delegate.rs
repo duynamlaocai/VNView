@@ -96,6 +96,11 @@ unsafe fn set_delegate(handler: Option<Box<dyn AppHandler>>) {
     );
 
     decl.add_method(
+        sel!(applicationShouldTerminate:),
+        application_should_terminate as extern "C" fn(&mut Object, Sel, id) -> u64,
+    );
+
+    decl.add_method(
         sel!(applicationWillTerminate:),
         application_will_terminate as extern "C" fn(&mut Object, Sel, id) -> BOOL,
     );
@@ -164,6 +169,10 @@ extern "C" fn application_did_become_active(_this: &mut Object, _: Sel, _sender:
 
 extern "C" fn application_did_become_unhide(_this: &mut Object, _: Sel, _sender: id) -> BOOL {
     YES
+}
+
+extern "C" fn application_should_terminate(_this: &mut Object, _: Sel, _sender: id) -> u64 {
+    std::process::exit(0);
 }
 
 extern "C" fn application_will_terminate(_this: &mut Object, _: Sel, _sender: id) -> BOOL {

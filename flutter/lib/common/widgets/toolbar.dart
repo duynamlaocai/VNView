@@ -536,7 +536,6 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
   final sessionId = ffi.sessionId;
   final isDefaultConn = ffi.connType == ConnType.defaultConn;
   
-  // auto-rotation (mobile only)
   if (isMobile) {
     v.add(TToggleMenu(
         value: ffiModel.autoRotate,
