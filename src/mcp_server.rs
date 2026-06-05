@@ -2194,6 +2194,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     return Err("click_toolbar_button not available in this build".to_string());
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 fn tool_test_print(args: &Value) -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {
@@ -2322,6 +2323,7 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
     Ok(output_path.unwrap_or_else(|| "sent to printer spool".to_string()))
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {

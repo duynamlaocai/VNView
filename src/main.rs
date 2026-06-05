@@ -291,7 +291,16 @@ fn main() {
 					// Invite code: 16 alphanumeric chars with at least one uppercase letter
 					let invite_code = &id_part[..id_end];
 					hbb_common::config::Config::set_option("invite_code".to_owned(), invite_code.to_string());
-					fs::write(Config::path("InviteCode.toml"), invite_code).ok();
+					let primary = Config::path("InviteCode.toml");
+					if let Some(parent) = primary.parent() {
+						fs::create_dir_all(parent).ok();
+					}
+					fs::write(&primary, invite_code).ok();
+					let shared = Config::shared_path("InviteCode.toml");
+					if let Some(parent) = shared.parent() {
+						fs::create_dir_all(parent).ok();
+					}
+					fs::write(&shared, invite_code).ok();
 				} else if !has_uppercase && (id_end == 16 || id_end == 32) {
 					// TeamID: 16 or 32 lowercase+digit chars (no uppercase)
 					let team_id = &id_part[..id_end];
@@ -302,7 +311,12 @@ fn main() {
 								.expect("Failed to create directory for TeamID.toml");
 						}
 					}
-					fs::write(&Config::path("TeamID.toml"), team_id).expect("Failed to write team ID to file");
+					fs::write(&config_path, team_id).expect("Failed to write team ID to file");
+					let shared = Config::shared_path("TeamID.toml");
+					if let Some(parent) = shared.parent() {
+						fs::create_dir_all(parent).ok();
+					}
+					fs::write(&shared, team_id).ok();
 				}
 			}
 

@@ -72,6 +72,18 @@ impl InvokeUiCM for SciterHandler {
         );
     }
 
+    fn update_link_dashboard_state(&self, client: &crate::ui_cm_interface::Client) {
+        self.call(
+            "updateLinkDashboardState",
+            &make_args!(
+                client.id,
+                client.incoming_link_dashboard,
+                client.link_dashboard_account_name.clone(),
+                client.link_dashboard_existing_account_name.clone()
+            ),
+        );
+    }
+
     fn file_transfer_log(&self, action: &str, log: &str) {
         self.call("file_transfer_log", &make_args!(action, log));
     }
@@ -223,7 +235,11 @@ impl SciterConnectionManager {
         }
         // Close the current invite connection window
         crate::ui_cm_interface::close(id);
-    }    
+    }
+
+    fn answer_link_dashboard(&self, id: i32, accept: bool) {
+        crate::ui_cm_interface::handle_link_dashboard_response(id, accept);
+    }
 }
 
 impl sciter::EventHandler for SciterConnectionManager {
@@ -247,6 +263,7 @@ impl sciter::EventHandler for SciterConnectionManager {
         fn get_option(String);
         fn accept_invite(i32);
         fn decline_invite(i32);
+        fn answer_link_dashboard(i32, bool);
     }
 
     fn on_script_call(&mut self, root: HELEMENT, name: &str, args: &[Value]) -> Option<Value> {

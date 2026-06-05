@@ -250,6 +250,7 @@ pub struct Connection {
     disable_clipboard: bool,
     disable_audio: bool,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    #[allow(dead_code)]
     enable_file_transfer: bool,
     audio_sender: Option<MediaSender>,
     tx_input: std_mpsc::Sender<MessageInput>,
@@ -264,6 +265,8 @@ pub struct Connection {
     from_switch: bool,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
+    pending_link_invite_code: Option<String>,
+    pending_link_request_at: Option<std::time::Instant>,
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
     pressed_modifiers: HashSet<rdev::Key>,
@@ -421,6 +424,8 @@ impl Connection {
             audio_sender: None,
             voice_call_request_timestamp: None,
             voice_calling: false,
+            pending_link_invite_code: None,
+            pending_link_request_at: None,
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
             pressed_modifiers: Default::default(),
@@ -743,6 +748,9 @@ impl Connection {
                             let msg = new_voice_call_request(false);
                             let _ = conn.send(msg).await;
                         }
+                        ipc::Data::LinkDashboardResponse(accepted) => {
+                            conn.handle_link_dashboard_response(accepted).await;
+                        }
                         #[cfg(any(target_os = "windows", target_os = "macos"))]
                         ipc::Data::PrinterData(data) => {
                             log::info!("[pid={}] Received PrinterData via IPC: {} bytes", std::process::id(), data.len());
@@ -886,6 +894,7 @@ impl Connection {
                             break;
                         }
                     }
+                    conn.maybe_timeout_pending_link_dashboard().await;
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     if conn.terminal && conn.authorized && !conn.terminal_service_id.is_empty() {
@@ -1390,9 +1399,14 @@ impl Connection {
         #[allow(unused_mut)]
         let mut username = crate::platform::get_active_username();
         let mut res = LoginResponse::new();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let dashboard_linked = !crate::dashboard::get_dashboard_user_id().is_empty();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let dashboard_linked = false;
         let mut pi = PeerInfo {
             username: username.clone(),
             version: VERSION.to_owned(),
+            dashboard_linked,
             ..Default::default()
         };
 
@@ -3228,6 +3242,21 @@ impl Connection {
                             let _ = self.send(msg_out).await;
                         }
                     }
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::LinkDashboardRequest(req)) => {
+                        self.handle_link_dashboard_request(req.invite_code).await;
+                    }
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    Some(misc::Union::LinkDashboardRequest(_)) => {
+                        let mut resp = hbb_common::message_proto::LinkDashboardResponse::new();
+                        resp.accepted = false;
+                        resp.reason = "unsupported_platform".to_owned();
+                        let mut misc = Misc::new();
+                        misc.set_link_dashboard_response(resp);
+                        let mut msg = Message::new();
+                        msg.set_misc(misc);
+                        let _ = self.send(msg).await;
+                    }
                     _ => {}
                 },
                 Some(message::Union::AudioFrame(frame)) => {
@@ -3525,6 +3554,7 @@ impl Connection {
                     {
                         return;
                     }
+                    #[cfg_attr(not(windows), allow(unused_mut))]
                     let mut record_changed = true;
                     #[cfg(windows)]
                     if virtual_display_manager::amyuni_idd::is_my_display(&name) {
@@ -3608,6 +3638,103 @@ impl Connection {
                 s.write()
                     .unwrap()
                     .subscribe(super::audio_service::NAME, self.inner.clone(), false);
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn handle_link_dashboard_request(&mut self, invite_code: String) {
+        let trimmed = invite_code.trim().to_string();
+        if trimmed.is_empty() {
+            self.send_link_dashboard_response(false, "invalid_invite").await;
+            return;
+        }
+        if self.pending_link_invite_code.is_some() {
+            self.send_link_dashboard_response(false, "busy").await;
+            return;
+        }
+        let (new_user_id, account_name) = match crate::dashboard::validate_invite(&trimmed).await {
+            Ok((_, user_id, _, name)) => (user_id, name),
+            Err(e) => {
+                log::warn!("LinkDashboardRequest: validate_invite failed: {}", e);
+                self.send_link_dashboard_response(false, "invalid_invite").await;
+                return;
+            }
+        };
+        let existing_user_id = crate::dashboard::get_dashboard_user_id();
+        if !existing_user_id.is_empty() && existing_user_id == new_user_id {
+            self.send_link_dashboard_response(false, "already_linked").await;
+            return;
+        }
+        let existing_account_name = if !existing_user_id.is_empty() {
+            hbb_common::config::Config::get_option("dashboard_account_name")
+        } else {
+            String::new()
+        };
+        self.pending_link_invite_code = Some(trimmed);
+        self.pending_link_request_at = Some(std::time::Instant::now());
+        self.send_to_cm(Data::LinkDashboardIncoming {
+            account_name,
+            existing_account_name,
+        });
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    async fn handle_link_dashboard_request(&mut self, _invite_code: String) {
+        self.send_link_dashboard_response(false, "not_supported").await;
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn handle_link_dashboard_response(&mut self, accepted: bool) {
+        let invite_code = self.pending_link_invite_code.take();
+        self.pending_link_request_at = None;
+        if !accepted {
+            self.send_link_dashboard_response(false, "declined").await;
+            return;
+        }
+        let Some(code) = invite_code else {
+            self.send_link_dashboard_response(false, "declined").await;
+            return;
+        };
+        hbb_common::config::Config::set_option("invite_code".to_owned(), code.clone());
+        if let Err(e) = crate::dashboard::link_device().await {
+            log::warn!("LinkDashboard: link_device failed: {}", e);
+            self.send_link_dashboard_response(false, "link_failed").await;
+            return;
+        }
+        hbb_common::config::Config::set_option("invite_code".to_owned(), String::new());
+        hbb_common::config::Config::set_option("last_enrolled_invite_code".to_owned(), code);
+        let _ = crate::ipc::notify_dashboard_relinked().await;
+        self.send_link_dashboard_response(true, "").await;
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    async fn handle_link_dashboard_response(&mut self, _accepted: bool) {
+        self.pending_link_invite_code = None;
+        self.pending_link_request_at = None;
+        self.send_link_dashboard_response(false, "not_supported").await;
+    }
+
+    async fn send_link_dashboard_response(&mut self, accepted: bool, reason: &str) {
+        let mut resp = hbb_common::message_proto::LinkDashboardResponse::new();
+        resp.accepted = accepted;
+        resp.reason = reason.to_owned();
+        let mut misc = Misc::new();
+        misc.set_link_dashboard_response(resp);
+        let mut msg = Message::new();
+        msg.set_misc(misc);
+        if let Err(e) = self.send(msg).await {
+            log::warn!("Failed to send LinkDashboardResponse: {:?}", e);
+        }
+    }
+
+    async fn maybe_timeout_pending_link_dashboard(&mut self) {
+        if let Some(started) = self.pending_link_request_at {
+            if started.elapsed() >= std::time::Duration::from_secs(120) {
+                self.pending_link_invite_code = None;
+                self.pending_link_request_at = None;
+                self.send_to_cm(Data::LinkDashboardTimeout);
+                self.send_link_dashboard_response(false, "timeout").await;
             }
         }
     }
@@ -4819,6 +4946,7 @@ mod raii {
                 .send((conn_count, remote_count)));
         }
 
+        #[allow(dead_code)]
         pub fn non_port_forward_conn_count() -> usize {
             AUTHED_CONNS
                 .lock()

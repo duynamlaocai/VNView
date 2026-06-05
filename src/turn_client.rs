@@ -142,138 +142,150 @@ pub async fn connect_over_turn_servers(
     peer_addr: SocketAddr,
     sender: Arc<tokio::sync::Mutex<crate::client::WsSender>>,
 ) -> ResultType<(Arc<impl Conn>, FramedStream)> {
-    let all_servers = match get_turn_servers().await {
-        Some(servers) => servers,
-        None => bail!("empty turn servers!"),
-    };
-    let total_servers = all_servers.len();
-    if total_servers == 0 {
-        bail!("empty turn servers!");
-    }
-
-    let max_attempts = total_servers.min(5);
-    let alloc_timeout = tokio::time::Duration::from_secs(5);
-    let phase2_timeout = tokio::time::Duration::from_secs(5);
-    let mut excluded: Vec<String> = Vec::new();
-    let mut last_err: Option<String> = None;
-
-    for attempt in 0..max_attempts {
-        let candidates: Vec<TurnConfig> = all_servers
-            .iter()
-            .filter(|c| !excluded.contains(&c.addr))
-            .cloned()
-            .collect();
-        if candidates.is_empty() {
-            break;
-        }
-        if attempt > 0 {
-            log::info!(
-                "[turn] retry attempt {} ({} candidate(s) remaining, {} excluded)",
-                attempt + 1,
-                candidates.len(),
-                excluded.len()
-            );
-        }
-
-        let candidate_count = candidates.len();
-        let (tx, mut rx) = mpsc::channel(candidate_count);
-        let mut handles = Vec::new();
-
-        for config in candidates {
-            let tx = tx.clone();
-            let handle = tokio::spawn(async move {
-                let server_addr = config.addr.clone();
-                let truncated_ip = server_addr
-                    .split('.')
-                    .take(3)
-                    .collect::<Vec<&str>>()
-                    .join(".");
-                log::info!("[turn] start establishing over TURN server: {}", truncated_ip);
-                let result = timeout(alloc_timeout, async {
-                    let tc = match TurnClient::new(config).await {
-                        Ok(tc) => tc,
-                        Err(e) => {
-                            log::warn!("[turn] init failed for {}: {}", truncated_ip, e);
-                            return None;
-                        }
-                    };
-                    match tc.create_relay_connection(peer_addr).await {
-                        Ok((conn, relay_addr)) => {
-                            Some((tc, conn, relay_addr, truncated_ip.clone(), server_addr.clone()))
-                        }
-                        Err(e) => {
-                            log::warn!("[turn] allocate failed for {}: {}", truncated_ip, e);
-                            None
-                        }
-                    }
-                })
-                .await
-                .ok()
-                .flatten();
-                let _ = tx.send(result).await;
-            });
-            handles.push(handle);
-        }
-        drop(tx);
-
-        let mut chosen = None;
-        while let Some(maybe_alloc) = rx.recv().await {
-            if let Some(alloc) = maybe_alloc {
-                chosen = Some(alloc);
-                break;
-            }
-        }
-        for handle in handles {
-            handle.abort();
-        }
-
-        let (turn_client, conn, relay_addr, truncated_ip, server_addr) = match chosen {
-            Some(c) => c,
-            None => {
-                last_err = Some(format!(
-                    "all {} candidate(s) failed to allocate",
-                    candidate_count
-                ));
-                break;
-            }
+    let mut forced_refresh_done = false;
+    loop {
+        let all_servers = match get_turn_servers().await {
+            Some(servers) => servers,
+            None => bail!("empty turn servers!"),
         };
+        let total_servers = all_servers.len();
+        if total_servers == 0 {
+            bail!("empty turn servers!");
+        }
 
-        match timeout(
-            phase2_timeout,
-            establish_over_relay(peer_id, turn_client, relay_addr, sender.clone()),
-        )
-        .await
-        {
-            Ok(Ok(stream)) => {
-                log::info!("[turn] established over TURN server: {}", truncated_ip);
-                log::info!("[turn] successfully established connection over a TURN server");
-                return Ok((conn, stream));
+        let max_attempts = total_servers.min(5);
+        let alloc_timeout = tokio::time::Duration::from_secs(5);
+        let phase2_timeout = tokio::time::Duration::from_secs(5);
+        let mut excluded: Vec<String> = Vec::new();
+        let mut last_err: Option<String> = None;
+
+        for attempt in 0..max_attempts {
+            let candidates: Vec<TurnConfig> = all_servers
+                .iter()
+                .filter(|c| !excluded.contains(&c.addr))
+                .cloned()
+                .collect();
+            if candidates.is_empty() {
+                break;
             }
-            Ok(Err(e)) => {
-                log::warn!("[turn] relay handshake failed for {}: {}", truncated_ip, e);
-                last_err = Some(format!("{}: {}", truncated_ip, e));
-                excluded.push(server_addr);
-            }
-            Err(_) => {
-                log::warn!(
-                    "[turn] timeout waiting for peer over TURN server: {} (will retry without it)",
-                    truncated_ip
+            if attempt > 0 {
+                log::info!(
+                    "[turn] retry attempt {} ({} candidate(s) remaining, {} excluded)",
+                    attempt + 1,
+                    candidates.len(),
+                    excluded.len()
                 );
-                last_err = Some(format!(
-                    "{}: peer did not connect within {}s",
-                    truncated_ip,
-                    phase2_timeout.as_secs()
-                ));
-                excluded.push(server_addr);
+            }
+
+            let candidate_count = candidates.len();
+            let (tx, mut rx) = mpsc::channel(candidate_count);
+            let mut handles = Vec::new();
+
+            for config in candidates {
+                let tx = tx.clone();
+                let handle = tokio::spawn(async move {
+                    let server_addr = config.addr.clone();
+                    let truncated_ip = server_addr
+                        .split('.')
+                        .take(3)
+                        .collect::<Vec<&str>>()
+                        .join(".");
+                    log::info!("[turn] start establishing over TURN server: {}", truncated_ip);
+                    let result = timeout(alloc_timeout, async {
+                        let tc = match TurnClient::new(config).await {
+                            Ok(tc) => tc,
+                            Err(e) => {
+                                log::warn!("[turn] init failed for {}: {}", truncated_ip, e);
+                                return None;
+                            }
+                        };
+                        match tc.create_relay_connection(peer_addr).await {
+                            Ok((conn, relay_addr)) => {
+                                Some((tc, conn, relay_addr, truncated_ip.clone(), server_addr.clone()))
+                            }
+                            Err(e) => {
+                                log::warn!("[turn] allocate failed for {}: {}", truncated_ip, e);
+                                None
+                            }
+                        }
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    let _ = tx.send(result).await;
+                });
+                handles.push(handle);
+            }
+            drop(tx);
+
+            let mut chosen = None;
+            while let Some(maybe_alloc) = rx.recv().await {
+                if let Some(alloc) = maybe_alloc {
+                    chosen = Some(alloc);
+                    break;
+                }
+            }
+            for handle in handles {
+                handle.abort();
+            }
+
+            let (turn_client, conn, relay_addr, truncated_ip, server_addr) = match chosen {
+                Some(c) => c,
+                None => {
+                    last_err = Some(format!(
+                        "all {} candidate(s) failed to allocate",
+                        candidate_count
+                    ));
+                    break;
+                }
+            };
+
+            match timeout(
+                phase2_timeout,
+                establish_over_relay(peer_id, turn_client, relay_addr, sender.clone()),
+            )
+            .await
+            {
+                Ok(Ok(stream)) => {
+                    log::info!("[turn] established over TURN server: {}", truncated_ip);
+                    log::info!("[turn] successfully established connection over a TURN server");
+                    return Ok((conn, stream));
+                }
+                Ok(Err(e)) => {
+                    log::warn!("[turn] relay handshake failed for {}: {}", truncated_ip, e);
+                    last_err = Some(format!("{}: {}", truncated_ip, e));
+                    excluded.push(server_addr);
+                }
+                Err(_) => {
+                    log::warn!(
+                        "[turn] timeout waiting for peer over TURN server: {} (will retry without it)",
+                        truncated_ip
+                    );
+                    last_err = Some(format!(
+                        "{}: peer did not connect within {}s",
+                        truncated_ip,
+                        phase2_timeout.as_secs()
+                    ));
+                    excluded.push(server_addr);
+                }
             }
         }
-    }
 
-    bail!(
-        "Failed to connect via relay server: all {} candidates exhausted (last error: {})",
-        excluded.len().max(1),
-        last_err.unwrap_or_else(|| "no allocation succeeded".to_string())
-    )
+        if !forced_refresh_done && hbb_common::api::force_refresh_on_connect_failure().await {
+            forced_refresh_done = true;
+            {
+                *TURN_SERVERS_CACHE.lock().unwrap() = None;
+            }
+            log::info!("[turn] all candidates failed; refreshed TURN list, retrying once");
+            continue;
+        }
+
+        bail!(
+            "Failed to connect via relay server: all {} candidates exhausted (last error: {})",
+            excluded.len().max(1),
+            last_err.unwrap_or_else(|| "no allocation succeeded".to_string())
+        );
+    }
 }
 
 

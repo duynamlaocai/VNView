@@ -238,11 +238,6 @@ async fn next_message_for_handshake(stream: &mut Stream) -> ResultType<Message> 
     log::debug!("SERVER_TRACE: next_message_for_handshake - Waiting for message with timeout: {:?}", CONNECT_TIMEOUT);
     match timeout(CONNECT_TIMEOUT, stream.next()).await? {
         Some(Ok(bytes)) => {
-            log::debug!(
-                "SERVER_TRACE: next_message_for_handshake - Received {} bytes: {}",
-                bytes.len(),
-                bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
-            );
             if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
                 log::debug!("SERVER_TRACE: next_message_for_handshake - Successfully parsed message.");
                 return Ok(msg_in);
@@ -779,7 +774,7 @@ async fn sync_and_watch_config_dir() {
                 }
             }
             Err(_) => {
-                log::info!("#{} try: failed to connect to ipc_service", i);
+                log::debug!("#{} try: failed to connect to ipc_service", i);
             }
         }
     }

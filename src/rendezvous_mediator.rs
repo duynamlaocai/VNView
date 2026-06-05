@@ -123,7 +123,6 @@ impl RendezvousMediator {
             None => bail!("Failed to retreive public IP address"),
         };
 
-        log::info!("Signal server list: {} ", host_list);
         let (local_ip, host, websocket_client) = create_websocket(&host_list).await?;
 
         let (mut sender, receiver) = websocket_client.split();
@@ -141,6 +140,7 @@ impl RendezvousMediator {
 
         let mut last_healthcheck_sent = None;
         let mut last_data_received = chrono::Utc::now();
+        let connected_lan_ip = socket_client::get_lan_ipv4().ok();
 
         let socket_packets = futures::stream::unfold(receiver, move |mut receiver| async {
             match receiver.next().await {
@@ -179,11 +179,22 @@ impl RendezvousMediator {
                     }
                     let now = Instant::now();
                     let now_utc = chrono::Utc::now();
-                    if now.duration_since(last_timer) < TIMER_OUT {
+                    let elapsed = now.duration_since(last_timer);
+                    if elapsed < TIMER_OUT {
                         // a workaround of tokio timer bug
                                     continue;
                     }
                     last_timer = now;
+                    if elapsed > Duration::from_secs(30) {
+                        log::info!("Detected sleep/wake (timer gap={}s), reconnecting signal server.", elapsed.as_secs());
+                        break;
+                    }
+                    if let (Some(prev), Ok(curr)) = (connected_lan_ip, socket_client::get_lan_ipv4()) {
+                        if curr != prev && !curr.is_unspecified() {
+                            log::info!("Local IP changed {} -> {}, reconnecting signal server", prev, curr);
+                            break;
+                        }
+                    }
                     if let Some(last_healthcheck_sent) = last_healthcheck_sent {
                         if now_utc - last_healthcheck_sent > chrono::Duration::seconds(30) {
                             log::info!("Server is unresponding, disconnect.");
@@ -263,12 +274,13 @@ impl RendezvousMediator {
                             let listener =
                                 hbb_common::tcp::new_listener(SocketAddr::new(local_ip, 0), true)
                                 .await?;
-								
+
                                 let nat_type = Config::get_nat_type();
-                                
+                                let primary_bound = listener.local_addr().unwrap();
+
 								let listening = rendezvous_messages::Listening::new(
                                     connect_request.sender_id,
-                                    listener.local_addr().unwrap(),
+                                    primary_bound,
                                     public_addr,
                                     Config::get_key_pair().1,
                                     nat_type,

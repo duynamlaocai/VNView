@@ -28,7 +28,7 @@ use std::{
     ops::{Deref, DerefMut},
     str::FromStr,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, RwLock,
     },
     time::SystemTime,
@@ -82,6 +82,7 @@ pub struct Session<T: InvokeUiSession> {
     // Indicate whether the session is reconnected.
     // Used to auto start file transfer after reconnection.
     pub reconnect_count: Arc<AtomicUsize>,
+    pub request_add_to_dashboard_busy: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -1488,6 +1489,69 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::ElevateWithLogon(username, password));
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn has_dashboard_link(&self) -> bool {
+        crate::dashboard::is_linked() || crate::dashboard::has_pending_quick_connect_token()
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub fn has_dashboard_link(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn request_add_to_dashboard(&self) {
+        if self.request_add_to_dashboard_busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.msgbox("connecting", "Add to my Dashboard", "Requesting invite code...", "");
+        let cloned = self.clone();
+        std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(e) => {
+                    log::warn!("request_add_to_dashboard runtime error: {}", e);
+                    cloned.request_add_to_dashboard_busy.store(false, Ordering::SeqCst);
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let pending = crate::dashboard::take_pending_quick_connect_token();
+                let code = if !pending.is_empty() {
+                    pending
+                } else {
+                    match crate::dashboard::get_share_invite().await {
+                        Ok(c) => c,
+                        Err(e) => {
+                            let detail = format!("{}", e);
+                            log::warn!("get_share_invite failed: {}", detail);
+                            cloned.ui_handler.cancel_msgbox("connecting");
+                            cloned.msgbox("custom-error", "Add to my Dashboard", &detail, "");
+                            cloned.request_add_to_dashboard_busy.store(false, Ordering::SeqCst);
+                            return;
+                        }
+                    }
+                };
+                let mut req = hbb_common::message_proto::LinkDashboardRequest::new();
+                req.invite_code = code;
+                let mut misc = Misc::new();
+                misc.set_link_dashboard_request(req);
+                let mut msg_out = Message::new();
+                msg_out.set_misc(misc);
+                cloned.send(Data::Message(msg_out));
+                cloned.ui_handler.cancel_msgbox("connecting");
+                cloned.msgbox("custom-info", "Add to my Dashboard", "Request sent, waiting for the remote user to confirm.", "");
+                cloned.request_add_to_dashboard_busy.store(false, Ordering::SeqCst);
+            });
+        });
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub fn request_add_to_dashboard(&self) {}
+
     #[cfg(any(target_os = "ios"))]
     pub fn switch_sides(&self) {}
 
@@ -1822,6 +1886,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     
     fn handle_peer_info(&self, mut pi: PeerInfo) {
         log::debug!("handle_peer_info :{:?}", pi);
+        self.reconnect_count.store(0, Ordering::SeqCst);
         // Track whether this is the initial PeerInfo (first handle_peer_info
         // call) so we only show the "Connected, waiting for image…" dialog
         // once per session. Subsequent PeerInfo messages — e.g. after a

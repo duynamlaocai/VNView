@@ -11,6 +11,9 @@ var display_origin_x = 0;
 var display_origin_y = 0;
 var display_cursor_embedded = false;
 var display_scale = 1;
+var user_zoom_factor = 1.0;
+const USER_ZOOM_MIN = 0.25;
+const USER_ZOOM_MAX = 8.0;
 var keyboard_enabled = true; // server side
 var clipboard_enabled = true; // server side
 var audio_enabled = true; // server side
@@ -171,7 +174,10 @@ function stopAutoPan() {
 }
 
 
+var multi_display_mode = false;
+
 handler.setDisplay = function(x, y, w, h, cursor_embedded) {
+    if (multi_display_mode) return;
     display_width = w;
     display_height = h;
     display_origin_x = x;
@@ -179,6 +185,49 @@ handler.setDisplay = function(x, y, w, h, cursor_embedded) {
     display_cursor_embedded = cursor_embedded;
     adaptDisplay();
     if (recording) handler.record_screen(true, 0, w, h);
+}
+
+function enterSingleDisplay(idx) {
+    if (multi_display_mode) {
+        multi_display_mode = false;
+        handler.set_multi_layout(0, 0, []);
+    }
+    pi.current_display = idx;
+    header.update();
+    handler.switch_display(idx);
+}
+
+function enterAllDisplays() {
+    if (!pi.displays || pi.displays.length < 2) return;
+    var x0 = pi.displays[0].x;
+    var y0 = pi.displays[0].y;
+    var x1 = pi.displays[0].x + pi.displays[0].width;
+    var y1 = pi.displays[0].y + pi.displays[0].height;
+    for (var i = 1; i < pi.displays.length; ++i) {
+        var d = pi.displays[i];
+        if (d.x < x0) x0 = d.x;
+        if (d.y < y0) y0 = d.y;
+        if (d.x + d.width > x1) x1 = d.x + d.width;
+        if (d.y + d.height > y1) y1 = d.y + d.height;
+    }
+    var bbox_w = x1 - x0;
+    var bbox_h = y1 - y0;
+    var slots = [];
+    var indices = [];
+    for (var i = 0; i < pi.displays.length; ++i) {
+        var d = pi.displays[i];
+        slots.push([i, d.x - x0, d.y - y0, d.width, d.height]);
+        indices.push(i);
+    }
+    multi_display_mode = true;
+    display_width = bbox_w;
+    display_height = bbox_h;
+    display_origin_x = x0;
+    display_origin_y = y0;
+    display_cursor_embedded = false;
+    adaptDisplay();
+    handler.set_multi_layout(bbox_w, bbox_h, slots);
+    handler.switch_display_set(indices);
 }
 
 // in case toolbar not shown correctly
@@ -227,11 +276,60 @@ function adaptDisplay() {
             }
         }
     }
+    if (user_zoom_factor != 1.0) {
+        display_scale = display_scale * user_zoom_factor;
+        w = w * user_zoom_factor;
+        h = h * user_zoom_factor;
+    }
     refreshCursor();
     handler.style.set {
         width: w / scaleFactor + "px",
         height: h / scaleFactor + "px",
     };
+}
+
+handler.applyZoomDelta = function(factor) {
+    var f = 0.0;
+    try { f = factor.toFloat(); } catch (e) { return user_zoom_factor; }
+    if (f <= 0.0 || f != f) return user_zoom_factor;
+    var new_zoom = user_zoom_factor * f;
+    if (new_zoom < USER_ZOOM_MIN) new_zoom = USER_ZOOM_MIN;
+    if (new_zoom > USER_ZOOM_MAX) new_zoom = USER_ZOOM_MAX;
+    if (new_zoom == user_zoom_factor) return user_zoom_factor;
+
+    var prev_zoom = user_zoom_factor;
+    var sx_before = scroll_body.scroll(#left) || 0;
+    var sy_before = scroll_body.scroll(#top) || 0;
+    var bw = $(body).box(#width, #border);
+    var bh = $(body).box(#height, #border);
+    var anchor_x = cur_local_x > 0 && cur_local_x < bw ? cur_local_x : bw / 2;
+    var anchor_y = cur_local_y > 0 && cur_local_y < bh ? cur_local_y : bh / 2;
+    var content_x = sx_before + anchor_x;
+    var content_y = sy_before + anchor_y;
+
+    user_zoom_factor = new_zoom;
+    adaptDisplay();
+
+    var ratio = new_zoom / prev_zoom;
+    var new_sx = content_x * ratio - anchor_x;
+    var new_sy = content_y * ratio - anchor_y;
+    if (new_sx < 0) new_sx = 0;
+    if (new_sy < 0) new_sy = 0;
+    scroll_body.scrollTo(new_sx.toInteger(), new_sy.toInteger(), false);
+
+    try { view.windowCaption = "HopToDesk — Zoom " + Math.round(user_zoom_factor * 100).toInteger() + "%"; } catch (e) {}
+    return user_zoom_factor;
+}
+
+handler.resetZoom = function() {
+    if (user_zoom_factor == 1.0) return;
+    user_zoom_factor = 1.0;
+    adaptDisplay();
+}
+
+handler.toggleZoom = function() {
+    user_zoom_factor = user_zoom_factor > 1.5 ? 1.0 : 2.0;
+    adaptDisplay();
 }
 
 // https://sciter.com/event-handling/
@@ -455,6 +553,15 @@ function handler.onMouse(evt)
 		break;
       case Event.MOUSE_WHEEL:
         // mouseWheelDistance = 8 * [currentUserDefs floatForKey:@"com.apple.scrollwheel.scaling"];
+        if (evt.ctrlKey || evt.metaKey || evt.shiftKey) {
+            var (zdx, zdy) = evt.wheelDeltas;
+            var zdelta = zdy != 0 ? zdy : zdx;
+            if (zdelta != 0) {
+                var zfactor = zdelta > 0 ? 1.1 : (1.0 / 1.1);
+                handler.applyZoomDelta(zfactor);
+            }
+            return true;
+        }
         mask = 3;
         {
             var (dx, dy) = evt.wheelDeltas;

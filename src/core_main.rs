@@ -226,13 +226,81 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
                 return None;
             } else if args[0] == "--silent-install" {
-				hbb_common::allow_err!(platform::install_me(
-                    "desktopicon startmenu",
-                    "".to_owned(),
-                    true,
+                let mut wait_for_enrollment: Option<u64> = None;
+                let mut install_options_override: Option<String> = None;
+                let mut install_path_override: Option<String> = None;
+                let mut no_startup_flag = false;
+                let mut launch_after = false;
+                let mut i = 1;
+                while i < args.len() {
+                    let arg = args[i].as_str();
+                    if arg == "--enrollment-token" && i + 1 < args.len() {
+                        let token = args[i + 1].trim().to_string();
+                        if !token.is_empty() {
+                            let p = Config::shared_path("EnrollmentToken.toml");
+                            if let Some(parent) = p.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            let _ = fs::write(&p, &token);
+                        }
+                        i += 2;
+                    } else if arg == "--invite-code" && i + 1 < args.len() {
+                        let code = args[i + 1].trim().to_string();
+                        if !code.is_empty() {
+                            let p = Config::shared_path("InviteCode.toml");
+                            if let Some(parent) = p.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            let _ = fs::write(&p, &code);
+                            Config::set_option("invite_code".to_owned(), code);
+                        }
+                        i += 2;
+                    } else if arg == "--wait-for-enrollment" {
+                        wait_for_enrollment = Some(60);
+                        i += 1;
+                    } else if let Some(secs_str) = arg.strip_prefix("--wait-for-enrollment=") {
+                        wait_for_enrollment = Some(secs_str.parse().unwrap_or(60));
+                        i += 1;
+                    } else if arg == "--install-options" && i + 1 < args.len() {
+                        install_options_override = Some(args[i + 1].clone());
+                        i += 2;
+                    } else if arg == "--install-path" && i + 1 < args.len() {
+                        install_path_override = Some(args[i + 1].clone());
+                        i += 2;
+                    } else if arg == "--no-startup" {
+                        no_startup_flag = true;
+                        i += 1;
+                    } else if arg == "--launch-after" {
+                        launch_after = true;
+                        i += 1;
+                    } else {
+                        i += 1;
+                    }
+                }
+
+                let install_result = platform::install_me(
+                    install_options_override.as_deref().unwrap_or("desktopicon startmenu"),
+                    install_path_override.unwrap_or_default(),
+                    !launch_after,
                     args.len() > 1,
-					false
-                ));
+                    no_startup_flag,
+                );
+                if let Err(e) = &install_result {
+                    log::error!("install_me failed: {}", e);
+                    std::process::exit(1);
+                }
+
+                if let Some(timeout_secs) = wait_for_enrollment {
+                    let sentinel = Config::shared_path("Enrolled.toml");
+                    let start = std::time::Instant::now();
+                    while start.elapsed().as_secs() < timeout_secs {
+                        if sentinel.exists() {
+                            return None;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    std::process::exit(2);
+                }
                 return None;
             } else if args[0] == "--silent-install-noshortcuts" {
                 hbb_common::allow_err!(platform::install_me(
@@ -291,6 +359,8 @@ pub fn core_main() -> Option<Vec<String>> {
 					if let Some(teamid) = parts.next() {
 						if teamid.len() == 16 || teamid.len() == 32 {
 							fs::write(&Config::path("TeamID.toml"), teamid).expect("Failed to write TeamID to file");
+						} else if !teamid.is_empty() {
+							crate::dashboard::set_pending_quick_connect_token(teamid);
 						}
 					}					
 					if let Some(tokenex) = parts.next() {
@@ -364,6 +434,7 @@ pub fn core_main() -> Option<Vec<String>> {
 			}
         } else if cfg!(windows) && (args[0] == "--update" || args[0] == "--updatefromremote") {
 		    log::info!("Updating from --update");
+			#[cfg_attr(not(windows), allow(unused_variables))]
 			let exe_path = std::env::current_exe().expect("Failed to get current executable path");
 		    #[cfg(windows)]
 		    if let Ok(_metadata) = fs::metadata(Config::path("UpdatePath.toml")) {

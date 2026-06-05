@@ -97,8 +97,6 @@ thread_local! {
     static DISPLAY: RefCell<*mut c_void> = RefCell::new(unsafe { XOpenDisplay(std::ptr::null())});
 }
 
-// X11 error event structure for the custom error handler.
-// See: https://www.x.org/releases/current/doc/libX11/libX11/libX11.html#Using-the-Default-Error-Handlers
 #[repr(C)]
 struct XErrorEvent {
     type_: c_int,
@@ -116,12 +114,9 @@ const X11_BAD_WINDOW: u8 = 3;
 const XDO_SUCCESS: c_int = 0;
 const XDO_ERROR: c_int = 1;
 
-/// Atomic flag set by the custom X error handler when a BadWindow error occurs.
 static X_BAD_WINDOW_DETECTED: AtomicBool = AtomicBool::new(false);
 static X_UNEXPECTED_ERROR_DETECTED: AtomicBool = AtomicBool::new(false);
 
-/// Custom X error handler that catches BadWindow errors (error_code == 3) instead of
-/// letting the default handler terminate the process.
 unsafe extern "C" fn handle_x_error(_display: *mut c_void, event: *mut XErrorEvent) -> c_int {
     if !event.is_null() && (*event).error_code == X11_BAD_WINDOW {
         X_BAD_WINDOW_DETECTED.store(true, Ordering::SeqCst);
@@ -276,10 +271,6 @@ pub fn get_focused_display(displays: Vec<DisplayInfo>) -> Option<usize> {
                     return;
                 }
 
-                // XSetErrorHandler is process-global, not scoped to this Display/thread.
-                // This path is currently called by the single window_focus service thread.
-                // While installed, this handler can still observe unrelated X11 errors from
-                // other threads; unexpected errors make this geometry query fail.
                 X_BAD_WINDOW_DETECTED.store(false, Ordering::SeqCst);
                 X_UNEXPECTED_ERROR_DETECTED.store(false, Ordering::SeqCst);
                 let prev_handler = XSetErrorHandler(Some(handle_x_error));
@@ -302,11 +293,6 @@ pub fn get_focused_display(displays: Vec<DisplayInfo>) -> Option<usize> {
                     XDO_ERROR
                 };
 
-                // Do not call XSync(DISPLAY) here: DISPLAY is a separate
-                // XOpenDisplay() connection, while libxdo owns the Display*
-                // used by these geometry queries. These libxdo calls are
-                // synchronous XGetWindowAttributes-based queries, so the target
-                // BadWindow is expected to be delivered before the calls return.
                 XSetErrorHandler(prev_handler);
                 if X_BAD_WINDOW_DETECTED.load(Ordering::SeqCst)
                     || X_UNEXPECTED_ERROR_DETECTED.load(Ordering::SeqCst)

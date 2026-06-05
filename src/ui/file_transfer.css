@@ -105,7 +105,7 @@ table.has_current tbody tr:checked
 }
 
 table.has_current tbody tr:checked td {
-  color: highlighttext;
+  color: white;
 }
 
 /* Drag-and-drop drop target feedback */
@@ -287,6 +287,10 @@ table.job-table tr svg {
 }
 
 table.job-table tr svg.cancel:hover {
+  color: color(blood-red);
+}
+
+table.job-table tr td div.job-error {
   color: color(blood-red);
 }
 

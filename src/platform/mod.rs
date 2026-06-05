@@ -26,6 +26,9 @@ pub mod linux_desktop_manager;
 #[cfg(target_os = "linux")]
 pub mod gtk_sudo;
 
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+pub mod pinch_zoom;
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{message_proto::CursorData, ResultType};
 use std::sync::{Arc, Mutex};
@@ -126,6 +129,7 @@ pub fn get_wakelock(_display: bool) -> WakeLock {
     return crate::platform::WakeLock::new(_display, true, false);
 }
 
+#[allow(dead_code)]
 pub(crate) struct InstallingService; // please use new
 
 impl InstallingService {

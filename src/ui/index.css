@@ -215,6 +215,34 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     font-weight: 600;
 }
 
+.id-label.clickable {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 4px;
+    cursor: pointer;
+    width: max-intrinsic;
+    text-transform: none;
+}
+
+.id-label.clickable > span {
+    text-transform: uppercase;
+}
+
+.id-label.clickable:hover, .id-label.clickable:focus {
+    color: #0D6EFD;
+}
+
+.id-label.clickable .swap-glyph {
+    width: 14px;
+    height: 14px;
+    color: #94A3B8;
+    vertical-align: middle;
+}
+
+.id-label.clickable:hover .swap-glyph, .id-label.clickable:focus .swap-glyph {
+    color: #0D6EFD;
+}
+
 .idbox {
     font-family: 'opensans-semb', Helvetica, Verdana;
     color: #1E3A5F;
@@ -958,6 +986,18 @@ html.darktheme .card-header {
 
 html.darktheme .id-label {
     color: #64748B;
+}
+
+html.darktheme .id-label.clickable:hover, html.darktheme .id-label.clickable:focus {
+    color: #60A5FA;
+}
+
+html.darktheme .id-label.clickable .swap-glyph {
+    color: #64748B;
+}
+
+html.darktheme .id-label.clickable:hover .swap-glyph, html.darktheme .id-label.clickable:focus .swap-glyph {
+    color: #60A5FA;
 }
 
 html.darktheme .idbox {

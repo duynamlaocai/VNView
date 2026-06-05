@@ -9,6 +9,13 @@ div#video-wrapper {
     background: #0F172A;
 }
 
+video#handler {
+    behavior: native-remote video;
+    size: *;
+    margin: *;
+    foreground-size: contain;
+}
+
 div#quality-monitor {
     top: 20px;
     right: 20px;
@@ -21,12 +28,6 @@ div#quality-monitor {
     font-size: 0.85em;
 }
 
-video#handler {
-    behavior: native-remote video;
-    size: *;
-    margin: *;
-    foreground-size: contain;
-}
 
 img#cursor {
     position: absolute;

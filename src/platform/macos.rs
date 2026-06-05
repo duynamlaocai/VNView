@@ -861,7 +861,7 @@ pub fn elevate(args: Vec<&str>, prompt: &str) -> ResultType<bool> {
     }
 }
 
-pub struct WakeLock(Option<()>);
+pub struct WakeLock(#[allow(dead_code)] Option<()>);
 
 impl WakeLock {
     pub fn new(_display: bool, _idle: bool, _sleep: bool) -> Self {

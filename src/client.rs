@@ -56,7 +56,6 @@ use hbb_common::{
     bail,
     config::{
     	self, keys, Config, LocalConfig, PeerConfig, PeerInfoSerde, Resolution, CONNECT_TIMEOUT,
-    	RENDEZVOUS_TIMEOUT,
     },
     fs::JobType,
     get_version_number, log,
@@ -441,11 +440,14 @@ async fn _connect_both(
             None => bail!("Failed to retrieve signal server address"),
         };
 
-        let my_peer_id = std::time::SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-            .to_string();
+        let my_peer_id = format!(
+            "v-{}-{:08x}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            hbb_common::rand::random::<u32>(),
+        );
         let start = std::time::Instant::now();
         //log::info!("get peer info via signal {}", rendezvous_server);
         let (my_addr, _, websocket_client) =
@@ -492,7 +494,7 @@ async fn _connect_both(
                 continue;
             }
             use hbb_common::protobuf::Enum;
-            match timeout(RENDEZVOUS_TIMEOUT, receiver.next()).await {
+            match timeout(3_000, receiver.next()).await {
                 Ok(Some(r)) => {
                     let msg = r?;
                     if let WsMessage::Text(m) = msg {
@@ -607,19 +609,23 @@ async fn _connect_both(
             addrs_to_try.push(peer.peer_addr);
         }
         if peer.peer_public_addr.port() != 0 && !addrs_to_try.contains(&peer.peer_public_addr) {
-            #[cfg(not(target_os = "ios"))]
-            let same_network = match turn_client::get_public_ip().await {
-                Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
-                None => false,
-            };
-            #[cfg(target_os = "ios")]
-            let same_network = false;
-            if same_network {
-                log::info!(
-                    "Same public IP detected, skipping public address to avoid NAT loopback"
-                );
-            } else {
+            if peer.is_local() {
                 addrs_to_try.push(peer.peer_public_addr);
+            } else {
+                #[cfg(not(target_os = "ios"))]
+                let same_network = match turn_client::get_public_ip().await {
+                    Some(my_public_addr) => my_public_addr.ip() == peer.peer_public_addr.ip(),
+                    None => false,
+                };
+                #[cfg(target_os = "ios")]
+                let same_network = false;
+                if same_network {
+                    log::info!(
+                        "Same public IP detected, skipping public address to avoid NAT loopback"
+                    );
+                } else {
+                    addrs_to_try.push(peer.peer_public_addr);
+                }
             }
         }
 
@@ -640,9 +646,16 @@ async fn _connect_both(
             .map(|&addr| {
                 async move {
                     let result = socket_client::connect_tcp(addr, connect_timeout).await;
+                    let truncated_ip = match addr.ip() {
+                        IpAddr::V4(v4) => {
+                            let o = v4.octets();
+                            format!("{}.{}.{}", o[0], o[1], o[2])
+                        }
+                        IpAddr::V6(_) => addr.ip().to_string(),
+                    };
                     match &result {
-                        Ok(_) => log::info!("Connected successfully to {} directly!", addr),
-                        Err(e) => log::warn!("Direct connection to {} failed: {}", addr, e),
+                        Ok(_) => log::info!("Connected successfully to {} directly!", truncated_ip),
+                        Err(e) => log::warn!("Direct connection to {} failed: {}", truncated_ip, e),
                     }
                     result
                 }

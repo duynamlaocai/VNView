@@ -11,6 +11,106 @@ use hbb_common::{
 use tokio_tungstenite::Connector::NativeTls;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+const KEEPALIVE_IDLE_SECS: hbb_common::libc::c_int = 30;
+const KEEPALIVE_INTVL_SECS: hbb_common::libc::c_int = 10;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+const KEEPALIVE_PROBES: hbb_common::libc::c_int = 3;
+
+fn set_aggressive_keepalive(socket: &TcpStream) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let fd = socket.as_raw_fd();
+        let on: hbb_common::libc::c_int = 1;
+        unsafe {
+            hbb_common::libc::setsockopt(
+                fd,
+                hbb_common::libc::SOL_SOCKET,
+                hbb_common::libc::SO_KEEPALIVE,
+                &on as *const _ as *const hbb_common::libc::c_void,
+                std::mem::size_of_val(&on) as hbb_common::libc::socklen_t,
+            );
+            #[cfg(target_os = "linux")]
+            hbb_common::libc::setsockopt(
+                fd,
+                hbb_common::libc::IPPROTO_TCP,
+                hbb_common::libc::TCP_KEEPIDLE,
+                &KEEPALIVE_IDLE_SECS as *const _ as *const hbb_common::libc::c_void,
+                std::mem::size_of_val(&KEEPALIVE_IDLE_SECS) as hbb_common::libc::socklen_t,
+            );
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            hbb_common::libc::setsockopt(
+                fd,
+                hbb_common::libc::IPPROTO_TCP,
+                hbb_common::libc::TCP_KEEPALIVE,
+                &KEEPALIVE_IDLE_SECS as *const _ as *const hbb_common::libc::c_void,
+                std::mem::size_of_val(&KEEPALIVE_IDLE_SECS) as hbb_common::libc::socklen_t,
+            );
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+            {
+                hbb_common::libc::setsockopt(
+                    fd,
+                    hbb_common::libc::IPPROTO_TCP,
+                    hbb_common::libc::TCP_KEEPINTVL,
+                    &KEEPALIVE_INTVL_SECS as *const _ as *const hbb_common::libc::c_void,
+                    std::mem::size_of_val(&KEEPALIVE_INTVL_SECS) as hbb_common::libc::socklen_t,
+                );
+                hbb_common::libc::setsockopt(
+                    fd,
+                    hbb_common::libc::IPPROTO_TCP,
+                    hbb_common::libc::TCP_KEEPCNT,
+                    &KEEPALIVE_PROBES as *const _ as *const hbb_common::libc::c_void,
+                    std::mem::size_of_val(&KEEPALIVE_PROBES) as hbb_common::libc::socklen_t,
+                );
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        use std::os::windows::io::AsRawSocket;
+        #[repr(C)]
+        struct TcpKeepalive {
+            onoff: u32,
+            keepalivetime: u32,
+            keepaliveinterval: u32,
+        }
+        const SIO_KEEPALIVE_VALS: u32 = 0x98000004;
+        extern "system" {
+            fn WSAIoctl(
+                s: usize,
+                dwIoControlCode: u32,
+                lpvInBuffer: *const std::ffi::c_void,
+                cbInBuffer: u32,
+                lpvOutBuffer: *mut std::ffi::c_void,
+                cbOutBuffer: u32,
+                lpcbBytesReturned: *mut u32,
+                lpOverlapped: *mut std::ffi::c_void,
+                lpCompletionRoutine: *mut std::ffi::c_void,
+            ) -> i32;
+        }
+        let vals = TcpKeepalive {
+            onoff: 1,
+            keepalivetime: (KEEPALIVE_IDLE_SECS as u32) * 1000,
+            keepaliveinterval: (KEEPALIVE_INTVL_SECS as u32) * 1000,
+        };
+        let mut bytes_returned: u32 = 0;
+        unsafe {
+            WSAIoctl(
+                socket.as_raw_socket() as usize,
+                SIO_KEEPALIVE_VALS,
+                &vals as *const _ as *const std::ffi::c_void,
+                size_of::<TcpKeepalive>() as u32,
+                std::ptr::null_mut(),
+                0,
+                &mut bytes_returned,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+        }
+    }
+}
+
 pub(crate) async fn create_websocket_with_peer_id(
     host_list: &str,
     my_peer_id: &str,
@@ -75,26 +175,7 @@ pub(crate) async fn create_websocket_(
             .map_err(|_| anyhow!("TCP connection timed out"))?
     };
 
-    {
-        #[cfg(unix)]
-        {
-            use std::os::unix::io::AsRawFd;
-            use std::os::unix::io::{FromRawFd, IntoRawFd};
-            let raw_fd = socket.as_raw_fd();
-            let sock2 = unsafe { hbb_common::socket2::Socket::from_raw_fd(raw_fd) };
-            let _ = sock2.set_keepalive(Some(Duration::from_secs(30)));
-            let _ = sock2.into_raw_fd(); // release ownership back to TcpStream
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawSocket;
-            use std::os::windows::io::{FromRawSocket, IntoRawSocket};
-            let raw_socket = socket.as_raw_socket();
-            let sock2 = unsafe { hbb_common::socket2::Socket::from_raw_socket(raw_socket) };
-            let _ = sock2.set_keepalive(Some(Duration::from_secs(30)));
-            let _ = sock2.into_raw_socket(); // release ownership back to TcpStream
-        }
-    }
+    set_aggressive_keepalive(&socket);
 
 
 	let local_ip = socket.local_addr().unwrap().ip();

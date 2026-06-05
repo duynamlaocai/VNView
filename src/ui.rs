@@ -12,6 +12,7 @@ use std::{
 };
 //use tokio::time::{Duration};
 use sciter::Value;
+#[cfg(windows)]
 use hbb_common::rand;
 use hbb_common::sodiumoxide::base64;
 //use std::fs::write;
@@ -33,6 +34,7 @@ mod cm;
 #[cfg(feature = "inline")]
 pub mod inline;
 pub mod remote;
+mod terminal_emulator;
 
 pub type Children = Arc<Mutex<(bool, HashMap<(String, String), Child>)>>;
 #[allow(dead_code)]
@@ -299,6 +301,8 @@ pub fn start(args: &mut [String]) {
             }
             Box::new(handler)
         });
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        crate::platform::pinch_zoom::install_zoom_hook(frame.get_host().get_hwnd() as _);
         page = "remote.html";
     } else if cfg!(target_os = "macos") && args_string.starts_with("hoptodesk://connect/") {
         if args_string.starts_with("hoptodesk://connect/") {
@@ -306,12 +310,16 @@ pub fn start(args: &mut [String]) {
             let mut iter = args_stringn.split('/');
             let id = iter.next().unwrap_or("").to_owned();
             let pass = iter.next().unwrap_or("").to_owned();
-            let _teamid = iter.next().unwrap_or("").to_owned();
+            let teamid = iter.next().unwrap_or("").to_owned();
             let tokenexp = iter.next().unwrap_or("").to_owned();
             let args: Vec<String> = iter.map(|x| x.to_owned()).collect();
 
             if id.is_empty() {
                 return;
+            }
+
+            if !teamid.is_empty() && teamid.len() != 16 && teamid.len() != 32 {
+                crate::dashboard::set_pending_quick_connect_token(&teamid);
             }
 
             if !tokenexp.is_empty() {
@@ -333,7 +341,9 @@ pub fn start(args: &mut [String]) {
 					*CUR_SESSION.lock().unwrap() = Some(handler.inner());
 				}
 				Box::new(handler)
-			});	
+			});
+			#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+			crate::platform::pinch_zoom::install_zoom_hook(frame.get_host().get_hwnd() as _);
         }
 
 		page = "remote.html";
@@ -423,6 +433,12 @@ impl UI {
 
     fn get_id(&self) -> String {
         ipc::get_id()
+    }
+
+    fn get_local_ip(&self) -> String {
+        hbb_common::socket_client::get_lan_ipv4()
+            .map(|ip| ip.to_string())
+            .unwrap_or_default()
     }
 
     fn temporary_password(&mut self) -> String {
@@ -873,6 +889,16 @@ impl UI {
 				std::process::exit(0);
 			}
 		}
+
+		#[cfg(target_os = "macos")]
+		{
+			let url = if cfg!(target_arch = "aarch64") {
+				"https://www.hoptodesk.com/HopToDesk-silicon.dmg"
+			} else {
+				"https://www.hoptodesk.com/HopToDesk.dmg"
+			};
+			allow_err!(std::process::Command::new("open").arg(url).spawn());
+		}
     }
 	
     fn get_teamid(&self) -> String {
@@ -1091,6 +1117,7 @@ impl sciter::EventHandler for UI {
         fn is_xfce();
         //fn using_public_server();
         fn get_id();
+        fn get_local_ip();
         fn temporary_password();
         fn update_temporary_password();
         fn permanent_password();
@@ -1224,9 +1251,9 @@ async fn get_version_(refresh_api: bool) -> String {
 				Ok(body) => {
 					if cfg!(windows) {
 						return body.winversion;
-					} else if cfg!(macos) {
+					} else if cfg!(target_os = "macos") {
 						return body.macversion;
-					} else if cfg!(linux) {
+					} else if cfg!(target_os = "linux") {
 						return body.linuxversion;
 					} else {
 						return body.none;

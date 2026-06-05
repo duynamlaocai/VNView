@@ -147,8 +147,6 @@ fn generate_bindings(ffi_header: &Path, include_paths: &[PathBuf], ffi_rs: &Path
             if content.contains("pub _address") && exact_file.exists() {
                 println!("cargo:warning=bindgen produced opaque types, using pre-generated bindings");
                 std::fs::copy(exact_file, ffi_rs).unwrap();
-            } else {
-                std::fs::copy(ffi_rs, exact_file).ok();
             }
         }
         Err(_) => {

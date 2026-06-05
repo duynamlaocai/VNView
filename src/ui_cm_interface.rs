@@ -64,6 +64,9 @@ pub struct Client {
     pub is_invite: bool,
     pub in_voice_call: bool,
     pub incoming_voice_call: bool,
+    pub incoming_link_dashboard: bool,
+    pub link_dashboard_account_name: String,
+    pub link_dashboard_existing_account_name: String,
     pub password_to_connect_to_inviter: String,
     #[serde(skip)]
     pub tx: UnboundedSender<Data>,
@@ -109,6 +112,7 @@ pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn change_language(&self);
     fn show_elevation(&self, show: bool);    
     fn update_voice_call_state(&self, client: &Client);
+    fn update_link_dashboard_state(&self, client: &Client);
     fn file_transfer_log(&self, action: &str, log: &str);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
 	fn accept_invite(&self, id: i32);
@@ -204,6 +208,24 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             client.incoming_voice_call = false;
             client.in_voice_call = false;
             self.ui_handler.update_voice_call_state(client);
+        }
+    }
+
+    fn link_dashboard_incoming(&self, id: i32, account_name: String, existing_account_name: String) {
+        if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
+            client.incoming_link_dashboard = true;
+            client.link_dashboard_account_name = account_name;
+            client.link_dashboard_existing_account_name = existing_account_name;
+            self.ui_handler.update_link_dashboard_state(client);
+        }
+    }
+
+    fn link_dashboard_clear(&self, id: i32) {
+        if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
+            client.incoming_link_dashboard = false;
+            client.link_dashboard_account_name = String::new();
+            client.link_dashboard_existing_account_name = String::new();
+            self.ui_handler.update_link_dashboard_state(client);
         }
     }
 }
@@ -440,6 +462,8 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         keyboard, clipboard, audio, file, restart, recording, block_input,
                                         camera: is_view_camera,
                                         from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
+                                        incoming_link_dashboard: false, link_dashboard_account_name: String::new(),
+                                        link_dashboard_existing_account_name: String::new(),
                                         password_to_connect_to_inviter: password_to_connect_to_inviter.clone(),
                                         tx: self.tx.clone(),
                                     };
@@ -565,7 +589,13 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 Data::CloseVoiceCall(reason) => {
                                     self.cm.voice_call_closed(self.conn_id, reason.as_str());
                                 }
-                                
+                                Data::LinkDashboardIncoming { account_name, existing_account_name } => {
+                                    self.cm.link_dashboard_incoming(self.conn_id, account_name, existing_account_name);
+                                }
+                                Data::LinkDashboardTimeout => {
+                                    self.cm.link_dashboard_clear(self.conn_id);
+                                }
+
                                 #[cfg(target_os = "windows")]
                                 Data::ClipboardNonFile(_) => {
                                     match crate::clipboard::check_clipboard_cm() {
@@ -817,6 +847,9 @@ pub async fn start_listen<T: InvokeUiCM>(
                     is_invite,
                     in_voice_call: false,
                     incoming_voice_call: false,
+                    incoming_link_dashboard: false,
+                    link_dashboard_account_name: String::new(),
+                    link_dashboard_existing_account_name: String::new(),
                     password_to_connect_to_inviter: password_to_connect_to_inviter.clone(),
                     tx: tx.clone(),
                 };
@@ -840,6 +873,12 @@ pub async fn start_listen<T: InvokeUiCM>(
             }
             Some(Data::CloseVoiceCall(reason)) => {
                 cm.voice_call_closed(current_id, reason.as_str());
+            }
+            Some(Data::LinkDashboardIncoming { account_name, existing_account_name }) => {
+                cm.link_dashboard_incoming(current_id, account_name, existing_account_name);
+            }
+            Some(Data::LinkDashboardTimeout) => {
+                cm.link_dashboard_clear(current_id);
             }
             None => {
                 break;
@@ -1206,6 +1245,19 @@ pub fn close_voice_call(id: i32) {
         #[cfg(not(any(target_os = "ios")))]
         allow_err!(client.tx.send(Data::CloseVoiceCall("".to_owned())));
     };
+}
+
+#[inline]
+pub fn handle_link_dashboard_response(id: i32, accept: bool) {
+    let tx = CLIENTS.read().unwrap().get(&id).map(|c| c.tx.clone());
+    if let Some(tx) = tx {
+        #[cfg(not(any(target_os = "ios")))]
+        allow_err!(tx.send(Data::LinkDashboardResponse(accept)));
+    }
+    if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
+        client.incoming_link_dashboard = false;
+        client.link_dashboard_account_name = String::new();
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

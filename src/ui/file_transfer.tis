@@ -245,6 +245,9 @@ class JobTable: Reactor.Component {
     var percent = job.total_size == 0 ? 100 : (100. * job.finished_size / job.total_size).toInteger(); // (100. * i / (n || 1)).toInteger();
     if (job.finished) percent = '100';
     if (percent) res += ", " + percent + "%";
+    if (job.err && job.err != "skipped" && job.err != "cancel") {
+      return translate("Failed") + ": " + job.err;
+    }
     if (job.finished) {
       if (job.err == "skipped") {
         res = translate("Skipped") + " " + res;
@@ -258,7 +261,11 @@ class JobTable: Reactor.Component {
 
   function updateJob(job) {
     var el = this.select("div[id=s" + job.id + "]");
-    if (el) el.text = this.getStatus(job);
+    if (el) {
+      el.text = this.getStatus(job);
+      var isErr = job.err && job.err != "skipped" && job.err != "cancel";
+      el.attributes["class"] = isErr ? "job-error" : "";
+    }
   }
 
   function updateJobStatus(id, file_num = -1, err = null, speed = null, finished_size = 0) {
@@ -277,7 +284,7 @@ class JobTable: Reactor.Component {
     job.finished = job.file_num >= n - 1 || err == "cancel" || err == "skipped";
     job.finished_size = finished_size;
     job.speed = speed || 0;
-    job.err = err;
+    if (err !== null || !job.err) job.err = err;
     this.updateJob(job);
     if (job.type == "del-dir") {
       if (job.finished) {
@@ -301,7 +308,7 @@ class JobTable: Reactor.Component {
       {svg}
       <div .text>
         <div .path>{job.path}</div>
-        <div id={"s" + job.id}>{this.getStatus(job)}</div>
+        <div id={"s" + job.id} class={(job.err && job.err != "skipped" && job.err != "cancel") ? "job-error" : ""}>{this.getStatus(job)}</div>
       </div>
       <div class="svg_continue" style={job.is_last ? "" : "visibility: hidden"}>
         {svg_continue}

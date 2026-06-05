@@ -87,6 +87,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             )
         }
     };
+	#[cfg_attr(not(windows), allow(unused_assignments, unused_variables))]
 	let mut _tray_icon: Arc<Mutex<Option<TrayIcon>>> = Default::default();
 
     let menu_channel = MenuEvent::receiver();

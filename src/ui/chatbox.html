@@ -16,8 +16,8 @@
                 view.focus = $(input);
             }
             function self.closing() {
-                view.windowState = View.WINDOW_HIDDEN;
-                return false;
+                if (p.onclose) p.onclose();
+                return true;
             }
             view.windowIcon = self.url(p.icon);
             function self.ready() {

@@ -825,11 +825,6 @@ impl TerminalServiceProxy {
             let terminal_id = open.terminal_id;
             let writer_thread = thread::spawn(move || {
                 let mut writer = writer;
-                if let Err(e) = writer.write_all(b"\r") {
-                    log::error!("Terminal {} initial write error: {}", terminal_id, e);
-                } else {
-                    let _ = writer.flush();
-                }
                 while let Ok(data) = input_rx.recv() {
                     if let Err(e) = writer.write_all(&data) {
                         log::error!("Terminal {} write error: {}", terminal_id, e);
@@ -896,6 +891,13 @@ impl TerminalServiceProxy {
                 .context("Failed to spawn shell process")?;
 
             session.pid = child_proc.id();
+            let hide_pid = session.pid;
+            thread::spawn(move || {
+                for _ in 0..60 {
+                    Self::hide_console_window(hide_pid);
+                    thread::sleep(Duration::from_millis(50));
+                }
+            });
 
             let stdin = child_proc.stdin.take().context("Failed to get stdin")?;
             let stdout = child_proc.stdout.take().context("Failed to get stdout")?;
@@ -1024,6 +1026,30 @@ impl TerminalServiceProxy {
         Ok(None)
     }
 
+    #[cfg(target_os = "windows")]
+    fn hide_console_window(pid: u32) {
+        extern "system" {
+            fn FreeConsole() -> i32;
+            fn AttachConsole(dwProcessId: u32) -> i32;
+            fn GetConsoleWindow() -> *mut std::ffi::c_void;
+            fn ShowWindow(hWnd: *mut std::ffi::c_void, nCmdShow: i32) -> i32;
+        }
+        const SW_HIDE: i32 = 0;
+        unsafe {
+            if !GetConsoleWindow().is_null() {
+                return;
+            }
+            FreeConsole();
+            if AttachConsole(pid) != 0 {
+                let hwnd = GetConsoleWindow();
+                if !hwnd.is_null() {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                FreeConsole();
+            }
+        }
+    }
+
     /// Send Ctrl+C to a Windows process by attaching to its console
     #[cfg(target_os = "windows")]
     fn send_ctrl_c(pid: u32) {
@@ -1031,26 +1057,43 @@ impl TerminalServiceProxy {
             fn FreeConsole() -> i32;
             fn AttachConsole(dwProcessId: u32) -> i32;
             fn GenerateConsoleCtrlEvent(dwCtrlEvent: u32, dwProcessGroupId: u32) -> i32;
-            fn SetConsoleCtrlHandler(
-                HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
-                Add: i32,
-            ) -> i32;
         }
         const CTRL_C_EVENT: u32 = 0;
+        Self::ensure_ctrl_handler_installed();
         unsafe {
-            // Detach from our console (service may not have one, that's ok)
             FreeConsole();
-            // Attach to the child process's console
             if AttachConsole(pid) != 0 {
-                // Disable Ctrl+C handling in our own process so we don't kill ourselves
-                SetConsoleCtrlHandler(None, 1);
-                // Send Ctrl+C to all processes on the attached console
                 GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
-                // Re-enable Ctrl+C handling
-                SetConsoleCtrlHandler(None, 0);
-                // Detach from the child's console
                 FreeConsole();
             }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn ensure_ctrl_handler_installed() {
+        use std::sync::Once;
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            extern "system" {
+                fn SetConsoleCtrlHandler(
+                    HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
+                    Add: i32,
+                ) -> i32;
+            }
+            unsafe {
+                SetConsoleCtrlHandler(Some(Self::host_console_ctrl_handler), 1);
+            }
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    unsafe extern "system" fn host_console_ctrl_handler(ctrl_type: u32) -> i32 {
+        const CTRL_C_EVENT: u32 = 0;
+        const CTRL_BREAK_EVENT: u32 = 1;
+        if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT {
+            1
+        } else {
+            0
         }
     }
 

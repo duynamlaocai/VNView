@@ -698,6 +698,22 @@ impl Config {
             "".into()
         }
     }
+
+    pub fn shared_path<P: AsRef<Path>>(p: P) -> PathBuf {
+        #[cfg(windows)]
+        {
+            let app_name = APP_NAME.read().unwrap().clone();
+            let base = std::env::var("PROGRAMDATA")
+                .unwrap_or_else(|_| "C:\\ProgramData".to_string());
+            let mut path = PathBuf::from(format!("{}\\{}\\config", base, app_name));
+            path.push(p);
+            path
+        }
+        #[cfg(not(windows))]
+        {
+            Self::path(p)
+        }
+    }
     
     #[allow(unreachable_code)]
     pub fn log_path() -> PathBuf {

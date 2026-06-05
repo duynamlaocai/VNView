@@ -17,7 +17,7 @@ use hbb_common::{
 };
 use std::{
     collections::HashMap,
-    ffi::{CString, OsString},
+    ffi::{CString, OsStr, OsString},
     fs, io,
     io::prelude::*,
     mem,
@@ -59,10 +59,11 @@ use winapi::{
 use windows_service::{
     define_windows_service,
     service::{
-        ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
-        ServiceType,
+        ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
+        ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
     },
     service_control_handler::{self, ServiceControlHandlerResult},
+    service_manager::{ServiceManager, ServiceManagerAccess},
 };
 use winreg::{enums::*, RegKey};
 use std::env;
@@ -1304,216 +1305,483 @@ fn get_after_install(exe: &str) -> String {
 	", ext=ext, exe=exe, app_name=app_name)
 }
 
-pub fn install_me(options: &str, path: String, silent: bool, debug: bool, no_startup: bool) -> ResultType<()> {
-	let uninstall_str = get_uninstall(false);
-    let mut path = path.trim_end_matches('\\').to_owned();
+fn expand_env_vars(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end_rel) = after.find('%') {
+            let name = &after[..end_rel];
+            if !name.is_empty() {
+                if let Ok(val) = std::env::var(name) {
+                    out.push_str(&val);
+                    rest = &after[end_rel + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('%');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn copy_if_exists(src: &Path, dst: &Path) -> bool {
+    if !src.exists() {
+        return false;
+    }
+    if let Some(parent) = dst.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match fs::copy(src, dst) {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("install copy {:?} -> {:?} failed: {}", src, dst, e);
+            false
+        }
+    }
+}
+
+fn subkey_to_path(subkey: &str) -> String {
+    subkey
+        .trim_start_matches("HKEY_LOCAL_MACHINE\\")
+        .to_string()
+}
+
+fn write_uninstall_reg(
+    subkey: &str,
+    app_name: &str,
+    exe: &str,
+    install_path: &str,
+    version: &str,
+    version_major: u32,
+    version_minor: u32,
+    version_build: u32,
+    size_kb: u32,
+) -> ResultType<()> {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let (key, _) = hklm.create_subkey(&subkey_to_path(subkey))?;
+    key.set_value("DisplayIcon", &exe.to_string())?;
+    key.set_value("DisplayName", &app_name.to_string())?;
+    key.set_value("DisplayVersion", &version.to_string())?;
+    key.set_value("Version", &version.to_string())?;
+    key.set_value("InstallLocation", &install_path.to_string())?;
+    key.set_value("Publisher", &app_name.to_string())?;
+    key.set_value("VersionMajor", &version_major)?;
+    key.set_value("VersionMinor", &version_minor)?;
+    key.set_value("VersionBuild", &version_build)?;
+    key.set_value("UninstallString", &format!("\"{}\" --uninstall", exe))?;
+    key.set_value("EstimatedSize", &size_kb)?;
+    key.set_value("WindowsInstaller", &0u32)?;
+    Ok(())
+}
+
+fn write_after_install_reg(app_name: &str, exe: &str) -> ResultType<()> {
+    let ext = app_name.to_lowercase();
+    let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
+
+    let (k_ext, _) = hkcr.create_subkey(&format!(".{}", ext))?;
+    let (k_di, _) = k_ext.create_subkey("DefaultIcon")?;
+    k_di.set_value("", &format!("\"{}\",0", exe))?;
+    let (k_open_cmd, _) = k_ext.create_subkey("shell\\open\\command")?;
+    k_open_cmd.set_value("", &format!("\"{}\" --play \"%1\"", exe))?;
+
+    let (k_proto, _) = hkcr.create_subkey(&ext)?;
+    k_proto.set_value("URL Protocol", &"".to_string())?;
+    let (k_proto_open_cmd, _) = k_proto.create_subkey("shell\\open\\command")?;
+    k_proto_open_cmd.set_value("", &format!("\"{}\" \"--connect\" \"%1\"", exe))?;
+
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let (sas, _) = hklm.create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System")?;
+    sas.set_value("SoftwareSASGeneration", &1u32)?;
+
+    Ok(())
+}
+
+fn stop_and_delete_service(name: &str) {
+    let manager = match ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT) {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("ServiceManager::local_computer failed: {}", e);
+            return;
+        }
+    };
+    let access = ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE;
+    let service = match manager.open_service(name, access) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    if let Ok(status) = service.query_status() {
+        if status.current_state != ServiceState::Stopped {
+            let _ = service.stop();
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(200));
+                match service.query_status() {
+                    Ok(s) if s.current_state == ServiceState::Stopped => break,
+                    Ok(_) => continue,
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+    let _ = service.delete();
+    std::thread::sleep(Duration::from_millis(500));
+}
+
+fn create_and_start_service(
+    name: &str,
+    display_name: &str,
+    exe: &str,
+    args: &[&str],
+) -> ResultType<()> {
+    let manager = ServiceManager::local_computer(
+        None::<&str>,
+        ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
+    )?;
+    let info = ServiceInfo {
+        name: OsString::from(name),
+        display_name: OsString::from(display_name),
+        service_type: ServiceType::OWN_PROCESS,
+        start_type: ServiceStartType::AutoStart,
+        error_control: ServiceErrorControl::Normal,
+        executable_path: PathBuf::from(exe),
+        launch_arguments: args.iter().map(|a| OsString::from(*a)).collect(),
+        dependencies: vec![],
+        account_name: None,
+        account_password: None,
+    };
+    let access = ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::DELETE | ServiceAccess::QUERY_STATUS;
+    let service = manager.create_service(&info, access)?;
+    let empty: &[&OsStr] = &[];
+    let _ = service.start(empty);
+    Ok(())
+}
+
+fn netsh_firewall_rule_exists(rule_name: &str) -> bool {
+    match std::process::Command::new("netsh")
+        .args(&[
+            "advfirewall",
+            "firewall",
+            "show",
+            "rule",
+            &format!("name={}", rule_name),
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).contains(rule_name),
+        Err(_) => false,
+    }
+}
+
+fn netsh_add_firewall_rule(rule_name: &str, exe: &str, direction: &str) {
+    let _ = std::process::Command::new("netsh")
+        .args(&[
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            &format!("name={}", rule_name),
+            &format!("dir={}", direction),
+            "action=allow",
+            &format!("program={}", exe),
+            "enable=yes",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
+fn taskkill_force(image_name: &str, exclude_current_pid: bool) {
+    let mut cmd = std::process::Command::new("taskkill");
+    cmd.args(&["/F", "/IM", image_name]);
+    if exclude_current_pid {
+        let filter = format!("PID ne {}", get_current_pid());
+        cmd.args(&["/FI", &filter]);
+    }
+    let _ = cmd.creation_flags(CREATE_NO_WINDOW).status();
+}
+
+fn create_lnk_via_cscript(
+    work_dir: &Path,
+    vbs_stem: &str,
+    target_lnk: &Path,
+    target_exe: &str,
+    arguments: &str,
+    icon_location: &str,
+) -> ResultType<()> {
+    let _ = fs::create_dir_all(work_dir);
+    let vbs_path = work_dir.join(format!("{}.vbs", vbs_stem));
+    let lnk_intermediate = work_dir.join(format!("{}.lnk", vbs_stem));
+    let mut script = format!(
+        "Set oWS = WScript.CreateObject(\"WScript.Shell\")\r\nsLinkFile = \"{lnk}\"\r\nSet oLink = oWS.CreateShortcut(sLinkFile)\r\noLink.TargetPath = \"{exe}\"\r\n",
+        lnk = lnk_intermediate.to_string_lossy(),
+        exe = target_exe,
+    );
+    if !arguments.is_empty() {
+        script.push_str(&format!("oLink.Arguments = \"{}\"\r\n", arguments));
+    }
+    if !icon_location.is_empty() {
+        script.push_str(&format!("oLink.IconLocation = \"{}\"\r\n", icon_location));
+    }
+    script.push_str("oLink.Save\r\n");
+    fs::write(&vbs_path, script.as_bytes())?;
+    let _ = std::process::Command::new("cscript")
+        .arg("//Nologo")
+        .arg(&vbs_path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = fs::remove_file(&vbs_path);
+    if lnk_intermediate.exists() && lnk_intermediate != target_lnk {
+        if let Some(parent) = target_lnk.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Err(e) = fs::rename(&lnk_intermediate, target_lnk) {
+            let _ = fs::copy(&lnk_intermediate, target_lnk);
+            let _ = fs::remove_file(&lnk_intermediate);
+            log::debug!("shortcut rename fallback: {}", e);
+        }
+    }
+    Ok(())
+}
+
+fn install_log(msg: &str) {
+    let log_path = Config::shared_path("install.log");
+    if let Some(parent) = log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{}] {}", ts, msg);
+    }
+}
+
+pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_startup: bool) -> ResultType<()> {
+    if !is_elevated(None)? {
+        let mut arg = String::from("--silent-install");
+        if !silent {
+            arg.push_str(" --launch-after");
+        }
+        if no_startup {
+            arg.push_str(" --no-startup");
+        }
+        arg.push_str(" --install-options ");
+        arg.push_str(&cli_quote(options));
+        arg.push_str(" --install-path ");
+        arg.push_str(&cli_quote(&path));
+        let exe = std::env::current_exe()?.to_string_lossy().to_string();
+        match run_uac(&exe, &arg) {
+            Ok(true) => std::process::exit(0),
+            Ok(false) => bail!("UAC elevation cancelled or denied"),
+            Err(e) => bail!("Failed to request elevation: {}", e),
+        }
+    }
     let (subkey, _path, start_menu, exe, _dll) = get_default_install_info();
-	let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
+    let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
+    let mut path = path.trim_end_matches('\\').to_owned();
     let mut exe = exe;
     if path.is_empty() {
         path = _path;
     } else {
         exe = exe.replace(&_path, &path);
     }
-    let mut version_major = "0";
-    let mut version_minor = "0";
-    let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
-    if versions.len() > 0 {
-        version_major = versions[0];
-    }
-    if versions.len() > 1 {
-        version_minor = versions[1];
-    }
-    if versions.len() > 2 {
-        version_build = versions[2];
-    }
     let app_name = crate::get_app_name();
+    install_log(&format!(
+        "install_me start: options={:?} path={:?} silent={} no_startup={} src_exe={:?}",
+        options,
+        path,
+        silent,
+        no_startup,
+        std::env::current_exe().ok()
+    ));
+    let broker_exe = rbexe();
+    let config_path = Config::file().to_str().unwrap_or("").to_owned();
+    let src_exe = std::env::current_exe()?;
+    let tmp_path = std::env::temp_dir();
+    let cur_dir = env::current_dir()?;
 
-    let tmp_path = std::env::temp_dir().to_string_lossy().to_string();
-    let mk_shortcut = write_cmds(
-        format!(
-            "
-Set oWS = WScript.CreateObject(\"WScript.Shell\")
-sLinkFile = \"{tmp_path}\\{app_name}.lnk\"
+    let versions: Vec<&str> = crate::VERSION.split(".").collect();
+    let version_major: u32 = versions.get(0).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let version_minor: u32 = versions.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let version_build: u32 = versions.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let size_kb: u32 = fs::symlink_metadata(&src_exe)
+        .map(|m| (m.len() / 1024) as u32)
+        .unwrap_or(0);
 
-Set oLink = oWS.CreateShortcut(sLinkFile)
-    oLink.TargetPath = \"{exe}\"
-oLink.Save
-        ",
-            tmp_path = tmp_path,
-            app_name = crate::get_app_name(),
-        ),
-        "vbs",
-        "mk_shortcut",
-    )?
-    .to_str()
-    .unwrap_or("")
-    .to_owned();
-    // https://superuser.com/questions/392061/how-to-make-a-shortcut-from-cmd
-    let uninstall_shortcut = write_cmds(
-        format!(
-            "
-Set oWS = WScript.CreateObject(\"WScript.Shell\")
-sLinkFile = \"{tmp_path}\\Uninstall {app_name}.lnk\"
-Set oLink = oWS.CreateShortcut(sLinkFile)
-    oLink.TargetPath = \"{exe}\"
-    oLink.Arguments = \"--uninstall\"
-    oLink.IconLocation = \"msiexec.exe\"
-oLink.Save
-        ",
-            tmp_path = tmp_path,
-            app_name = crate::get_app_name(),
-            exe = exe,
-        ),
-        "vbs",
-        "uninstall_shortcut",
-    )?
-    .to_str()
-    .unwrap_or("")
-    .to_owned();
-	let tray_shortcut = get_tray_shortcut(&exe, &tmp_path)?;
-    let mut shortcuts = Default::default();
+    stop_and_delete_service(&app_name);
+    taskkill_force(&broker_exe, false);
+    taskkill_force(&format!("{}.exe", app_name), true);
+    std::thread::sleep(Duration::from_millis(500));
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path)?;
+
+    let dst_exe = PathBuf::from(&exe);
+    copy_if_exists(&src_exe, &dst_exe);
+
+    let sciter_dst = PathBuf::from(format!("{}\\sciter.dll", path));
+    copy_if_exists(&cur_dir.join("sciter.dll"), &sciter_dst);
+    copy_if_exists(&tmp_path.join("sciter.dll"), &sciter_dst);
+
+    let pm_dst = PathBuf::from(format!("{}\\PrivacyMode.dll", path));
+    copy_if_exists(&cur_dir.join("PrivacyMode.dll"), &pm_dst);
+    copy_if_exists(&tmp_path.join("PrivacyMode.dll"), &pm_dst);
+    copy_if_exists(
+        &tmp_path.join("privacyhelper.exe"),
+        &PathBuf::from(format!("{}\\privacyhelper.exe", path)),
+    );
+
+    let broker_dst = PathBuf::from(format!("{}\\{}", path, broker_exe));
+    copy_if_exists(&tmp_path.join(&broker_exe), &broker_dst);
+    copy_if_exists(&PathBuf::from(origin_process_exe), &broker_dst);
+    copy_if_exists(
+        &PathBuf::from("C:\\Windows\\Sysnative\\RuntimeBroker.exe"),
+        &broker_dst,
+    );
+
+    let local_service_cfg = format!(
+        "C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{}\\config",
+        app_name
+    );
+    let _ = fs::create_dir_all(&local_service_cfg);
+    let shared_cfg = Config::shared_path("");
+    let _ = fs::create_dir_all(&shared_cfg);
+
+    let resolve_source = |name: &str| -> Option<PathBuf> {
+        let primary = Config::path(name);
+        if primary.exists() {
+            return Some(primary);
+        }
+        let shared = Config::shared_path(name);
+        if shared.exists() {
+            return Some(shared);
+        }
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let legacy = PathBuf::from(format!("{}\\{}\\config\\{}", appdata, app_name, name));
+            if legacy.exists() {
+                return Some(legacy);
+            }
+        }
+        None
+    };
+
+    for name in ["TeamID.toml", "InviteCode.toml"] {
+        if let Some(src) = resolve_source(name) {
+            copy_if_exists(
+                &src,
+                &PathBuf::from(format!("{}\\{}", local_service_cfg, name)),
+            );
+            copy_if_exists(&src, &shared_cfg.join(name));
+        }
+    }
+
+    write_uninstall_reg(
+        &subkey,
+        &app_name,
+        &exe,
+        &path,
+        crate::VERSION,
+        version_major,
+        version_minor,
+        version_build,
+        size_kb,
+    )?;
+
+    let work_dir = PathBuf::from(&path);
+    let main_lnk = work_dir.join(format!("{}.lnk", app_name));
+    create_lnk_via_cscript(&work_dir, "shortcut_main", &main_lnk, &exe, "", "")?;
+    let uninstall_lnk = work_dir.join(format!("Uninstall {}.lnk", app_name));
+    create_lnk_via_cscript(
+        &work_dir,
+        "shortcut_uninstall",
+        &uninstall_lnk,
+        &exe,
+        "--uninstall",
+        "msiexec.exe",
+    )?;
+    let tray_lnk = work_dir.join(format!("{} Tray.lnk", app_name));
+    create_lnk_via_cscript(&work_dir, "shortcut_tray", &tray_lnk, &exe, "--tray", "")?;
+
+    if !no_startup {
+        copy_if_exists(
+            &tray_lnk,
+            &PathBuf::from(expand_env_vars(&format!(
+                "%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{} Tray.lnk",
+                app_name
+            ))),
+        );
+    }
     if options.contains("desktopicon") {
-        shortcuts = format!(
-            "copy /Y \"{}\\{}.lnk\" \"%PUBLIC%\\Desktop\\\"",
-            tmp_path,
-            crate::get_app_name()
+        copy_if_exists(
+            &main_lnk,
+            &PathBuf::from(expand_env_vars(&format!(
+                "%PUBLIC%\\Desktop\\{}.lnk",
+                app_name
+            ))),
         );
     }
     if options.contains("startmenu") {
-        shortcuts = format!(
-            "{}
-md \"{start_menu}\"
-copy /Y \"{tmp_path}\\{app_name}.lnk\" \"{start_menu}\\\"
-     ",
-            shortcuts,
-            start_menu = start_menu,
-            tmp_path = tmp_path,
-            app_name = crate::get_app_name(),
+        let sm = expand_env_vars(&start_menu);
+        let _ = fs::create_dir_all(&sm);
+        copy_if_exists(
+            &main_lnk,
+            &PathBuf::from(format!("{}\\{}.lnk", sm, app_name)),
         );
     }
 
-    let meta = std::fs::symlink_metadata(std::env::current_exe()?)?;
-    let size = meta.len() / 1024;
-    let dels = format!(
-        "
-if exist \"{mk_shortcut}\" del /f /q \"{mk_shortcut}\"
-if exist \"{uninstall_shortcut}\" del /f /q \"{uninstall_shortcut}\"
-if exist \"{tray_shortcut}\" del /f /q \"{tray_shortcut}\"
-if exist \"{tmp_path}\\{app_name}.lnk\" del /f /q \"{tmp_path}\\{app_name}.lnk\"
-if exist \"{tmp_path}\\Uninstall {app_name}.lnk\" del /f /q \"{tmp_path}\\Uninstall {app_name}.lnk\"
-if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} Tray.lnk\"
-        "
-    );
-
-    let startup = if no_startup {
-        String::new()
-    } else {
-        format!("copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"", app_name = crate::get_app_name())
-    };
-
-	#[cfg(feature = "standalone")]
-	{
-		let tmp_path = std::env::temp_dir().to_string_lossy().to_string();
-		let dll_bytes = get_dllpm_bytes();
-		let dll_path = format!("{}\\PrivacyMode.dll", tmp_path);
-		if fs::metadata(&dll_path).is_err() {
-			fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
-		}
-		
-		let dll_bytesph = get_dllph_bytes();
-		let dll_pathph = format!("{}\\privacyhelper.exe", tmp_path);
-		if !std::path::Path::new(&dll_pathph).exists() {
-			if fs::metadata(&dll_pathph).is_err() {
-				fs::write(&dll_pathph, dll_bytesph).expect("Failed to write privacyhelper file");
-			}
-		}	
-	}
-	
-	
-	let cpath = env::current_dir()?;
-	let cpathm = cpath.display();
-
-    let cmds = format!(
-        "
-{uninstall_str}
-chcp 65001
-md \"{path}\"
-copy /Y \"{src_exe}\" \"{exe}\"
-copy /Y \"{cpathm}\\sciter.dll\" \"{path}\\sciter.dll\"
-copy /Y \"{tmp_path}\\sciter.dll\" \"{path}\\sciter.dll\"
-copy /Y \"{cpathm}\\PrivacyMode.dll\" \"{path}\\PrivacyMode.dll\"
-copy /Y \"{tmp_path}\\PrivacyMode.dll\" \"{path}\\PrivacyMode.dll\"
-copy /Y \"{tmp_path}\\privacyhelper.exe\" \"{path}\\privacyhelper.exe\"
-copy /Y \"{tmp_path}\\{broker_exe}\" \"{path}\\{broker_exe}\"
-copy /Y \"{origin_process_exe}\" \"{path}\\{broker_exe}\"
-copy /Y \"C:\\Windows\\Sysnative\\RuntimeBroker.exe\" \"{path}\\{broker_exe}\"
-copy /Y \"%APPDATA%\\{app_name}\\config\\TeamID.toml\" \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\\config\\TeamID.toml\" >nul
-copy /Y \"%APPDATA%\\{app_name}\\config\\InviteCode.toml\" \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\\config\\InviteCode.toml\" >nul
-reg add {subkey} /f
-reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{exe}\"
-reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v DisplayVersion /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v Version /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v InstallLocation /t REG_SZ /d \"{path}\"
-reg add {subkey} /f /v Publisher /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v VersionMajor /t REG_DWORD /d {major}
-reg add {subkey} /f /v VersionMinor /t REG_DWORD /d {minor}
-reg add {subkey} /f /v VersionBuild /t REG_DWORD /d {build}
-reg add {subkey} /f /v UninstallString /t REG_SZ /d \"\\\"{exe}\\\" --uninstall\"
-reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
-reg add {subkey} /f /v WindowsInstaller /t REG_DWORD /d 0
-cscript \"{mk_shortcut}\"
-cscript \"{uninstall_shortcut}\"
-cscript \"{tray_shortcut}\"
-{startup}
-{shortcuts}
-copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
-{dels}
-sc query \"{app_name}\" >nul 2>&1 && ( sc stop \"{app_name}\" & timeout /t 2 /nobreak >nul & sc delete \"{app_name}\" & timeout /t 2 /nobreak >nul )
-sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
-sc start \"{app_name}\"
-sc stop \"{app_name}\"
-sc delete \"{app_name}\"
-{after_install}
-{sleep}
-    ",
-        uninstall_str=uninstall_str,
-        path=path,
-        src_exe=std::env::current_exe()?.to_str().unwrap_or(""),
-        exe=exe,
-        subkey=subkey,
-        app_name=crate::get_app_name(),
-        version=crate::VERSION,
-        major=version_major,
-        minor=version_minor,
-        build=version_build,
-        size=size,
-        mk_shortcut=mk_shortcut,
-        uninstall_shortcut=uninstall_shortcut,
-        tray_shortcut=tray_shortcut,
-        tmp_path=tmp_path,
-        shortcuts=shortcuts,
-        config_path=Config::file().to_str().unwrap_or(""),
-        after_install=get_after_install(&exe),
-        sleep = if debug { "timeout 300" } else { "" },
-		broker_exe = rbexe(),
-    );
-
-    let install_result = run_cmds(cmds, debug, "install");
-    if let Err(ref e) = install_result {
-        log::error!("Install commands failed: {}, will still try to launch app", e);
+    if !config::is_outgoing_only() {
+        stop_and_delete_service(&app_name);
+        let _ = create_and_start_service(
+            &app_name,
+            &format!("{} Service", app_name),
+            &exe,
+            &["--import-config", config_path.as_str()],
+        );
+        std::thread::sleep(Duration::from_millis(1500));
+        stop_and_delete_service(&app_name);
     }
-    std::thread::sleep(std::time::Duration::from_millis(2000));
+
+    if let Err(e) = write_after_install_reg(&app_name, &exe) {
+        log::warn!("write_after_install_reg failed: {}", e);
+    }
+
+    if !config::is_outgoing_only() {
+        let rule_name = format!("{} Service", app_name);
+        if !netsh_firewall_rule_exists(&rule_name) {
+            netsh_add_firewall_rule(&rule_name, &exe, "out");
+            netsh_add_firewall_rule(&rule_name, &exe, "in");
+        }
+        match create_and_start_service(
+            &app_name,
+            &format!("{} Service", app_name),
+            &exe,
+            &["--service"],
+        ) {
+            Ok(_) => install_log("service registered and started"),
+            Err(e) => {
+                log::warn!("create service --service failed: {}", e);
+                install_log(&format!("service start failed: {}", e));
+            }
+        }
+    }
+
+    std::thread::sleep(Duration::from_millis(2000));
     if !silent {
         match std::process::Command::new(&exe).spawn() {
             Ok(_) => log::info!("Successfully launched app after install: {}", exe),
             Err(e) => log::error!("Failed to launch app after install: {} - {}", exe, e),
         }
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(300));
     }
-    install_result
+    install_log("install_me done");
+    Ok(())
 }
 
 pub fn run_after_install() -> ResultType<()> {
@@ -1569,6 +1837,7 @@ fn get_uninstall(kill_self: bool) -> String {
     if exist \"%PUBLIC%\\Desktop\\{app_name}.lnk\" del /f /q \"%PUBLIC%\\Desktop\\{app_name}.lnk\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     if exist \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\" rd /s /q \"C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{app_name}\"
+    if exist \"%PROGRAMDATA%\\{app_name}\" rd /s /q \"%PROGRAMDATA%\\{app_name}\"
     if exist \"%TEMP%\\PrivacyMode.dll\" del /f /q \"%TEMP%\\PrivacyMode.dll\"
     if exist \"%TEMP%\\privacyhelper.exe\" del /f /q \"%TEMP%\\privacyhelper.exe\"
     if exist \"%TEMP%\\{broker_exe}\" del /f /q \"%TEMP%\\{broker_exe}\"
@@ -2037,6 +2306,39 @@ pub fn wide_string(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(Some(0).into_iter())
         .collect()
+}
+
+pub fn cli_quote(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    let mut i = 0;
+    while i < chars.len() {
+        let mut bs = 0;
+        while i < chars.len() && chars[i] == '\\' {
+            bs += 1;
+            i += 1;
+        }
+        if i == chars.len() {
+            for _ in 0..(bs * 2) {
+                out.push('\\');
+            }
+        } else if chars[i] == '"' {
+            for _ in 0..(bs * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            i += 1;
+        } else {
+            for _ in 0..bs {
+                out.push('\\');
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// send message to currently shown window
@@ -3071,9 +3373,6 @@ pub fn get_default_printer() -> Option<String> {
     }
 }
 
-/// Detects if the data is PDF (from the virtual printer's "Microsoft Print To PDF" driver)
-/// and handles it appropriately: direct file write for PDF printers, native rendering for
-/// physical printers, or RAW spooler passthrough for non-PDF data.
 pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<()> {
     let target_printer = match printer_name {
         Some(name) if !name.is_empty() => name,
@@ -3088,7 +3387,6 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
     if is_pdf_data {
         log::info!("Detected PDF data ({} bytes)", data.len());
         if is_pdf_printer {
-            // Data is already PDF and target is a PDF printer — write directly to file
             let docs = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Public".into());
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3100,17 +3398,14 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
             log::info!("Successfully saved PDF ({} bytes) to {}", data.len(), path);
             return Ok(());
         } else {
-            // Data is PDF and target is a physical printer — render and print natively
             return print_pdf_to_printer(&data, &target_printer);
         }
     }
 
-    // Non-PDF data: use the RAW spooler passthrough (for future XPS or other formats)
     log::info!("Using RAW spooler passthrough for non-PDF data");
     send_raw_data_to_printer_spooler(&target_printer, &data)
 }
 
-/// Print PDF data to a physical printer using ShellExecuteW "printto" verb.
 fn print_pdf_to_printer(data: &[u8], printer_name: &str) -> ResultType<()> {
     print_pdf_via_shell(data, printer_name)
 }
@@ -3496,7 +3791,6 @@ pub fn get_printer_drivers() -> Vec<String> {
 fn find_suitable_driver() -> Option<String> {
     let drivers = get_printer_drivers();
 
-    // Preferred drivers in order of preference
     let preferred = [
         "Microsoft Print To PDF",
         "Microsoft XPS Document Writer v4",
@@ -3522,7 +3816,6 @@ fn find_suitable_driver() -> Option<String> {
 /// Install the HopToDesk virtual printer
 /// This creates a printer that redirects output to our named pipe
 pub fn install_virtual_printer() -> ResultType<()> {
-    // Check if already installed
     if is_virtual_printer_installed() {
         log::info!("Virtual printer already installed");
         return Ok(());
@@ -3689,7 +3982,6 @@ pub fn install_virtual_printer() -> ResultType<()> {
     Ok(())
 }
 
-/// Uninstall the HopToDesk virtual printer
 pub fn uninstall_virtual_printer() -> ResultType<()> {
     if !is_virtual_printer_installed() {
         return Ok(());

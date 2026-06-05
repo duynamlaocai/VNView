@@ -415,7 +415,6 @@ impl<T: RelayConnObserver + Send + Sync> RelayConnInternal<T> {
             let mut obs = self.obs.lock().await;
             let turn_server_addr = obs.turn_server_addr();
 
-            log::debug!("UDPConn.createPermissions call PerformTransaction 1");
             let tr_res = obs
                 .perform_transaction(&msg, &turn_server_addr, false)
                 .await?;
@@ -529,7 +528,6 @@ impl<T: RelayConnObserver + Send + Sync> RelayConnInternal<T> {
             return Err(err);
         }
 
-        log::debug!("refresh permissions successful");
         Ok(())
     }
 
@@ -584,7 +582,6 @@ impl<T: RelayConnObserver + Send + Sync> RelayConnInternal<T> {
 #[async_trait]
 impl<T: RelayConnObserver + Send + Sync> PeriodicTimerTimeoutHandler for RelayConnInternal<T> {
     async fn on_timeout(&mut self, id: TimerIdRefresh) {
-        log::debug!("refresh timer {:?} expired", id);
         match id {
             TimerIdRefresh::Alloc => {
                 let lifetime = self.lifetime;

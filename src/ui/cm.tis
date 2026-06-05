@@ -72,6 +72,32 @@ class Body: Reactor.Component
                     :
                     <div></div>
                 }
+                { c.incoming_link_dashboard ?
+                    (c.link_dashboard_existing_account_name ?
+                        <div .link-dashboard-banner style="margin-top: 1em; padding: 10px 12px; background: #FFF3CD; border: 1px solid #FF8C00; border-radius: 6px;">
+                            <div style="font-weight: bold; margin-bottom: 6px; color: #FF8C00;">{translate('Replace existing dashboard link?')}</div>
+                            <div style="margin-bottom: 6px;">{translate('This computer is currently linked to {} dashboard.').replace('{}', c.link_dashboard_existing_account_name)}</div>
+                            <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard instead. The existing link will be removed.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
+                            <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
+                            <div .buttons style="margin-top: 10px;">
+                                <button #link_dashboard_no .control .button>{translate('Decline')}</button>
+                                <button #link_dashboard_yes .control .outline>{translate('Accept')}</button>
+                            </div>
+                        </div>
+                        :
+                        <div .link-dashboard-banner style="margin-top: 1em; padding: 10px 12px; background: #E3F2FD; border: 1px solid #BBDEFB; border-radius: 6px;">
+                            <div style="font-weight: bold; margin-bottom: 6px;">{translate('Accept Dashboard Invite?')}</div>
+                            <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
+                            <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
+                            <div .buttons style="margin-top: 10px;">
+                                <button #link_dashboard_no .control .button>{translate('Decline')}</button>
+                                <button #link_dashboard_yes .control .button>{translate('Accept')}</button>
+                            </div>
+                        </div>
+                    )
+                    :
+                    ""
+                }
                 <div style="height:*">
 				{c.is_file_transfer || c.port_forward || disconnected ? "" : <div style={c.is_invite ? "visibility:hidden;margin-top: -10px;" : "margin-top: -10px"}>{this.security_code ? translate('Security Code') : translate('Permissions')}</div>}
                 {c.is_file_transfer || c.port_forward || disconnected ? "" :
@@ -248,6 +274,20 @@ class Body: Reactor.Component
         var conn = body.getConn(evt.target);
         if (conn[0] >= 0) {
             handler.decline_invite(conn[0]);
+        }
+    }
+
+    event click $(button#link_dashboard_yes) (evt) {
+        var conn = body.getConn(evt.target);
+        if (conn[0] >= 0) {
+            handler.answer_link_dashboard(conn[0], true);
+        }
+    }
+
+    event click $(button#link_dashboard_no) (evt) {
+        var conn = body.getConn(evt.target);
+        if (conn[0] >= 0) {
+            handler.answer_link_dashboard(conn[0], false);
         }
     }
 
@@ -465,6 +505,9 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         disconnected: false,
         from_switch: from_switch,
         is_invite: is_invite,
+        incoming_link_dashboard: false,
+        link_dashboard_account_name: "",
+        link_dashboard_existing_account_name: "",
     };
     if (idx < 0) {
         connections.push(conn);
@@ -532,6 +575,19 @@ handler.showElevation = function(show) {
         show_elevation = show;
         update();
     }
+}
+
+handler.updateLinkDashboardState = function(id, incoming, account_name, existing_account_name) {
+    var conn;
+    connections.map(function(c) {
+        if (c.id == id) conn = c;
+    });
+    if (!conn) return;
+    conn.incoming_link_dashboard = incoming;
+    conn.link_dashboard_account_name = account_name;
+    conn.link_dashboard_existing_account_name = existing_account_name || "";
+    if (incoming) bring_to_top();
+    update();
 }
 
 view << event statechange {

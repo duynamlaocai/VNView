@@ -22,12 +22,21 @@ use hbb_common::{
 use crate::{
     client::*,
     ui_session_interface::{InvokeUiSession, Session},
+    ui::terminal_emulator::{build_update_payload, TerminalEmulator},
 };
 
 type Video = AssetPtr<video_destination>;
 
+struct MultiLayout {
+    bbox_w: usize,
+    bbox_h: usize,
+    composite: Vec<u8>,
+    slots: HashMap<usize, (usize, usize, usize, usize)>,
+}
+
 lazy_static::lazy_static! {
     static ref VIDEO: Arc<Mutex<Option<Video>>> = Default::default();
+    static ref MULTI_LAYOUT: Arc<Mutex<Option<MultiLayout>>> = Default::default();
 }
 
 // MCP dismiss signal: set by stdin reader thread, checked by Sciter timer
@@ -123,6 +132,7 @@ pub fn start_file_command_watcher() {
 pub struct SciterHandler {
     element: Arc<Mutex<Option<Element>>>,
     close_state: HashMap<String, String>,
+    terminals: Arc<Mutex<HashMap<i32, TerminalEmulator>>>,
 }
 
 impl SciterHandler {
@@ -138,6 +148,86 @@ impl SciterHandler {
         if let Some(ref e) = self.element.lock().unwrap().as_ref() {
             allow_err!(e.call_method(func, &super::value_crash_workaround(args)[..]));
         }
+    }
+
+    pub fn ensure_terminal(&self, id: i32, rows: u16, cols: u16) {
+        let mut map = self.terminals.lock().unwrap();
+        match map.get_mut(&id) {
+            Some(emu) => {
+                if emu.size() != (rows, cols) {
+                    emu.resize(rows, cols);
+                }
+            }
+            None => {
+                map.insert(id, TerminalEmulator::new(rows, cols));
+            }
+        }
+    }
+
+    pub fn drop_terminal(&self, id: i32) {
+        self.terminals.lock().unwrap().remove(&id);
+    }
+
+    fn feed_terminal(&self, id: i32, bytes: &[u8]) {
+        let mut map = self.terminals.lock().unwrap();
+        let emu = map.entry(id).or_insert_with(|| TerminalEmulator::new(24, 80));
+        let update = emu.feed(bytes);
+        let payload = build_update_payload(&update);
+        drop(map);
+        self.dispatch_terminal_update(id, &update, payload);
+    }
+
+    fn dispatch_terminal_update(
+        &self,
+        id: i32,
+        update: &crate::ui::terminal_emulator::FrameUpdate,
+        payload: String,
+    ) {
+        self.call(
+            "terminalUpdate",
+            &make_args!(
+                id,
+                payload,
+                update.cursor_row as i32,
+                update.cursor_col as i32,
+                update.cursor_visible,
+                update.app_cursor_keys,
+                update.app_keypad,
+                update.alt_screen,
+                update.bracketed_paste,
+                update.full_repaint,
+                update.title.clone().unwrap_or_default()
+            ),
+        );
+    }
+
+    pub fn get_scrollback_view(&self, id: i32, offset: usize) -> Value {
+        let mut map = self.terminals.lock().unwrap();
+        let emu = match map.get_mut(&id) {
+            Some(e) => e,
+            None => return Value::null(),
+        };
+        let update = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || emu.set_view(offset),
+        )) {
+            Ok(u) => u,
+            Err(_) => return Value::null(),
+        };
+        let payload = build_update_payload(&update);
+        drop(map);
+
+        let mut v = Value::map();
+        v.set_item("payload", payload);
+        v.set_item("cur_row", update.cursor_row as i32);
+        v.set_item("cur_col", update.cursor_col as i32);
+        v.set_item("cur_vis", update.cursor_visible);
+        v.set_item("app_cur", update.app_cursor_keys);
+        v.set_item("app_kp", update.app_keypad);
+        v.set_item("alt", update.alt_screen);
+        v.set_item("bracketed", update.bracketed_paste);
+        v.set_item("full", update.full_repaint);
+        v.set_item("title", update.title.clone().unwrap_or_default());
+        v
     }
 
     fn make_displays_array(displays: &Vec<DisplayInfo>) -> Value {
@@ -182,10 +272,9 @@ impl InvokeUiSession for SciterHandler {
 
     fn set_display(&self, x: i32, y: i32, w: i32, h: i32, cursor_embedded: bool) {
         self.call("setDisplay", &make_args!(x, y, w, h, cursor_embedded));
-        // https://sciter.com/forums/topic/color_spaceiyuv-crash
-        // Nothing spectacular in decoder – done on CPU side.
-        // So if you can do BGRA translation on your side – the better.
-        // BGRA is used as internal image format so it will not require additional transformations.
+        if MULTI_LAYOUT.lock().unwrap().is_some() {
+            return;
+        }
         VIDEO.lock().unwrap().as_mut().map(|v| {
             v.stop_streaming().ok();
             let ok = v.start_streaming((w, h), COLOR_SPACE::Rgb32, None);
@@ -322,12 +411,35 @@ impl InvokeUiSession for SciterHandler {
         self.call("adaptSize", &make_args!());
     }
 
-    fn on_rgba(&self, _display: usize, rgba: &mut scrap::ImageRgb) {
-        VIDEO
-            .lock()
-            .unwrap()
-            .as_mut()
-            .map(|v| v.render_frame(&rgba.raw).ok());
+    fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb) {
+        let mut layout_lock = MULTI_LAYOUT.lock().unwrap();
+        if let Some(layout) = layout_lock.as_mut() {
+            if let Some(&(slot_x, slot_y, slot_w, slot_h)) = layout.slots.get(&display) {
+                let bbox_w = layout.bbox_w;
+                let bbox_h = layout.bbox_h;
+                if slot_x + slot_w <= bbox_w && slot_y + slot_h <= bbox_h {
+                    let src_stride = slot_w * 4;
+                    let dst_stride = bbox_w * 4;
+                    if rgba.raw.len() >= src_stride * slot_h {
+                        let composite = &mut layout.composite;
+                        for row in 0..slot_h {
+                            let src_off = row * src_stride;
+                            let dst_off = (slot_y + row) * dst_stride + slot_x * 4;
+                            composite[dst_off..dst_off + src_stride]
+                                .copy_from_slice(&rgba.raw[src_off..src_off + src_stride]);
+                        }
+                        if let Some(v) = VIDEO.lock().unwrap().as_mut() {
+                            v.render_frame(composite).ok();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        drop(layout_lock);
+        if let Some(v) = VIDEO.lock().unwrap().as_mut() {
+            v.render_frame(&rgba.raw).ok();
+        }
     }
 
     fn set_peer_info(&self, pi: &PeerInfo) {
@@ -339,6 +451,7 @@ impl InvokeUiSession for SciterHandler {
         pi_sciter.set_item("displays", Self::make_displays_array(&pi.displays));
         pi_sciter.set_item("current_display", pi.current_display);
         pi_sciter.set_item("version", pi.version.clone());
+        pi_sciter.set_item("dashboard_linked", pi.dashboard_linked);
         self.call("updatePi", &make_args!(pi_sciter));
     }
 
@@ -465,10 +578,10 @@ impl InvokeUiSession for SciterHandler {
                 let output = if data.compressed {
                     hbb_common::compress::decompress(&data.data)
                 } else { data.data.to_vec() };
-                let text = String::from_utf8_lossy(&output).to_string();
-                self.call("terminalData", &make_args!(data.terminal_id, text));
+                self.feed_terminal(data.terminal_id, &output);
             }
             Some(Union::Closed(closed)) => {
+                self.drop_terminal(closed.terminal_id);
                 self.call("terminalClosed", &make_args!(closed.terminal_id, closed.exit_code));
             }
             Some(Union::Error(error)) => {
@@ -496,17 +609,52 @@ impl DerefMut for SciterSession {
     }
 }
 
+impl SciterSession {
+    fn send_terminal_open(&self, terminal_id: i32, rows: i32, cols: i32) {
+        self.session.ui_handler.ensure_terminal(
+            terminal_id,
+            rows.max(1) as u16,
+            cols.max(1) as u16,
+        );
+        self.session.send_terminal_open(terminal_id, rows, cols);
+    }
+
+    fn send_terminal_resize(&self, terminal_id: i32, rows: i32, cols: i32) {
+        self.session.ui_handler.ensure_terminal(
+            terminal_id,
+            rows.max(1) as u16,
+            cols.max(1) as u16,
+        );
+        self.session.send_terminal_resize(terminal_id, rows, cols);
+    }
+
+    fn send_terminal_close(&self, terminal_id: i32) {
+        self.session.ui_handler.drop_terminal(terminal_id);
+        self.session.send_terminal_close(terminal_id);
+    }
+
+    fn view_terminal_scrollback(&self, terminal_id: i32, offset: i32) -> Value {
+        let n = if offset < 0 { 0 } else { offset as usize };
+        self.session.ui_handler.get_scrollback_view(terminal_id, n)
+    }
+}
+
 impl sciter::EventHandler for SciterSession {
     fn get_subscription(&mut self) -> Option<EVENT_GROUPS> {
         Some(EVENT_GROUPS::HANDLE_BEHAVIOR_EVENT)
     }
 
     fn attached(&mut self, root: HELEMENT) {
-        *self.element.lock().unwrap() = Some(Element::from(root));
+        let el = Element::from(root);
+        *self.element.lock().unwrap() = Some(el.clone());
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        crate::platform::pinch_zoom::register_remote_view(el);
     }
 
     fn detached(&mut self, _root: HELEMENT) {
         *self.element.lock().unwrap() = None;
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        crate::platform::pinch_zoom::unregister_remote_view();
         self.sender.write().unwrap().take().map(|sender| {
             sender.send(Data::Close).ok();
         });
@@ -582,6 +730,7 @@ impl sciter::EventHandler for SciterSession {
         fn send_terminal_input(i32, String);
         fn send_terminal_close(i32);
         fn send_terminal_resize(i32, i32, i32);
+        fn view_terminal_scrollback(i32, i32);
         fn login(String, String, String, bool);
         fn send2fa(String, bool);
         fn get_enable_trusted_devices();
@@ -609,6 +758,8 @@ impl sciter::EventHandler for SciterSession {
         fn read_remote_dir(String, bool);
         fn send_chat(String);
         fn switch_display(i32);
+        fn switch_display_set(Value);
+        fn set_multi_layout(i32, i32, Value);
         fn remove_dir_all(i32, String, bool, bool);
         fn confirm_delete_files(i32, i32);
         fn set_no_confirm(i32);
@@ -656,6 +807,8 @@ impl sciter::EventHandler for SciterSession {
         fn restart_remote_device();
         fn elevate_direct();
         fn elevate_with_logon(String, String);
+        fn has_dashboard_link();
+        fn request_add_to_dashboard();
         fn request_voice_call();
         fn close_voice_call();
         fn version_cmp(String, String);
@@ -737,7 +890,57 @@ impl SciterSession {
     pub fn inner(&self) -> Session<SciterHandler> {
         self.session.clone()
     }
-    
+
+    fn switch_display(&self, display: i32) {
+        *MULTI_LAYOUT.lock().unwrap() = None;
+        self.session.switch_display(display);
+    }
+
+    fn switch_display_set(&self, displays: Value) {
+        let mut idxs: Vec<i32> = Vec::new();
+        for i in 0..displays.len() {
+            if let Some(v) = displays.get(i).to_int() {
+                idxs.push(v);
+            }
+        }
+        self.session.capture_displays(vec![], vec![], idxs);
+    }
+
+    fn set_multi_layout(&self, bbox_w: i32, bbox_h: i32, slots: Value) {
+        let bw = bbox_w.max(0) as usize;
+        let bh = bbox_h.max(0) as usize;
+        if bw == 0 || bh == 0 {
+            *MULTI_LAYOUT.lock().unwrap() = None;
+            if let Some(v) = VIDEO.lock().unwrap().as_mut() {
+                v.stop_streaming().ok();
+            }
+            return;
+        }
+        let mut map = HashMap::new();
+        for i in 0..slots.len() {
+            let s = slots.get(i);
+            if s.len() >= 5 {
+                let idx = s.get(0).to_int().unwrap_or(0).max(0) as usize;
+                let x = s.get(1).to_int().unwrap_or(0).max(0) as usize;
+                let y = s.get(2).to_int().unwrap_or(0).max(0) as usize;
+                let w = s.get(3).to_int().unwrap_or(0).max(0) as usize;
+                let h = s.get(4).to_int().unwrap_or(0).max(0) as usize;
+                map.insert(idx, (x, y, w, h));
+            }
+        }
+        let composite = vec![0u8; bw * bh * 4];
+        *MULTI_LAYOUT.lock().unwrap() = Some(MultiLayout {
+            bbox_w: bw,
+            bbox_h: bh,
+            composite,
+            slots: map,
+        });
+        if let Some(v) = VIDEO.lock().unwrap().as_mut() {
+            v.stop_streaming().ok();
+            v.start_streaming((bw as i32, bh as i32), COLOR_SPACE::Rgb32, None).ok();
+        }
+    }
+
     fn get_custom_image_quality(&mut self) -> Value {
         let mut v = Value::array(0);
         for x in self.lc.read().unwrap().custom_image_quality.iter() {

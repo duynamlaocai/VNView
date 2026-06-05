@@ -283,8 +283,7 @@ impl ClientInternal {
                 //TODO: gracefully exit loop
                 let (n, from) = match conn.recv_from(&mut buf).await {
                     Ok((n, from)) => (n, from),
-                    Err(err) => {
-                        log::debug!("exiting read loop: {}", err);
+                    Err(_) => {
                         break;
                     }
                 };

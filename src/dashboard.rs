@@ -13,6 +13,7 @@ const DASHBOARD_WS_URL: &str = "wss://dashboard.hoptodesk.com/socket.io/";
 const HEARTBEAT_INTERVAL_SECS: u64 = 30;
 const RECONNECT_DELAY_BASE_SECS: u64 = 1;
 const RECONNECT_DELAY_MAX_SECS: u64 = 10;
+const WS_SEND_TIMEOUT_SECS: u64 = 15;
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
@@ -21,6 +22,22 @@ static TICKET_REPLY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn is_linked() -> bool {
     !Config::get_option("dashboard_user_id").is_empty()
+}
+
+pub fn set_pending_quick_connect_token(token: &str) {
+    Config::set_option("pending_quick_connect_token".to_owned(), token.to_owned());
+}
+
+pub fn has_pending_quick_connect_token() -> bool {
+    !Config::get_option("pending_quick_connect_token").is_empty()
+}
+
+pub fn take_pending_quick_connect_token() -> String {
+    let token = Config::get_option("pending_quick_connect_token");
+    if !token.is_empty() {
+        Config::set_option("pending_quick_connect_token".to_owned(), String::new());
+    }
+    token
 }
 
 pub fn get_invite_code() -> String {
@@ -34,6 +51,12 @@ pub fn get_invite_code() -> String {
             return code;
         }
     }
+    if let Ok(code) = std::fs::read_to_string(Config::shared_path("InviteCode.toml")) {
+        let code = code.trim().to_string();
+        if !code.is_empty() {
+            return code;
+        }
+    }
     String::new()
 }
 
@@ -41,7 +64,7 @@ pub fn get_dashboard_user_id() -> String {
     Config::get_option("dashboard_user_id")
 }
 
-pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, String)> {
+pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, String, String)> {
     let client = crate::common::make_http_client();
     let url = format!(
         "{}?action=validateInvite&invite_code={}",
@@ -61,10 +84,45 @@ pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, S
         .unwrap_or("")
         .to_string();
     let invite_type = invite["invite_type"].as_str().unwrap_or("standard").to_string();
+    let account_name = invite["account_name"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     if dashboard_user_id.is_empty() || dashboard_user_id.starts_with("DASH-") {
         hbb_common::bail!("Invalid dashboard_user_id: {}", dashboard_user_id);
     }
-    Ok((enrollment_token, dashboard_user_id, invite_type))
+    Ok((enrollment_token, dashboard_user_id, invite_type, account_name))
+}
+
+pub async fn get_share_invite() -> ResultType<String> {
+    let cached = Config::get_option("share_invite_code");
+    if !cached.is_empty() {
+        return Ok(cached);
+    }
+    let dashboard_user_id = get_dashboard_user_id();
+    if dashboard_user_id.is_empty() {
+        hbb_common::bail!("Not linked to a dashboard");
+    }
+    let device_id = Config::get_id();
+    if device_id.is_empty() {
+        hbb_common::bail!("Device ID not available");
+    }
+    let client = crate::common::make_http_client();
+    let url = format!("{}?action=getShareInvite", DASHBOARD_API_URL);
+    let params: Vec<(&str, &str)> = vec![
+        ("device_id", &device_id),
+        ("dashboard_user_id", &dashboard_user_id),
+    ];
+    let resp: serde_json::Value = client.post(&url).form(&params).send().await?.json().await?;
+    if resp["success"].as_bool() != Some(true) {
+        hbb_common::bail!("getShareInvite failed: {}", resp);
+    }
+    let code = resp["invite_code"].as_str().unwrap_or("").to_string();
+    if code.is_empty() {
+        hbb_common::bail!("getShareInvite returned empty code");
+    }
+    Config::set_option("share_invite_code".to_owned(), code.clone());
+    Ok(code)
 }
 
 pub async fn register_device(
@@ -156,15 +214,33 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
     Ok(())
 }
 
+fn get_prefilled_enrollment_token() -> String {
+    std::fs::read_to_string(Config::shared_path("EnrollmentToken.toml"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
 pub async fn link_device() -> ResultType<()> {
     let invite_code = get_invite_code();
-    if invite_code.is_empty() {
-        hbb_common::bail!("No invite code set");
+    let prefilled_token = get_prefilled_enrollment_token();
+
+    if invite_code.is_empty() && prefilled_token.is_empty() {
+        hbb_common::bail!("No invite code or enrollment token set");
     }
 
-    log::info!("Linking device with invite code: {}...", &invite_code[..invite_code.len().min(8)]);
-
-    let (enrollment_token, dashboard_user_id, _invite_type) = validate_invite(&invite_code).await?;
+    let (enrollment_token, dashboard_user_id) = if !prefilled_token.is_empty() {
+        log::info!("Using pre-supplied enrollment token");
+        (prefilled_token, String::new())
+    } else {
+        log::info!("Linking device with invite code: {}...", &invite_code[..invite_code.len().min(8)]);
+        let (t, u, _, name) = validate_invite(&invite_code).await?;
+        if !name.is_empty() {
+            Config::set_option("dashboard_account_name".to_owned(), name);
+        }
+        (t, u)
+    };
     if !enrollment_token.is_empty() {
         log::info!("Got enrollment token for secure registration");
     }
@@ -197,8 +273,10 @@ pub async fn link_device() -> ResultType<()> {
         log::info!("Dashboard user ID stored: {}", final_user_id);
     }
 
-    if let Err(e) = get_network_settings(&invite_code).await {
-        log::warn!("Failed to get network settings: {}", e);
+    if !invite_code.is_empty() {
+        if let Err(e) = get_network_settings(&invite_code).await {
+            log::warn!("Failed to get network settings: {}", e);
+        }
     }
 
     Ok(())
@@ -266,7 +344,7 @@ pub async fn start() {
         return;
     }
 
-    if !get_invite_code().is_empty() {
+    if !get_invite_code().is_empty() || !get_prefilled_enrollment_token().is_empty() {
         let used_code = get_invite_code();
         if let Err(e) = link_device().await {
             log::error!("Failed to link device: {}", e);
@@ -276,6 +354,18 @@ pub async fn start() {
         Config::set_option("invite_code".to_owned(), String::new());
         Config::set_option("last_enrolled_invite_code".to_owned(), used_code);
         std::fs::remove_file(Config::path("InviteCode.toml")).ok();
+        std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
+        std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
+        let sentinel = Config::shared_path("Enrolled.toml");
+        if let Some(parent) = sentinel.parent() {
+            std::fs::create_dir_all(parent).ok();
+        }
+        let body = format!(
+            "user_id={}\ndevice_id={}\n",
+            get_dashboard_user_id(),
+            Config::get_id()
+        );
+        std::fs::write(&sentinel, body).ok();
     }
 
     let dashboard_user_id = get_dashboard_user_id();
@@ -308,6 +398,7 @@ pub async fn start() {
 
         if get_dashboard_user_id().is_empty() {
             log::info!("Device unlinked from dashboard, stopping reconnection");
+            DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
             break;
         }
 
@@ -318,7 +409,7 @@ pub async fn start() {
 }
 
 async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
-    use futures::{SinkExt, StreamExt};
+    use futures::StreamExt;
     use tokio_tungstenite::tungstenite::Message as WsMessage;
 
     let url = format!(
@@ -330,11 +421,26 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     let tls_opts = Some(tokio_tungstenite::Connector::NativeTls(
         native_tls::TlsConnector::builder()
             .danger_accept_invalid_certs(true)
+            .request_alpns(&["http/1.1"])
             .build()?,
     ));
 
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::header::{HeaderValue, ACCEPT_LANGUAGE, USER_AGENT};
+    let mut request = url.as_str().into_client_request()?;
+    {
+        let headers = request.headers_mut();
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_static(
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            ),
+        );
+        headers.insert(ACCEPT_LANGUAGE, HeaderValue::from_static("en-US,en;q=0.9"));
+    }
+
     let (ws_stream, _) =
-        tokio_tungstenite::connect_async_tls_with_config(&url, None, false, tls_opts)
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, tls_opts)
             .await?;
 
     log::info!("Dashboard WebSocket connected");
@@ -349,9 +455,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         hbb_common::bail!("Expected Engine.IO open packet, got: {}", open_text);
     }
 
-    sender
-        .send(WsMessage::Text("40/device,".to_string()))
-        .await?;
+    send_ws_message(&mut sender, WsMessage::Text("40/device,".to_string())).await?;
 
     let ack_msg = receiver
         .next()
@@ -395,7 +499,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 match msg {
                     Some(Ok(WsMessage::Text(text))) => {
                         if text == "2" {
-                            sender.send(WsMessage::Text("3".to_string())).await?;
+                            send_ws_message(&mut sender, WsMessage::Text("3".to_string())).await?;
                             continue;
                         }
                         if text == "3" {
@@ -462,6 +566,22 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     Ok(())
 }
 
+async fn send_ws_message<S>(
+    sender: &mut S,
+    msg: tokio_tungstenite::tungstenite::Message,
+) -> ResultType<()>
+where
+    S: futures::Sink<tokio_tungstenite::tungstenite::Message, Error = tokio_tungstenite::tungstenite::Error>
+        + Unpin,
+{
+    use futures::SinkExt;
+    match tokio::time::timeout(Duration::from_secs(WS_SEND_TIMEOUT_SECS), sender.send(msg)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(e.into()),
+        Err(_) => hbb_common::bail!("WS send timed out after {}s", WS_SEND_TIMEOUT_SECS),
+    }
+}
+
 async fn send_socketio_event<S>(
     sender: &mut S,
     event: &str,
@@ -471,12 +591,8 @@ where
     S: futures::Sink<tokio_tungstenite::tungstenite::Message, Error = tokio_tungstenite::tungstenite::Error>
         + Unpin,
 {
-    use futures::SinkExt;
     let payload = format!("42/device,[{},{}]", serde_json::json!(event), data);
-    sender
-        .send(tokio_tungstenite::tungstenite::Message::Text(payload))
-        .await?;
-    Ok(())
+    send_ws_message(sender, tokio_tungstenite::tungstenite::Message::Text(payload)).await
 }
 
 fn handle_incoming_message(text: &str) -> ResultType<Option<(String, serde_json::Value)>> {
