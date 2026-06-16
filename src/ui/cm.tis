@@ -61,6 +61,7 @@ class Body: Reactor.Component
                         <div .id style="font-weight: bold; font-size: 1.1em;">{c.name}</div>
                         <div style="color: color(lighter-text); font-size: 0.9em;">({c.peer_id})</div>
                         <div style="margin-top: 0.6em; font-size: 0.9em; color: color(light-text);">{translate('Connected')} {" "}<span #time>{getElapsed(c.time, c.now)}</span></div>
+                        {c.is_terminal ? <div style="margin-top: 0.4em; font-size: 0.85em; color: #0DCAF0; font-weight: bold;">{translate('Remote Terminal')}</div> : ""}
 						{c.is_file_transfer || c.port_forward ? "" : <div class={this.security_code ? "keylock link active" : "keylock link"} title={translate('View Security Code')}>{translate('Security Code')}</div>}
                     </div>
                 </div>
@@ -80,8 +81,8 @@ class Body: Reactor.Component
                             <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard instead. The existing link will be removed.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
                             <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
                             <div .buttons style="margin-top: 10px;">
+                                <button #link_dashboard_yes .control .button>{translate('Accept')}</button>
                                 <button #link_dashboard_no .control .button>{translate('Decline')}</button>
-                                <button #link_dashboard_yes .control .outline>{translate('Accept')}</button>
                             </div>
                         </div>
                         :
@@ -90,8 +91,8 @@ class Body: Reactor.Component
                             <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
                             <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
                             <div .buttons style="margin-top: 10px;">
-                                <button #link_dashboard_no .control .button>{translate('Decline')}</button>
                                 <button #link_dashboard_yes .control .button>{translate('Accept')}</button>
+                                <button #link_dashboard_no .control .button>{translate('Decline')}</button>
                             </div>
                         </div>
                     )
@@ -227,13 +228,11 @@ class Body: Reactor.Component
 
     event click $(button#accept) {
         var { cid, connection } = this;
-        checkClickTime(function() {
-            connection.authorized = true;
-            body.update();
-            handler.authorize(cid);
-            self.timer(30ms, function() {
-                view.windowState = View.WINDOW_MINIMIZED;
-            });
+        connection.authorized = true;
+        body.update();
+        handler.authorize(cid);
+        self.timer(30ms, function() {
+            view.windowState = View.WINDOW_MINIMIZED;
         });
     }
 
@@ -281,6 +280,7 @@ class Body: Reactor.Component
         var conn = body.getConn(evt.target);
         if (conn[0] >= 0) {
             handler.answer_link_dashboard(conn[0], true);
+            clearLinkDashboardBanner(conn[1]);
         }
     }
 
@@ -288,21 +288,18 @@ class Body: Reactor.Component
         var conn = body.getConn(evt.target);
         if (conn[0] >= 0) {
             handler.answer_link_dashboard(conn[0], false);
+            clearLinkDashboardBanner(conn[1]);
         }
     }
 
     event click $(button#dismiss) {
         var cid = this.cid;
-        checkClickTime(function() {
-            handler.close(cid);
-        });
+        handler.close(cid);
     }
     
     event click $(button#disconnect) {
         var cid = this.cid;
-        checkClickTime(function() {
-            handler.close(cid);
-        });
+        handler.close(cid);
     }
     
     event click $(button#close) {
@@ -326,10 +323,8 @@ class Body: Reactor.Component
  
     event click $(div.keylock) {
         var self = this;
-        checkClickTime(function() {
-            self.security_code = !self.security_code;
-            self.update();
-        });
+        self.security_code = !self.security_code;
+        self.update();
     }
 
     function getConn(el) {
@@ -455,6 +450,24 @@ function adaptSizeForChat() {
     }
 }
 
+var link_dashboard_extra = 0;
+function adaptSizeForLinkDashboard(incoming, has_existing) {
+    var extra = incoming ? scaleIt(has_existing ? 240 : 200) : 0;
+    if (extra == link_dashboard_extra) return;
+    var (x, y, w, h) = view.box(#rectw, #border, #screen);
+    view.move(x, y, w, h - link_dashboard_extra + extra);
+    link_dashboard_extra = extra;
+}
+
+function clearLinkDashboardBanner(conn) {
+    if (!conn) return;
+    conn.incoming_link_dashboard = false;
+    conn.link_dashboard_account_name = "";
+    conn.link_dashboard_existing_account_name = "";
+    adaptSizeForLinkDashboard(false, false);
+    update();
+}
+
 function update() {
     header.update();
     body.update();
@@ -477,7 +490,7 @@ function bring_to_top(idx=-1) {
 handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forward,
     peer_id, name, authorized,
     keyboard, clipboard, audio, file, restart, recording, block_input, camera,
-    security_numbers, avatar_image, from_switch, is_invite) {
+    security_numbers, avatar_image, from_switch, is_invite, is_terminal) {
     //stdout.println("new connection #" + id + ": " + peer_id);
     var conn;
     connections.map(function(c) {
@@ -505,6 +518,7 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         disconnected: false,
         from_switch: from_switch,
         is_invite: is_invite,
+        is_terminal: is_terminal,
         incoming_link_dashboard: false,
         link_dashboard_account_name: "",
         link_dashboard_existing_account_name: "",
@@ -540,6 +554,9 @@ handler.removeConnection = function(id, close) {
         if (c.id == id) i = idx;
     });
     if (i < 0) return;
+    if (connections[i].incoming_link_dashboard) {
+        clearLinkDashboardBanner(connections[i]);
+    }
     if (close) {
         connections.splice(i, 1);
     } else {
@@ -586,6 +603,7 @@ handler.updateLinkDashboardState = function(id, incoming, account_name, existing
     conn.incoming_link_dashboard = incoming;
     conn.link_dashboard_account_name = account_name;
     conn.link_dashboard_existing_account_name = existing_account_name || "";
+    adaptSizeForLinkDashboard(incoming, !!conn.link_dashboard_existing_account_name);
     if (incoming) bring_to_top();
     update();
 }

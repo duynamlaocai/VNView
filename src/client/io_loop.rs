@@ -584,6 +584,7 @@ impl<T: InvokeUiSession> Remote<T> {
             Data::SendFiles((id, r#type, path, to, file_num, include_hidden, is_remote)) => {
                 log::info!("send files, is remote {}", is_remote);
                 let od = can_enable_overwrite_detection(self.handler.lc.read().unwrap().version);
+                let allow_bundle = fs::can_bundle_transfer(self.handler.lc.read().unwrap().version);
                 if is_remote {
                     log::debug!("New job {}, write to {} from remote {}", id, to, path);
                     let to = match r#type {
@@ -620,6 +621,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         include_hidden,
                         is_remote,
                         od,
+                        allow_bundle,
                     ) {
                         Err(err) => {
                             self.handle_job_status(id, -1, Some(err.to_string()));
@@ -650,10 +652,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                 fs::transform_windows_path(&mut files);
                             }
                             let total_size = job.total_size();
+                            let is_bundle = job.is_bundle();
                             self.read_jobs.push(job);
                             self.timer = crate::rustdesk_interval(time::interval(MILLI1));
                             allow_err!(
-                                peer.send(&fs::new_receive(id, to, file_num, files, total_size))
+                                peer.send(&fs::new_receive(id, to, file_num, files, total_size, is_bundle))
                                     .await
                             );
                         }
@@ -693,6 +696,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         include_hidden,
                         is_remote,
                         od,
+                        false,
                     ) {
                         Err(err) => {
                             self.handle_job_status(id, -1, Some(err.to_string()));
@@ -759,6 +763,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                         job.file_num,
                                         files,
                                         job.total_size(),
+                                        job.is_bundle(),
                                     ))
                                     .await
                                 );
@@ -1483,6 +1488,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             if let Some(job) = fs::get_job(fd.id, &mut self.write_jobs) {
                                 log::info!("job set_files: {:?}", entries);
                                 job.set_files(entries);
+                                job.set_bundle(fd.is_bundle);
                                 job.set_finished_size_on_resume();
                             } else if let Some(job) = self.remove_jobs.get_mut(&fd.id) {
                                 job.files = entries;
@@ -1636,6 +1642,18 @@ impl<T: InvokeUiSession> Remote<T> {
                             if let Some(job) = fs::remove_job(d.id, &mut self.write_jobs) {
                                 job.modify_time();
                                 err = job.job_error();
+                                if err.is_none() {
+                                    if let Some((archive, dest)) = job.bundle_archive_and_dest() {
+                                        match fs::extract_bundle(&archive, &dest) {
+                                            Ok(n) => log::info!("extracted bundle: {} entries -> {:?}", n, dest),
+                                            Err(e) => {
+                                                log::error!("bundle extract failed: {}", e);
+                                                err = Some(format!("Bundle extract failed: {}", e));
+                                            }
+                                        }
+                                        std::fs::remove_file(&archive).ok();
+                                    }
+                                }
                                 job_type = job.r#type;
                                 printer_data = match job.get_buf_data().await {
                                     Ok(d) => d,
@@ -1657,7 +1675,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                             "Receive print job done, data len: {:?}",
                                             printer_data.as_ref().map(|d| d.len()).unwrap_or(0)
                                         );
-                                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                                         if let Some(data) = printer_data {
                                             use hbb_common::config::{keys};
 
@@ -1948,7 +1966,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 Some(message::Union::FileAction(action)) => match action.union {
                     Some(file_action::Union::Send(_s)) => match _s.file_type.enum_value() {
-                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                         Ok(file_transfer_send_request::FileType::Printer) => {
                             log::info!("Received printer SendRequest: id={}, path={}", _s.id, _s.path);
                             // Create a write job to receive the printer data

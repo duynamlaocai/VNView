@@ -145,7 +145,7 @@ pub fn start(args: &mut [String]) {
 	if args.is_empty()
 		|| args_string.is_empty()
 		|| args[0] == "--qs"
-		|| (args[0] != "--install" && std::env::current_exe().ok()
+		|| (!args[0].starts_with("--") && std::env::current_exe().ok()
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
 			.unwrap_or(false)) {
         std::thread::spawn(move || check_zombie());
@@ -175,6 +175,12 @@ pub fn start(args: &mut [String]) {
         frame.register_behavior("connection-manager", move || {
             Box::new(cm::SciterConnectionManager::new())
         });
+        #[cfg(target_os = "macos")]
+        {
+            crate::platform::delegate::set_no_activate_on_launch();
+            crate::platform::hide_dock();
+            crate::platform::set_cm_window_over_fullscreen(frame.get_host().get_hwnd() as _);
+        }
         page = "cm.html";
     } else if args[0] == "--ticket" {
         frame.event_handler(UI {});
@@ -861,14 +867,30 @@ impl UI {
 				format!("https://www.hoptodesk.com/update-windows?update={}", random_value)
 			};
 			let rt = Runtime::new().unwrap();
-			rt.block_on(async {
+			let downloaded = rt.block_on(async {
 				log::info!("Downloading update...");
-				let response = crate::common::make_http_client().get(url).send().await.expect("Error downloading update");
-				let bytes = response.bytes().await.expect("Error reading token response");
+				let response = match crate::common::make_http_client().get(url).send().await {
+					Ok(response) => response,
+					Err(err) => {
+						log::error!("Error downloading update: {}", err);
+						return false;
+					}
+				};
+				let bytes = match response.bytes().await {
+					Ok(bytes) => bytes,
+					Err(err) => {
+						log::error!("Error reading update response: {}", err);
+						return false;
+					}
+				};
 				let _ = std::fs::remove_file(tempexepath.clone());
 				let _ = std::fs::write(tempexepath.clone(), bytes);
 				log::info!("Update saved.");
+				true
 			});
+			if !downloaded {
+				return;
+			}
 		
 			log::info!("Running update: {:?}", tempexepath.clone());
 			let runuac = tempexepath.clone();
@@ -1073,7 +1095,7 @@ impl UI {
     fn add_reply(&self, ticket_id: String, message: String) -> String {
         let tid: i64 = ticket_id.parse().unwrap_or(0);
         match crate::dashboard::add_reply(tid, &message) {
-            Ok(()) => serde_json::json!({"success": true}).to_string(),
+            Ok(reopened) => serde_json::json!({"success": true, "reopened": reopened}).to_string(),
             Err(e) => serde_json::json!({"success": false, "error": e.to_string()}).to_string(),
         }
     }
@@ -1088,6 +1110,21 @@ impl UI {
 
     fn pick_file(&self) -> String {
         "".to_string()
+    }
+
+    fn get_ticket_destination(&self) -> String {
+        let linked = !crate::dashboard::get_dashboard_user_id().is_empty();
+        let contact = if linked {
+            crate::dashboard::fetch_support_contact().unwrap_or(serde_json::json!({}))
+        } else {
+            serde_json::json!({})
+        };
+        serde_json::json!({
+            "linked": linked,
+            "name": contact["name"].as_str().unwrap_or(""),
+            "support_email": contact["support_email"].as_str().unwrap_or(""),
+            "phone": contact["phone"].as_str().unwrap_or(""),
+        }).to_string()
     }
 
     fn get_ticket_reply_counter(&self) -> String {
@@ -1221,6 +1258,7 @@ impl sciter::EventHandler for UI {
         fn upload_attachment(String, String);
         fn pick_file();
         fn get_ticket_reply_counter();
+        fn get_ticket_destination();
         fn open_ticket_portal();
         fn get_file_size(String);
     }

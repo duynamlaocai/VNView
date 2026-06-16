@@ -1390,7 +1390,7 @@ pub mod connection_manager {
 
     impl InvokeUiCM for FlutterHandler {
         //TODO port_forward
-        fn add_connection(&self, client: &crate::ui_cm_interface::Client,  security_numbers: String, avatar_image: String) {
+        fn add_connection(&self, client: &crate::ui_cm_interface::Client,  _security_numbers: String, _avatar_image: String) {
             let client_json = serde_json::to_string(&client).unwrap_or("".into());
             // send to Android service, active notification no matter UI is shown or not.
             #[cfg(target_os = "android")]
@@ -2156,17 +2156,10 @@ pub mod sessions {
 }
 
 pub(super) mod async_tasks {
-    use hbb_common::{
-        bail,
-        tokio::{self, select},
-        ResultType,
-    };
-    use std::{
-        collections::HashMap,
-        sync::{
-            mpsc::{sync_channel, SyncSender},
-            Arc, Mutex,
-        },
+    use hbb_common::tokio;
+    use std::sync::{
+        mpsc::{sync_channel, SyncSender},
+        Arc, Mutex,
     };
 
     type TxQueryOnlines = SyncSender<Vec<String>>;
@@ -2192,7 +2185,7 @@ pub(super) mod async_tasks {
 
         loop {
             match rx_onlines.recv() {
-                Ok(ids) => {
+                Ok(_ids) => {
                     //crate::client::peer_online::query_online_states(ids, handle_query_onlines).await
                 }
                 _ => {

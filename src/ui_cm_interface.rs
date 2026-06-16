@@ -9,9 +9,11 @@ use crate::ipc::{self, Data};
 use clipboard::ContextSend;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::tokio::sync::mpsc::unbounded_channel;
+#[cfg(target_os = "windows")]
+use hbb_common::config::{keys::*, option2bool};
 use hbb_common::{
     allow_err,
-    config::{keys::*, option2bool, Config},
+    config::Config,
     fs::is_write_need_confirmation,
     fs::{self, get_string, new_send_confirm, DigestCheckResult},
     log,
@@ -23,12 +25,12 @@ use hbb_common::{
         task::spawn_blocking,
     },
 };
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use hbb_common::{tokio::sync::Mutex as TokioMutex, ResultType};
 use serde_derive::Serialize;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 use std::iter::FromIterator;
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use std::sync::Arc;
 use std::{
     collections::HashMap,
@@ -294,54 +296,6 @@ fn close_incoming(id: &str) {
     });
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn tell_sessions(body: String, myid: String, client_ids: String) {
-	let url = format!(
-        "https://api.hoptodesk.com/?teamid={}&id={}&clientidslist={}", body, myid, client_ids
-    );
-	let response = crate::common::make_http_client().get(&url).send()
-        .await
-        .expect("Error making HTTP GET request");
-    let _response_text = response.text().await.expect("Error reading API response.");
-
-    //log::info!("Reported Sessions Response for {}, Sessions: {}, Response: {}", myid, client_ids, response_text);
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn list_sessions(_id: &str) {
-    let clients = CLIENTS.read().unwrap();
-    let mut client_ids = String::new();
-
-    for (_, client) in clients.iter() {
-        if !client_ids.is_empty() {
-            client_ids.push(',');
-        }
-        client_ids.push_str(&client.peer_id);
-    }
-
-    if !clients.is_empty() {
-        let mut client_ids = String::new();
-
-        for (_, client) in clients.iter() {
-            if !client_ids.is_empty() {
-                client_ids.push(',');
-            }
-            client_ids.push_str(&client.peer_id);
-        }
-
-        let myid = Config::get_id();
-        let body = std::fs::read_to_string(Config::path("TeamID.toml"))
-            .unwrap_or_else(|err| {
-                eprintln!("Error reading file: {}", err);
-                String::new()
-            });
-		if !client_ids.is_empty() {
-		tokio::spawn(async move {
-			tell_sessions(body, myid, client_ids).await;
-		});			
-		}
-    }
-}
 
 
 
@@ -506,9 +460,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     close_incoming(&id);
                                 }
                                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-								Data::ListSessions { id } => {
-									list_sessions(&id);
-                                }								
+								Data::ListSessions { .. } => {}
                                 Data::Disconnected => {
                                     self.close = false;
                                     log::info!("cm ipc connection disconnect");
@@ -635,7 +587,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         }
                                     }
                                 }
-                                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                                #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                                 Data::PrinterData(data) => {
                                     // Forward printer data to all authorized connections
                                     log::info!("[cm] Received PrinterData: {} bytes, forwarding to connections", data.len());
@@ -751,6 +703,8 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
             task_runner
                 .cm
                 .remove_connection(task_runner.conn_id, task_runner.close);
+        } else if get_clients_length() == 0 {
+            quit_cm();
         }
         log::debug!("ipc task end");
     }
@@ -933,6 +887,7 @@ async fn handle_fs(
             overwrite_detection,
             total_size,
             conn_id,
+            is_bundle,
         } => {
             // Create empty directories upfront (Dir marker entries have trailing "/")
             for (name, _) in files.iter() {
@@ -963,6 +918,7 @@ async fn handle_fs(
             );
             job.total_size = total_size;
             job.conn_id = conn_id;
+            job.set_bundle(is_bundle);
             write_jobs.push(job);
         }
         ipc::FS::CancelWrite { id } => {
@@ -976,8 +932,27 @@ async fn handle_fs(
         ipc::FS::WriteDone { id, file_num } => {
             if let Some(job) = fs::remove_job(id, write_jobs) {
                 job.modify_time();
-                send_raw(fs::new_done(id, file_num), tx);
-                tx_log.map(|tx| tx.send(serialize_transfer_job(&job, true, false, "")));
+                let mut bundle_err = None;
+                if let Some((archive, dest)) = job.bundle_archive_and_dest() {
+                    match fs::extract_bundle(&archive, &dest) {
+                        Ok(n) => log::info!("extracted bundle: {} entries -> {:?}", n, dest),
+                        Err(e) => {
+                            log::error!("bundle extract failed: {}", e);
+                            bundle_err = Some(format!("Bundle extract failed: {}", e));
+                        }
+                    }
+                    std::fs::remove_file(&archive).ok();
+                }
+                match bundle_err {
+                    Some(e) => {
+                        tx_log.map(|tx| tx.send(serialize_transfer_job(&job, false, false, &e)));
+                        send_raw(fs::new_error(id, e, file_num), tx);
+                    }
+                    None => {
+                        send_raw(fs::new_done(id, file_num), tx);
+                        tx_log.map(|tx| tx.send(serialize_transfer_job(&job, true, false, "")));
+                    }
+                }
             }
         }
         ipc::FS::WriteError { id, file_num, err } => {

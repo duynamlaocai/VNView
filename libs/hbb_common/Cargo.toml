@@ -18,6 +18,7 @@ log = "0.4"
 env_logger = "0.11"
 socket2 = { version = "0.3", features = ["reuseport"] }
 zstd = "0.13"
+tar = "0.4"
 anyhow = "1.0"
 futures-util = "0.3"
 directories-next = "2.0"

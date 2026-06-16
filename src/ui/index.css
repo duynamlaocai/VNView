@@ -146,6 +146,16 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     vertical-align: middle;
 }
 
+.copy-pill.copied, .copy-pill.copied:hover, .copy-pill.copied:focus {
+    background: #E8F5E9;
+    color: #2E7D32;
+    outline: none;
+}
+
+.copy-pill.copied svg {
+    color: #2E7D32;
+}
+
 .invite-pill {
     flow: horizontal;
     vertical-align: middle;
@@ -273,13 +283,13 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 }
 
 .pw-label {
-    font-size: 0.75em;
+    font-size: 0.85em;
     color: #64748B;
     font-weight: 600;
 }
 
 #unattendedlabel {
-    font-size: 0.68em;
+    font-size: 0.8em;
     color: #64748B;
     margin-right: 6px;
 }
@@ -1123,6 +1133,16 @@ html.darktheme .copy-pill:hover, html.darktheme .copy-pill:focus {
 
 html.darktheme .copy-pill svg {
     color: #60A5FA;
+}
+
+html.darktheme .copy-pill.copied, html.darktheme .copy-pill.copied:hover, html.darktheme .copy-pill.copied:focus {
+    background: #1B3A2A;
+    color: #81C784;
+    outline: none;
+}
+
+html.darktheme .copy-pill.copied svg {
+    color: #81C784;
 }
 
 html.darktheme .invite-pill {

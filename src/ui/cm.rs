@@ -37,7 +37,8 @@ impl InvokeUiCM for SciterHandler {
                 security_numbers,
                 avatar_image,
                 client.from_switch,
-                client.is_invite
+                client.is_invite,
+                client.is_terminal
             ),
         );
     }

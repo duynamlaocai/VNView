@@ -573,3 +573,56 @@ div#file-transfer.rdp-mode {
   text-align: right;
   margin-top: 8px;
 }
+
+div.table-wrap {
+  size: *;
+  position: relative;
+}
+
+div.table-wrap > div.empty-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45%;
+  text-align: center;
+  color: color(lighter-text);
+}
+
+div.pane-footer {
+  font-size: 0.85em;
+  color: color(lighter-text);
+  padding: 0 2px;
+}
+
+div.toolbar > div.send.noselection {
+  opacity: 0.4;
+}
+
+div.job-toolbar {
+  flow: horizontal;
+}
+
+div.job-toolbar > div.clear-finished {
+  margin-left: *;
+  padding: 3px 8px;
+  font-size: 0.9em;
+  color: color(light-text);
+  border: color(border) 1px solid;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+div.job-toolbar > div.clear-finished:hover {
+  background: color(gray-bg);
+}
+
+div.jobs-empty {
+  size: *;
+}
+
+div.jobs-empty > div {
+  width: *;
+  margin: * 0;
+  text-align: center;
+  color: color(lighter-text);
+}

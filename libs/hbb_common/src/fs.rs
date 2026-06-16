@@ -24,6 +24,114 @@ use crate::{
 
 static NEXT_JOB_ID: AtomicI32 = AtomicI32::new(1);
 
+pub const BUNDLE_MIN_FILES: usize = 16;
+pub const BUNDLE_MAX_BYTES: u64 = 100 * 1024 * 1024;
+const BUNDLE_PREFIX: &str = ".hoptodesk-bundle-";
+const BUNDLE_SUFFIX: &str = ".tar.zst";
+
+pub fn can_bundle_transfer(version: i64) -> bool {
+    version >= get_version_number("1.46.2")
+}
+
+fn bundle_name(id: i32) -> String {
+    format!("{}{}{}", BUNDLE_PREFIX, id, BUNDLE_SUFFIX)
+}
+
+fn is_bundle_name(name: &str) -> bool {
+    name.starts_with(BUNDLE_PREFIX) && name.ends_with(BUNDLE_SUFFIX)
+}
+
+#[derive(Debug, Default)]
+struct BundleTemp {
+    path: PathBuf,
+}
+
+impl Drop for BundleTemp {
+    fn drop(&mut self) {
+        if !self.path.as_os_str().is_empty() {
+            std::fs::remove_file(&self.path).ok();
+        }
+    }
+}
+
+fn build_bundle(id: i32, dir: &Path, files: &[FileEntry]) -> ResultType<(PathBuf, u64, String)> {
+    let name = bundle_name(id);
+    let archive_path = std::env::temp_dir().join(&name);
+    let out = std::fs::File::create(&archive_path)?;
+    let encoder = zstd::stream::write::Encoder::new(out, 1)?.auto_finish();
+    let mut builder = tar::Builder::new(encoder);
+    builder.follow_symlinks(false);
+    for entry in files {
+        if entry.name.is_empty() {
+            continue;
+        }
+        let tar_name = entry.name.replace('\\', "/");
+        if entry.name.ends_with('/') {
+            let tar_dir = tar_name.trim_end_matches('/');
+            if !tar_dir.is_empty() {
+                builder.append_dir(tar_dir, TransferJob::join(&dir.to_path_buf(), entry.name.trim_end_matches('/')))?;
+            }
+        } else {
+            let full = TransferJob::join(&dir.to_path_buf(), &entry.name);
+            builder.append_path_with_name(&full, &tar_name)?;
+        }
+    }
+    builder.finish()?;
+    drop(builder);
+    let size = std::fs::metadata(&archive_path)?.len();
+    Ok((archive_path, size, name))
+}
+
+pub fn extract_bundle(archive: &Path, dest: &Path) -> ResultType<usize> {
+    let file = std::fs::File::open(archive)?;
+    let decoder = zstd::stream::read::Decoder::new(file)?;
+    let mut ar = tar::Archive::new(decoder);
+    std::fs::create_dir_all(dest)?;
+    let dest = dest.canonicalize().unwrap_or_else(|_| dest.to_path_buf());
+    let mut count = 0;
+    for entry in ar.entries()? {
+        let mut entry = entry?;
+        let rel = entry.path()?.into_owned();
+        if rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+            bail!("unsafe path in bundle: {:?}", rel);
+        }
+        let target = dest.join(&rel);
+        if !target.starts_with(&dest) {
+            bail!("path escapes destination: {:?}", rel);
+        }
+        if let Some(pp) = target.parent() {
+            std::fs::create_dir_all(pp).ok();
+        }
+        entry.unpack(&target)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+pub fn sweep_stale_bundles() {
+    let dir = std::env::temp_dir();
+    let cutoff = SystemTime::now()
+        .checked_sub(Duration::from_secs(60 * 60))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !is_bundle_name(&name) {
+                continue;
+            }
+            let stale = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|m| m < cutoff)
+                .unwrap_or(true);
+            if stale {
+                std::fs::remove_file(entry.path()).ok();
+            }
+        }
+    }
+}
+
 pub fn get_next_job_id() -> i32 {
     NEXT_JOB_ID.fetch_add(1, Ordering::SeqCst)
 }
@@ -427,6 +535,11 @@ pub struct TransferJob {
     pub direct: bool,
     #[serde(skip_serializing)]
     file_error: Option<String>,
+    #[serde(skip_serializing)]
+    #[allow(dead_code)]
+    bundle_temp: Option<BundleTemp>,
+    #[serde(skip_serializing)]
+    is_bundle: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
@@ -500,6 +613,7 @@ impl TransferJob {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new_read(
         id: i32,
         r#type: JobType,
@@ -509,9 +623,10 @@ impl TransferJob {
         show_hidden: bool,
         is_remote: bool,
         enable_overwrite_detection: bool,
+        allow_bundle: bool,
     ) -> ResultType<Self> {
         log::info!("new read {}", data_source);
-        let (files, total_size) = match &data_source {
+        let (mut files, mut total_size) = match &data_source {
             DataSource::FilePath(p) => {
                 let p = p.to_str().ok_or(anyhow!("Invalid path"))?;
                 let files = get_recursive_files(p, show_hidden)?;
@@ -520,6 +635,46 @@ impl TransferJob {
             }
             DataSource::MemoryCursor(c) => (Vec::new(), c.get_ref().len() as u64),
         };
+        let mut data_source = data_source;
+        let mut bundle_temp = None;
+        if allow_bundle && r#type == JobType::Generic && file_num == 0 {
+            if let DataSource::FilePath(p) = &data_source {
+                let regular = files.iter().filter(|f| !f.name.ends_with('/')).count();
+                if p.is_dir()
+                    && regular >= BUNDLE_MIN_FILES
+                    && total_size > 0
+                    && total_size <= BUNDLE_MAX_BYTES
+                {
+                    match build_bundle(id, p, &files) {
+                        Ok((archive_path, archive_size, name)) => {
+                            log::info!(
+                                "bundling {} files ({} bytes) into {}",
+                                regular,
+                                total_size,
+                                name
+                            );
+                            files = vec![FileEntry {
+                                name,
+                                entry_type: FileType::File.into(),
+                                size: archive_size,
+                                modified_time: SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .map(|x| x.as_secs())
+                                    .unwrap_or(0),
+                                ..Default::default()
+                            }];
+                            total_size = archive_size;
+                            data_source =
+                                DataSource::FilePath(archive_path.parent().map(|x| x.to_path_buf()).unwrap_or_default());
+                            bundle_temp = Some(BundleTemp { path: archive_path });
+                        }
+                        Err(err) => {
+                            log::warn!("bundle build failed, sending per-file: {}", err);
+                        }
+                    }
+                }
+            }
+        }
         Ok(Self {
             id,
             r#type,
@@ -531,6 +686,8 @@ impl TransferJob {
             files,
             total_size,
             enable_overwrite_detection,
+            is_bundle: bundle_temp.is_some(),
+            bundle_temp,
             ..Default::default()
         })
     }
@@ -548,6 +705,28 @@ impl TransferJob {
     #[inline]
     pub fn files(&self) -> &Vec<FileEntry> {
         &self.files
+    }
+
+    #[inline]
+    pub fn is_bundle(&self) -> bool {
+        self.is_bundle
+    }
+
+    #[inline]
+    pub fn set_bundle(&mut self, v: bool) {
+        self.is_bundle = v;
+    }
+
+    pub fn bundle_archive_and_dest(&self) -> Option<(PathBuf, PathBuf)> {
+        if !self.is_bundle {
+            return None;
+        }
+        if let DataSource::FilePath(dest) = &self.data_source {
+            let name = self.files.first().map(|f| f.name.clone())?;
+            Some((Self::join(dest, &name), dest.clone()))
+        } else {
+            None
+        }
     }
 
     #[inline]
@@ -630,6 +809,9 @@ impl TransferJob {
                 let digest_path = format!("{}.digest", get_string(&path));
                 std::fs::remove_file(download_path).ok();
                 std::fs::remove_file(digest_path).ok();
+                if self.is_bundle {
+                    std::fs::remove_file(&path).ok();
+                }
             }
         }
     }
@@ -1081,11 +1263,16 @@ pub fn new_error<T: std::string::ToString>(id: i32, err: T, file_num: i32) -> Me
 
 #[inline]
 pub fn new_dir(id: i32, path: String, files: Vec<FileEntry>) -> Message {
+    new_dir2(id, path, files, false)
+}
+
+pub fn new_dir2(id: i32, path: String, files: Vec<FileEntry>, is_bundle: bool) -> Message {
     let mut resp = FileResponse::new();
     resp.set_dir(FileDirectory {
         id,
         path,
         entries: files,
+        is_bundle,
         ..Default::default()
     });
     let mut msg_out = Message::new();
@@ -1118,6 +1305,7 @@ pub fn new_receive(
     file_num: i32,
     files: Vec<FileEntry>,
     total_size: u64,
+    is_bundle: bool,
 ) -> Message {
     let mut action = FileAction::new();
     action.set_receive(FileTransferReceiveRequest {
@@ -1126,6 +1314,7 @@ pub fn new_receive(
         files,
         file_num,
         total_size,
+        is_bundle,
         ..Default::default()
     });
     let mut msg_out = Message::new();

@@ -77,11 +77,36 @@ class JobTable: Reactor.Component {
   function render() {
     var me = this;
     var rows = this.jobs.map(function(job, i) { return me.renderRow(job, i); });
-    return <section><table .has_current .job-table>    
-      <tbody key={rows.length}>
-      {rows}
-      </tbody>
-    </table></section>;
+    return <section>
+      <div .job-toolbar style={this.hasClearable() ? "" : "display:none"}>
+        <div .clear-finished .button>{translate('Clear')}</div>
+      </div>
+      {this.jobs.length == 0
+        ? <div .jobs-empty><div>{translate('No transfers in progress')}</div></div>
+        : <table .has_current .job-table>
+            <tbody key={rows.length}>
+            {rows}
+            </tbody>
+          </table>}
+    </section>;
+  }
+
+  function hasClearable() {
+    for (var i = 0; i < this.jobs.length; ++i) {
+      if (this.jobs[i].finished || this.jobs[i].err) return true;
+    }
+    return false;
+  }
+
+  event click $(.clear-finished) {
+    var remaining = [];
+    for (var i = 0; i < this.jobs.length; ++i) {
+      var job = this.jobs[i];
+      if (job.finished || job.err) delete this.job_map[job.id];
+      else remaining.push(job);
+    }
+    this.jobs = remaining;
+    this.update();
   }
     
   event click $(svg.cancel) (_, me) {
@@ -266,6 +291,8 @@ class JobTable: Reactor.Component {
       var isErr = job.err && job.err != "skipped" && job.err != "cancel";
       el.attributes["class"] = isErr ? "job-error" : "";
     }
+    var bar = this.select("div.job-toolbar");
+    if (bar) bar.style.set { display: this.hasClearable() ? "block" : "none" };
   }
 
   function updateJobStatus(id, file_num = -1, err = null, speed = null, finished_size = 0) {
@@ -384,6 +411,7 @@ class FolderView : Reactor.Component {
             {this.renderNavBar()}
             {this.renderOpBar()}
             {this.renderTable()}
+            {this.renderFooter()}
             </section>;
     }
 
@@ -397,11 +425,11 @@ class FolderView : Reactor.Component {
 
     function renderNavBar() {
       return <div .toolbar .navbar>
-        <div .home .button>{svg_home}</div>
-        <div .goback .button>{svg_arrow}</div>
-        <div .goup .button>{svg_arrow}</div>
+        <div .home .button title={translate('Home')}>{svg_home}</div>
+        <div .goback .button title={translate('Back')}>{svg_arrow}</div>
+        <div .goup .button title={translate('Parent directory')}>{svg_arrow}</div>
         {this.renderSelect()}
-        <div .refresh .button>{svg_refresh}</div>
+        <div .refresh .button title={translate('Refresh File')}>{svg_refresh}</div>
       </div>;
     }
 
@@ -416,13 +444,13 @@ class FolderView : Reactor.Component {
         return <div .toolbar .remote>
           <div .send .button>{svg_send}<span>{translate('Receive')}</span></div>
           <div .spacer></div>
-          <div .add-folder .button>{svg_add_folder}</div>
-          <div .trash .button>{svg_trash}</div>
+          <div .add-folder .button title={translate('Create Folder')}>{svg_add_folder}</div>
+          <div .trash .button title={translate('Delete')}>{svg_trash}</div>
         </div>;
       }
       return <div .toolbar>
-        <div .add-folder .button>{svg_add_folder}</div>
-        <div .trash .button>{svg_trash}</div>
+        <div .add-folder .button title={translate('Create Folder')}>{svg_add_folder}</div>
+        <div .trash .button title={translate('Delete')}>{svg_trash}</div>
         <div .spacer></div>
         <div .send .button><span>{translate('Send')}</span>{svg_send}</div>
       </div>;
@@ -432,6 +460,38 @@ class FolderView : Reactor.Component {
       this.table.sortRows(false);
       if (this.fd && this.fd.path && this.select_dir.value != this.fd.path) {
         this.select_dir.value = this.fd.path;
+      }
+      this.updateFooter();
+    }
+
+    function renderFooter() {
+      var n = (this.fd.entries || []).length;
+      return <div .pane-footer @{this.footer}>{n + " " + translate('items')}</div>;
+    }
+
+    function updateFooter() {
+      if (!this.footer) return;
+      var text = (this.fd.entries || []).length + " " + translate('items');
+      var rows = this.table.getCurrentRows();
+      var m = 0;
+      var total = 0.0;
+      if (rows) {
+        for (var i = 0; i < rows.length; ++i) {
+          var name = rows[i][1].text;
+          if (!name || name == "..") continue;
+          m += 1;
+          total += (rows[i][3].attributes["value"] || "0").toFloat();
+        }
+      }
+      if (m > 0) {
+        text += ", " + m + " " + translate('Selected');
+        if (total > 0) text += " (" + getSize(0, total) + ")";
+      }
+      this.footer.text = text;
+      var send = this.select("div.send");
+      if (send) {
+        if (m == 0) send.attributes.addClass("noselection");
+        else send.attributes.removeClass("noselection");
       }
     }
 
@@ -448,8 +508,10 @@ class FolderView : Reactor.Component {
         entries = [{ name: "..", type: 1 }].concat(entries);        
       }
       var rows = entries.map(function(e) { return me.renderRow(e); });
+      var is_empty = fd.path && (fd.entries || []).length == 0;
       var id = (this.is_remote ? "remote" : "local") + "-folder-view";
-      return <table @{this.table} .folder-view .has_current id={id}>    
+      return <div .table-wrap>
+      <table @{this.table} .folder-view .has_current id={id}>
         <thead>    
           <tr><th></th><th .sortable>{translate('Name')}</th><th .sortable>{translate('Modified')}</th><th .sortable>{translate('Size')}</th></tr>    
         </thead>      
@@ -473,7 +535,9 @@ class FolderView : Reactor.Component {
                 <li #switch-hidden class={this.show_hidden ? "selected" : ""}><span>{svg_checkmark}</span>{translate('Show Hidden Files')}</li>
               </menu>
             </popup>}
-      </table>;
+      </table>
+      {is_empty ? <div .empty-hint>{translate('Empty Directory')}</div> : ""}
+      </div>;
     }
 
     function joinPath(name) {
@@ -502,6 +566,9 @@ class FolderView : Reactor.Component {
         var path = me.joinPath(name);
         me.table.resetCurrent();
         me.goto(path, true);
+      }
+      this.table.onRowClick = function(row, reason) {
+        self.timer(1ms, function() { me.updateFooter(); });
       }
       this.get_updated();
       this.setupDragDrop();
@@ -544,6 +611,9 @@ class FolderView : Reactor.Component {
         // Sinking phase of MOUSE_UP - cancel pending
         if (evt.type == (Event.MOUSE_UP | _SINKING)) {
           pending = false;
+          if (evt.target.$p(table) === me.table) {
+            self.timer(1ms, function() { me.updateFooter(); });
+          }
           return;
         }
       }, Event.MOUSE);
@@ -725,47 +795,10 @@ class FolderView : Reactor.Component {
     }
 
     event click $(#ctx-delete) {
-      var rows = this.getCurrentRows();
-      if (!rows || rows.length == 0) return;
-
-      var items = [];
-      for (var i = 0; i < rows.length; ++i) {
-        items.push({ path: rows[i][0], type: rows[i][1] });
-      }
-
-      var is_remote = this.is_remote;
-      var me = this;
-      var count = items.length;
-      var msg = count == 1
-        ? translate('Are you sure you want to delete this file?') + "<div.ellipsis style=\"font-weight: bold;\">" + items[0].path + "</div>"
-        : translate('Are you sure you want to delete') + " " + count + " " + translate('items') + "?";
-      msgbox("custom-skip", "Confirm Delete", "<div .form><div>" + msg + "</div></div>", "", function(res=null) {
-        if (!res) return;
-        for (var i = 0; i < items.length; ++i) {
-          var path = items[i].path;
-          var new_history = [];
-          for (var j = 0; j < me.history.length; ++j) {
-            var h = me.history[j];
-            if ((h + me.sep()).indexOf(path + me.sep()) == -1) new_history.push(h);
-          }
-          me.history = new_history;
-        }
-        var jt = file_transfer.job_table;
-        for (var i = 0; i < items.length; ++i) {
-          var id = handler.get_next_job_id();
-          var item = items[i];
-          if (item.type == 1) {
-            jt.job_map[id] = { type: "del-dir", id: id, path: item.path, is_remote: is_remote, confirmed: true };
-            handler.remove_dir_all(id, item.path, is_remote, true);
-          } else {
-            handler.remove_file(id, item.path, 0, is_remote);
-            deleting_single_file_jobs[id] = { is_remote: is_remote, path: item.path };
-          }
-        }
-      });
+      this.deleteSelection();
     }
 
-    event click $(#ctx-rename) {
+    function renameSelection() {
       var row = this.getCurrentRow();
       if (!row) return;
       var path = row[0];
@@ -773,7 +806,7 @@ class FolderView : Reactor.Component {
       var me = this;
       msgbox("custom", translate("Rename"), "<div .form> \
             <div>" + translate("Please enter the new name") + ":</div> \
-            <div><input|text(name) .outline-focus value=\"" + old_name + "\" /></div> \
+            <div style=\"margin-bottom: 15px;\"><input|text(name) .outline-focus value=\"" + old_name + "\" /></div> \
         </div>", "", function(res=null) {
           if (!res) return;
           if (!res.name) return;
@@ -789,11 +822,19 @@ class FolderView : Reactor.Component {
         });
     }
 
-    event click $(.goup) () {
+    event click $(#ctx-rename) {
+      this.renameSelection();
+    }
+
+    function goUp() {
       var path = this.fd.path;
       if (!path || path == "/") return;
       path = getParentPath(this.is_remote, path);
       this.goto(path, true);
+    }
+
+    event click $(.goup) () {
+      this.goUp();
     }
 
     event click $(.goback) () {
@@ -802,7 +843,7 @@ class FolderView : Reactor.Component {
       this.goto(path, false);
     }
 
-    event click $(.trash) () {
+    function deleteSelection() {
       var rows = this.getCurrentRows();
       if (!rows || rows.length == 0) return;
 
@@ -843,11 +884,15 @@ class FolderView : Reactor.Component {
       });
     }
 
+    event click $(.trash) () {
+      this.deleteSelection();
+    }
+
     event click $(.add-folder) () {
       var me = this;
       msgbox("custom", translate("Create Folder"), "<div .form> \
             <div>" + translate("Please enter the folder name") + ":</div> \
-            <div><input|text(name) .outline-focus /></div> \
+            <div style=\"margin-bottom: 15px;\"><input|text(name) .outline-focus /></div> \
         </div>", "", function(res=null) {
           if (!res) return;
           if (!res.name) return;
@@ -924,6 +969,17 @@ class FolderView : Reactor.Component {
       last_key_time = getTime();
       if (isEnterKey(evt)) {
         this.goto(me.value, true);
+      }
+    }
+
+    event keydown $(table.folder-view) (evt) {
+      if (evt.keyCode == Event.VK_F5) { this.refreshDir(); return true; }
+      if (evt.keyCode == Event.VK_DELETE) { this.deleteSelection(); return true; }
+      if (evt.keyCode == Event.VK_BACK) { this.goUp(); return true; }
+      if (evt.keyCode == Event.VK_F2) {
+        var rows = this.getCurrentRows();
+        if (!rows || rows.length <= 1) this.renameSelection();
+        return true;
       }
     }
 

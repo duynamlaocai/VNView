@@ -256,6 +256,14 @@
                 font-size: 1.1em;
             }
 
+            div.conv-header > span.status {
+                padding: 2px 8px;
+                border-radius: 4px;
+                font-size: 0.85em;
+                background: color(gray-bg);
+                margin-left: 8px;
+            }
+
             div.messages {
                 overflow-y: auto;
                 max-height: 250px;
@@ -351,6 +359,35 @@
                 text-align: center;
                 padding: 2em;
                 color: color(lighter-text);
+            }
+
+            #destination-banner {
+                padding: 6px 12px;
+                border-radius: 4px;
+                margin-bottom: 0.5em;
+                font-size: 0.9em;
+            }
+
+            #destination-banner.linked {
+                background: #E3F2FD;
+                color: #1d4ed8;
+            }
+
+            #destination-banner.unlinked {
+                background: #fdd;
+                color: color(blood-red);
+                font-weight: 600;
+            }
+
+            html.darktheme #destination-banner.linked {
+                background: #1E3A5F;
+                color: #BBDEFB;
+            }
+
+            div.field-hint {
+                font-size: 0.8em;
+                color: color(lighter-text);
+                margin-top: 2px;
             }
 
             /* Notification bar */

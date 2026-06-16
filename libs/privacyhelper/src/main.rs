@@ -25,16 +25,17 @@ use winapi::um::processthreadsapi::{CreateProcessA, STARTUPINFOA, PROCESS_INFORM
 use winapi::um::winbase::CREATE_NO_WINDOW;
 use sha2::{Sha256, Digest};
 
-//Only PrivacyMode.dll allowed to load
+//Only the verified DLL allowed to load
 const EXPECTED_DLL_HASH: &str = "3163008b75b95adb05bea61e095026beb94ef17ae8ec4e2608bc1eb64c55f83d";
 
-fn get_dll_path() -> Result<PathBuf, String> {
+fn get_dll_path(dll_name: &str) -> Result<PathBuf, String> {
     let exe_path = env::current_exe()
         .map_err(|e| format!("Failed to get executable path: {}", e))?;
     let exe_dir = exe_path.parent().ok_or("Failed to get executable directory")?;
-    let dll_path = exe_dir.join("PrivacyMode.dll");
+    let dll_file = format!("{}.dll", dll_name);
+    let dll_path = exe_dir.join(&dll_file);
     if !dll_path.exists() {
-        return Err(format!("PrivacyMode.dll not found"));
+        return Err(format!("{} not found", dll_file));
     }
     Ok(dll_path)
 }
@@ -58,11 +59,12 @@ fn main() {
     let source = r"C:\Windows\System32\RuntimeBroker.exe";
     
     let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("Usage: {} <app_name>", args[0]);
+    if args.len() < 3 {
+        eprintln!("Usage: {} <app_name> <dll_name>", args[0]);
         return;
     }
     let app_name = &args[1];
+    let dll_name = &args[2];
     
     let current_path = env::current_dir();
     let destination = match current_path {
@@ -88,7 +90,7 @@ fn main() {
         Err(e) => println!("Error copying file: {}", e),
     }
     
-    let dll_path = match get_dll_path() {
+    let dll_path = match get_dll_path(dll_name) {
         Ok(path) => path,
         Err(e) => {
             eprintln!("{}", e);

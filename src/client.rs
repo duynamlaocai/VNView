@@ -20,7 +20,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     //io,
-    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    net::{IpAddr, SocketAddr},
     ops::Deref,
     str::FromStr,
     sync::{
@@ -202,7 +202,7 @@ struct Peer {
 }
 
 impl Peer {
-    fn from_peer_id(peer_id: &str) -> ResultType<Self> {
+    async fn from_peer_id(peer_id: &str) -> ResultType<Self> {
         let local_addr = socket_client::get_lan_ipv4()?;
         let id_pk = Vec::new();
         let is_ipv6 = hbb_common::is_ipv6_str(peer_id);
@@ -213,7 +213,7 @@ impl Peer {
             let normalized = socket_client::check_port(peer_id, 21118);
             if let Ok(pa) = normalized.parse() {
                 peer_addr = pa;
-            } else if let Ok(mut addrs) = normalized.to_socket_addrs() {
+            } else if let Ok(mut addrs) = tokio::net::lookup_host(&normalized).await {
                 if let Some(addr) = addrs.next() {
                     peer_addr = addr;
                 } else {
@@ -280,8 +280,9 @@ impl Peer {
                 let n = if direct_failures > 0 { 3 } else { 6 };
                 connect_timeout = self.listening_time_used * (n as u64);
             }
-            if connect_timeout < MIN {
-                connect_timeout = MIN;
+            const MIN_REMOTE: u64 = 2500;
+            if connect_timeout < MIN_REMOTE {
+                connect_timeout = MIN_REMOTE;
             }
             // Cap timeout to prevent excessive waits when signal server is slow
             if connect_timeout > CONNECT_TIMEOUT {
@@ -344,7 +345,7 @@ impl Client {
 
 		if is_ip {
 			log::info!("peer_id is an IP address, connecting directly without fetching peer info");
-			let peer = Peer::from_peer_id(peer_id)?;
+			let peer = Peer::from_peer_id(peer_id).await?;
 			let mut conn = Self::connect_directly(peer_id, &peer).await?;
 			let (security_numbers, avatar_image) =
 				Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
@@ -364,7 +365,7 @@ impl Client {
 				}
 				Err(err) => {
 					log::info!("get_peer_info failed with error: {}, may be no internet access, try access directly.", err);
-					let peer = Peer::from_peer_id(peer_id)?;
+					let peer = Peer::from_peer_id(peer_id).await?;
 					let mut conn = Self::connect_directly(peer_id, &peer).await?;
 					let (security_numbers, avatar_image) =
 						Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
@@ -384,15 +385,53 @@ async fn _connect_both(
     let peer_id = peer_id.to_owned();
     let peer_c = peer.clone();
 
-    let direct_fut = Self::connect_directly(&peer_id, &peer_c);
-    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr);
+    let force_relay = config::option2bool(
+        "force-always-relay",
+        PeerConfig::load(&peer_id)
+            .options
+            .get("force-always-relay")
+            .map(|x| x.as_str())
+            .unwrap_or_default(),
+    );
+    if force_relay {
+        log::info!("force-always-relay enabled for this peer, skipping direct connection");
+        let (conn, relay) =
+            Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr).await?;
+        return Ok((conn, Some(relay), false));
+    }
 
+    let has_direct_candidate = peer_c.peer_lan_ipv4.map_or(false, |a| a.port() != 0)
+        || peer_c.peer_addr.port() != 0
+        || peer_c.peer_public_addr.port() != 0;
+    let turn_delay = if has_direct_candidate {
+        Duration::from_millis(1000)
+    } else {
+        Duration::ZERO
+    };
+
+    let direct_fut = Self::connect_directly(&peer_id, &peer_c);
     tokio::pin!(direct_fut);
-    tokio::pin!(turn_fut);
 
     let mut direct_done = false;
-    let mut turn_done = false;
     let mut direct_result = None;
+
+    tokio::select! {
+        result = &mut direct_fut => {
+            if result.is_ok() {
+                let mut sender = sender.lock().await;
+                let _ = sender.close().await;
+                return result.map(|s| (s, None, true));
+            }
+            direct_done = true;
+            direct_result = Some(result);
+        }
+        _ = tokio::time::sleep(turn_delay) => {}
+    }
+
+    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr);
+    tokio::pin!(turn_fut);
+
+    let mut turn_done = false;
     let mut turn_result = None;
 
     loop {
@@ -448,12 +487,13 @@ async fn _connect_both(
                 .as_nanos(),
             hbb_common::rand::random::<u32>(),
         );
-        let start = std::time::Instant::now();
         //log::info!("get peer info via signal {}", rendezvous_server);
+        let mut conn_attempt = 0usize;
         let (my_addr, _, websocket_client) =
-            crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id)
+            crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id, conn_attempt)
                 .await?;
         let (mut sender, mut receiver) = websocket_client.split();
+        let start = std::time::Instant::now();
 
         let mut id_pk = Vec::new();
         let mut peer_addr = Config::get_any_listen_addr(true);
@@ -465,9 +505,10 @@ async fn _connect_both(
         let mut ws_dead = false;
         for _i in 1..=3 {
             if ws_dead {
+                conn_attempt += 1;
                 log::info!("#{} WebSocket dead, reconnecting to signal server...", _i);
                 match crate::rendezvous_ws::create_websocket_with_peer_id(
-                    &rendezvous_server, &my_peer_id
+                    &rendezvous_server, &my_peer_id, conn_attempt
                 ).await {
                     Ok((_new_addr, _, new_ws)) => {
                         let (new_sender, new_receiver) = new_ws.split();
@@ -524,15 +565,18 @@ async fn _connect_both(
                     log::info!("#{} signal server connection closed, will reconnect", _i);
                     ws_dead = true;
                 }
-                Err(_) => log::info!("#{} punch attempt timed out, retrying...", _i),
+                Err(_) => {
+                    log::info!("#{} punch attempt timed out, rotating signal node...", _i);
+                    ws_dead = true;
+                }
             }
         }
-        if peer_addr.port() == 0 {
+        if peer_addr.port() == 0 && !id_pk.is_empty() {
             log::info!("get_peer_info, peer_addr.port = 0");
             let normalized = socket_client::check_port(peer, 21118);
             if let Ok(pa) = normalized.parse() {
                 peer_addr = pa;
-            } else if let Ok(mut addrs) = normalized.to_socket_addrs() {
+            } else if let Ok(mut addrs) = tokio::net::lookup_host(&normalized).await {
                 if let Some(addr) = addrs.next() {
                     peer_addr = addr;
                 } else {
@@ -968,6 +1012,7 @@ async fn _connect_both(
             }
             Err(e) => {
                 let synthesized_peer = Peer::from_peer_id(peer_id_to_invite)
+                    .await
                     .map_err(|synth_err| anyhow!("Failed to synthesize peer info for direct connection after get_peer_info failed for {}: {} (original error: {})", peer_id_to_invite, synth_err, e))?;
 
                 let mut stream = Self::connect_directly(peer_id_to_invite, &synthesized_peer).await
@@ -3606,9 +3651,6 @@ pub trait Interface: Send + Clone + 'static + Sized {
                 || (!err.contains("Failed") && err.contains("deadline")))
         {
             lc.write().unwrap().force_relay = true;
-            lc.write()
-                .unwrap()
-                .set_option("force-always-relay".to_owned(), "Y".to_owned());
         }
 
         // relay-hint

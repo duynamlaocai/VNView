@@ -48,6 +48,13 @@ impl DelegateState {
 
 static mut LAUNCHED: bool = false;
 
+static NO_ACTIVATE_ON_LAUNCH: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_no_activate_on_launch() {
+    NO_ACTIVATE_ON_LAUNCH.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 impl AppHandler for Rc<Host> {
     fn command(&mut self, cmd: u32) {
         if cmd == SHOW_ABOUT_TAG {
@@ -137,8 +144,10 @@ extern "C" fn application_did_finish_launching(_this: &mut Object, _: Sel, _noti
     unsafe {
         LAUNCHED = true;
     }
-    unsafe {
-        let () = msg_send![NSApp(), activateIgnoringOtherApps: YES];
+    if !NO_ACTIVATE_ON_LAUNCH.load(std::sync::atomic::Ordering::SeqCst) {
+        unsafe {
+            let () = msg_send![NSApp(), activateIgnoringOtherApps: YES];
+        }
     }
 }
 

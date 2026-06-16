@@ -427,7 +427,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("lowercase", ""),
         ("digit", ""),
         ("special character", ""),
-        ("length>=8", ""),
+        ("length>=6", ""),
         ("Weak", ""),
         ("Medium", ""),
         ("Strong", ""),
@@ -914,6 +914,16 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Replace existing dashboard link?", ""),
         ("This computer is currently linked to {} dashboard.", ""),
         ("{} is inviting this computer to join their dashboard instead. The existing link will be removed.", ""),
+        ("Email is required", ""),
+        ("Please enter a valid email address", ""),
+        ("Ticket reopened", ""),
+        ("Support replied to your ticket", ""),
+        ("Your ticket will be sent to {}", ""),
+        ("your support team", ""),
+        ("This device is not connected to a dashboard. Tickets cannot be submitted.", ""),
+        ("We'll use this address to send you updates about your ticket", ""),
+        ("You can also email {}", ""),
+        ("You can also call {}", ""),
     ].iter().cloned().collect();
 }
 

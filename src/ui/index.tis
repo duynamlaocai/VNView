@@ -299,52 +299,26 @@ class MyIdMenu: Reactor.Component {
 			if (isquicksupport) {
 				return;
 			}
-			let dontshowbox;
 			showingupdate = "1";
-			dontshowbox = ".checkboxunchecked";
-			
-            msgbox("custom-nocancel-nook-hasyes-hasno", translate('Update Available'), " \
-			<center><svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 500 500' version='1.1'><path d='M 245.110 155.396 C 240.061 158.194, 240.073 158.055, 240.035 210.489 C 240 259.477, 240 259.477, 223.750 243.376 C 214.813 234.520, 206.387 226.538, 205.027 225.637 C 201.480 223.288, 197.611 223.615, 194.111 226.560 C 189.994 230.024, 189.125 234.855, 191.835 239.213 C 192.959 241.021, 205.529 254.088, 219.770 268.250 C 245.643 293.983, 245.664 294, 250 294 C 254.336 294, 254.357 293.983, 280.230 268.250 C 294.471 254.088, 307.041 241.021, 308.165 239.213 C 310.875 234.855, 310.006 230.024, 305.889 226.560 C 302.389 223.615, 298.520 223.288, 294.973 225.637 C 293.613 226.538, 285.188 234.520, 276.250 243.376 C 260 259.477, 260 259.477, 260 210.786 C 260 175.165, 259.679 161.390, 258.805 159.472 C 256.616 154.666, 249.986 152.693, 245.110 155.396 M 163.329 287.471 C 159.858 290.942, 159.858 290.942, 160.179 306.298 C 160.489 321.111, 160.607 321.864, 163.518 327.549 C 165.564 331.545, 168.140 334.658, 171.518 337.218 C 180.864 344.299, 178.112 344.073, 251.572 343.771 C 317.500 343.500, 317.500 343.500, 322.484 341.047 C 329.324 337.682, 335.444 331.103, 337.939 324.433 C 339.661 319.830, 340 316.615, 340 304.862 C 340 290.800, 340 290.800, 336.600 287.400 C 332.220 283.020, 328.296 282.871, 323.766 286.915 C 320.500 289.829, 320.500 289.829, 320 303.894 C 319.227 325.644, 326.893 323.500, 249.895 323.500 C 185.836 323.500, 185.836 323.500, 182.918 320.234 C 180.009 316.979, 180 316.928, 180 303.884 C 180 290.800, 180 290.800, 176.600 287.400 C 171.962 282.762, 168.017 282.783, 163.329 287.471' stroke='none' fill='#fbfbfc' fill-rule='evenodd'/><path d='M 231 41.508 C 214.372 45.563, 198.875 55.787, 163.502 86.041 C 154.151 94.039, 135.925 109.383, 123 120.140 C 87.615 149.590, 73.550 164.194, 64.128 181.272 C 48.452 209.683, 48.679 248.787, 64.794 296 C 79.796 339.955, 101.438 374.993, 129.572 400.873 C 159.582 428.480, 196.679 444.080, 232.500 444.158 C 263.964 444.226, 288.488 434.355, 335.864 402.552 C 395.603 362.451, 411.631 349.864, 428.146 330.080 C 447.857 306.468, 455.853 282.928, 454.670 252 C 454.052 235.869, 452.113 226.019, 447.088 213.500 C 437.050 188.489, 424.093 175.172, 376.004 140.441 C 352.185 123.238, 344.463 116.565, 315.993 88.576 C 301.964 74.784, 286.702 60.479, 282.077 56.786 C 263.580 42.020, 248.005 37.361, 231 41.508 M 245.110 155.396 C 240.061 158.194, 240.073 158.055, 240.035 210.489 C 240 259.477, 240 259.477, 223.750 243.376 C 214.813 234.520, 206.387 226.538, 205.027 225.637 C 201.480 223.288, 197.611 223.615, 194.111 226.560 C 189.994 230.024, 189.125 234.855, 191.835 239.213 C 192.959 241.021, 205.529 254.088, 219.770 268.250 C 245.643 293.983, 245.664 294, 250 294 C 254.336 294, 254.357 293.983, 280.230 268.250 C 294.471 254.088, 307.041 241.021, 308.165 239.213 C 310.875 234.855, 310.006 230.024, 305.889 226.560 C 302.389 223.615, 298.520 223.288, 294.973 225.637 C 293.613 226.538, 285.188 234.520, 276.250 243.376 C 260 259.477, 260 259.477, 260 210.786 C 260 175.165, 259.679 161.390, 258.805 159.472 C 256.616 154.666, 249.986 152.693, 245.110 155.396 M 163.329 287.471 C 159.858 290.942, 159.858 290.942, 160.179 306.298 C 160.489 321.111, 160.607 321.864, 163.518 327.549 C 165.564 331.545, 168.140 334.658, 171.518 337.218 C 180.864 344.299, 178.112 344.073, 251.572 343.771 C 317.500 343.500, 317.500 343.500, 322.484 341.047 C 329.324 337.682, 335.444 331.103, 337.939 324.433 C 339.661 319.830, 340 316.615, 340 304.862 C 340 290.800, 340 290.800, 336.600 287.400 C 332.220 283.020, 328.296 282.871, 323.766 286.915 C 320.500 289.829, 320.500 289.829, 320 303.894 C 319.227 325.644, 326.893 323.500, 249.895 323.500 C 185.836 323.500, 185.836 323.500, 182.918 320.234 C 180.009 316.979, 180 316.928, 180 303.884 C 180 290.800, 180 290.800, 176.600 287.400 C 171.962 282.762, 168.017 282.783, 163.329 287.471' stroke='none' fill='#bce4fc' fill-rule='evenodd'/></svg></center><br></br> \
-			<span style=\"margin-top: 5px; margin-bottom: 15px;\">" + translate("An update is available, do you want to update to the new version?") + "</span><br></br> \
-				<div style=\"margin-top: 30px; display: flex; align-items: center; \"> \
-					<div id='dontshowagain' .custom-event style=\"float:left; width: 20px; height: 20px; border: 4px solid #2196F3; border-radius: 8px; cursor: pointer;\"> \
-						<div id='dontshowagainchecked'></div> \
-					</div> \
-					<div style=\"height:32px; vertical-align: middle; \"><div style=\"margin-left: 40px; display:block; \">" + translate("Don't show this again.") + "</div></div> \
+
+            msgbox("custom-nocancel-nook-hasyes-hasno", translate('Update Available'), "<div .form> \
+				<div>" + translate("An update is available, do you want to update to the new version?") + "</div> \
+				<div style=\"margin-top: 1em;\"><button|checkbox(dontshowagain) #dontshowagain .custom-event>" + translate("Don't show this again.") + "</button></div> \
 				</div> \
-			<br></br> \
 			", "", function(el) {
 				if (el) {
-					if (el.type === "custom-nocancel-nook-hasyes-hasno"){
-						if ($(#dontshowagainchecked).attributes.hasClass("checkboxunchecked")) {
-							showingupdate = "";
-						}
-										
+					if (el.type === "custom-nocancel-nook-hasyes-hasno") {
 						view.windowState = View.WINDOW_MINIMIZED;
 						handler.run_temp_update();
-						
-						if ($(#dontshowagainchecked).attributes.hasClass("checkboxchecked")) {
-							showingupdate = "";
-						}				
-						
-						return;						
+						return;
 					}
 					if (el.id === 'dontshowagain') {
-						if ($(#dontshowagain).attributes.hasClass("checkedtrue")) {
-							$(#dontshowagain).attributes.removeClass("checkedtrue");
-							$(#dontshowagain).html = '';
-							handler.set_local_option("dontshowagain", "");
-						} else {
-							$(#dontshowagain).html = '<div id="dontshowagainchecked" style="margin-top: -7px; margin-left: 2px;  font-weight: 900; font-size: 25px; color: #2196F3; cursor: pointer; ">&#10003;</div>';
-							$(#dontshowagain).attributes.addClass("checkedtrue");
-							handler.set_local_option("dontshowagain", "1");
-						}
+						handler.set_local_option("dontshowagain", el.checked ? "1" : "");
 					}
-                } {
+				} else {
 					showingupdate = "";
 				}
-				
-            }, 240);
+            }, 180);
     }	
 
     function handleMenuClick(me) {
@@ -552,7 +526,7 @@ class App: Reactor.Component
                                             <svg .swap-glyph viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
                                         </div>
                                         <div .id-row>
-                                            {show_ip ? <div #idbox .idbox readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="font-size: 1em; color: #2D81D4;">{translate("Generating ...")}</div>)}
+                                            {show_ip ? <div #idbox .idbox readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="color: #2D81D4;">{translate("Generating ...")}</div>)}
                                             {(show_ip || key_confirmed) ? <div #copy-id .copy-pill tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
                                             {key_confirmed && !isquicksupport && !show_ip ? <div #invite-pill .invite-pill tabindex="0" title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
                                         </div>
@@ -598,9 +572,8 @@ class App: Reactor.Component
         var pwLength = handler.get_option('temporary-password-length') || '6';
         var pw = handler.permanent_password();
 
-        return <div style="position:absolute;left:0;top:0;size:*;z-index:100;">
-            <div #pw-settings-backdrop style="size:*;background:rgba(0,0,0,0.5);" />
-            <div .pw-modal style="position:absolute;margin:*;">
+        return <div #pw-settings-backdrop style="position:absolute;left:0;top:0;size:*;z-index:100;background:rgba(0,0,0,0.5);">
+            <div .pw-modal style="margin:*;">
                 <div .pw-modal-header>
                     <span .pw-modal-title>{translate('Password Settings')}</span>
                     <div style="width:*;" />
@@ -648,7 +621,8 @@ class App: Reactor.Component
         passwordSettingsOpen = false;
         app.update();
     }
-    event click $(#pw-settings-backdrop) {
+    event click $(#pw-settings-backdrop) (evt, me) {
+        if (evt.target !== me) return;
         passwordSettingsOpen = false;
         app.update();
     }
@@ -691,7 +665,9 @@ class App: Reactor.Component
     function renderSettingsPanel() {
         function isEnabled(id) {
             if (id == "enable-wol") return handler.get_option(id) == "Y";
+            if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
+            if (id == "enable-terminal") return handler.get_option(id) == "Y";
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
@@ -722,7 +698,8 @@ class App: Reactor.Component
                         <div .setting-row tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-file-transfer"))}><div .toggle-knob style={knobStyle(isEnabled("enable-file-transfer"))} /></div></div>
                         <div .setting-row tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-restart"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-restart"))} /></div></div>
                         <div .setting-row tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-tunnel"))}><div .toggle-knob style={knobStyle(isEnabled("enable-tunnel"))} /></div></div>
-                        {is_win || is_osx ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-printing"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-printing"))} /></div></div> : ""}
+                        <div .setting-row tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-terminal"))}><div .toggle-knob style={knobStyle(isEnabled("enable-terminal"))} /></div></div>
+                        {is_win || is_osx || is_linux ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-printing"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-printing"))} /></div></div> : ""}
                         <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-wol"))}><div .toggle-knob style={knobStyle(isEnabled("enable-wol"))} /></div></div>
                     </div>
                     {handler.get_sound_inputs().length || is_win ? <div .settings-section>
@@ -779,15 +756,34 @@ class App: Reactor.Component
 		}
 	}
 
+	function showCopied() {
+		var pill = $(#copy-id);
+		if (!pill) return;
+		if (!pill.attributes.hasClass("copied")) {
+			this.copy_pill_html = pill.html;
+			pill.attributes.addClass("copied");
+		}
+		pill.html = "<svg viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z\"/></svg>" + translate('Copied');
+		var me = this;
+		self.timer(1500ms, function() {
+			var p = $(#copy-id);
+			if (!p || !p.attributes.hasClass("copied")) return;
+			p.html = me.copy_pill_html;
+			p.attributes.removeClass("copied");
+		});
+	}
+
 	event click $(#copy-id) {
 		var el = $(#idbox);
 		handler.copy_text(el.value);
+		this.showCopied();
 	}
 
 	event keypress $(#copy-id) (evt) {
 		if (isEnterKey(evt) || evt.keyCode == Event.VK_SPACE) {
 			var el = $(#idbox);
 			handler.copy_text(el.value);
+			this.showCopied();
 		}
 	}
 
@@ -1408,7 +1404,7 @@ function handleSettingsToggle(id) {
             self.timer(100ms, showWolInstructions);
         }
     } else if (optionId == "enable-remote-printing") {
-        handler.set_option("enable-remote-printing", handler.get_option("enable-remote-printing") != "N" ? "N" : "");
+        handler.set_option("enable-remote-printing", handler.get_option("enable-remote-printing") == "Y" ? "N" : "Y");
     } else if (optionId == "direct-server") {
         var wasEnabled = handler.get_option("direct-server") == "Y";
         handler.set_option("direct-server", wasEnabled ? "" : "Y");
@@ -1418,6 +1414,8 @@ function handleSettingsToggle(id) {
         }
     } else if (optionId == "enable-audio") {
         handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
+    } else if (optionId == "enable-terminal") {
+        handler.set_option("enable-terminal", handler.get_option("enable-terminal") == "Y" ? "" : "Y");
     } else if (optionId.indexOf("enable-") == 0) {
         handler.set_option(optionId, handler.get_option(optionId) == "N" ? "" : "N");
     }

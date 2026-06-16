@@ -396,5 +396,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No local IP available - showing ID", "No local IP available - showing ID"),
         ("Copy your local IP to clipboard", "Copy your local IP to clipboard"),
         ("Your local IP address - share this for direct LAN connections", "Your local IP address - share this for direct LAN connections"),
+        ("Email is required", "Email is required"),
+        ("Please enter a valid email address", "Please enter a valid email address"),
+        ("Ticket reopened", "Ticket reopened"),
+        ("Support replied to your ticket", "Support replied to your ticket"),
+        ("Your ticket will be sent to {}", "Your ticket will be sent to {}"),
+        ("your support team", "your support team"),
+        ("This device is not connected to a dashboard. Tickets cannot be submitted.", "This device is not connected to a dashboard. Tickets cannot be submitted."),
+        ("We'll use this address to send you updates about your ticket", "We'll use this address to send you updates about your ticket"),
+        ("You can also email {}", "You can also email {}"),
+        ("You can also call {}", "You can also call {}"),
     ].iter().cloned().collect();
 }

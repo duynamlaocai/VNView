@@ -10,6 +10,7 @@ function self.ready() {
 
 var current_ticket_id = 0;
 var attached_files = [];
+var reply_attached_files = [];
 var tickets_data = [];
 var poll_timer = null;
 var last_message_count = 0;
@@ -17,8 +18,11 @@ var last_reply_counter = 0;
 var has_new_reply = false;
 var notification_hide_timer = null;
 
+var ticket_app = null;
+
 class TicketApp: Reactor.Component {
     function render() {
+        ticket_app = this;
         return <div .content>
             <div .tabs>
                 <div #tab-new .active>{translate("New Ticket")}</div>
@@ -28,6 +32,7 @@ class TicketApp: Reactor.Component {
                 <span #notification-text></span>
                 <span #notification-dismiss title="Dismiss">{"\u00D7"}</span>
             </div>
+            <div #destination-banner style="display:none"></div>
             <div .tab-content>
                 <div #panel-new .tab-panel .active>
                     <NewTicketForm />
@@ -92,6 +97,7 @@ class NewTicketForm: Reactor.Component {
             <div .form-group>
                 <label>{translate("Email")}</label>
                 <input|text #ticket-email novalue={translate("Your email address")} />
+                <div .field-hint>{translate("We'll use this address to send you updates about your ticket")}</div>
             </div>
             <div .form-group>
                 <label>{translate("Subject")}</label>
@@ -180,6 +186,14 @@ class NewTicketForm: Reactor.Component {
         var description = this.$(#ticket-description).value || "";
         var priority = this.$(#ticket-priority).value || "medium";
 
+        if (email.trim() == "") {
+            msgbox("custom-error", translate("Error"), translate("Email is required"));
+            return;
+        }
+        if (!email.trim().match(/^\S+@\S+\.\S+$/)) {
+            msgbox("custom-error", translate("Error"), translate("Please enter a valid email address"));
+            return;
+        }
         if (subject.trim() == "") {
             msgbox("custom-error", translate("Error"), translate("Subject is required"));
             return;
@@ -211,9 +225,15 @@ class NewTicketForm: Reactor.Component {
                 if (upload_errors.length > 0) {
                     msgbox("custom-error", translate("Error"), translate("Ticket submitted but attachment upload failed: ") + upload_errors.join(", "));
                 } else {
-                    msgbox("custom-nocancel-success", translate("Success"), translate("Ticket submitted successfully!"));
+                    msgbox("custom-nocancel-success", translate("Success"), translate("Ticket submitted successfully!") + " (#" + ticket_id + ")");
                 }
-                this.$(#ticket-email).value = "";
+                if (ticket_app) {
+                    has_new_reply = false;
+                    removeBadge();
+                    ticket_app.switchTab("my");
+                    ticket_app.loadTickets();
+                }
+                handler.set_option("ticket-email", email.trim());
                 this.$(#ticket-subject).value = "";
                 this.$(#ticket-description).value = "";
                 this.$(#ticket-priority).value = "medium";
@@ -246,12 +266,18 @@ class MyTickets: Reactor.Component {
                 <div .conv-header>
                     <span .back #btn-back>{"< " + translate("Back")}</span>
                     <span .title #conv-title></span>
+                    <span .status #conv-status></span>
                 </div>
                 <div .messages #conv-messages></div>
                 <div .conv-attachments #conv-attachments></div>
                 <div .reply-area>
                     <textarea #reply-text novalue={translate("Type your reply...")} />
+                    <button .file-btn #reply-add-file>{translate("Add File")}</button>
                     <button .button #btn-send-reply>{translate("Send")}</button>
+                </div>
+                <div .attachment-row #reply-file-row style="display:none">
+                    <span .file-name #reply-file-name></span>
+                    <span .file-remove #reply-file-remove>{"\u00D7"}</span>
                 </div>
             </div>
         </div>;
@@ -266,10 +292,13 @@ class MyTickets: Reactor.Component {
         current_ticket_id = id;
         last_message_count = 0;
         var title = "";
+        var st = "";
         for (var t in tickets_data) {
-            if (t.id == id) { title = t.title || ""; break; }
+            if (t.id == id) { title = t.title || ""; st = t.status || ""; break; }
         }
         this.$(#conv-title).text = title;
+        var stEl = this.$(#conv-status);
+        if (stEl) stEl.text = statusLabel(st);
         this.$(#ticket-list-container).style.set { display: "none" };
         this.$(#conversation-view).attributes.addClass("active");
         hideNotification();
@@ -283,6 +312,9 @@ class MyTickets: Reactor.Component {
         this.$(#ticket-list-container).style.set { display: "block" };
         this.stopPolling();
         current_ticket_id = 0;
+        reply_attached_files = [];
+        this.refreshReplyFile();
+        refreshTickets();
     }
 
     // WebSocket-driven: check reply counter every 2s
@@ -380,6 +412,47 @@ class MyTickets: Reactor.Component {
         }
     }
 
+    event click $(#reply-add-file) {
+        var path = view.selectFile(#open, "All Files (*.*)|*.*");
+        if (path && path != "") {
+            path = path.toString();
+            if (path.indexOf("file:///") == 0) path = path.substr(8);
+            else if (path.indexOf("file://") == 0) path = path.substr(7);
+            var sizeStr = handler.get_file_size(path);
+            var fileSize = (sizeStr || "0").toInteger();
+            if (fileSize > 5242880) {
+                var sizeMB = (fileSize / 1048576.0).toFixed(1);
+                msgbox("custom-error", translate("Error"), translate("File size") + " (" + sizeMB + " MB) " + translate("exceeds 5MB limit. Please choose a smaller file."));
+                return;
+            }
+            reply_attached_files = [path];
+            this.refreshReplyFile();
+        }
+    }
+
+    event click $(#reply-file-remove) {
+        reply_attached_files = [];
+        this.refreshReplyFile();
+    }
+
+    function refreshReplyFile() {
+        var row = this.$(#reply-file-row);
+        var nameEl = this.$(#reply-file-name);
+        if (!row || !nameEl) return;
+        if (reply_attached_files.length > 0) {
+            var f = reply_attached_files[0];
+            var name = f;
+            var idx = f.lastIndexOf("\\");
+            if (idx < 0) idx = f.lastIndexOf("/");
+            if (idx >= 0) name = f.substr(idx + 1);
+            nameEl.text = name;
+            row.style.set { display: "block" };
+        } else {
+            nameEl.text = "";
+            row.style.set { display: "none" };
+        }
+    }
+
     event click $(#btn-send-reply) {
         var text = this.$(#reply-text).value || "";
         if (text.trim() == "") return;
@@ -389,11 +462,32 @@ class MyTickets: Reactor.Component {
             var data = parseData(result);
             if (data && data.success) {
                 this.$(#reply-text).value = "";
+                for (var f in reply_attached_files) {
+                    var ures = handler.upload_attachment(current_ticket_id.toString(), f);
+                    try {
+                        var ud = parseData(ures);
+                        if (ud && ud.success == false) {
+                            msgbox("custom-error", translate("Error"), translate("Ticket submitted but attachment upload failed: ") + (ud.error || ""));
+                        }
+                    } catch(ue) {}
+                }
+                reply_attached_files = [];
+                this.refreshReplyFile();
                 this.loadConversation(current_ticket_id);
+                this.loadAttachments(current_ticket_id);
+                if (data.reopened) showNotification(translate("Ticket reopened"));
             }
         } catch(e) {}
         this.$(#btn-send-reply).state.disabled = false;
     }
+}
+
+function statusLabel(st) {
+    if (st == "open") return "Open";
+    if (st == "in_progress") return "In Progress";
+    if (st == "resolved") return "Resolved";
+    if (st == "closed") return "Closed";
+    return st || "";
 }
 
 function parseData(jsonStr) {
@@ -438,7 +532,7 @@ function refreshTickets() {
                 if (date.length > 10) date = date.substr(0, 10);
                 html += "<div .ticket-row data-id='" + t.id + "'>";
                 html += "<span .subject>" + htmlEscape(t.title || "") + "</span>";
-                html += "<span .status>" + htmlEscape(t.status || "") + "</span>";
+                html += "<span .status>" + htmlEscape(statusLabel(t.status)) + "</span>";
                 html += "<span .date>" + htmlEscape(date) + "</span>";
                 html += "</div>";
             }
@@ -517,4 +611,36 @@ function startBackgroundReplyWatch() {
 }
 
 $(#ticket-root).content(<TicketApp />);
+var saved_email = handler.get_option("ticket-email") || "";
+if (saved_email != "") {
+    var emailEl = $(#ticket-email);
+    if (emailEl) emailEl.value = saved_email;
+}
+function loadDestinationBanner() {
+    var banner = $(#destination-banner);
+    if (!banner) return;
+    try {
+        var dest = parseData(handler.get_ticket_destination());
+        if (!dest) return;
+        if (dest.linked) {
+            var name = dest.name && dest.name != "" ? dest.name : translate("your support team");
+            var txt = translate("Your ticket will be sent to {}").replace("{}", name);
+            if (dest.support_email && dest.support_email != "") {
+                txt += " \u2014 " + translate("You can also email {}").replace("{}", dest.support_email);
+            } else if (dest.phone && dest.phone != "") {
+                txt += " \u2014 " + translate("You can also call {}").replace("{}", dest.phone);
+            }
+            banner.text = txt;
+            banner.attributes.addClass("linked");
+            banner.style.set { display: "block" };
+        } else {
+            banner.text = translate("This device is not connected to a dashboard. Tickets cannot be submitted.");
+            banner.attributes.addClass("unlinked");
+            banner.style.set { display: "block" };
+            var submitBtn = $(#btn-submit);
+            if (submitBtn) submitBtn.state.disabled = true;
+        }
+    } catch(e) {}
+}
+self.timer(150ms, function() { loadDestinationBanner(); });
 startBackgroundReplyWatch();

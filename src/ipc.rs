@@ -83,6 +83,7 @@ pub enum FS {
         overwrite_detection: bool,
         total_size: u64,
         conn_id: i32,
+        is_bundle: bool,
     },
     CancelWrite {
         id: i32,
@@ -294,6 +295,8 @@ pub enum Data {
     FileTransferLog((String, String)),
     #[cfg(windows)]
     ControlledSessionCount(usize),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    TicketReplyCounter(u64),
     CmErr(String),
     CheckHwcodec,
     #[cfg(feature = "flutter")]
@@ -321,7 +324,7 @@ pub enum Data {
     },
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     PrinterData(Vec<u8>),
 }
 
@@ -671,6 +674,16 @@ async fn handle(data: Data, stream: &mut Connection) {
                 stream
                     .send(&Data::ControlledSessionCount(
                         crate::Connection::alive_conns().len()
+                    ))
+                    .await
+            );
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Data::TicketReplyCounter(_) => {
+            allow_err!(
+                stream
+                    .send(&Data::TicketReplyCounter(
+                        crate::dashboard::get_ticket_reply_counter()
                     ))
                     .await
             );

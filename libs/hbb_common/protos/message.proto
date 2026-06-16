@@ -386,6 +386,7 @@ message FileDirectory {
   int32 id = 1;
   string path = 2;
   repeated FileEntry entries = 3;
+  bool is_bundle = 4;
 }
 
 message ReadDir {
@@ -505,6 +506,7 @@ message FileTransferReceiveRequest {
   repeated FileEntry files = 3;
   int32 file_num = 4;
   uint64 total_size = 5;
+  bool is_bundle = 6;
 }
 
 message FileRemoveDir {

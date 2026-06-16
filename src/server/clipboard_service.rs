@@ -16,8 +16,6 @@ use clipboard::platform::unix::fuse::{init_fuse_context, uninit_fuse_context};
 #[cfg(not(target_os = "android"))]
 use clipboard_master::CallbackResult;
 #[cfg(target_os = "android")]
-use hbb_common::config::{keys, option2bool};
-#[cfg(target_os = "android")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     io,

@@ -420,7 +420,6 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let tls_opts = Some(tokio_tungstenite::Connector::NativeTls(
         native_tls::TlsConnector::builder()
-            .danger_accept_invalid_certs(true)
             .request_alpns(&["http/1.1"])
             .build()?,
     ));
@@ -740,6 +739,27 @@ pub fn submit_ticket(
     Ok(ticket_id)
 }
 
+pub fn fetch_support_contact() -> ResultType<serde_json::Value> {
+    let dashboard_user_id = get_dashboard_user_id();
+    if dashboard_user_id.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+    let url = format!(
+        "{}?action=getBranding&dashboard_user_id={}",
+        DASHBOARD_API_URL, dashboard_user_id
+    );
+    let resp: serde_json::Value = client.get(&url).send()?.json()?;
+    let b = &resp["branding"];
+    Ok(serde_json::json!({
+        "name": b["company_name"].as_str().unwrap_or(""),
+        "support_email": b["support_email"].as_str().unwrap_or(""),
+        "phone": b["phone_number"].as_str().unwrap_or(""),
+    }))
+}
+
 pub fn get_my_tickets() -> ResultType<serde_json::Value> {
     let device_id = Config::get_id();
     let dashboard_user_id = get_dashboard_user_id();
@@ -805,7 +825,7 @@ pub fn get_attachments(ticket_id: i64) -> ResultType<serde_json::Value> {
     Ok(resp["attachments"].clone())
 }
 
-pub fn add_reply(ticket_id: i64, message: &str) -> ResultType<()> {
+pub fn add_reply(ticket_id: i64, message: &str) -> ResultType<bool> {
     let device_id = Config::get_id();
 
     let client = reqwest::blocking::Client::builder()
@@ -827,7 +847,7 @@ pub fn add_reply(ticket_id: i64, message: &str) -> ResultType<()> {
             resp["error"].as_str().unwrap_or("unknown error")
         );
     }
-    Ok(())
+    Ok(resp["reopened"].as_bool().unwrap_or(false))
 }
 
 pub fn upload_attachment(ticket_id: i64, file_path: &str) -> ResultType<()> {

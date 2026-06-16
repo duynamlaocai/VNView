@@ -1620,6 +1620,9 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     taskkill_force(&broker_exe, false);
     taskkill_force(&format!("{}.exe", app_name), true);
     std::thread::sleep(Duration::from_millis(500));
+    let _ = fs::remove_file(tmp_path.join("PrivacyMode.dll"));
+    let _ = fs::remove_file(tmp_path.join("privacyhelper.exe"));
+    let _ = fs::remove_file(tmp_path.join(&broker_exe));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path)?;
 
@@ -1631,12 +1634,21 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     copy_if_exists(&tmp_path.join("sciter.dll"), &sciter_dst);
 
     let pm_dst = PathBuf::from(format!("{}\\PrivacyMode.dll", path));
-    copy_if_exists(&cur_dir.join("PrivacyMode.dll"), &pm_dst);
-    copy_if_exists(&tmp_path.join("PrivacyMode.dll"), &pm_dst);
-    copy_if_exists(
-        &tmp_path.join("privacyhelper.exe"),
-        &PathBuf::from(format!("{}\\privacyhelper.exe", path)),
-    );
+    let ph_dst = PathBuf::from(format!("{}\\privacyhelper.exe", path));
+    #[cfg(feature = "standalone")]
+    {
+        if let Err(e) = fs::write(&pm_dst, get_dllpm_bytes()) {
+            log::warn!("install write PrivacyMode.dll failed: {}", e);
+        }
+        if let Err(e) = fs::write(&ph_dst, get_dllph_bytes()) {
+            log::warn!("install write privacyhelper.exe failed: {}", e);
+        }
+    }
+    #[cfg(not(feature = "standalone"))]
+    {
+        copy_if_exists(&cur_dir.join("PrivacyMode.dll"), &pm_dst);
+        copy_if_exists(&cur_dir.join("privacyhelper.exe"), &ph_dst);
+    }
 
     let broker_dst = PathBuf::from(format!("{}\\{}", path, broker_exe));
     copy_if_exists(&tmp_path.join(&broker_exe), &broker_dst);

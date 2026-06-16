@@ -427,7 +427,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("lowercase", "pieni kirjain"),
         ("digit", "numero"),
         ("special character", "erikoismerkki"),
-        ("length>=8", "vähintään 8 merkkiä"),
+        ("length>=6", "vähintään 6 merkkiä"),
         ("Weak", "Heikko"),
         ("Medium", "Keskitaso"),
         ("Strong", "Vahva"),
@@ -918,6 +918,16 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("{} is inviting this computer to join their dashboard instead. The existing link will be removed.", "{} kutsuu tätä tietokonetta liittymään koontinäyttöönsä. Olemassa oleva linkitys poistetaan."),
         ("{} is inviting this computer to join their dashboard.", "{} kutsuu tätä tietokonetta liittymään koontinäyttöönsä."),
         ("You can undo this any time in Settings > Dashboard.", "Voit perua tämän milloin tahansa kohdassa Asetukset > Koontinäyttö."),
+        ("Email is required", "Sähköposti vaaditaan"),
+        ("Please enter a valid email address", "Anna kelvollinen sähköpostiosoite"),
+        ("Ticket reopened", "Tiketti avattiin uudelleen"),
+        ("Support replied to your ticket", "Tuki vastasi tikettiisi"),
+        ("Your ticket will be sent to {}", "Tikettisi lähetetään: {}"),
+        ("your support team", "tukitiimillesi"),
+        ("This device is not connected to a dashboard. Tickets cannot be submitted.", "Tätä laitetta ei ole yhdistetty hallintapaneeliin. Tikettejä ei voi lähettää."),
+        ("We'll use this address to send you updates about your ticket", "Käytämme tätä osoitetta tikettisi päivityksiin"),
+        ("You can also email {}", "Voit myös lähettää sähköpostia: {}"),
+        ("You can also call {}", "Voit myös soittaa: {}"),
     ].iter().cloned().collect();
 }
 

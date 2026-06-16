@@ -772,7 +772,7 @@ impl sciter::EventHandler for SciterSession {
         fn get_icon_path(i32, String);
         fn get_char(String, i32);
         fn is_wayland_no_grab();
-        fn send_key_to_remote(i32, String, i32);
+        fn send_key_to_remote(i32, String, i32, bool, bool, bool, bool);
         fn get_size();
         fn get_port_forwards();
         fn remove_port_forward(i32);
@@ -1070,13 +1070,58 @@ impl SciterSession {
         { return false; }
     }
 
-    fn send_key_to_remote(&self, down_or_up: i32, name: String, code: i32) {
-        if let Some(mut key_event) = self.get_key_event(down_or_up, &name, code) {
+    fn send_key_to_remote(
+        &self,
+        down_or_up: i32,
+        name: String,
+        code: i32,
+        alt: bool,
+        ctrl: bool,
+        shift: bool,
+        command: bool,
+    ) {
+        let hotkey_held = alt || ctrl || command;
+        let mut key_event = KeyEvent::new();
+        if down_or_up == 2 {
+            if code <= 0x20 || code == 0x7F || hotkey_held {
+                return;
+            }
+            key_event.set_unicode(code as _);
+        } else {
+            let key = match KEY_MAP.get(name.as_str()) {
+                Some(Key::Chr(chr)) => Key::Chr(*chr),
+                Some(Key::ControlKey(ck)) => Key::ControlKey(*ck),
+                Some(_) => return,
+                None => match keysym_to_key(code) {
+                    Some(key) => key,
+                    None => return,
+                },
+            };
             if down_or_up == 0 {
+                if !hotkey_held && is_key_char_typed(&key) {
+                    return;
+                }
                 key_event.down = true;
             }
-            crate::keyboard::send_key_event(&key_event);
+            match key {
+                Key::Chr(chr) => key_event.set_chr(chr),
+                Key::ControlKey(ck) => key_event.set_control_key(ck),
+                _ => return,
+            }
         }
+        if alt {
+            key_event.modifiers.push(ControlKey::Alt.into());
+        }
+        if ctrl {
+            key_event.modifiers.push(ControlKey::Control.into());
+        }
+        if shift {
+            key_event.modifiers.push(ControlKey::Shift.into());
+        }
+        if command {
+            key_event.modifiers.push(ControlKey::Meta.into());
+        }
+        crate::keyboard::send_key_event(&key_event);
     }
 
     fn get_key_event(&self, down_or_up: i32, name: &str, code: i32) -> Option<KeyEvent> {
@@ -1231,7 +1276,7 @@ impl SciterSession {
     }
 
     fn get_printer_names(&self) -> Value {
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         {
             let printers = crate::platform::get_printers();
             let mut v = Value::array(0);
@@ -1240,18 +1285,18 @@ impl SciterSession {
             }
             v
         }
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         {
             Value::array(0)
         }
     }
 
     fn get_default_printer(&self) -> String {
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         {
             crate::platform::get_default_printer().unwrap_or_default()
         }
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         {
             String::new()
         }
@@ -1271,7 +1316,7 @@ impl SciterSession {
         }
 
         // Get pending print data and print it
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         {
             if let Some(data) = take_print_job(id) {
                 log::info!("Found print job data: {} bytes, sending to printer...", data.len());
@@ -1357,4 +1402,93 @@ pub fn make_fd(id: i32, entries: &Vec<FileEntry>, only_count: bool) -> Value {
     m.set_item("num_entries", entries.len() as i32);
     m.set_item("total_size", n as f64);
     m
+}
+
+fn is_key_char_typed(key: &Key) -> bool {
+    match key {
+        Key::Chr(_) => true,
+        Key::ControlKey(ck) => matches!(
+            ck,
+            ControlKey::Numpad0
+                | ControlKey::Numpad1
+                | ControlKey::Numpad2
+                | ControlKey::Numpad3
+                | ControlKey::Numpad4
+                | ControlKey::Numpad5
+                | ControlKey::Numpad6
+                | ControlKey::Numpad7
+                | ControlKey::Numpad8
+                | ControlKey::Numpad9
+                | ControlKey::Decimal
+        ),
+        _ => false,
+    }
+}
+
+fn keysym_to_key(code: i32) -> Option<Key> {
+    Some(match code {
+        0x20 => Key::ControlKey(ControlKey::Space),
+        0x41..=0x5A => Key::Chr((code + 0x20) as _),
+        0x21..=0x40 | 0x5B..=0x7E | 0xA0..=0xFF => Key::Chr(code as _),
+        65288 => Key::ControlKey(ControlKey::Backspace),
+        65289 | 65056 => Key::ControlKey(ControlKey::Tab),
+        65293 => Key::ControlKey(ControlKey::Return),
+        65299 => Key::ControlKey(ControlKey::Pause),
+        65300 => Key::ControlKey(ControlKey::Scroll),
+        65307 => Key::ControlKey(ControlKey::Escape),
+        65360 | 65429 => Key::ControlKey(ControlKey::Home),
+        65361 | 65430 => Key::ControlKey(ControlKey::LeftArrow),
+        65362 | 65431 => Key::ControlKey(ControlKey::UpArrow),
+        65363 | 65432 => Key::ControlKey(ControlKey::RightArrow),
+        65364 | 65433 => Key::ControlKey(ControlKey::DownArrow),
+        65365 | 65434 => Key::ControlKey(ControlKey::PageUp),
+        65366 | 65435 => Key::ControlKey(ControlKey::PageDown),
+        65367 | 65436 => Key::ControlKey(ControlKey::End),
+        65377 => Key::ControlKey(ControlKey::Snapshot),
+        65379 | 65438 => Key::ControlKey(ControlKey::Insert),
+        65383 => Key::ControlKey(ControlKey::Apps),
+        65407 => Key::ControlKey(ControlKey::NumLock),
+        65421 => Key::ControlKey(ControlKey::NumpadEnter),
+        65437 => Key::ControlKey(ControlKey::Clear),
+        65439 | 65454 => Key::ControlKey(ControlKey::Decimal),
+        65450 => Key::ControlKey(ControlKey::Multiply),
+        65451 => Key::ControlKey(ControlKey::Add),
+        65452 => Key::ControlKey(ControlKey::Separator),
+        65453 => Key::ControlKey(ControlKey::Subtract),
+        65455 => Key::ControlKey(ControlKey::Divide),
+        65456 => Key::ControlKey(ControlKey::Numpad0),
+        65457 => Key::ControlKey(ControlKey::Numpad1),
+        65458 => Key::ControlKey(ControlKey::Numpad2),
+        65459 => Key::ControlKey(ControlKey::Numpad3),
+        65460 => Key::ControlKey(ControlKey::Numpad4),
+        65461 => Key::ControlKey(ControlKey::Numpad5),
+        65462 => Key::ControlKey(ControlKey::Numpad6),
+        65463 => Key::ControlKey(ControlKey::Numpad7),
+        65464 => Key::ControlKey(ControlKey::Numpad8),
+        65465 => Key::ControlKey(ControlKey::Numpad9),
+        65470 => Key::ControlKey(ControlKey::F1),
+        65471 => Key::ControlKey(ControlKey::F2),
+        65472 => Key::ControlKey(ControlKey::F3),
+        65473 => Key::ControlKey(ControlKey::F4),
+        65474 => Key::ControlKey(ControlKey::F5),
+        65475 => Key::ControlKey(ControlKey::F6),
+        65476 => Key::ControlKey(ControlKey::F7),
+        65477 => Key::ControlKey(ControlKey::F8),
+        65478 => Key::ControlKey(ControlKey::F9),
+        65479 => Key::ControlKey(ControlKey::F10),
+        65480 => Key::ControlKey(ControlKey::F11),
+        65481 => Key::ControlKey(ControlKey::F12),
+        65505 => Key::ControlKey(ControlKey::Shift),
+        65506 => Key::ControlKey(ControlKey::RShift),
+        65507 => Key::ControlKey(ControlKey::Control),
+        65508 => Key::ControlKey(ControlKey::RControl),
+        65509 => Key::ControlKey(ControlKey::CapsLock),
+        65513 => Key::ControlKey(ControlKey::Alt),
+        65514 => Key::ControlKey(ControlKey::RAlt),
+        65515 => Key::ControlKey(ControlKey::Meta),
+        65516 => Key::ControlKey(ControlKey::RWin),
+        65535 => Key::ControlKey(ControlKey::Delete),
+        0x1000000..=0x110FFFF => Key::Chr((code - 0x1000000) as _),
+        _ => return None,
+    })
 }

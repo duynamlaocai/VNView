@@ -1,11 +1,8 @@
 use crate::client::translate;
-#[cfg(windows)]
 use crate::ipc::Data;
-#[cfg(windows)]
 use hbb_common::tokio;
 use hbb_common::{allow_err, log};
 use std::sync::{Arc, Mutex};
-#[cfg(windows)]
 use std::time::Duration;
 
 pub fn start_tray() {
@@ -92,7 +89,6 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
 
     let menu_channel = MenuEvent::receiver();
     let tray_channel = TrayEvent::receiver();
-    #[cfg(windows)]
     let (ipc_sender, ipc_receiver) = std::sync::mpsc::channel::<Data>();
 
     let open_func = move || {
@@ -116,9 +112,18 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     };
 
     #[cfg(windows)]
-    std::thread::spawn(move || {
-        start_query_session_count(ipc_sender.clone());
-    });
+    {
+        let sender = ipc_sender.clone();
+        std::thread::spawn(move || {
+            start_query_session_count(sender);
+        });
+    }
+    if has_dashboard {
+        std::thread::spawn(move || {
+            start_query_ticket_replies(ipc_sender.clone());
+        });
+    }
+    let mut last_ticket_reply_counter: Option<u64> = None;
     #[cfg(windows)]
     let mut last_click = std::time::Instant::now();
     #[cfg(target_os = "macos")]
@@ -203,9 +208,9 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             }
         }
 
-        #[cfg(windows)]
         if let Ok(data) = ipc_receiver.try_recv() {
             match data {
+                #[cfg(windows)]
                 Data::ControlledSessionCount(count) => {
                     _tray_icon
                         .lock()
@@ -213,10 +218,66 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .as_mut()
                         .map(|t| t.set_tooltip(Some(tooltip(count))));
                 }
+                Data::TicketReplyCounter(count) => {
+                    if last_ticket_reply_counter.map(|v| count > v).unwrap_or(false)
+                        && !crate::check_process("--ticket", true)
+                    {
+                        show_ticket_reply_notification();
+                    }
+                    last_ticket_reply_counter = Some(count);
+                }
                 _ => {}
             }
         }
     });
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn start_query_ticket_replies(sender: std::sync::mpsc::Sender<Data>) {
+    let mut last: Option<u64> = None;
+    loop {
+        if let Ok(mut c) = crate::ipc::connect(1000, "").await {
+            let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(3)));
+            loop {
+                tokio::select! {
+                    res = c.next() => {
+                        match res {
+                            Err(err) => {
+                                log::error!("ipc connection closed: {}", err);
+                                break;
+                            }
+                            Ok(Some(Data::TicketReplyCounter(count))) => {
+                                if last != Some(count) {
+                                    last = Some(count);
+                                    sender.send(Data::TicketReplyCounter(count)).ok();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    _ = timer.tick() => {
+                        c.send(&Data::TicketReplyCounter(0)).await.ok();
+                    }
+                }
+            }
+        }
+        hbb_common::sleep(1.).await;
+    }
+}
+
+fn show_ticket_reply_notification() {
+    #[cfg(target_os = "macos")]
+    {
+        static SET_APP: std::sync::Once = std::sync::Once::new();
+        SET_APP.call_once(|| {
+            let _ = notify_rust::set_application("com.hoptodesk.hoptodesk");
+        });
+    }
+    let _ = notify_rust::Notification::new()
+        .summary(&crate::get_app_name())
+        .body(&translate("Support replied to your ticket".to_owned()))
+        .show();
 }
 
 #[cfg(windows)]

@@ -2705,28 +2705,35 @@ fn exec_network_info() -> Result<String, String> {
     { run_command("sh", &["-c", "ip addr show 2>/dev/null || ifconfig"], 10) }
 }
 
-#[allow(unused_variables)]
 fn exec_get_service_logs(args: &Value) -> Result<String, String> {
-    let lines = args["lines"].as_u64().unwrap_or(50).min(200);
-
-    #[cfg(windows)]
-    {
-
-        let log_path = format!("{}\\HopToDesk\\hoptodesk.log",
-            std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".to_string()));
-        run_command("cmd", &["/C", &format!("type \"{}\" 2>nul | more", log_path)], 10)
-            .or_else(|_| Ok("No log file found".to_string()))
+    let lines = args["lines"].as_u64().unwrap_or(50).min(200) as usize;
+    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let mut dirs = vec![hbb_common::config::Config::log_path()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().map_or(false, |ext| ext == "log") {
+                if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
+                    if newest.as_ref().map_or(true, |(t, _)| modified > *t) {
+                        newest = Some((modified, path));
+                    }
+                }
+            }
+        }
     }
-    #[cfg(target_os = "macos")]
-    {
-        let cmd = format!("tail -n {} ~/Library/Logs/hoptodesk/hoptodesk.log 2>/dev/null || echo 'No log file found'", lines);
-        run_command("sh", &["-c", &cmd], 10)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let cmd = format!("journalctl -u hoptodesk -n {} --no-pager 2>/dev/null || tail -n {} /var/log/hoptodesk/hoptodesk.log 2>/dev/null || echo 'No log file found'", lines, lines);
-        run_command("sh", &["-c", &cmd], 10)
-    }
+    let Some((_, path)) = newest else {
+        return Ok("No log file found".to_string());
+    };
+    let content = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+    let all: Vec<&str> = content.lines().collect();
+    let start = all.len().saturating_sub(lines);
+    Ok(format!("{}\n\n{}", path.display(), all[start..].join("\n")))
 }
 
 fn exec_ping_test(args: &Value) -> Result<String, String> {
@@ -2756,13 +2763,52 @@ fn exec_installed_software() -> Result<String, String> {
 }
 
 fn exec_restart_hoptodesk() -> Result<String, String> {
-    eprintln!("[exec] Restarting HopToDesk service");
+    eprintln!("[exec] Restarting {} service", crate::get_app_name());
     #[cfg(windows)]
-    { run_command("cmd", &["/C", "net stop hoptodesk & net start hoptodesk"], 30) }
+    {
+        let service_name = crate::get_app_name();
+        run_command(
+            "cmd",
+            &[
+                "/C",
+                &format!(
+                    "net stop \"{}\" & net start \"{}\"",
+                    service_name, service_name
+                ),
+            ],
+            30,
+        )
+    }
     #[cfg(target_os = "macos")]
-    { run_command("sh", &["-c", "launchctl kickstart -kp system/com.hoptodesk.agent 2>/dev/null || echo 'Service restart requested'"], 15) }
+    {
+        let label = format!("{}_service", crate::get_full_name().replace(' ', ""));
+        run_command(
+            "sh",
+            &[
+                "-c",
+                &format!(
+                    "launchctl kickstart -kp system/{} 2>/dev/null || echo 'Service restart requested'",
+                    label
+                ),
+            ],
+            15,
+        )
+    }
     #[cfg(target_os = "linux")]
-    { run_command("sh", &["-c", "systemctl restart hoptodesk 2>/dev/null || echo 'Service restart requested'"], 15) }
+    {
+        let service_name = crate::get_app_name().to_lowercase();
+        run_command(
+            "sh",
+            &[
+                "-c",
+                &format!(
+                    "systemctl restart {} 2>/dev/null || echo 'Service restart requested'",
+                    service_name
+                ),
+            ],
+            15,
+        )
+    }
 }
 
 fn exec_kill_process(args: &Value) -> Result<String, String> {

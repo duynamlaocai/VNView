@@ -427,7 +427,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("lowercase", "حرف صغير"),
         ("digit", "رقم"),
         ("special character", "رمز"),
-        ("length>=8", "الطول 8 على الاقل"),
+        ("length>=6", "الطول 6 على الاقل"),
         ("Weak", "ضعيف"),
         ("Medium", "متوسط"),
         ("Strong", "قوي"),
@@ -918,6 +918,16 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("{} is inviting this computer to join their dashboard instead. The existing link will be removed.", "{} يدعو هذا الكمبيوتر للانضمام إلى لوحة تحكمه بدلاً من ذلك. ستتم إزالة الارتباط الحالي."),
         ("{} is inviting this computer to join their dashboard.", "{} يدعو هذا الكمبيوتر للانضمام إلى لوحة تحكمه."),
         ("You can undo this any time in Settings > Dashboard.", "يمكنك التراجع عن هذا في أي وقت في الإعدادات > لوحة التحكم."),
+        ("Email is required", "البريد الإلكتروني مطلوب"),
+        ("Please enter a valid email address", "يرجى إدخال عنوان بريد إلكتروني صالح"),
+        ("Ticket reopened", "تمت إعادة فتح التذكرة"),
+        ("Support replied to your ticket", "رد فريق الدعم على تذكرتك"),
+        ("Your ticket will be sent to {}", "سيتم إرسال تذكرتك إلى {}"),
+        ("your support team", "فريق الدعم الخاص بك"),
+        ("This device is not connected to a dashboard. Tickets cannot be submitted.", "هذا الجهاز غير متصل بلوحة تحكم. لا يمكن إرسال التذاكر."),
+        ("We'll use this address to send you updates about your ticket", "سنستخدم هذا العنوان لإرسال تحديثات حول تذكرتك"),
+        ("You can also email {}", "يمكنك أيضًا مراسلة {}"),
+        ("You can also call {}", "يمكنك أيضًا الاتصال بـ {}"),
     ].iter().cloned().collect();
 }
 

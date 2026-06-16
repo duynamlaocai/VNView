@@ -6,7 +6,7 @@ use super::{CursorData, ResultType};
 use cocoa::{
     appkit::{NSApp, NSApplication, NSApplicationActivationPolicy::*},
     base::{id, nil, BOOL, NO, YES},
-    foundation::{NSDictionary, NSPoint, NSSize, NSString},
+    foundation::{NSDictionary, NSPoint, NSSize, NSString, NSUInteger},
 };
 use core_foundation::{
     array::{CFArrayGetCount, CFArrayGetValueAtIndex},
@@ -707,6 +707,25 @@ pub fn get_double_click_time() -> u32 {
 pub fn hide_dock() {
     unsafe {
         NSApp().setActivationPolicy_(NSApplicationActivationPolicyAccessory);
+    }
+}
+
+pub fn set_cm_window_over_fullscreen(view: *mut c_void) {
+    if view.is_null() {
+        return;
+    }
+    unsafe {
+        let view: id = view as id;
+        let window: id = msg_send![view, window];
+        if window == nil {
+            return;
+        }
+        let can_join_all_spaces: NSUInteger = 1 << 0;
+        let full_screen_auxiliary: NSUInteger = 1 << 8;
+        let current: NSUInteger = msg_send![window, collectionBehavior];
+        let _: () =
+            msg_send![window, setCollectionBehavior: current | can_join_all_spaces | full_screen_auxiliary];
+        log::info!("[CM] over-fullscreen window behavior + accessory/no-activate applied");
     }
 }
 

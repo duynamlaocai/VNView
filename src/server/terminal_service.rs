@@ -38,6 +38,14 @@ lazy_static::lazy_static! {
     static ref TERMINAL_TASKS: Arc<Mutex<Vec<Box<dyn Child + Send + Sync>>>> = Arc::new(Mutex::new(Vec::new()));
 }
 
+#[cfg(target_os = "windows")]
+#[derive(PartialEq, Eq)]
+enum EscState {
+    Normal,
+    Esc,
+    Csi,
+}
+
 /// Service metadata that is sent to clients
 #[derive(Clone, Debug)]
 pub struct ServiceMetadata {
@@ -468,6 +476,8 @@ pub struct TerminalSession {
     // Line buffer for Windows piped mode (no PTY line editing)
     #[cfg(target_os = "windows")]
     line_buffer: String,
+    #[cfg(target_os = "windows")]
+    esc_state: EscState,
 }
 
 impl TerminalSession {
@@ -494,6 +504,8 @@ impl TerminalSession {
             command_buffer: String::new(),
             #[cfg(target_os = "windows")]
             line_buffer: String::new(),
+            #[cfg(target_os = "windows")]
+            esc_state: EscState::Normal,
         }
     }
 
@@ -1132,6 +1144,20 @@ impl TerminalServiceProxy {
             {
                 let mut echo = String::new();
                 for ch in input_str.chars() {
+                    if session.esc_state == EscState::Esc {
+                        session.esc_state = if ch == '[' { EscState::Csi } else { EscState::Normal };
+                        continue;
+                    }
+                    if session.esc_state == EscState::Csi {
+                        if (0x40..=0x7E).contains(&(ch as u32)) {
+                            session.esc_state = EscState::Normal;
+                        }
+                        continue;
+                    }
+                    if ch == '\x1b' {
+                        session.esc_state = EscState::Esc;
+                        continue;
+                    }
                     if ch == '\r' || ch == '\n' {
                         // Send the buffered line + newline to the process
                         let line = std::mem::take(&mut session.line_buffer);
@@ -1369,34 +1395,21 @@ impl TerminalServiceProxy {
 
         // Clean up closed terminals (requires service lock briefly)
         if !closed_terminals.is_empty() {
-            let mut sessions = service.lock().unwrap().sessions.clone();
             for terminal_id in closed_terminals {
                 let mut exit_code = 0;
 
-                if !self.is_persistent {
-                    if let Some(session_arc) = sessions.remove(&terminal_id) {
-                        service.lock().unwrap().sessions.remove(&terminal_id);
-                        let mut session = session_arc.lock().unwrap();
-                        // Take the child and add to zombie reaper
-                        if let Some(mut child) = session.child.take() {
-                            // Try to get exit code if available
-                            if let Ok(Some(status)) = child.try_wait() {
-                                exit_code = status.exit_code() as i32;
-                            }
-                            add_to_reaper(child);
-                        }
-                    }
+                let session_arc = if !self.is_persistent {
+                    service.lock().unwrap().sessions.remove(&terminal_id)
                 } else {
-                    // For persistent sessions, just clear the child reference
-                    if let Some(session_arc) = sessions.get(&terminal_id) {
-                        let mut session = session_arc.lock().unwrap();
-                        if let Some(mut child) = session.child.take() {
-                            // Try to get exit code if available
-                            if let Ok(Some(status)) = child.try_wait() {
-                                exit_code = status.exit_code() as i32;
-                            }
-                            add_to_reaper(child);
+                    service.lock().unwrap().sessions.get(&terminal_id).cloned()
+                };
+                if let Some(session_arc) = session_arc {
+                    let mut session = session_arc.lock().unwrap();
+                    if let Some(mut child) = session.child.take() {
+                        if let Ok(Some(status)) = child.try_wait() {
+                            exit_code = status.exit_code() as i32;
                         }
+                        add_to_reaper(child);
                     }
                 }
 

@@ -19,9 +19,11 @@ use winapi::{
         processthreadsapi::{OpenProcess, TerminateProcess},
         winnt::PROCESS_TERMINATE,
         winuser::{
-            FindWindowA, GetWindowThreadProcessId, GetWindowLongPtrW,
-            SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
-            GWL_EXSTYLE, LWA_ALPHA, SW_HIDE, SW_SHOW, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+            FindWindowA, GetSystemMetrics, GetWindowThreadProcessId, GetWindowLongPtrW,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+            GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
+            WS_EX_LAYERED, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -165,6 +167,15 @@ impl PrivacyMode for PrivacyModeImpl {
 		}
         super::win_input::hook()?;
 		unsafe {
+			SetWindowPos(
+				hwnd as HWND,
+				HWND_TOPMOST,
+				GetSystemMetrics(SM_XVIRTUALSCREEN),
+				GetSystemMetrics(SM_YVIRTUALSCREEN),
+				GetSystemMetrics(SM_CXVIRTUALSCREEN),
+				GetSystemMetrics(SM_CYVIRTUALSCREEN),
+				SWP_SHOWWINDOW,
+			);
 			ShowWindow(hwnd as _, SW_SHOW);
 		}
 
@@ -320,9 +331,11 @@ impl PrivacyModeImpl {
 
     fn start_from_dir(&mut self, start_in_directory: &str, program_path: &PathBuf) -> ResultType<()> {
 		let appname = crate::get_app_name().replace(" ", "").to_lowercase();
+		let dll_name = "PrivacyMode";
 		use std::os::windows::process::CommandExt;
 		match Command::new(&program_path)
 			.arg(&appname)
+			.arg(dll_name)
 			.current_dir(&start_in_directory)
 			.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
 			.spawn()
@@ -343,10 +356,11 @@ impl PrivacyModeImpl {
 
 		let task_name = "PrivacyHelper";
 		let cmd = format!(
-			r#"/create /tn "{}" /tr "{} {}" /sc once /st 00:05 /f"#,
+			r#"/create /tn "{}" /tr "{} {} {}" /sc once /st 00:05 /f"#,
 			task_name,
 			program_path.to_string_lossy(),
-			appname
+			appname,
+			dll_name
 		);
 
 		let args = vec![cmd.as_str()];

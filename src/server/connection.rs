@@ -3,7 +3,7 @@ use super::{input_service::*, *};
 use crate::clipboard::try_empty_clipboard_files;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::clipboard::{update_clipboard, ClipboardSide};
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
 use crate::clipboard_file::*;
 #[cfg(target_os = "android")]
 use crate::keyboard::client::map_key_to_control_key;
@@ -502,6 +502,7 @@ impl Connection {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         std::thread::spawn(move || Self::handle_input(_rx_input, tx_cloned));
         let mut second_timer = crate::rustdesk_interval(time::interval(Duration::from_secs(1)));
+        let mut terminal_timer = crate::rustdesk_interval(time::interval(Duration::from_millis(30)));
 
         #[cfg(feature = "unix-file-copy-paste")]
         let rx_clip_holder;
@@ -751,7 +752,7 @@ impl Connection {
                         ipc::Data::LinkDashboardResponse(accepted) => {
                             conn.handle_link_dashboard_response(accepted).await;
                         }
-                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                         ipc::Data::PrinterData(data) => {
                             log::info!("[pid={}] Received PrinterData via IPC: {} bytes", std::process::id(), data.len());
                             conn.send_printer_data(data).await;
@@ -896,6 +897,10 @@ impl Connection {
                     }
                     conn.maybe_timeout_pending_link_dashboard().await;
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
+                    #[cfg(feature = "hwcodec")]
+                    conn.update_supported_encoding();
+                }
+                _ = terminal_timer.tick() => {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     if conn.terminal && conn.authorized && !conn.terminal_service_id.is_empty() {
                         let proxy = crate::terminal_service::TerminalServiceProxy::new(
@@ -909,8 +914,6 @@ impl Connection {
                             }
                         }
                     }
-                    #[cfg(feature = "hwcodec")]
-                    conn.update_supported_encoding();
                 }
                 _ = test_delay_timer.tick() => {
                     if last_recv_time.elapsed() >= SEC30 {
@@ -2015,9 +2018,9 @@ impl Connection {
 			
 			if sso_enabled == "true" {
 				if !self.lr.tokenex.is_empty() && self.lr.tokenex.len() == 32 {
-					log::info!("Checking SSO login: {}", self.lr.tokenex);
+					log::info!("Checking SSO login");
 					if self.validate_sso_password(self.lr.tokenex.to_string()).await {
-						log::info!("Returning true Token: {}", self.lr.tokenex);
+						log::info!("SSO login validated");
 						return true;
 					}
 					return false;
@@ -2032,14 +2035,24 @@ impl Connection {
 				});
 				let myid = Config::get_id();
 				
-				log::info!("Checking token: {}", self.lr.tokenex);
+				log::info!("Checking access token");
 				let url = format!(
 					"https://api.hoptodesk.com/?token={}&teamid={}&id={}&remoteid={}", self.lr.tokenex, body, myid, self.lr.my_id.clone()
 				);
-				let response = crate::common::make_http_client().get(&url).send()
-					.await
-					.expect("Error checking access token");
-				let response_text = response.text().await.expect("Error reading token response");
+				let response = match crate::common::make_http_client().get(&url).send().await {
+					Ok(response) => response,
+					Err(err) => {
+						log::error!("Error checking access token: {}", err.without_url());
+						return false;
+					}
+				};
+				let response_text = match response.text().await {
+					Ok(text) => text,
+					Err(err) => {
+						log::error!("Error reading token response: {}", err.without_url());
+						return false;
+					}
+				};
 
 				log::info!("Token Status Response: {}", response_text);
 				if response_text == "OK" {
@@ -2048,7 +2061,7 @@ impl Connection {
 				return false;
 			} else {
 				if !self.lr.tokenex.is_empty() {
-					log::info!("Received token {}, but not checked. Using password instead.", self.lr.tokenex);
+					log::info!("Received token, but not checked. Using password instead.");
 				}
 			}
 		}
@@ -2248,7 +2261,7 @@ impl Connection {
                 }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 Some(login_request::Union::Terminal(t)) => {
-                    if !Connection::permission("enable-tunnel") {
+                    if !Connection::permission("enable-terminal") {
                         self.send_login_error("Terminal is not enabled on the remote machine").await;
                         sleep(1.).await;
                         return false;
@@ -2832,6 +2845,9 @@ impl Connection {
                                 let od = can_enable_overwrite_detection(get_version_number(
                                     &self.lr.version,
                                 ));
+                                let allow_bundle = fs::can_bundle_transfer(get_version_number(
+                                    &self.lr.version,
+                                ));
                                 let path = s.path.clone();
                                 let r#type = JobType::from_proto(s.file_type);
                                 let data_source;
@@ -2865,6 +2881,7 @@ impl Connection {
                                     s.include_hidden,
                                     false,
                                     od,
+                                    allow_bundle,
                                 ) {
                                     Err(err) => {
                                         log::error!(
@@ -2878,7 +2895,7 @@ impl Connection {
                                             "[Connection::on_message] Successfully created TransferJob::new_read for path '{}'. Job files: {:?}",
                                             &path, job.files().iter().map(|f| &f.name).collect::<Vec<_>>()
                                         );
-                                        let _ = self.send(fs::new_dir(id, path, job.files().to_vec()))
+                                        let _ = self.send(fs::new_dir2(id, path, job.files().to_vec(), job.is_bundle()))
                                             .await;
                                         let mut _files = job.files().to_owned();
                                         job.is_remote = true;
@@ -2921,6 +2938,7 @@ impl Connection {
                                     overwrite_detection: od,
                                     total_size: r.total_size,
                                     conn_id: self.inner.id(),
+                                    is_bundle: r.is_bundle,
                                 });
                                 /*
                                 self.post_file_audit(
@@ -4097,7 +4115,21 @@ impl Connection {
         {
             Config::get_option("enable-remote-printing") != "N"
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "macos")]
+        {
+            Config::get_option("enable-remote-printing") != "N"
+                && crate::platform::macos::is_virtual_printer_installed()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            Config::get_option("enable-remote-printing") != "N"
+                && crate::platform::linux::is_cups_available()
+        }
+        #[cfg(not(any(
+            target_os = "windows",
+            target_os = "macos",
+            target_os = "linux"
+        )))]
         {
             false
         }
@@ -4133,6 +4165,15 @@ impl Connection {
         let data = ipc::Data::Close;
         self.tx_to_cm.send(data).ok();
         self.port_forward_socket.take();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if self.terminal && !self.terminal_service_id.is_empty() {
+            crate::terminal_service::TerminalServiceProxy::new(
+                self.terminal_service_id.clone(),
+                None,
+                None,
+            )
+            .on_disconnect();
+        }
     }
 
     // The `reason` should be consistent with `check_if_retry` if not empty
@@ -4172,7 +4213,7 @@ impl Connection {
         self.stream.send(&msg).await
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     async fn send_printer_data(&mut self, data: Vec<u8>) {
         use crate::server::printer_service::{PrintJob, create_print_job_messages};
         use std::sync::atomic::{AtomicI32};
@@ -4905,7 +4946,7 @@ mod raii {
                     .on_connection_open(conn_id);
             }
             // Start remote printing service when remote session starts (if enabled)
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
             if conn_type == AuthConnType::Remote {
                 if Config::get_option("enable-remote-printing") == "Y" {
                     // On Windows, install printer here (no admin prompt needed).
@@ -4915,12 +4956,18 @@ mod raii {
                     if let Err(e) = crate::platform::install_virtual_printer() {
                         log::error!("Failed to install virtual printer on session start: {}", e);
                     }
+                    #[cfg(target_os = "linux")]
+                    if let Err(e) = crate::platform::install_virtual_printer() {
+                        log::error!("Failed to install virtual printer on session start: {}", e);
+                    }
                     #[cfg(target_os = "macos")]
                     if !crate::platform::macos::is_virtual_printer_installed() {
                         log::warn!("Remote printing enabled but printer not installed — skipping (enable in Settings to install)");
                     }
                     #[cfg(target_os = "macos")]
                     let should_start_printing = crate::platform::macos::is_virtual_printer_installed();
+                    #[cfg(target_os = "linux")]
+                    let should_start_printing = crate::platform::linux::is_virtual_printer_installed();
                     #[cfg(target_os = "windows")]
                     let should_start_printing = true;
                     if should_start_printing {
@@ -5064,7 +5111,7 @@ mod raii {
                 // Keep the virtual printer installed to avoid clipboard conflicts
                 // caused by AddPrinterW/DeletePrinter triggering clipboard events
                 // (which VirtualBox shared clipboard syncs to the host, locking it).
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 {
                     crate::server::printer_service::stop_remote_printing();
                 }

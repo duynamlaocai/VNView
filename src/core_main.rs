@@ -29,6 +29,24 @@ macro_rules! my_println{
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
+    #[cfg(target_os = "linux")]
+    {
+        let raw_args: Vec<String> = std::env::args().collect();
+        if raw_args.len() >= 2 && raw_args[1] == "--cups-print-job" {
+            let code = match crate::platform::linux::cups_print_job(
+                raw_args.get(2).map(|s| s.as_str()),
+            ) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("cups print job failed: {}", e);
+                    1
+                }
+            };
+            std::process::exit(code);
+        }
+    }
+    hbb_common::fs::sweep_stale_bundles();
+
     let mut args: Vec<String> = Vec::new();
     let mut flutter_args: Vec<String> = Vec::new();
 
@@ -191,7 +209,8 @@ pub fn core_main() -> Option<Vec<String>> {
     if args.is_empty()
 		|| args[0] == "--qs"
 		|| crate::common::is_empty_uni_link(&args[0])
-		|| std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false) {
+		|| (!args[0].starts_with("--")
+			&& std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false)) {
         std::thread::spawn(move || crate::start_server(false, no_server));
         // Start dashboard WebSocket connection (works in both portable and installed mode)
         if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
@@ -313,10 +332,9 @@ pub fn core_main() -> Option<Vec<String>> {
                 return None;						
             } else if args[0] == "--extract" {
                 #[cfg(feature = "with_rc")]
-                hbb_common::allow_err!(crate::rc::extract_resources(&args[1]));
-                return None;
-            } else if args[0] == "--tray" {
-                crate::tray::start_tray();
+                if args.len() >= 2 {
+                    hbb_common::allow_err!(crate::rc::extract_resources(&args[1]));
+                }
                 return None;
             } else if args[0] == "--portable-service" {
                 crate::platform::elevate_or_run_as_system(
@@ -327,7 +345,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 return None;
             }
         }
-		if args[0] == "--connect" {
+		if args[0] == "--connect" && args.len() >= 2 {
 			let input = &args[1];
 				
 			if input != "hoptodesk:///" {

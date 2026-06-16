@@ -3,7 +3,7 @@ use crate::keyboard::input_source::{change_input_source, get_cur_session_input_s
 use crate::{
     client::file_trait::FileManager,
     common::{make_fd_to_json, make_vec_fd_to_json},
-    flutter::{self, SESSIONS, session_add, session_add_existed, session_start_, sessions, try_sync_peer_option},
+    flutter::{self, session_add, session_add_existed, session_start_, sessions, try_sync_peer_option},
     input::*,
     ui_interface::{self, *},
 };
@@ -17,13 +17,8 @@ use hbb_common::{
     rendezvous_proto::ConnType,
     ResultType,
 };
-use serde_json::json;
 use std::{
     collections::HashMap,
-    path::PathBuf,
-    ffi::{CStr, CString},
-    os::raw::c_char,
-    str::FromStr,
     sync::{
         atomic::{AtomicI32, Ordering},
         Arc,
@@ -2489,8 +2484,7 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
 pub mod server_side {
     use hbb_common::{config, log};
     use jni::{
-        errors::{Error as JniError, Result as JniResult},
-        objects::{JClass, JObject, JString},
+        objects::{JClass, JString},
         sys::{jboolean, jstring},
         JNIEnv,
     };

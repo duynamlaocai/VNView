@@ -16,7 +16,7 @@ use crate::config::{Config, Config2};
 const API_URI: &'static str = "https://api.hoptodesk.com/                                                                                                                                                                              ";
 
 #[derive(Debug, Clone)]
-pub struct ApiError(String);
+pub struct ApiError(pub String);
 
 impl<E: std::error::Error> From<E> for ApiError {
     fn from(e: E) -> Self {
@@ -26,7 +26,9 @@ impl<E: std::error::Error> From<E> for ApiError {
 
 /// Build an HTTP client that routes through the proxy when configured.
 pub fn make_http_client() -> reqwest::Client {
-    let mut builder = reqwest::Client::builder();
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30));
     if let Some(conf) = Config::get_socks() {
         let proxy_url = crate::proxy::proxy_url(&conf);
         if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
