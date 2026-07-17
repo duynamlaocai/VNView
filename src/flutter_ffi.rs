@@ -54,6 +54,19 @@ fn initialize(app_dir: &str) {
         scrap::mediacodec::check_mediacodec();
         crate::common::test_rendezvous_server();
         crate::common::test_nat_type();
+        crate::common::apply_builtin_custom_client();
+        if crate::dashboard::get_dashboard_user_id().is_empty()
+            && crate::dashboard::get_prefilled_enrollment_token().is_empty()
+        {
+            if let Some(token) = scrap::android::get_managed_enrollment_token() {
+                crate::dashboard::set_prefilled_enrollment_token(&token);
+            }
+        }
+        if crate::dashboard::is_linked()
+            || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
+        {
+            std::thread::spawn(|| crate::dashboard::start());
+        }
     }
     #[cfg(target_os = "ios")]
     {
@@ -287,6 +300,13 @@ pub fn session_get_is_recording(session_id: SessionID) -> SyncReturn<bool> {
 pub fn session_reconnect(session_id: SessionID, _force_relay: bool) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.reconnect();
+    }
+    session_on_waiting_for_image_dialog_show(session_id);
+}
+
+pub fn session_continue_insecure(session_id: SessionID) {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.continue_insecure();
     }
     session_on_waiting_for_image_dialog_show(session_id);
 }
@@ -901,6 +921,12 @@ pub fn main_show_option(_key: String) -> SyncReturn<bool> {
 }
 
 pub fn main_set_option(key: String, value: String) {
+    #[cfg(target_os = "android")]
+    if key.eq("invite_code") && !value.is_empty() {
+        set_option(key, value);
+        std::thread::spawn(|| crate::dashboard::start());
+        return;
+    }
     #[cfg(target_os = "android")]
     if key.eq(config::keys::OPTION_ENABLE_KEYBOARD) {
         crate::ui_cm_interface::switch_permission_all(
@@ -2510,6 +2536,9 @@ pub mod server_side {
             }
         }*/
         std::thread::spawn(move || start_server(true));
+        if crate::dashboard::is_linked() {
+            std::thread::spawn(|| crate::dashboard::start());
+        }
     }
 
     #[no_mangle]

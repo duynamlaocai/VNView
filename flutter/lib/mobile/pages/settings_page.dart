@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:get/get.dart';
@@ -70,6 +71,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
       false; //androidVersion >= 26; // remove because not work on every device
   var _ignoreBatteryOpt = false;
   var _enableStartOnBoot = false;
+  var _dashboardLinking = false;
   var _floatingWindowDisabled = false;
   var _keepScreenOn = KeepScreenOn.duringControlled; // relay on floating window
   var _enableAbr = false;
@@ -661,7 +663,24 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             onPressed: (context) {
               showThemeSettings(gFFI.dialogManager);
             },
-          )
+          ),
+          if (isAndroid)
+            SettingsTile(
+              title: Text(translate('Dashboard')),
+              leading: Icon(Icons.dashboard),
+              value: Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(dashboardStatusLabel(_dashboardLinking)),
+              ),
+              onPressed: (context) => showDashboardLink(
+                refresh: () {
+                  if (mounted) setState(() {});
+                },
+                setLinking: (v) {
+                  if (mounted) setState(() => _dashboardLinking = v);
+                },
+              ),
+            )
         ]),
         if (isAndroid)
           /*SettingsSection(title: Text(translate('Hardware Codec')), tiles: [
@@ -1254,6 +1273,123 @@ SettingsTile _getPopupDialogRadioEntry({
       child: Obx(() => Text(translate(valueText.value))),
     ),
   );
+}
+
+String dashboardStatusLabel(bool linking) {
+  if (linking) return translate('Linking...');
+  final uid = bind.mainGetOptionSync(key: "dashboard_user_id");
+  if (uid.isEmpty) return translate('Not linked');
+  final account = bind.mainGetOptionSync(key: "dashboard_account_name");
+  return account.isNotEmpty ? account : translate('Linked');
+}
+
+void showDashboardLink(
+    {required VoidCallback refresh, required void Function(bool) setLinking}) {
+  final controller = TextEditingController();
+  void pollLinked() {
+    setLinking(true);
+    var tries = 0;
+    Timer.periodic(const Duration(seconds: 1), (t) {
+      tries++;
+      final linked = bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty;
+      if (linked || tries >= 20) {
+        t.cancel();
+        setLinking(false);
+        refresh();
+      }
+    });
+  }
+
+  gFFI.dialogManager.show((setState, close, context) {
+    final uid = bind.mainGetOptionSync(key: "dashboard_user_id");
+    final linked = uid.isNotEmpty;
+    final account = bind.mainGetOptionSync(key: "dashboard_account_name");
+    return CustomAlertDialog(
+      title: Text(translate(linked ? "Dashboard" : "Add to Dashboard")),
+      content: linked
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(account.isEmpty
+                    ? translate("This device is linked to your dashboard.")
+                    : "${translate("Linked to")} $account"),
+                const SizedBox(height: 8.0),
+                Text("${translate("Dashboard ID")}: $uid",
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 10.0),
+                Text(
+                    translate(
+                        "Keeping this device linked enables continuous monitoring but may use additional battery. For always-on devices, keep it plugged in."),
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: Colors.orange)),
+              ],
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(translate(
+                    "Enter your dashboard invite code to manage this device from the dashboard.")),
+                const SizedBox(height: 8.0),
+                TextField(
+                  enableInteractiveSelection: true,
+                  decoration: InputDecoration(
+                    hintText: translate("Invite code"),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.content_paste, size: 18),
+                      tooltip: translate("Paste"),
+                      onPressed: () async {
+                        final data =
+                            await Clipboard.getData(Clipboard.kTextPlain);
+                        final text = data?.text?.trim() ?? '';
+                        if (text.isNotEmpty) {
+                          controller.text = text;
+                          controller.selection = TextSelection.collapsed(
+                              offset: controller.text.length);
+                        }
+                      },
+                    ),
+                  ),
+                  controller: controller,
+                  autofocus: true,
+                ),
+              ],
+            ),
+      actions: linked
+          ? [
+              dialogButton("Close", onPressed: close, isOutline: true),
+              dialogButton("Unlink", onPressed: () async {
+                await bind.mainSetOption(key: "dashboard_user_id", value: "");
+                await bind.mainSetOption(key: "dashboard_device_id", value: "");
+                await bind.mainSetOption(key: "dashboard_account_name", value: "");
+                await bind.mainSetOption(key: "invite_code", value: "");
+                gFFI.invokeMethod("stop_dashboard_service");
+                close();
+                refresh();
+              }),
+            ]
+          : [
+              dialogButton("Cancel", onPressed: close, isOutline: true),
+              dialogButton("Link", onPressed: () async {
+                final code = controller.text.trim();
+                if (code.isEmpty) {
+                  close();
+                  return;
+                }
+                await bind.mainSetOption(key: "invite_code", value: code);
+                close();
+                gFFI.invokeMethod("start_dashboard_service");
+                AndroidPermissionManager.request(
+                    kRequestIgnoreBatteryOptimizations);
+                pollLinked();
+              }),
+            ],
+      onCancel: close,
+    );
+  });
 }
 
 Future<bool> _testTcpReachable(String host, int port, {int timeoutSec = 5}) async {

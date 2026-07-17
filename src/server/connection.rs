@@ -26,8 +26,6 @@ use crate::common::DEVICE_NAME;
 //use cidr_utils::cidr::IpCidr;
 #[cfg(target_os = "linux")]
 use hbb_common::platform::linux::run_cmds;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::path::Path;
 #[cfg(target_os = "android")]
 use hbb_common::protobuf::EnumOrUnknown;
 use hbb_common::{
@@ -227,6 +225,7 @@ pub struct Connection {
     port_forward_address: String,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
+    insecure_accepted: bool,
     require_2fa: Option<totp_rs::TOTP>,
     keyboard: bool,
     clipboard: bool,
@@ -389,6 +388,7 @@ impl Connection {
             port_forward_address: "".to_owned(),
             tx_to_cm,
             authorized: false,
+            insecure_accepted: false,
             keyboard: Connection::permission("enable-keyboard"),
             clipboard: Connection::permission("enable-clipboard"),
             audio: Connection::permission("enable-audio"),
@@ -534,6 +534,7 @@ impl Connection {
                     match data {
                         ipc::Data::Authorize => {
                             conn.require_2fa.take();
+                            conn.insecure_accepted = true;
                             conn.send_logon_response().await;
                             if conn.port_forward_socket.is_some() {
                                 break;
@@ -1369,6 +1370,9 @@ impl Connection {
             self.send_login_error(crate::client::REQUIRE_2FA).await;
             return;
         }
+        if !self.stream.is_secured() && !self.insecure_accepted && !self.from_switch {
+            return;
+        }
         self.authorized = true;
         let (conn_type, auth_conn_type) = if self.file_transfer.is_some() {
             (1, AuthConnType::FileTransfer)
@@ -1558,6 +1562,7 @@ impl Connection {
         pi.features = Some(Features {
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
             remote_printing: Self::is_remote_printing_supported(),
+            annotation: cfg!(not(any(target_os = "android", target_os = "ios"))),
             ..Default::default()
         })
         .into();
@@ -1867,6 +1872,7 @@ impl Connection {
             is_invite,
             password_to_connect_to_inviter,
             security_numbers: self.security_numbers.clone(),
+            secured: self.stream.is_secured(),
             avatar_image,
         };
         log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
@@ -2014,8 +2020,22 @@ impl Connection {
     async fn validate_password(&mut self) -> bool {
 		#[cfg(not(any(target_os = "android", target_os = "ios")))]
 		{
+			if !self.lr.tokenex.is_empty()
+				&& self.lr.tokenex.len() == 32
+				&& Config::get_option("enable-easy-access") == "Y"
+				&& crate::dashboard::is_linked()
+			{
+				log::info!("Checking Easy Access token");
+				if let Some(authorized_by) =
+					crate::dashboard::verify_easy_access(&self.lr.tokenex.to_string()).await
+				{
+					log::info!("Easy Access connection authorized by {}", authorized_by);
+					return true;
+				}
+			}
+
 			let sso_enabled = Config::get_option("sso-login");
-			
+
 			if sso_enabled == "true" {
 				if !self.lr.tokenex.is_empty() && self.lr.tokenex.len() == 32 {
 					log::info!("Checking SSO login");
@@ -2028,41 +2048,8 @@ impl Connection {
 				return false;
 			}
 			
-			if !self.lr.tokenex.is_empty() && Path::new(&Config::path("TeamID.toml")).exists() && sso_enabled != "true" {
-				let body = std::fs::read_to_string(Config::path("TeamID.toml")).unwrap_or_else(|err| {
-					eprintln!("Error reading file: {}", err);
-					String::new()
-				});
-				let myid = Config::get_id();
-				
-				log::info!("Checking access token");
-				let url = format!(
-					"https://api.hoptodesk.com/?token={}&teamid={}&id={}&remoteid={}", self.lr.tokenex, body, myid, self.lr.my_id.clone()
-				);
-				let response = match crate::common::make_http_client().get(&url).send().await {
-					Ok(response) => response,
-					Err(err) => {
-						log::error!("Error checking access token: {}", err.without_url());
-						return false;
-					}
-				};
-				let response_text = match response.text().await {
-					Ok(text) => text,
-					Err(err) => {
-						log::error!("Error reading token response: {}", err.without_url());
-						return false;
-					}
-				};
-
-				log::info!("Token Status Response: {}", response_text);
-				if response_text == "OK" {
-					return true;
-				}
-				return false;
-			} else {
-				if !self.lr.tokenex.is_empty() {
-					log::info!("Received token, but not checked. Using password instead.");
-				}
+			if !self.lr.tokenex.is_empty() {
+				log::info!("Received token, but not checked. Using password instead.");
 			}
 		}
 		
@@ -2494,7 +2481,7 @@ impl Connection {
             match msg.union {
                 #[allow(unused_mut)]
                 Some(message::Union::MouseEvent(mut me)) => {
-                    if self.is_authed_view_camera_conn() {
+                    if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
                         return true;
                     }
                     #[cfg(target_os = "android")]
@@ -2519,6 +2506,8 @@ impl Connection {
                             self.show_my_cursor,
                         );
                     } else if self.show_my_cursor {
+                        #[cfg(target_os = "macos")]
+                        self.retina.on_mouse_event(&mut me, self.display_idx);
                         self.input_mouse(
                             me,
                             self.inner.id(),
@@ -2531,7 +2520,7 @@ impl Connection {
                     self.update_auto_disconnect_timer();
                 }
                 Some(message::Union::PointerDeviceEvent(pde)) => {
-                    if self.is_authed_view_camera_conn() {
+                    if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
                         return true;
                     }
                     #[cfg(target_os = "android")]
@@ -2573,7 +2562,7 @@ impl Connection {
                 Some(message::Union::KeyEvent(..)) => {}
                 #[cfg(any(target_os = "android"))]
                 Some(message::Union::KeyEvent(mut me)) => {
-                    if self.is_authed_view_camera_conn() {
+                    if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
                         return true;
                     }
                     let key = match me.mode.enum_value() {
@@ -2628,7 +2617,7 @@ impl Connection {
                 }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 Some(message::Union::KeyEvent(me)) => {
-                    if self.is_authed_view_camera_conn() {
+                    if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
                         return true;
                     }
                     if self.peer_keyboard_enabled() {
@@ -2688,7 +2677,7 @@ impl Connection {
                     self.update_auto_disconnect_timer();
                 }
                 Some(message::Union::Clipboard(cb)) => {
-                    if self.clipboard {
+                    if self.clipboard && self.is_authed_remote_conn() {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         update_clipboard(vec![cb], ClipboardSide::Host);
                         // ios as the controlled side is actually not supported for now.
@@ -2717,7 +2706,7 @@ impl Connection {
                 }
                 Some(message::Union::MultiClipboards(_mcb)) => {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    if self.clipboard {
+                    if self.clipboard && self.is_authed_remote_conn() {
                         update_clipboard(_mcb.clipboards, ClipboardSide::Host);
                     }
                     #[cfg(target_os = "android")]
@@ -3090,10 +3079,12 @@ impl Connection {
                         self.handle_switch_display(s).await;
                     }
                     Some(misc::Union::CaptureDisplays(displays)) => {
-                        let add = displays.add.iter().map(|d| *d as usize).collect::<Vec<_>>();
-                        let sub = displays.sub.iter().map(|d| *d as usize).collect::<Vec<_>>();
-                        let set = displays.set.iter().map(|d| *d as usize).collect::<Vec<_>>();
-                        self.capture_displays(&add, &sub, &set).await;
+                        if self.file_transfer.is_none() {
+                            let add = displays.add.iter().map(|d| *d as usize).collect::<Vec<_>>();
+                            let sub = displays.sub.iter().map(|d| *d as usize).collect::<Vec<_>>();
+                            let set = displays.set.iter().map(|d| *d as usize).collect::<Vec<_>>();
+                            self.capture_displays(&add, &sub, &set).await;
+                        }
                     }
                     #[cfg(windows)]
                     Some(misc::Union::ToggleVirtualDisplay(t)) => {
@@ -3109,6 +3100,11 @@ impl Connection {
                     }
                     Some(misc::Union::Option(o)) => {
                         self.update_options(&o).await;
+                    }
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::Annotation(a)) => {
+                        self.handle_annotation(a).await;
+                        self.update_auto_disconnect_timer();
                     }
                     Some(misc::Union::RefreshVideo(r)) => {
                         if r {
@@ -3304,13 +3300,15 @@ impl Connection {
                     // TODO: Maybe we can do a voice call from cm directly.
                 }
                 Some(message::Union::ScreenshotRequest(request)) => {
-                    if let Some(tx) = self.inner.tx.clone() {
-                        crate::video_service::set_take_screenshot(
-                            request.display as _,
-                            request.sid.clone(),
-                            tx,
-                        );
-                        self.refresh_video_display(Some(request.display as usize));
+                    if self.file_transfer.is_none() {
+                        if let Some(tx) = self.inner.tx.clone() {
+                            crate::video_service::set_take_screenshot(
+                                request.display as _,
+                                request.sid.clone(),
+                                tx,
+                            );
+                            self.refresh_video_display(Some(request.display as usize));
+                        }
                     }
                 }
                 _ => {}
@@ -3507,6 +3505,9 @@ impl Connection {
 
     #[cfg(windows)]
     async fn toggle_virtual_display(&mut self, t: ToggleVirtualDisplay) {
+        if !self.is_authed_remote_conn() {
+            return;
+        }
         let make_msg = |text: String| {
             let mut msg_out = Message::new();
             let res = MessageBox {
@@ -3548,6 +3549,9 @@ impl Connection {
     }
     
     async fn toggle_privacy_mode(&mut self, t: TogglePrivacyMode) {
+        if !self.is_authed_remote_conn() {
+            return;
+        }
         if t.on {
             self.turn_on_privacy(t.impl_key).await;
         } else {
@@ -3950,38 +3954,16 @@ impl Connection {
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Ok(q) = o.show_my_cursor.enum_value() {
-            if q != BoolOption::NotSet {
+            if q != BoolOption::NotSet && self.is_authed_remote_conn() {
                 use crate::whiteboard;
                 self.show_my_cursor = q == BoolOption::Yes;
-                #[cfg(target_os = "windows")]
-                let is_lower_win10 = !crate::platform::windows::is_win_10_or_greater();
-                #[cfg(not(target_os = "windows"))]
-                let is_lower_win10 = false;
-                #[cfg(target_os = "linux")]
-                let is_linux_supported = crate::whiteboard::is_supported();
-                #[cfg(not(target_os = "linux"))]
-                let is_linux_supported = false;
-                let not_support_msg = if is_lower_win10 {
-                    "Windows 10 or greater is required."
-                } else if cfg!(target_os = "linux") && !is_linux_supported {
-                    "This feature is not supported on native Wayland, please install XWayland or switch to X11."
-                } else {
-                    ""
-                };
+                let not_support_msg = Self::whiteboard_support_msg();
                 if q == BoolOption::Yes {
                     if not_support_msg.is_empty() {
                         whiteboard::register_whiteboard(whiteboard::get_key_cursor(self.inner.id));
                     } else {
-                        let mut msg_out = Message::new();
-                        let res = MessageBox {
-                            msgtype: "nook-nocancel-hasclose".to_owned(),
-                            title: "Show my cursor".to_owned(),
-                            text: not_support_msg.to_owned(),
-                            link: "".to_owned(),
-                            ..Default::default()
-                        };
-                        msg_out.set_message_box(res);
-                        let _ = self.send(msg_out).await;
+                        self.send_whiteboard_support_box("Show my cursor", not_support_msg)
+                            .await;
                     }
                 } else {
                     if not_support_msg.is_empty() {
@@ -3991,6 +3973,99 @@ impl Connection {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn whiteboard_support_msg() -> &'static str {
+        #[cfg(target_os = "windows")]
+        if !crate::platform::windows::is_win_10_or_greater() {
+            return "Windows 10 or greater is required.";
+        }
+        #[cfg(target_os = "linux")]
+        if !crate::whiteboard::is_supported() {
+            return "This feature is not supported on native Wayland, please install XWayland or switch to X11.";
+        }
+        ""
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn send_whiteboard_support_box(&mut self, title: &str, text: &str) {
+        let mut msg_out = Message::new();
+        let res = MessageBox {
+            msgtype: "nook-nocancel-hasclose".to_owned(),
+            title: title.to_owned(),
+            text: text.to_owned(),
+            link: "".to_owned(),
+            ..Default::default()
+        };
+        msg_out.set_message_box(res);
+        let _ = self.send(msg_out).await;
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn handle_annotation(&mut self, a: Annotation) {
+        use crate::whiteboard;
+        if !self.is_authed_remote_conn() {
+            return;
+        }
+        let key = whiteboard::get_key_draw(self.inner.id);
+        match a.union {
+            Some(annotation::Union::Active(active)) => {
+                if active {
+                    let not_support_msg = Self::whiteboard_support_msg();
+                    if not_support_msg.is_empty() {
+                        whiteboard::register_whiteboard(key);
+                    } else {
+                        self.send_whiteboard_support_box("Draw on screen", not_support_msg)
+                            .await;
+                    }
+                } else {
+                    whiteboard::unregister_whiteboard(key);
+                }
+            }
+            Some(annotation::Union::Shape(s)) => {
+                let argb = if s.argb == 0 { 0xFFFF3B30 } else { s.argb };
+                #[allow(unused_mut)]
+                let (mut x1, mut y1, mut x2, mut y2) = (s.x1, s.y1, s.x2, s.y2);
+                #[cfg(target_os = "macos")]
+                {
+                    (x1, y1) = self.retina.map_point(x1, y1, self.display_idx);
+                    (x2, y2) = self.retina.map_point(x2, y2, self.display_idx);
+                }
+                #[cfg(target_os = "macos")]
+                let points: Vec<f32> = s
+                    .points
+                    .chunks_exact(2)
+                    .flat_map(|p| {
+                        let (px, py) = self.retina.map_point(p[0], p[1], self.display_idx);
+                        [px as f32, py as f32]
+                    })
+                    .collect();
+                #[cfg(not(target_os = "macos"))]
+                let points: Vec<f32> = s.points.iter().map(|v| *v as f32).collect();
+                whiteboard::update_whiteboard(
+                    key,
+                    whiteboard::CustomEvent::Shape(whiteboard::Shape {
+                        kind: s.kind,
+                        x1: x1 as f32,
+                        y1: y1 as f32,
+                        x2: x2 as f32,
+                        y2: y2 as f32,
+                        argb,
+                        width: s.width as f32,
+                        points,
+                        id: s.shape_id,
+                    }),
+                );
+            }
+            Some(annotation::Union::Undo(_)) => {
+                whiteboard::update_whiteboard(key, whiteboard::CustomEvent::Undo);
+            }
+            Some(annotation::Union::Clear(_)) => {
+                whiteboard::update_whiteboard(key, whiteboard::CustomEvent::Clear);
+            }
+            _ => {}
         }
     }
 
@@ -4870,13 +4945,24 @@ impl Retina {
             // x and y are always 0, +1 or -1
             return;
         }
+        let (x, y) = self.map_point(e.x, e.y, current);
+        e.x = x;
+        e.y = y;
+    }
+
+    #[inline]
+    fn map_point(&self, x: i32, y: i32, current: usize) -> (i32, i32) {
         let Some(d) = self.displays.get(current) else {
-            return;
+            return (x, y);
         };
         let s = d.scale;
-        if s > 1.0 && e.x >= d.x && e.y >= d.y && e.x < d.x + d.width && e.y < d.y + d.height {
-            e.x = d.x + ((e.x - d.x) as f64 / s) as i32;
-            e.y = d.y + ((e.y - d.y) as f64 / s) as i32;
+        if s > 1.0 && x >= d.x && y >= d.y && x < d.x + d.width && y < d.y + d.height {
+            (
+                d.x + ((x - d.x) as f64 / s) as i32,
+                d.y + ((y - d.y) as f64 / s) as i32,
+            )
+        } else {
+            (x, y)
         }
     }
 
@@ -5122,6 +5208,7 @@ mod raii {
             {
                 use crate::whiteboard;
                 whiteboard::unregister_whiteboard(whiteboard::get_key_cursor(self.0));
+                whiteboard::unregister_whiteboard(whiteboard::get_key_draw(self.0));
             }
         }
     }

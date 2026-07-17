@@ -2,6 +2,7 @@ use jni::objects::JByteBuffer;
 use jni::objects::JString;
 use jni::objects::JValue;
 use jni::sys::jboolean;
+use jni::sys::jint;
 use jni::JNIEnv;
 use jni::{
     objects::{GlobalRef, JClass, JObject},
@@ -15,7 +16,7 @@ use lazy_static::lazy_static;
 use serde::Deserialize;
 use std::ops::Not;
 use std::os::raw::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering::SeqCst};
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering::SeqCst};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,10 @@ lazy_static! {
     static ref CLIPBOARD_MANAGER: RwLock<Option<GlobalRef>> = RwLock::new(None);
     static ref CLIPBOARDS_HOST: Mutex<Option<MultiClipboards>> = Mutex::new(None);
     static ref CLIPBOARDS_CLIENT: Mutex<Option<MultiClipboards>> = Mutex::new(None);
+    static ref MANAGED_ENROLLMENT_TOKEN: RwLock<Option<String>> = RwLock::new(None);
 }
+
+static DEVICE_BATTERY: AtomicI32 = AtomicI32::new(-1);
 
 const MAX_VIDEO_FRAME_TIMEOUT: Duration = Duration::from_millis(100);
 const MAX_AUDIO_FRAME_TIMEOUT: Duration = Duration::from_millis(1000);
@@ -186,6 +190,34 @@ pub extern "system" fn Java_ffi_FFI_setFrameRawEnable(
             }
         }
     };
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ffi_FFI_setDeviceBattery(_env: JNIEnv, _class: JClass, pct: jint) {
+    DEVICE_BATTERY.store(pct as i32, SeqCst);
+}
+
+pub fn get_device_battery() -> i32 {
+    DEVICE_BATTERY.load(SeqCst)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ffi_FFI_setManagedEnrollmentToken(
+    env: JNIEnv,
+    _class: JClass,
+    token: JString,
+) {
+    let mut env = env;
+    if let Ok(token) = env.get_string(&token) {
+        let token: String = Into::<String>::into(token).trim().to_string();
+        if !token.is_empty() {
+            *MANAGED_ENROLLMENT_TOKEN.write().unwrap() = Some(token);
+        }
+    }
+}
+
+pub fn get_managed_enrollment_token() -> Option<String> {
+    MANAGED_ENROLLMENT_TOKEN.read().unwrap().clone()
 }
 
 #[no_mangle]

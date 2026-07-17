@@ -57,7 +57,7 @@ fn verify_dll_hash(dll_path: &PathBuf) -> Result<(), String> {
 
 fn main() {
     let source = r"C:\Windows\System32\RuntimeBroker.exe";
-    
+
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
         eprintln!("Usage: {} <app_name> <dll_name>", args[0]);
@@ -65,7 +65,7 @@ fn main() {
     }
     let app_name = &args[1];
     let dll_name = &args[2];
-    
+
     let current_path = env::current_dir();
     let destination = match current_path {
         Ok(path) => {
@@ -89,7 +89,7 @@ fn main() {
         Ok(_) => println!("File copied successfully."),
         Err(e) => println!("Error copying file: {}", e),
     }
-    
+
     let dll_path = match get_dll_path(dll_name) {
         Ok(path) => path,
         Err(e) => {
@@ -97,20 +97,20 @@ fn main() {
             return;
         }
     };
-    
+
     if let Err(e) = verify_dll_hash(&dll_path) {
         eprintln!("{}", e);
         return;
     }
-    
+
     unsafe {
         if let Err(e) = start_process(&destination2.to_string_lossy()) {
             eprintln!("Error starting RuntimeBroker, error: {}", e);
             return;
         }
     }
-    
-    let target_pid = unsafe { 
+
+    let target_pid = unsafe {
         match find_process_id(&format!("RuntimeBroker_{}.exe", app_name)) {
             Some(pid) => pid,
             None => {

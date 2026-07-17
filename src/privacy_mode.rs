@@ -179,7 +179,7 @@ lazy_static::lazy_static! {
         {
             if win_exclude_from_capture::is_supported() {
                 map.insert(win_exclude_from_capture::PRIVACY_MODE_IMPL, |impl_key: &str| {
-                    Box::new(win_exclude_from_capture::PrivacyModeImpl::new(impl_key))
+                    Box::new(win_inline_privacy::PrivacyModeImpl::new(impl_key))
                 });
             } else {
                 map.insert(win_mag::PRIVACY_MODE_IMPL, |impl_key: &str| {

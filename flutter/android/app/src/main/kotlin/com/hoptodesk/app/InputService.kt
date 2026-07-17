@@ -210,6 +210,23 @@ class InputService : AccessibilityService() {
         }
     }
 
+    fun performGlobalActionByName(name: String) {
+        val action = when (name.lowercase()) {
+            "home" -> GLOBAL_ACTION_HOME
+            "back" -> GLOBAL_ACTION_BACK
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
+            "lock_screen" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GLOBAL_ACTION_LOCK_SCREEN else GLOBAL_ACTION_HOME
+            else -> GLOBAL_ACTION_HOME
+        }
+        try {
+            performGlobalAction(action)
+        } catch (e: Exception) {
+            Log.e(logTag, "performGlobalActionByName error: $e")
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.N)
     fun onTouchInput(mask: Int, _x: Int, _y: Int) {
         when (mask) {

@@ -375,6 +375,7 @@ impl TurnClient {
         } else {
             TcpStream::connect(&config.addr).await?
         };
+        stream.set_nodelay(true).ok();
         let local_addr = stream.local_addr()?;
         // Resolve the TURN server address to fix peer_addr when proxied
         // (into_inner() makes peer_addr point to the SOCKS proxy, not the target)
@@ -447,7 +448,9 @@ impl TurnClient {
     }
 
     pub async fn wait_new_connection(&self) -> ResultType<FramedStream> {
-        let tcp_stream = self.client.wait_new_connection().await.unwrap();
-        Ok(FramedStream::from(tcp_stream, self.local_addr))
+        match self.client.wait_new_connection().await {
+            Some(tcp_stream) => Ok(FramedStream::from(tcp_stream, self.local_addr)),
+            None => bail!("TURN connection closed while waiting for peer"),
+        }
     }
 }

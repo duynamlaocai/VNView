@@ -219,6 +219,7 @@ pub enum Data {
         is_invite: bool,
         password_to_connect_to_inviter: String,
         security_numbers: String,
+        secured: bool,
         avatar_image: String,
     },
     ChatMessage {
@@ -434,6 +435,7 @@ pub async fn notify_dashboard_relinked() -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn handle(data: Data, stream: &mut Connection) {
     match data {
         Data::DashboardRelinked => {

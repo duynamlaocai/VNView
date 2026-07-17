@@ -69,20 +69,32 @@ header span:active, header button:not(.window):active, header #screen:active {
   background: color(border);
 }
 
-div#global-screens {
-  position: relative;
-  margin: 2px 0;
+#screen-switcher {
+  flow: horizontal;
+  margin: * 0;
+  vertical-align: middle;
 }
 
-div#global-screens > div {
-  position: absolute;
+#screen-switcher > .screen-tile {
+  text-align: center;
+  margin: * 1px;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 4px;
   border: color(border) solid 1px;
   border-radius: 3px;
-  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
   color: color(light-text);
+  cursor: pointer;
 }
 
-header #screen.current, div#global-screens > div.current {
+#screen-switcher > .screen-tile:hover {
+  border-color: color(button);
+}
+
+#screen-switcher > .screen-tile.current {
   background: color(button);
   color: white;
   border-color: color(button);
@@ -93,39 +105,9 @@ button#fullscreen.active {
   border-radius: 4px;
 }
 
-button#display-selector {
-  flow: horizontal;
-  cursor: pointer;
-  padding: 2px 6px;
-  margin: * 0;
+button#annotate.active {
+  border: color(border) solid 1px;
   border-radius: 4px;
-}
-
-button#display-selector svg {
-  size: 14px;
-  margin: * 0;
-}
-
-span.display-num {
-  font-size: 0.75em;
-  font-weight: 700;
-  margin: * 0 * 2px;
-  color: color(text);
-}
-
-span.dropdown-arrow {
-  font-size: 0.6em;
-  color: color(lighter-text);
-  margin: * 0;
-}
-
-menu#display-switch-options li svg {
-  size: 14px;
-  margin: * 4px * 0;
-}
-
-menu#display-switch-options li.display-item {
-  flow: horizontal;
 }
 
 button:disabled {

@@ -4,10 +4,8 @@ import Accelerate
 
 class SampleHandler: RPBroadcastSampleHandler {
     private var frameWriter: SharedFrameWriter?
-    private var lastTimestampUpdate: Date = .distantPast
-    /// Reusable BGRA buffer to avoid allocating every frame
-    private var bgraBuffer: UnsafeMutableRawPointer?
-    private var bgraBufferSize: Int = 0
+    private let heartbeatQueue = DispatchQueue(label: "com.hoptodesk.app.heartbeat")
+    private var heartbeatTimer: DispatchSourceTimer?
     /// Cached vImage conversion info (reused across frames)
     private var conversionInfo: vImage_YpCbCrToARGB?
     private var conversionInfoFullRange: Bool?
@@ -20,6 +18,15 @@ class SampleHandler: RPBroadcastSampleHandler {
             defaults.set(false, forKey: kBroadcastStopRequestKey)
             defaults.set(Date().timeIntervalSince1970, forKey: kBroadcastActiveTimestampKey)
         }
+
+        let timer = DispatchSource.makeTimerSource(queue: heartbeatQueue)
+        timer.schedule(deadline: .now(), repeating: .seconds(1))
+        timer.setEventHandler {
+            UserDefaults(suiteName: kAppGroupIdentifier)?
+                .set(Date().timeIntervalSince1970, forKey: kBroadcastActiveTimestampKey)
+        }
+        timer.resume()
+        heartbeatTimer = timer
 
         // Listen for stop request from main app via Darwin notification
         let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -69,10 +76,15 @@ class SampleHandler: RPBroadcastSampleHandler {
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         CFNotificationCenterRemoveEveryObserver(center, Unmanaged.passUnretained(self).toOpaque())
 
+        heartbeatTimer?.cancel()
+        heartbeatTimer = nil
+
         // Clear stop flag and broadcast active timestamp
-        if let defaults = UserDefaults(suiteName: kAppGroupIdentifier) {
-            defaults.set(false, forKey: kBroadcastStopRequestKey)
-            defaults.removeObject(forKey: kBroadcastActiveTimestampKey)
+        heartbeatQueue.sync {
+            if let defaults = UserDefaults(suiteName: kAppGroupIdentifier) {
+                defaults.set(false, forKey: kBroadcastStopRequestKey)
+                defaults.removeObject(forKey: kBroadcastActiveTimestampKey)
+            }
         }
 
         // Notify main app that broadcasting stopped
@@ -82,9 +94,6 @@ class SampleHandler: RPBroadcastSampleHandler {
             nil, nil, true
         )
         frameWriter = nil
-        if let buf = bgraBuffer { free(buf) }
-        bgraBuffer = nil
-        bgraBufferSize = 0
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
@@ -142,13 +151,8 @@ class SampleHandler: RPBroadcastSampleHandler {
             let bgraStride = width * 4
             let bgraLen = bgraStride * yHeight
 
-            // Allocate/resize reusable BGRA buffer if needed
-            if bgraBufferSize < bgraLen {
-                if let old = bgraBuffer { free(old) }
-                bgraBuffer = malloc(bgraLen)
-                bgraBufferSize = bgraLen
-            }
-            guard let destData = bgraBuffer else { return }
+            guard bgraLen <= writer.frameCapacity,
+                  let destData = writer.frameDataPointer() else { return }
 
             // Set up vImage buffers for YUV → BGRA conversion
             var yBuf = vImage_Buffer(
@@ -206,8 +210,7 @@ class SampleHandler: RPBroadcastSampleHandler {
             )
             guard convErr == kvImageNoError else { return }
 
-            writer.writeFrame(
-                pixelData: UnsafeRawPointer(destData),
+            writer.commitFrame(
                 dataLen: bgraLen,
                 width: UInt32(width),
                 height: UInt32(yHeight),
@@ -216,16 +219,6 @@ class SampleHandler: RPBroadcastSampleHandler {
         } else {
             // Unknown non-planar, non-BGRA format — skip
             return
-        }
-
-        // Periodically update the active timestamp so the main app can detect
-        // that the broadcast is still running (in case the Darwin notification was missed)
-        let now = Date()
-        if now.timeIntervalSince(lastTimestampUpdate) >= 1.0 {
-            lastTimestampUpdate = now
-            if let defaults = UserDefaults(suiteName: kAppGroupIdentifier) {
-                defaults.set(now.timeIntervalSince1970, forKey: kBroadcastActiveTimestampKey)
-            }
         }
     }
 }

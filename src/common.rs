@@ -164,6 +164,11 @@ pub fn is_support_switchsides_num(ver: i64) -> bool {
     ver >= hbb_common::get_version_number("1.44.2")
 }
 
+#[inline]
+pub fn is_support_annotation_num(ver: i64) -> bool {
+    ver >= hbb_common::get_version_number("1.46.6")
+}
+
 // is server process, with "--server" args
 #[inline]
 pub fn is_server() -> bool {
@@ -1413,6 +1418,125 @@ pub fn read_custom_client(config: &str) {
     }
 }
 */
+#[cfg(any(windows, target_os = "macos"))]
+pub fn apply_managed_enrollment_config() {
+    if !config::Config::get_option("dashboard_user_id").is_empty() {
+        return;
+    }
+    if !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
+        return;
+    }
+    if let Some(token) = read_managed_enrollment_token() {
+        crate::dashboard::set_prefilled_enrollment_token(&token);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn apply_managed_enrollment_config() {}
+
+#[cfg(windows)]
+fn read_managed_enrollment_token() -> Option<String> {
+    use winreg::enums::*;
+    use winreg::RegKey;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    for path in ["SOFTWARE\\Policies\\HopToDesk", "SOFTWARE\\HopToDesk"] {
+        for perms in [KEY_READ | KEY_WOW64_64KEY, KEY_READ] {
+            if let Ok(key) = hklm.open_subkey_with_flags(path, perms) {
+                if let Ok(val) = key.get_value::<String, _>("EnrollmentToken") {
+                    if !val.trim().is_empty() {
+                        return Some(val);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn read_managed_enrollment_token() -> Option<String> {
+    let bundle = "com.hoptodesk.hoptodesk";
+    let mut paths = vec![format!("/Library/Managed Preferences/{}.plist", bundle)];
+    if let Ok(out) = std::process::Command::new("/usr/bin/stat")
+        .args(["-f", "%Su", "/dev/console"])
+        .output()
+    {
+        let user = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !user.is_empty() {
+            paths.push(format!("/Library/Managed Preferences/{}/{}.plist", user, bundle));
+        }
+    }
+    for path in &paths {
+        if !std::path::Path::new(path).exists() {
+            continue;
+        }
+        if let Ok(out) = std::process::Command::new("/usr/bin/plutil")
+            .args(["-extract", "enrollment_token", "raw", "-o", "-", path])
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn apply_builtin_custom_client() {
+    const RAW: &str = include_str!("../custom-client.json");
+    let trimmed = RAW.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return;
+    }
+    let Ok(mut data) =
+        serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(trimmed)
+    else {
+        log::error!("Failed to parse builtin custom client config");
+        return;
+    };
+    if let Some(serde_json::Value::Object(over)) = data.remove("override-settings") {
+        let local: std::collections::HashSet<String> = config::keys::KEYS_LOCAL_SETTINGS
+            .iter()
+            .map(|s| s.replace('_', "-"))
+            .collect();
+        let display: std::collections::HashSet<String> = config::keys::KEYS_DISPLAY_SETTINGS
+            .iter()
+            .map(|s| s.replace('_', "-"))
+            .collect();
+        for (k, v) in over {
+            if let Some(s) = v.as_str() {
+                let value = s.to_owned();
+                if local.contains(&k) {
+                    config::OVERWRITE_LOCAL_SETTINGS.write().unwrap().insert(k, value);
+                } else if display.contains(&k) {
+                    config::OVERWRITE_DISPLAY_SETTINGS.write().unwrap().insert(k, value);
+                } else {
+                    config::OVERWRITE_SETTINGS.write().unwrap().insert(k, value);
+                }
+            }
+        }
+    }
+    if let Some(serde_json::Value::String(token)) = data.remove("enrollment-token") {
+        #[cfg(not(target_os = "ios"))]
+        if config::Config::get_option("dashboard_user_id").is_empty() {
+            crate::dashboard::set_prefilled_enrollment_token(&token);
+        }
+        #[cfg(target_os = "ios")]
+        let _ = token;
+    }
+    for (k, v) in data {
+        if let Some(s) = v.as_str() {
+            config::HARD_SETTINGS
+                .write()
+                .unwrap()
+                .insert(k, s.to_owned());
+        }
+    }
+}
+
 #[inline]
 pub fn is_empty_uni_link(arg: &str) -> bool {
     let prefix = crate::get_uri_prefix();

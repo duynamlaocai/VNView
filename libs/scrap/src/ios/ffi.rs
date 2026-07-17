@@ -8,7 +8,7 @@ lazy_static! {
     static ref SCREEN_SIZE: Mutex<(u16, u16, u16)> = Mutex::new((0, 0, 0));
 }
 
-const MAX_VIDEO_FRAME_TIMEOUT: Duration = Duration::from_millis(100);
+const MAX_VIDEO_FRAME_TIMEOUT: Duration = Duration::from_millis(500);
 
 // Diagnostic state — written by Rust, read by Swift via ios_get_diagnostic_state()
 static DIAG_FRAMES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

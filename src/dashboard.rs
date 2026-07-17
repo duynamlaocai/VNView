@@ -64,11 +64,41 @@ pub fn get_dashboard_user_id() -> String {
     Config::get_option("dashboard_user_id")
 }
 
+fn dashboard_ws_url() -> String {
+    let v = Config::get_option("dashboard-ws-url");
+    if v.is_empty() { DASHBOARD_WS_URL.to_string() } else { v }
+}
+
+fn dashboard_api_base() -> String {
+    let v = Config::get_option("dashboard-api-url");
+    if v.is_empty() { DASHBOARD_API_URL.to_string() } else { v }
+}
+
+fn apply_dashboard_endpoint(key: &str, field: &serde_json::Value, scheme: &str, path: &str) {
+    let desired = match (field["host"].as_str(), field["port"].as_str()) {
+        (Some(host), Some(port)) => format!("{}://{}:{}{}", scheme, host, port, path),
+        _ => String::new(),
+    };
+    if Config::get_option(key) != desired {
+        Config::set_option(key.to_owned(), desired);
+    }
+}
+
+async fn refresh_dashboard_endpoints() {
+    let map = match hbb_common::api::call_api().await {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    apply_dashboard_endpoint("dashboard-ws-url", &map["dashboardws"], "wss", "/socket.io/");
+    apply_dashboard_endpoint("dashboard-api-url", &map["dashboardapi"], "https", "/api");
+}
+
 pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, String, String)> {
+    refresh_dashboard_endpoints().await;
     let client = crate::common::make_http_client();
     let url = format!(
         "{}?action=validateInvite&invite_code={}",
-        DASHBOARD_API_URL, invite_code
+        dashboard_api_base(), invite_code
     );
     let resp: serde_json::Value = client.get(&url).send().await?.json().await?;
     if resp["success"].as_bool() != Some(true) {
@@ -95,6 +125,7 @@ pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, S
 }
 
 pub async fn get_share_invite() -> ResultType<String> {
+    refresh_dashboard_endpoints().await;
     let cached = Config::get_option("share_invite_code");
     if !cached.is_empty() {
         return Ok(cached);
@@ -108,7 +139,7 @@ pub async fn get_share_invite() -> ResultType<String> {
         hbb_common::bail!("Device ID not available");
     }
     let client = crate::common::make_http_client();
-    let url = format!("{}?action=getShareInvite", DASHBOARD_API_URL);
+    let url = format!("{}?action=getShareInvite", dashboard_api_base());
     let params: Vec<(&str, &str)> = vec![
         ("device_id", &device_id),
         ("dashboard_user_id", &dashboard_user_id),
@@ -125,6 +156,45 @@ pub async fn get_share_invite() -> ResultType<String> {
     Ok(code)
 }
 
+pub async fn verify_easy_access(token: &str) -> Option<String> {
+    let device_id = Config::get_id();
+    if device_id.is_empty() {
+        return None;
+    }
+    let client = crate::common::make_http_client();
+    let url = format!("{}?action=verifyEasyAccess", dashboard_api_base());
+    let body = serde_json::json!({ "token": token, "device_id": device_id });
+    let resp = match client
+        .post(&url)
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("verifyEasyAccess request failed: {}", e);
+            return None;
+        }
+    };
+    let value: serde_json::Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) => {
+            log::warn!("verifyEasyAccess bad response: {}", e);
+            return None;
+        }
+    };
+    if value["ok"].as_bool() != Some(true) {
+        return None;
+    }
+    let authorized_by = value["authorized_by"]["email"]
+        .as_str()
+        .or_else(|| value["authorized_by"]["name"].as_str())
+        .unwrap_or("dashboard user")
+        .to_string();
+    Some(authorized_by)
+}
+
 pub async fn register_device(
     enrollment_token: &str,
     invite_code: &str,
@@ -134,7 +204,7 @@ pub async fn register_device(
     mac: &str,
 ) -> ResultType<String> {
     let client = crate::common::make_http_client();
-    let url = format!("{}?action=registerDevice", DASHBOARD_API_URL);
+    let url = format!("{}?action=registerDevice", dashboard_api_base());
     let mut params: Vec<(&str, &str)> = vec![
         ("device_id", device_id),
         ("device_name", device_name),
@@ -158,6 +228,12 @@ pub async fn register_device(
         .to_string();
     log::info!("Device registered with dashboard successfully (user_id={})", dashboard_user_id);
 
+    if let Some(account_name) = resp["account_name"].as_str() {
+        if !account_name.is_empty() {
+            Config::set_option("dashboard_account_name".to_owned(), account_name.to_owned());
+        }
+    }
+
     // Apply deployment profile settings if provided
     if let Some(settings) = resp.get("deployment_settings") {
         if settings["enable_unattended_access"].as_bool() == Some(true) {
@@ -179,7 +255,7 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
     let client = crate::common::make_http_client();
     let url = format!(
         "{}?action=getNetworkSettingsByInvite&invite_code={}",
-        DASHBOARD_API_URL, invite_code
+        dashboard_api_base(), invite_code
     );
     let resp: serde_json::Value = client.get(&url).send().await?.json().await?;
     if resp["success"].as_bool() != Some(true) {
@@ -188,20 +264,38 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
     }
     let network_type = resp["network_type"].as_str().unwrap_or("hoptodesk");
     if network_type == "custom" {
-        let api_json = serde_json::json!({
-            "turnservers": [{
-                "protocol": "turn",
-                "host": resp["turn_host"].as_str().unwrap_or(""),
-                "port": resp["turn_port"].as_str().unwrap_or(""),
-                "username": resp["turn_username"].as_str().unwrap_or(""),
-                "password": resp["turn_password"].as_str().unwrap_or("")
-            }],
-            "rendezvous": {
-                "host": resp["rendezvous_host"].as_str().unwrap_or(""),
-                "port": resp["rendezvous_port"].as_str().unwrap_or("")
-            },
-            "none": "none"
-        });
+        let api_json = if resp["api_json"].is_object() {
+            resp["api_json"].clone()
+        } else {
+            let mut api_map = serde_json::Map::new();
+            api_map.insert("none".to_owned(), serde_json::json!("none"));
+            let turn_host = resp["turn_host"].as_str().unwrap_or("");
+            if !turn_host.is_empty() {
+                let turn_protocol = resp["turn_protocol"].as_str().filter(|s| !s.is_empty()).unwrap_or("turn");
+                api_map.insert("turnservers".to_owned(), serde_json::json!([{
+                    "protocol": turn_protocol,
+                    "host": turn_host,
+                    "port": resp["turn_port"].as_str().unwrap_or(""),
+                    "username": resp["turn_username"].as_str().unwrap_or(""),
+                    "password": resp["turn_password"].as_str().unwrap_or("")
+                }]));
+            }
+            let rendezvous_host = resp["rendezvous_host"].as_str().unwrap_or("");
+            if !rendezvous_host.is_empty() {
+                api_map.insert("rendezvous".to_owned(), serde_json::json!({
+                    "host": rendezvous_host,
+                    "port": resp["rendezvous_port"].as_str().unwrap_or("")
+                }));
+            }
+            let rendezvousssl_host = resp["rendezvousssl_host"].as_str().unwrap_or("");
+            if !rendezvousssl_host.is_empty() {
+                api_map.insert("rendezvousssl".to_owned(), serde_json::json!({
+                    "host": rendezvousssl_host,
+                    "port": resp["rendezvousssl_port"].as_str().unwrap_or("")
+                }));
+            }
+            serde_json::Value::Object(api_map)
+        };
         let api_json_path = Config::path("api.json");
         if let Some(parent) = api_json_path.parent() {
             if !parent.exists() {
@@ -210,16 +304,32 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
         }
         std::fs::write(&api_json_path, serde_json::to_string_pretty(&api_json)?)?;
         log::info!("Wrote custom network config to {:?}", api_json_path);
+        Config::set_option("api-cache".to_owned(), String::new());
+        hbb_common::api::erase_api().await;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::rendezvous_mediator::RendezvousMediator::restart();
     }
     Ok(())
 }
 
-fn get_prefilled_enrollment_token() -> String {
+pub fn get_prefilled_enrollment_token() -> String {
     std::fs::read_to_string(Config::shared_path("EnrollmentToken.toml"))
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_default()
+}
+
+pub fn set_prefilled_enrollment_token(token: &str) {
+    let token = token.trim();
+    if token.is_empty() {
+        return;
+    }
+    let p = Config::shared_path("EnrollmentToken.toml");
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&p, token);
 }
 
 pub async fn link_device() -> ResultType<()> {
@@ -337,12 +447,51 @@ fn get_mac_address() -> String {
     "".to_string()
 }
 
+fn apply_pending_proxy() {
+    let path = Config::shared_path("Proxy.json");
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
+        let url = v["url"].as_str().unwrap_or("").trim().to_string();
+        if !url.is_empty() {
+            let username = v["username"].as_str().unwrap_or("").to_string();
+            let password = v["password"].as_str().unwrap_or("").to_string();
+            let (proxy_type, proxy) = if let Some(idx) = url.find("://") {
+                let scheme = url[..idx].to_lowercase();
+                let host = url[idx + 3..].to_string();
+                let pt = match scheme.as_str() {
+                    "http" | "https" => hbb_common::config::ProxyType::Http,
+                    "socks5" | "socks" | "socks5h" => hbb_common::config::ProxyType::Socks5,
+                    _ => hbb_common::config::ProxyType::Auto,
+                };
+                (pt, host)
+            } else {
+                (hbb_common::config::ProxyType::Auto, url.clone())
+            };
+            Config::set_socks(Some(hbb_common::config::Socks5Server {
+                proxy,
+                username,
+                password,
+                proxy_type,
+            }));
+            log::info!("Applied deployment proxy settings");
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
 #[tokio::main(flavor = "current_thread")]
 pub async fn start() {
     if DASHBOARD_RUNNING.swap(true, Ordering::SeqCst) {
         log::info!("Dashboard connection already running");
         return;
     }
+
+    apply_pending_proxy();
+
+    refresh_dashboard_endpoints().await;
 
     if !get_invite_code().is_empty() || !get_prefilled_enrollment_token().is_empty() {
         let used_code = get_invite_code();
@@ -414,7 +563,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let url = format!(
         "{}?dashboard_user_id={}&EIO=4&transport=websocket",
-        DASHBOARD_WS_URL, dashboard_user_id
+        dashboard_ws_url(), dashboard_user_id
     );
     log::info!("Connecting to dashboard WebSocket");
 
@@ -491,6 +640,12 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     let mut last_ws_data = tokio::time::Instant::now();
     const WS_READ_TIMEOUT_SECS: u64 = 90;
 
+    let mut metrics_sys = hbb_common::sysinfo::System::new();
+    metrics_sys.refresh_cpu();
+
+    let (mcp_tx, mut mcp_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(String, serde_json::Value)>();
+
     loop {
         select! {
             msg = receiver.next() => {
@@ -504,7 +659,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                         if text == "3" {
                             continue;
                         }
-                        if let Some((resp_event, resp_data)) = handle_incoming_message(&text)? {
+                        if let Some((resp_event, resp_data)) = handle_incoming_message(&text, &mcp_tx)? {
                             send_socketio_event(&mut sender, &resp_event, &resp_data).await?;
                         }
                     }
@@ -525,6 +680,10 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
             _ = heartbeat_timer.tick() => {
                 if last_ws_data.elapsed() > Duration::from_secs(WS_READ_TIMEOUT_SECS) {
                     log::warn!("Dashboard WebSocket: no data received for {}s, reconnecting", WS_READ_TIMEOUT_SECS);
+                    break;
+                }
+                if get_dashboard_user_id().is_empty() {
+                    log::info!("Dashboard unlinked, closing WebSocket");
                     break;
                 }
                 let current_in_session = IN_SESSION.load(Ordering::Relaxed);
@@ -551,18 +710,98 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 was_in_session = current_in_session;
 
                 let wol_now = !crate::ui_interface::get_option("wol-enabled").is_empty();
+                let (cpu_pct, mem_pct, disk_pct) = collect_device_metrics(&mut metrics_sys);
+                let (uptime_secs, boot_time) = collect_uptime_boot(&metrics_sys);
                 let heartbeat = serde_json::json!({
                     "device_id": device_id,
                     "timezone": timezone,
                     "in_session": current_in_session,
-                    "wol_enabled": wol_now
+                    "wol_enabled": wol_now,
+                    "cpu_pct": cpu_pct,
+                    "mem_pct": mem_pct,
+                    "disk_pct": disk_pct,
+                    "battery_pct": collect_battery_pct(),
+                    "uptime_secs": uptime_secs,
+                    "boot_time": boot_time
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
+            }
+            Some((mcp_event, mcp_data)) = mcp_rx.recv() => {
+                send_socketio_event(&mut sender, &mcp_event, &mcp_data).await?;
             }
         }
     }
 
     Ok(())
+}
+
+fn collect_device_metrics(sys: &mut hbb_common::sysinfo::System) -> (i64, i64, i64) {
+    sys.refresh_cpu();
+    sys.refresh_memory();
+    let cpu_pct = sys.global_cpu_info().cpu_usage().round().clamp(0.0, 100.0) as i64;
+    let total_mem = sys.total_memory();
+    let mem_pct = if total_mem > 0 {
+        ((sys.used_memory() as f64 / total_mem as f64) * 100.0).round().clamp(0.0, 100.0) as i64
+    } else {
+        0
+    };
+    let disk_pct = collect_disk_pct();
+    (cpu_pct, mem_pct, disk_pct)
+}
+
+fn collect_uptime_boot(sys: &hbb_common::sysinfo::System) -> (i64, i64) {
+    (sys.uptime() as i64, sys.boot_time() as i64)
+}
+
+#[cfg(target_os = "android")]
+fn collect_battery_pct() -> i64 {
+    scrap::android::get_device_battery() as i64
+}
+
+#[cfg(not(target_os = "android"))]
+fn collect_battery_pct() -> i64 {
+    -1
+}
+
+#[cfg(target_os = "android")]
+fn collect_disk_pct() -> i64 {
+    let dir = hbb_common::config::APP_DIR.read().unwrap().clone();
+    let dir = if dir.is_empty() { "/data".to_string() } else { dir };
+    let cpath = match std::ffi::CString::new(dir) {
+        Ok(c) => c,
+        Err(_) => return 0,
+    };
+    unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(cpath.as_ptr(), &mut stat) == 0 {
+            let frsize = stat.f_frsize as u64;
+            let total = stat.f_blocks as u64 * frsize;
+            let avail = stat.f_bavail as u64 * frsize;
+            if total > 0 {
+                let used = total.saturating_sub(avail);
+                return ((used as f64 / total as f64) * 100.0).round() as i64;
+            }
+        }
+    }
+    0
+}
+
+#[cfg(not(target_os = "android"))]
+fn collect_disk_pct() -> i64 {
+    use hbb_common::sysinfo::Disks;
+    let mut disk_pct = 0i64;
+    for d in Disks::new_with_refreshed_list().list() {
+        let total = d.total_space();
+        if total < 1_000_000_000 {
+            continue;
+        }
+        let used = total.saturating_sub(d.available_space());
+        let pct = ((used as f64 / total as f64) * 100.0).round() as i64;
+        if pct > disk_pct {
+            disk_pct = pct;
+        }
+    }
+    disk_pct
 }
 
 async fn send_ws_message<S>(
@@ -594,7 +833,10 @@ where
     send_ws_message(sender, tokio_tungstenite::tungstenite::Message::Text(payload)).await
 }
 
-fn handle_incoming_message(text: &str) -> ResultType<Option<(String, serde_json::Value)>> {
+fn handle_incoming_message(
+    text: &str,
+    _mcp_tx: &tokio::sync::mpsc::UnboundedSender<(String, serde_json::Value)>,
+) -> ResultType<Option<(String, serde_json::Value)>> {
     if let Some(json_str) = text.strip_prefix("42/device,") {
         if let Ok(arr) = serde_json::from_str::<serde_json::Value>(json_str) {
             if let Some(event) = arr.get(0).and_then(|v| v.as_str()) {
@@ -649,13 +891,30 @@ fn handle_incoming_message(text: &str) -> ResultType<Option<(String, serde_json:
                             let payload = &data["payload"];
                             let payload_str = payload.to_string();
                             log::info!("Dashboard: MCP request (id={})", request_id);
-                            let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
-                                .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
-                            let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
-                            return Ok(Some(("mcp:response".to_string(), serde_json::json!({
-                                "request_id": request_id,
-                                "response": resp_val
-                            }))));
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
+                                    .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
+                                let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
+                                return Ok(Some(("mcp:response".to_string(), serde_json::json!({
+                                    "request_id": request_id,
+                                    "response": resp_val
+                                }))));
+                            }
+                            #[cfg(target_os = "android")]
+                            {
+                                let tx = _mcp_tx.clone();
+                                std::thread::spawn(move || {
+                                    let mcp_resp = crate::mcp_android::handle_mcp_request(&payload_str)
+                                        .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
+                                    let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
+                                    let _ = tx.send(("mcp:response".to_string(), serde_json::json!({
+                                        "request_id": request_id,
+                                        "response": resp_val
+                                    })));
+                                });
+                                return Ok(None);
+                            }
                         }
                     }
                     _ => {
@@ -713,7 +972,7 @@ pub fn submit_ticket(
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let url = format!("{}?action=submitTicket", DASHBOARD_API_URL);
+    let url = format!("{}?action=submitTicket", dashboard_api_base());
     let resp: serde_json::Value = client
         .post(&url)
         .form(&[
@@ -749,7 +1008,7 @@ pub fn fetch_support_contact() -> ResultType<serde_json::Value> {
         .build()?;
     let url = format!(
         "{}?action=getBranding&dashboard_user_id={}",
-        DASHBOARD_API_URL, dashboard_user_id
+        dashboard_api_base(), dashboard_user_id
     );
     let resp: serde_json::Value = client.get(&url).send()?.json()?;
     let b = &resp["branding"];
@@ -769,7 +1028,7 @@ pub fn get_my_tickets() -> ResultType<serde_json::Value> {
         .build()?;
     let url = format!(
         "{}?action=getMyTickets&device_id={}&dashboard_user_id={}",
-        DASHBOARD_API_URL, device_id, dashboard_user_id
+        dashboard_api_base(), device_id, dashboard_user_id
     );
     let resp: serde_json::Value = client.get(&url).send()?.json()?;
     if resp["success"].as_bool() != Some(true) {
@@ -787,7 +1046,7 @@ pub fn get_conversation(ticket_id: i64) -> ResultType<serde_json::Value> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let url = format!("{}?action=getCustomerConversation", DASHBOARD_API_URL);
+    let url = format!("{}?action=getCustomerConversation", dashboard_api_base());
     let resp: serde_json::Value = client
         .post(&url)
         .form(&[
@@ -813,7 +1072,7 @@ pub fn get_attachments(ticket_id: i64) -> ResultType<serde_json::Value> {
         .build()?;
     let url = format!(
         "{}?action=getAttachments&ticket_id={}&device_id={}",
-        DASHBOARD_API_URL, ticket_id, device_id
+        dashboard_api_base(), ticket_id, device_id
     );
     let resp: serde_json::Value = client.get(&url).send()?.json()?;
     if resp["success"].as_bool() != Some(true) {
@@ -831,7 +1090,7 @@ pub fn add_reply(ticket_id: i64, message: &str) -> ResultType<bool> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let url = format!("{}?action=addCustomerReply", DASHBOARD_API_URL);
+    let url = format!("{}?action=addCustomerReply", dashboard_api_base());
     let resp: serde_json::Value = client
         .post(&url)
         .form(&[
@@ -879,7 +1138,7 @@ pub fn upload_attachment(ticket_id: i64, file_path: &str) -> ResultType<()> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()?;
-    let url = format!("{}?action=customerUploadAttachment", DASHBOARD_API_URL);
+    let url = format!("{}?action=customerUploadAttachment", dashboard_api_base());
 
     let part = reqwest::blocking::multipart::Part::bytes(encrypted)
         .file_name(file_name.clone())
@@ -916,6 +1175,6 @@ pub fn get_attachment_download_url(download_url: &str) -> String {
     if download_url.starts_with("http") {
         download_url.to_string()
     } else {
-        format!("{}/{}", DASHBOARD_API_URL, download_url)
+        format!("{}/{}", dashboard_api_base(), download_url)
     }
 }

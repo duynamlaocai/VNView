@@ -111,7 +111,14 @@ impl OnceAPI {
                 let json_clone = json_data.clone();
                 tokio::spawn(async move {
 					let cache_value = base64::encode(serde_json::to_string(&json_clone).unwrap_or_default(), base64::Variant::Original);
-					if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() { Config::set_option("api-cache".to_owned(), cache_value); }
+					if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() {
+						Config::set_option("api-cache".to_owned(), cache_value);
+						let now_secs = std::time::SystemTime::now()
+							.duration_since(std::time::UNIX_EPOCH)
+							.map(|d| d.as_secs())
+							.unwrap_or(0);
+						Config::set_option("api-cache-time".to_owned(), now_secs.to_string());
+					}
                 });
                 self.start_background_refresh(api_uri_trim);
 
@@ -162,7 +169,14 @@ impl OnceAPI {
         let json_clone = json_data.clone();
         tokio::spawn(async move {
             let cache_value = base64::encode(serde_json::to_string(&json_clone).unwrap_or_default(), base64::Variant::Original);
-            if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() { Config::set_option("api-cache".to_owned(), cache_value); }
+            if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() {
+                Config::set_option("api-cache".to_owned(), cache_value);
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                Config::set_option("api-cache-time".to_owned(), now_secs.to_string());
+            }
         });
 
         true
@@ -227,11 +241,26 @@ impl OnceAPI {
 
         tokio::spawn(async move {
             loop {
-                ONCE.erase().await;
-                let _ = ONCE.call().await;
+                if !ONCE.persistent_cache_is_fresh() {
+                    ONCE.erase().await;
+                    let _ = ONCE.call().await;
+                }
                 tokio::time::sleep(TokioDuration::from_secs(43200)).await;
             }
         });
+    }
+
+    fn persistent_cache_is_fresh(&self) -> bool {
+        Config2::get().options.get("api-cache-time")
+            .and_then(|s| s.parse::<u64>().ok())
+            .map(|ts| {
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                now_secs.saturating_sub(ts) < 39600
+            })
+            .unwrap_or(false)
     }
 
     async fn erase(&self) {

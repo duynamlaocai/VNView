@@ -249,6 +249,11 @@ impl SciterHandler {
 impl InvokeUiSession for SciterHandler {
     fn set_cursor_data(&self, cd: CursorData) {
         let mut colors = hbb_common::compress::decompress(&cd.colors);
+        let needed = cd.width as usize * cd.height as usize * 4;
+        if cd.width <= 0 || cd.height <= 0 || needed == 0 || colors.len() < needed {
+            log::warn!("Ignoring malformed cursor data: {}x{} colors={}", cd.width, cd.height, colors.len());
+            return;
+        }
         if colors.iter().filter(|x| **x != 0).next().is_none() {
             log::info!("Fix transparent");
             // somehow all 0 images shows black rect, here is a workaround
@@ -745,6 +750,7 @@ impl sciter::EventHandler for SciterSession {
         fn tunnel();
         fn lock_screen();
         fn reconnect();
+        fn continue_insecure();
         fn get_chatbox();
         fn get_icon();
         fn get_home_dir();
@@ -790,6 +796,12 @@ impl sciter::EventHandler for SciterSession {
         fn is_screenshot_supported();
 		fn is_switchsides_supported();
         fn take_screenshot(i32, String);
+        fn is_annotation_supported();
+        fn is_annotation_v2_supported();
+        fn send_annotation2(Value);
+        fn send_annotation_undo();
+        fn set_annotation_mode(bool);
+        fn clear_annotations();
         fn handle_screenshot(String);
         fn get_toggle_option(String);
         fn is_privacy_mode_supported();
@@ -1265,6 +1277,31 @@ impl SciterSession {
 
     fn version_cmp(&self, v1: String, v2: String) -> i32 {
         (hbb_common::get_version_number(&v1) - hbb_common::get_version_number(&v2)) as i32
+    }
+
+    fn send_annotation2(&self, v: Value) {
+        let gi = |k: &str| v.get_item(k).to_int().unwrap_or(0);
+        let argb = u32::from_str_radix(
+            v.get_item("argb").as_string().unwrap_or_default().as_str(),
+            16,
+        )
+        .unwrap_or(0xFFFF3B30);
+        let points: Vec<i32> = v
+            .get_item("points")
+            .values()
+            .filter_map(|p| p.to_int())
+            .collect();
+        self.send_annotation_v2(
+            gi("kind"),
+            gi("x1"),
+            gi("y1"),
+            gi("x2"),
+            gi("y2"),
+            argb,
+            gi("width"),
+            gi("id") as u64,
+            points,
+        );
     }
 
     fn handle_screenshot(&self, action: String) -> String {

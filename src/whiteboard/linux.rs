@@ -137,6 +137,8 @@ struct WindowState {
     surface: Surface<DisplayHandle<'static>, Arc<Window>>,
     ripples: Vec<Ripple>,
     last_cursors: HashMap<String, Cursor>,
+    shapes: HashMap<String, Vec<super::Shape>>,
+    origin: (f32, f32),
 }
 
 struct WhiteboardApplication {
@@ -182,8 +184,10 @@ impl WhiteboardApplication {
 impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (k, evt): (String, CustomEvent)) {
         match evt {
-            CustomEvent::Cursor(cursor) => {
+            CustomEvent::Cursor(mut cursor) => {
                 if let Some(state) = self.windows.first_mut() {
+                    cursor.x -= state.origin.0;
+                    cursor.y -= state.origin.1;
                     if cursor.btns != 0 {
                         state.ripples.push(Ripple {
                             x: cursor.x,
@@ -195,10 +199,46 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
                     state.window.request_redraw();
                 }
             }
+            CustomEvent::Shape(mut shape) => {
+                if let Some(state) = self.windows.first_mut() {
+                    shape.x1 -= state.origin.0;
+                    shape.y1 -= state.origin.1;
+                    shape.x2 -= state.origin.0;
+                    shape.y2 -= state.origin.1;
+                    for (i, p) in shape.points.iter_mut().enumerate() {
+                        *p -= if i % 2 == 0 {
+                            state.origin.0
+                        } else {
+                            state.origin.1
+                        };
+                    }
+                    let v = state.shapes.entry(k).or_default();
+                    match (shape.id != 0)
+                        .then(|| v.iter_mut().find(|s| s.id == shape.id))
+                        .flatten()
+                    {
+                        Some(existing) => *existing = shape,
+                        None => v.push(shape),
+                    }
+                    state.window.request_redraw();
+                }
+            }
+            CustomEvent::Undo => {
+                if let Some(state) = self.windows.first_mut() {
+                    state.shapes.get_mut(&k).map(|v| v.pop());
+                    state.window.request_redraw();
+                }
+            }
+            CustomEvent::Clear => {
+                if let Some(state) = self.windows.first_mut() {
+                    state.shapes.remove(&k);
+                    state.last_cursors.remove(&k);
+                    state.window.request_redraw();
+                }
+            }
             CustomEvent::Exit => {
                 self.close_requested = true;
             }
-            _ => {}
         }
     }
 
@@ -305,6 +345,8 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
             surface,
             ripples: Vec::new(),
             last_cursors: HashMap::new(),
+            shapes: HashMap::new(),
+            origin: (x as f32, y as f32),
         };
 
         self.windows.push(state);
@@ -401,6 +443,8 @@ impl WindowState {
                 );
             }
         }
+
+        super::win_linux::draw_shapes(&mut pixmap, &self.shapes);
 
         for cursor in self.last_cursors.values() {
             let (x, y) = (cursor.x, cursor.y);

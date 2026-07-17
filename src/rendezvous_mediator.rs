@@ -29,9 +29,6 @@ use crate::{
     turn_client, ui_interface,
 };
 
-use std::fs;
-use std::io::Read;
-
 static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
 static MANUAL_RESTARTED: AtomicBool = AtomicBool::new(false);
 
@@ -149,28 +146,6 @@ impl RendezvousMediator {
             }
         }).fuse();
 
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if let Ok(mut file) = fs::File::open(&Config::path("TeamID.toml")) {
-            let mut teamid = String::new();
-            let myid = Config::get_id();
-            if let Err(e) = file.read_to_string(&mut teamid) {
-                log::warn!("Failed to read TeamID.toml: {}", e);
-            } else if !teamid.trim().is_empty() {
-                match crate::common::make_http_client()
-                    .get(&format!(
-                        "https://api.hoptodesk.com/?teamid={}&id={}",
-                        teamid.trim(),
-                        myid
-                    ))
-                    .timeout(Duration::from_secs(10))
-                    .send()
-                    .await
-                {
-                    Ok(resp) => { let _ = resp.text().await; }
-                    Err(e) => log::warn!("Initial team check-in failed: {}", e),
-                }
-            }
-        }
         tokio::pin!(socket_packets);
         loop {
             select! {

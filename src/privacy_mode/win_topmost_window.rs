@@ -105,8 +105,10 @@ impl PrivacyMode for PrivacyModeImpl {
 			{
 				let dll_bytes = get_dllpm_bytes();
 				let dll_path = env::temp_dir().join("PrivacyMode.dll");
-				if fs::metadata(&dll_path).is_err() {
-					fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
+				if fs::metadata(&dll_path).map_or(true, |m| m.len() != dll_bytes.len() as u64) {
+					if let Err(e) = fs::write(&dll_path, dll_bytes) {
+						log::error!("privacy mode init failed: {}", e);
+					}
 				}
 
 				if !env::temp_dir().join("PrivacyMode.dll").exists() {

@@ -61,6 +61,9 @@ pub mod client {
         static ref IS_GRAB_STARTED: Arc<Mutex<bool>> = Arc::new(Mutex::new(false));
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub static ANNOTATION_KEY_PAUSE: AtomicBool = AtomicBool::new(false);
+
     pub fn start_grab_loop() {
         let mut lock = IS_GRAB_STARTED.lock().unwrap();
         if *lock {
@@ -107,6 +110,10 @@ pub mod client {
     }
 
     pub fn process_event(keyboard_mode: &str, event: &Event, lock_modes: Option<i32>) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+            return;
+        }
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
         if is_long_press(&event) {
             return;
@@ -123,6 +130,10 @@ pub mod client {
         lock_modes: Option<i32>,
         session: &Session<T>,
     ) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+            return;
+        }
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
         if is_long_press(&event) {
             return;
@@ -284,7 +295,9 @@ pub fn start_grab_loop() {
 
             let _scan_code = event.position_code;
             let _code = event.platform_code as KeyCode;
-            let res = if KEYBOARD_HOOKED.load(Ordering::SeqCst) {
+            let res = if KEYBOARD_HOOKED.load(Ordering::SeqCst)
+                && !client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
+            {
                 client::process_event(&get_keyboard_mode(), &event, None);
                 if is_press {
                     None
@@ -343,6 +356,9 @@ pub fn start_grab_loop() {
     #[cfg(target_os = "linux")]
     if let Err(err) = rdev::start_grab_listen(move |event: Event| match event.event_type {
         EventType::KeyPress(key) | EventType::KeyRelease(key) => {
+            if client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+                return Some(event);
+            }
             if let Key::Unknown(keycode) = key {
                 log::error!("rdev get unknown key, keycode is : {:?}", keycode);
             } else {
@@ -879,8 +895,42 @@ pub fn legacy_keyboard_mode(event: &Event, mut key_event: KeyEvent) -> Vec<KeyEv
     events
 }
 
+fn windows_peer_special_key(peer: &str, event: &Event) -> Option<KeyEvent> {
+    if peer != OS_LOWER_WINDOWS {
+        return None;
+    }
+
+    let (key, down) = match event.event_type {
+        EventType::KeyPress(key) => (key, true),
+        EventType::KeyRelease(key) => (key, false),
+        _ => return None,
+    };
+
+    #[cfg(target_os = "windows")]
+    let is_pause = {
+        let pause_vk_code = rdev::win_code_from_key(Key::Pause);
+        key == Key::Pause || pause_vk_code == Some(event.platform_code as _)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let is_pause = key == Key::Pause;
+    if !is_pause {
+        return None;
+    }
+
+    let mut key_event = KeyEvent::new();
+    key_event.mode = KeyboardMode::Legacy.into();
+    key_event.down = down;
+    key_event.set_control_key(ControlKey::Pause);
+    let (alt, ctrl, shift, command) = client::get_modifiers_state(false, false, false, false);
+    client::legacy_modifiers(&mut key_event, alt, ctrl, shift, command);
+    Some(key_event)
+}
+
 #[inline]
 pub fn map_keyboard_mode(_peer: &str, event: &Event, key_event: KeyEvent) -> Vec<KeyEvent> {
+    if let Some(evt) = windows_peer_special_key(_peer, event) {
+        return vec![evt];
+    }
     _map_keyboard_mode(_peer, event, key_event)
         .map(|e| vec![e])
         .unwrap_or_default()
@@ -1053,6 +1103,11 @@ fn is_press(event: &Event) -> bool {
 
 pub fn translate_keyboard_mode(peer: &str, event: &Event, key_event: KeyEvent) -> Vec<KeyEvent> {
     let mut events: Vec<KeyEvent> = Vec::new();
+
+    if let Some(evt) = windows_peer_special_key(peer, event) {
+        events.push(evt);
+        return events;
+    }
 
     if let Some(unicode_info) = &event.unicode {
         if unicode_info.is_dead {

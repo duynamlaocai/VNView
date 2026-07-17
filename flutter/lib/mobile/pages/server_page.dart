@@ -159,38 +159,6 @@ class _ServerPageState extends State<ServerPage> {
     if (isAndroid) {
       gFFI.serverModel.checkAndroidPermission();
     }
-    if (isIOS) {
-      _setupIOSBroadcastListener();
-    }
-  }
-
-  void _setupIOSBroadcastListener() {
-    const channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
-    channel.setMethodCallHandler((call) async {
-      debugPrint("iOS broadcast event: ${call.method}");
-      switch (call.method) {
-        case "broadcast_started":
-          if (gFFI.serverModel.broadcastStopRequested) {
-            debugPrint("iOS broadcast: ignoring broadcast_started during pending stop");
-            break;
-          }
-          gFFI.serverModel.setBroadcasting(true);
-          if (!gFFI.serverModel.isStart) {
-            gFFI.serverModel.toggleService();
-          }
-          break;
-        case "broadcast_stopped":
-          gFFI.serverModel.setBroadcasting(false);
-          if (gFFI.serverModel.isStart) {
-            gFFI.serverModel.stopService();
-          }
-          Future.delayed(const Duration(seconds: 3), () {
-            gFFI.serverModel.setBroadcastStopRequested(false);
-          });
-          break;
-      }
-      return null;
-    });
   }
 
   @override
@@ -747,6 +715,43 @@ class ClientInfo extends StatelessWidget {
           ),
         ]));
   }
+}
+
+void iosChannelInit() {
+  const channel = MethodChannel('com.hoptodesk.app/broadcast_picker');
+  channel.setMethodCallHandler((call) async {
+    debugPrint("iOS broadcast event: ${call.method}");
+    switch (call.method) {
+      case "broadcast_started":
+        if (gFFI.serverModel.broadcastStopRequested) {
+          debugPrint("iOS broadcast: ignoring broadcast_started during pending stop");
+          break;
+        }
+        gFFI.serverModel.setBroadcasting(true);
+        if (!gFFI.serverModel.isStart) {
+          gFFI.serverModel.toggleService();
+        }
+        break;
+      case "broadcast_stopped":
+        gFFI.serverModel.setBroadcasting(false);
+        if (gFFI.serverModel.isStart) {
+          gFFI.serverModel.stopService();
+        }
+        Future.delayed(const Duration(seconds: 3), () {
+          gFFI.serverModel.setBroadcastStopRequested(false);
+        });
+        break;
+    }
+    return null;
+  });
+  channel.invokeMethod('get_broadcast_status').then((active) {
+    if (active == true && !gFFI.serverModel.broadcastStopRequested) {
+      gFFI.serverModel.setBroadcasting(true);
+      if (!gFFI.serverModel.isStart) {
+        gFFI.serverModel.toggleService();
+      }
+    }
+  });
 }
 
 void androidChannelInit() {

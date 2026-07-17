@@ -35,7 +35,6 @@ use uuid::Uuid;
 
 use crate::{
     common::input::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
-    is_keyboard_mode_supported,
     ui_interface::{get_builtin_option, use_texture_render},
     ui_session_interface::{InvokeUiSession, Session},
 };
@@ -1730,6 +1729,7 @@ pub struct LoginConfigHandler {
     pub supported_encoding: SupportedEncoding,
     pub restarting_remote_device: bool,
     pub force_relay: bool,
+    pub allow_insecure: bool,
     pub direct: Option<bool>,
     pub received: bool,
     switch_uuid: Option<String>,
@@ -2241,7 +2241,7 @@ impl LoginConfigHandler {
         if view_only || self.get_toggle_option("show-remote-cursor") {
             msg.show_remote_cursor = BoolOption::Yes.into();
         }
-        if view_only && self.get_toggle_option("show-my-cursor") {
+        if self.get_toggle_option("show-my-cursor") {
             msg.show_my_cursor = BoolOption::Yes.into();
         }
         if self.get_toggle_option("follow-remote-cursor") {
@@ -2344,6 +2344,14 @@ impl LoginConfigHandler {
     pub fn is_remote_printing_supported(&self) -> bool {
         if let Some(features) = &self.features {
             features.remote_printing
+        } else {
+            false
+        }
+    }
+
+    pub fn is_annotation_v2_supported(&self) -> bool {
+        if let Some(features) = &self.features {
+            features.annotation
         } else {
             false
         }
@@ -2560,17 +2568,7 @@ impl LoginConfigHandler {
                 crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, evt);
             }
         }
-        if config.keyboard_mode.is_empty() {
-            if is_keyboard_mode_supported(
-                &KeyboardMode::Map,
-                get_version_number(&pi.version),
-                &pi.platform,
-            ) {
-                config.keyboard_mode = KeyboardMode::Map.to_string();
-            } else {
-                config.keyboard_mode = KeyboardMode::Legacy.to_string();
-            }
-        } else {
+        if !config.keyboard_mode.is_empty() {
             let keyboard_modes =
                 crate::get_supported_keyboard_modes(get_version_number(&pi.version), &pi.platform);
             let current_mode = &KeyboardMode::from_str(&config.keyboard_mode).unwrap_or_default();

@@ -25,6 +25,7 @@ var svg_privacymodeoff = <svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 var svg_privacymodeon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
 var svg_monitor = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/></svg>;
 var svg_add_to_dashboard = <svg viewBox="0 0 24 24" fill="none" stroke="#28A745" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/><line x1="12" y1="7" x2="12" y2="13"/><line x1="9" y1="10" x2="15" y2="10"/></svg>;
+var svg_annotate = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>;
 
 var cur_window_state = view.windowState;
 function check_state_change() {
@@ -126,17 +127,6 @@ class Header: Reactor.Component {
         if ((pi.displays || []).length == 0) {
             return <div .ellipsis style="size:*;text-align:center;margin:* 0;">{title}</div>;
         }
-        var displayLabel = translate("Display") + " " + (pi.current_display + 1);
-        var displayMenuItems = pi.displays.map(function(d, i) {
-            return <li .display-item class={pi.current_display == i ? "selected" : ""}>
-                <span>{svg_monitor}</span>{translate("Display")} {i+1}
-            </li>;
-        });
-        displayMenuItems.push(
-            <li .display-item #all-displays class={pi.current_display == -1 ? "selected" : ""}>
-                <span>{svg_monitor}</span>{translate("All Displays")}
-            </li>
-        );
         updateWindowToolbarPosition();
         var style = "flow:horizontal;";
         if (is_osx) style += "margin:*";
@@ -150,7 +140,7 @@ class Header: Reactor.Component {
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
                 <div .remote-id title={remoteIdTooltip}>{get_id()}</div>
-                {pi.displays.length > 1 ? <button #display-selector title={translate("Switch Display")}>{svg_monitor}<span .display-num>{pi.current_display == -1 ? translate("All") : (pi.current_display + 1).toString()}</span><span .dropdown-arrow>&#9662;</span></button> : ""}
+                {renderScreenSwitcher()}
             </div>
             <span .toolbar-sep />
             {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
@@ -164,12 +154,12 @@ class Header: Reactor.Component {
 			{is_view_camera ? "" : <button #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</button>}
             {!is_view_camera && handler.is_remote_printing_supported() ? <button #remote-print title={translate('Remote Print')}>{svg_printer}</button> : ""}
             {handler.is_screenshot_supported() ? <button #screenshot title={translate('Screenshot')}>{svg_screenshot}</button> : ""}
+            {!is_view_camera && handler.is_annotation_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
 			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
 			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
             {is_view_camera ? "" : this.renderActionPop()}
-            <menu.context #display-switch-options>{displayMenuItems}</menu>
         </div>;
     }
 
@@ -204,6 +194,12 @@ class Header: Reactor.Component {
                 <li #zoom-in type="zoom" title={translate("Zoom In")}>{translate("Zoom In")}</li>
                 <li #zoom-out type="zoom" title={translate("Zoom Out")}>{translate("Zoom Out")}</li>
                 <li #zoom-reset type="zoom" title={translate("Reset Zoom")}>{translate("Reset Zoom")}</li>
+                {!cursor_embedded ? <div>
+                <div .separator />
+                <li #cursor-size-1 type="cursor-size" title={translate("Default cursor size")}>{translate('Default cursor size')}</li>
+                <li #cursor-size-1-5 type="cursor-size" title={translate("Larger cursor (1.5x)")}>{translate('Larger cursor (1.5x)')}</li>
+                <li #cursor-size-2 type="cursor-size" title={translate("Largest cursor (2x)")}>{translate('Largest cursor (2x)')}</li>
+                </div> : ""}
                 <div .separator />
                 <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
                 <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
@@ -220,6 +216,7 @@ class Header: Reactor.Component {
                 </div> : ""}
                 <div .separator />
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show remote cursor')}</li>}
+                {handler.version_cmp(pi.version, '1.46.6') >= 0 && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <li #show-my-cursor .toggle-option title={translate("Show my cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show my cursor')}</li> : ""}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
                 {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
                 {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span .toggle-track><span .toggle-knob /></span>{translate('Disable clipboard')}</li> : ""}
@@ -247,41 +244,13 @@ class Header: Reactor.Component {
         return menu;
     }
 
-    function renderGlobalScreens() {
-        if (pi.displays.length < 3) return "";
-        var x0 = 9999999;
-        var y0 = 9999999;
-        var x = -9999999;
-        var y = -9999999;
-        pi.displays.map(function(d, i) {
-            if (d.x < x0) x0 = d.x;
-            if (d.y < y0) y0 = d.y;
-            var dx = d.x + d.width;
-            if (dx > x) x = dx;
-            var dy = d.y + d.height;
-            if (dy > y) y = dy;
+    function renderScreenSwitcher() {
+        if (!pi.displays || pi.displays.length < 2) return "";
+        var tiles = pi.displays.map(function(d, i) {
+            return <div .screen-tile title={translate("Display") + " " + (i+1)} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
         });
-        var w = x - x0;
-        var h = y - y0;
-        var scale = 16. / h;
-        var screens = pi.displays.map(function(d, i) {
-            var min_wh = d.width > d.height ? d.height : d.width;
-            var fs = min_wh * 0.9 * scale;
-            var style = "width:" + (d.width * scale) + "px;" +
-                        "height:" + (d.height * scale) + "px;" +
-                        "left:" + ((d.x - x0) * scale) + "px;" +
-                        "top:" + ((d.y - y0) * scale) + "px;" +
-                        "font-size:" + fs + "px;";
-            if (is_osx) {
-              style += "line-height:" + fs + "px;";
-            }
-            return <div style={style} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
-        });
-
-        var style = "width:" + (w * scale) + "px; height:" + (h * scale) + "px;";
-        return <div #global-screens style={style}>
-            {screens}
-        </div>;
+        tiles.push(<div .screen-tile #screen-all title={translate("All Displays")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
+        return <div #screen-switcher>{tiles}</div>;
     }
 
     event click $(#fullscreen) (_, el) {
@@ -324,6 +293,11 @@ class Header: Reactor.Component {
         showPopupMenu(me, menu);
     }
 
+    event click $(#annotate) {
+        if (draw_mode) exitDrawMode();
+        else enterDrawMode();
+    }
+
     event click $(#recording) (_, me) {
         header.update();
         handler.record_screen(!recording)
@@ -333,23 +307,30 @@ class Header: Reactor.Component {
 		togglePrivacyMode(me.id);
     }
 
-    event click $(#screen) (_, me) {
+    event click $(#screen-switcher > .screen-tile) (_, me) {
+        if (me.id == "screen-all") {
+            if (pi.current_display == -1) return;
+            pi.current_display = -1;
+            enterAllDisplays();
+            header.update();
+            return;
+        }
         if (pi.current_display == me.index) return;
-        handler.switch_display(me.index);
-    }
-
-    event click $(#display-selector) (_, me) {
-        var menu = $(menu#display-switch-options);
-        showPopupMenu(me, menu);
+        enterSingleDisplay(me.index);
     }
 
     event keyup (evt) {
-        if((pi.displays || []).length > 0 && evt.keyCode == 220)
+        var isBackslash = evt.keyCode == 220 || (is_osx && evt.keyCode == 0x2A) || (is_linux && evt.keyCode == 0x5C);
+        if((pi.displays || []).length > 1 && isBackslash)
         {
-            if (pi.displays.length > pi.current_display)
-                handler.switch_display(pi.current_display + 1);
-            else
-                handler.switch_display(1);
+            var next = pi.current_display + 1;
+            if (next >= pi.displays.length) {
+                pi.current_display = -1;
+                enterAllDisplays();
+                header.update();
+            } else {
+                enterSingleDisplay(next);
+            }
         }
         if (evt.ctrlKey && evt.keyCode == 80) {
             showPrinterDialog();
@@ -542,6 +523,9 @@ class Header: Reactor.Component {
             } else if (type == "codec-preference") {
                 handler.set_option("codec-preference", me.id);
                 handler.change_prefer_codec();
+            } else if (type == "cursor-size") {
+                handler.set_option("cursor-size", me.id);
+                refreshCursor();
             }
             toggleMenuState();
         }
@@ -550,19 +534,6 @@ class Header: Reactor.Component {
     event click $(menu#keyboard-options>li) (_, me) {
         handler.save_keyboard_mode(me.id);
         toggleMenuState();
-    }
-
-    event click $(menu#display-switch-options li) (_, me) {
-        if (me.id == "all-displays") {
-            if (pi.current_display == -1) return;
-            pi.current_display = -1;
-            enterAllDisplays();
-            header.update();
-            return;
-        }
-        var idx = me.index;
-        if (pi.current_display == idx) return;
-        enterSingleDisplay(idx);
     }
 }
 
@@ -631,6 +602,9 @@ function toggleMenuState() {
     var c = handler.get_option("codec-preference");
     if (!c) c = "auto";
     values.push(c);
+    var cs = handler.get_option("cursor-size");
+    if (!cs) cs = "cursor-size-1";
+    values.push(cs);
     for (var el in $$(menu#display-options li)) {
         var want = values.indexOf(el.id) >= 0;
         if (el.attributes.hasClass("selected") != want)
@@ -642,7 +616,7 @@ function toggleMenuState() {
         if (el.attributes.hasClass("selected") != want)
             el.attributes.toggleClass("selected", want);
     }
-    for (var id in ["show-remote-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
+    for (var id in ["show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
@@ -888,7 +862,7 @@ function clickSubmenuItem(menuId, itemId) {
         if (itemId == "custom") { handle_custom_image_quality(); }
         else if (itemId == "privacy-mode") { togglePrivacyMode(itemId); }
         else if (itemId == "show-quality-monitor") { toggleQualityMonitor(itemId); }
-        else if (itemId == "show-remote-cursor" || itemId == "disable-audio" ||
+        else if (itemId == "show-remote-cursor" || itemId == "show-my-cursor" || itemId == "disable-audio" ||
                  itemId == "disable-clipboard" || itemId == "lock-after-session-end") {
             handler.toggle_option(itemId);
             toggleMenuState();
@@ -910,7 +884,21 @@ function clickSubmenuItem(menuId, itemId) {
             toggleMenuState();
         }
     }
+    else if (menuId == "annotate") {
+        annotateMenuAction(itemId);
+    }
     // unknown menus are silently ignored (validated by MCP server)
+}
+
+function annotateMenuAction(itemId) {
+    if (itemId == "draw-clear") { handler.clear_annotations(); return; }
+    if (itemId == "draw-exit") { exitDrawMode(); return; }
+    if (itemId == "draw-undo") { drawUndo(); return; }
+    if (itemId == "draw-pen") { setDrawTool(5); return; }
+    if (itemId == "draw-line") { setDrawTool(1); return; }
+    if (itemId == "draw-arrow") { setDrawTool(2); return; }
+    if (itemId == "draw-rect") { setDrawTool(3); return; }
+    if (itemId == "draw-ellipse") { setDrawTool(4); return; }
 }
 
 handler.updatePi = function(v) {

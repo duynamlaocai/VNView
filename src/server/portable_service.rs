@@ -943,7 +943,10 @@ pub mod client {
     ) {
         if RUNNING.lock().unwrap().clone() {
             crate::input_service::update_latest_input_cursor_time(conn);
-            handle_mouse_(evt, conn, username, argb, simulate, show_cursor).ok();
+            if show_cursor {
+                crate::input_service::handle_mouse_show_cursor_(evt, conn, username.clone(), argb);
+            }
+            handle_mouse_(evt, conn, username, argb, simulate, false).ok();
         } else {
             crate::input_service::handle_mouse_(evt, conn, username, argb, simulate, show_cursor);
         }

@@ -593,8 +593,13 @@ impl Config {
             store = true;
         } else {
             let (temporary_password, _, store0) = decrypt_str_or_original(&config.temporary_password, PASSWORD_ENC_VERSION);
-            config.temporary_password = temporary_password;
-            store |= store0;
+            if temporary_password.len() > 32 && temporary_password.starts_with(PASSWORD_ENC_VERSION) {
+                config.temporary_password = Config::get_auto_password(password_security::temporary_password_length());
+                store = true;
+            } else {
+                config.temporary_password = temporary_password;
+                store |= store0;
+            }
         }
         let (permanent_password, _, store1) = decrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION);
         config.permanent_password = permanent_password;
@@ -1315,6 +1320,25 @@ impl Config {
 }
 
 const PEERS: &str = "peers";
+
+pub fn migrate_peer_keyboard_mode_map_to_auto() {
+    if Config::get_option("keyboard_mode_map_to_auto_done") == "Y" {
+        return;
+    }
+    for (id, mtime, cfg) in PeerConfig::peers(None) {
+        if cfg.keyboard_mode == "map" {
+            let mut cfg = cfg;
+            cfg.keyboard_mode = String::new();
+            cfg.store(&id);
+            filetime::set_file_mtime(
+                PeerConfig::path(&id),
+                filetime::FileTime::from_system_time(mtime),
+            )
+            .ok();
+        }
+    }
+    Config::set_option("keyboard_mode_map_to_auto_done".to_owned(), "Y".to_owned());
+}
 
 impl PeerConfig {
     pub fn load(id: &str) -> PeerConfig {

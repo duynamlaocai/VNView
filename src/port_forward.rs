@@ -68,7 +68,9 @@ pub async fn listen(
                 let id = id.clone();
                 let password = password.clone();
                 let mut forward = Framed::new(forward, BytesCodec::new());
-                match connect_and_login(&id, &password, &mut ui_receiver, interface.clone(), &mut forward, is_rdp).await {
+                let allow_insecure = lc.read().unwrap().allow_insecure;
+                let mut close_port_forward = false;
+                match connect_and_login(&id, &password, &mut ui_receiver, interface.clone(), &mut forward, is_rdp, allow_insecure, &mut close_port_forward).await {
                     Ok((Some(stream), relay)) => {
                         interface.msgbox("info", "port-forward-status", &format!("[port:{}] connected", port), "");
                         let interface = interface.clone();
@@ -83,6 +85,9 @@ pub async fn listen(
                     }
                     Err(err) => {
                         interface.msgbox("error", "Error", &format!("[port:{}] {}", port, err), "");
+                    }
+                    _ if close_port_forward => {
+                        break;
                     }
                     _ => {}
                 }
@@ -111,6 +116,8 @@ async fn connect_and_login(
     interface: impl Interface,
     forward: &mut Framed<TcpStream, BytesCodec>,
     is_rdp: bool,
+    allow_insecure: bool,
+    close_port_forward: &mut bool,
 ) -> ResultType<(Option<Stream>, Option<Arc<impl webrtc_util::Conn>>)> {
     let conn_type = if is_rdp {
         ConnType::RDP
@@ -118,6 +125,16 @@ async fn connect_and_login(
         ConnType::PORT_FORWARD
     };
     let (mut stream, relay, ..) = Client::start(id, conn_type).await?;
+    if !stream.is_secured() && !allow_insecure {
+        interface.msgbox(
+            "input-insecure-nocancel-nook-hasyes-hasno",
+            "Connection not secure",
+            "A secure connection could not be established. Continue anyway?",
+            "",
+        );
+        *close_port_forward = true;
+        return Ok((None, None));
+    }
     let interface = interface;
     let mut buffer = Vec::new();
     loop {

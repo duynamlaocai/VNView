@@ -306,25 +306,6 @@ fn main() {
 						fs::write(&shared, invite_code).ok();
 						Config::set_option("last_enrolled_invite_code".to_owned(), invite_code.to_string());
 					}
-				} else if !has_uppercase && (id_end == 16 || id_end == 32) {
-					// TeamID: 16 or 32 lowercase+digit chars (no uppercase)
-					let team_id = &id_part[..id_end];
-					let existing_team_id = fs::read_to_string(&Config::path("TeamID.toml")).unwrap_or_default();
-					if existing_team_id.trim() != team_id {
-						let config_path = Config::path("TeamID.toml");
-						if let Some(parent_dir) = config_path.parent() {
-							if !parent_dir.exists() {
-								fs::create_dir_all(parent_dir)
-									.expect("Failed to create directory for TeamID.toml");
-							}
-						}
-						fs::write(&config_path, team_id).expect("Failed to write team ID to file");
-						let shared = Config::shared_path("TeamID.toml");
-						if let Some(parent) = shared.parent() {
-							fs::create_dir_all(parent).ok();
-						}
-						fs::write(&shared, team_id).ok();
-					}
 				}
 			}
 			}

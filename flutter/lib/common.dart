@@ -1200,6 +1200,18 @@ void msgBox(SessionID sessionId, String type, String title, String text,
   if (link.isNotEmpty) {
     buttons.insert(0, dialogButton('JumpLink', onPressed: jumplink));
   }
+  if (type.contains("input-insecure")) {
+    buttons = [
+      dialogButton('No', isOutline: true, onPressed: () {
+        dialogManager.dismissAll();
+        closeConnection();
+      }),
+      dialogButton('Yes', onPressed: () {
+        dialogManager.dismissAll();
+        bind.sessionContinueInsecure(sessionId: sessionId);
+      }),
+    ];
+  }
   dialogManager.show(
     (setState, close, context) => CustomAlertDialog(
       title: null,

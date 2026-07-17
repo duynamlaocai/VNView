@@ -34,6 +34,8 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         case "stop_broadcast":
             BroadcastManager.shared.requestStopBroadcast()
             result(nil)
+        case "get_broadcast_status":
+            result(BroadcastManager.shared.isRunning)
         default:
             result(FlutterMethodNotImplemented)
         }

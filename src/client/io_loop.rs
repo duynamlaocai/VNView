@@ -222,6 +222,15 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut fps_instant = Instant::now();
 
                 loop {
+                    if !peer.is_secured() && !self.handler.lc.read().unwrap().allow_insecure {
+                        self.handler.msgbox(
+                            "input-insecure-nocancel-nook-hasyes-hasno",
+                            "Connection not secure",
+                            "A secure connection could not be established. Continue anyway?",
+                            "",
+                        );
+                        break;
+                    }
                     tokio::select! {
                         res = peer.next() => {
                             if let Some(res) = res {

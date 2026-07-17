@@ -1184,17 +1184,17 @@ pub fn check_update_broker_process() -> ResultType<()> {
 	{
 		let dll_bytes = get_dllpm_bytes();
 		let dll_path = format!("{}\\PrivacyMode.dll", tmp_path);
-		if !std::path::Path::new(&dll_path).exists() {
-			if fs::metadata(&dll_path).is_err() {
-				fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
+		if fs::metadata(&dll_path).map_or(true, |m| m.len() != dll_bytes.len() as u64) {
+			if let Err(e) = fs::write(&dll_path, dll_bytes) {
+				log::error!("privacy mode init failed: {}", e);
 			}
 		}
 
 		let dll_bytesph = get_dllph_bytes();
 		let dll_pathph = format!("{}\\privacyhelper.exe", tmp_path);
-		if !std::path::Path::new(&dll_pathph).exists() {
-			if fs::metadata(&dll_pathph).is_err() {
-				fs::write(&dll_pathph, dll_bytesph).expect("Failed to write privacyhelper file");
+		if fs::metadata(&dll_pathph).map_or(true, |m| m.len() != dll_bytesph.len() as u64) {
+			if let Err(e) = fs::write(&dll_pathph, dll_bytesph) {
+				log::error!("privacy mode init failed: {}", e);
 			}
 		}
 
@@ -1684,7 +1684,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         None
     };
 
-    for name in ["TeamID.toml", "InviteCode.toml"] {
+    for name in ["InviteCode.toml"] {
         if let Some(src) = resolve_source(name) {
             copy_if_exists(
                 &src,

@@ -26,8 +26,27 @@ pub use server::*;
 #[serde(tag = "t", content = "c")]
 pub enum CustomEvent {
     Cursor(Cursor),
+    Shape(Shape),
+    Undo,
     Clear,
     Exit,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "t")]
+pub struct Shape {
+    pub kind: i32,
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub argb: u32,
+    #[serde(default)]
+    pub width: f32,
+    #[serde(default)]
+    pub points: Vec<f32>,
+    #[serde(default)]
+    pub id: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

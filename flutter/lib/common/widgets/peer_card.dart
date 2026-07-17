@@ -738,6 +738,9 @@ abstract class BasePeerCard extends StatelessWidget {
           if (tab != PeerTabIndex.ab) {
             showToast(translate('Successful'));
           }
+          if (isMobile) {
+            gFFI.peerTabModel.forceRefreshCurrentTabPeers();
+          }
         }
 
         deleteConfirmDialog(onSubmit,

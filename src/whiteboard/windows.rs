@@ -33,9 +33,11 @@ pub(super) fn create_event_loop() -> ResultType<()> {
         .with_decorations(false);
 
     let mut final_size = None;
+    let mut origin = (0.0f32, 0.0f32);
     if let Ok((x, y, w, h)) = super::server::get_displays_rect() {
         if w > 0 && h > 0 {
             final_size = Some(PhysicalSize::new(w, h));
+            origin = (x as f32, y as f32);
             window_builder = window_builder
                 .with_position(PhysicalPosition::new(x, y))
                 .with_inner_size(PhysicalSize::new(1, 1));
@@ -71,6 +73,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
 
     let mut ripples: Vec<Ripple> = Vec::new();
     let mut last_cursors: HashMap<String, Cursor> = HashMap::new();
+    let mut shapes: HashMap<String, Vec<super::Shape>> = HashMap::new();
     let mut resized = final_size.is_none();
 
     event_loop.run(move |event, _, control_flow| {
@@ -145,6 +148,8 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     }
                 }
 
+                super::win_linux::draw_shapes(&mut pixmap, &shapes);
+
                 for cursor in last_cursors.values() {
                     let (x, y) = (cursor.x, cursor.y);
                     let size = 1.5f32;
@@ -209,7 +214,9 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 window.request_redraw();
             }
             Event::UserEvent((k, evt)) => match evt {
-                CustomEvent::Cursor(cursor) => {
+                CustomEvent::Cursor(mut cursor) => {
+                    cursor.x -= origin.0;
+                    cursor.y -= origin.1;
                     if cursor.btns != 0 {
                         ripples.push(Ripple {
                             x: cursor.x,
@@ -219,10 +226,33 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     }
                     last_cursors.insert(k, cursor);
                 }
+                CustomEvent::Shape(mut shape) => {
+                    shape.x1 -= origin.0;
+                    shape.y1 -= origin.1;
+                    shape.x2 -= origin.0;
+                    shape.y2 -= origin.1;
+                    for (i, p) in shape.points.iter_mut().enumerate() {
+                        *p -= if i % 2 == 0 { origin.0 } else { origin.1 };
+                    }
+                    let v = shapes.entry(k).or_default();
+                    match (shape.id != 0)
+                        .then(|| v.iter_mut().find(|s| s.id == shape.id))
+                        .flatten()
+                    {
+                        Some(existing) => *existing = shape,
+                        None => v.push(shape),
+                    }
+                }
+                CustomEvent::Undo => {
+                    shapes.get_mut(&k).map(|v| v.pop());
+                }
+                CustomEvent::Clear => {
+                    shapes.remove(&k);
+                    last_cursors.remove(&k);
+                }
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;
                 }
-                _ => {}
             },
             _ => (),
         }

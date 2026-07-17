@@ -981,9 +981,9 @@ pub fn handle_mouse_(
     if simulate {
         handle_mouse_simulation_(evt, conn);
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if _show_cursor {
-        //handle_mouse_show_cursor_(evt, conn, username, argb);
+        handle_mouse_show_cursor_(evt, conn, _username, _argb);
     }
 }
 

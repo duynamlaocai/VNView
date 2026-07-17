@@ -64,6 +64,12 @@ class PeerTabModel with ChangeNotifier {
   List<Peer> get currentTabCachedPeers => _currentTabCachedPeers;
   bool _isShiftDown = false;
   bool get isShiftDown => _isShiftDown;
+  int _peersRefreshToken = 0;
+  int get peersRefreshToken => _peersRefreshToken;
+  void forceRefreshCurrentTabPeers() {
+    _peersRefreshToken++;
+    notifyListeners();
+  }
   String _lastId = '';
   String get lastId => _lastId;
 

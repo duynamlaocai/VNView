@@ -316,7 +316,7 @@ pub fn start(args: &mut [String]) {
             let mut iter = args_stringn.split('/');
             let id = iter.next().unwrap_or("").to_owned();
             let pass = iter.next().unwrap_or("").to_owned();
-            let teamid = iter.next().unwrap_or("").to_owned();
+            let token = iter.next().unwrap_or("").to_owned();
             let tokenexp = iter.next().unwrap_or("").to_owned();
             let args: Vec<String> = iter.map(|x| x.to_owned()).collect();
 
@@ -324,8 +324,8 @@ pub fn start(args: &mut [String]) {
                 return;
             }
 
-            if !teamid.is_empty() && teamid.len() != 16 && teamid.len() != 32 {
-                crate::dashboard::set_pending_quick_connect_token(&teamid);
+            if !token.is_empty() && token.len() != 16 && token.len() != 32 {
+                crate::dashboard::set_pending_quick_connect_token(&token);
             }
 
             if !tokenexp.is_empty() {
@@ -588,6 +588,10 @@ impl UI {
 		env::current_exe().ok()
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
 			.unwrap_or(false)
+	}
+
+	fn is_incoming_only(&self) -> bool {
+		hbb_common::config::is_incoming_only()
 	}
 
 	
@@ -860,11 +864,11 @@ impl UI {
 			log::info!("Saving update to: {:?}", tempexepath);
 			let random_value = rand::random::<u64>().to_string();
 			let url = if cfg!(target_arch = "aarch64") {
-				format!("https://download.hoptodesk.com/hoptodesk-arm64.exe?update={}", random_value)
+				format!("https://dl.hoptodesk.com/hoptodesk-arm64.exe?update={}", random_value)
 			} else if cfg!(target_pointer_width = "64") {
-				format!("https://www.hoptodesk.com/update-windows64?update={}", random_value)
+				format!("https://dl.hoptodesk.com/HopToDesk64.exe?update={}", random_value)
 			} else {
-				format!("https://www.hoptodesk.com/update-windows?update={}", random_value)
+				format!("https://dl.hoptodesk.com/HopToDesk.exe?update={}", random_value)
 			};
 			let rt = Runtime::new().unwrap();
 			let downloaded = rt.block_on(async {
@@ -915,27 +919,14 @@ impl UI {
 		#[cfg(target_os = "macos")]
 		{
 			let url = if cfg!(target_arch = "aarch64") {
-				"https://www.hoptodesk.com/HopToDesk-silicon.dmg"
+				"https://dl.hoptodesk.com/HopToDesk-silicon.dmg"
 			} else {
-				"https://www.hoptodesk.com/HopToDesk.dmg"
+				"https://dl.hoptodesk.com/HopToDesk.dmg"
 			};
 			allow_err!(std::process::Command::new("open").arg(url).spawn());
 		}
     }
 	
-    fn get_teamid(&self) -> String {
-		use std::path::Path;
-		if Path::new(&Config::path("TeamID.toml")).exists() {
-			if let Ok(body) = std::fs::read_to_string(Config::path("TeamID.toml")) {
-				return body;
-			} else {
-				eprintln!("Error reading file");
-			}
-		
-		}
-		String::from("(none)")
-    }
-
 	#[cfg(any(target_os = "android", target_os = "ios"))]
     fn change_id(&self, id: String) {
 		reset_async_job_status();
@@ -1219,7 +1210,6 @@ impl sciter::EventHandler for UI {
         fn get_software_ext();
         fn open_url(String);
 		fn run_temp_update();
-		fn get_teamid();
         //fn change_id(String);
         fn get_async_job_status();
         fn post_request(String, String, String);
@@ -1242,7 +1232,8 @@ impl sciter::EventHandler for UI {
         fn verify2fa(String);
         fn check_hwcodec();        
         fn requires_update();
-        fn running_qs();		
+        fn running_qs();
+        fn is_incoming_only();
 		fn set_version_sync();
 		fn copy_text(String);
         fn get_config_option(String);

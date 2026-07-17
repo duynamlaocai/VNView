@@ -114,6 +114,15 @@ class MainActivity : FlutterActivity() {
             _rdClipboardManager = RdClipboardManager(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             FFI.setClipboardManager(_rdClipboardManager!!)
         }
+        try {
+            val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
+            val token = rm?.applicationRestrictions?.getString("enrollment_token")?.trim()
+            if (!token.isNullOrEmpty()) {
+                FFI.setManagedEnrollmentToken(token)
+            }
+        } catch (e: Throwable) {
+            Log.e(logTag, "managed config read failed: ${e.message}")
+        }
     }
 
     override fun onDestroy() {
@@ -168,6 +177,23 @@ class MainActivity : FlutterActivity() {
                     } ?: let {
                         result.success(false)
                     }
+                }
+                "start_dashboard_service" -> {
+                    getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
+                        .edit().putBoolean(KEY_DASHBOARD_LINKED, true).apply()
+                    val svcIntent = Intent(this@MainActivity, DashboardService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        this@MainActivity.startForegroundService(svcIntent)
+                    } else {
+                        this@MainActivity.startService(svcIntent)
+                    }
+                    result.success(true)
+                }
+                "stop_dashboard_service" -> {
+                    getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
+                        .edit().putBoolean(KEY_DASHBOARD_LINKED, false).apply()
+                    this@MainActivity.stopService(Intent(this@MainActivity, DashboardService::class.java))
+                    result.success(true)
                 }
                 "check_permission" -> {
                     if (call.arguments is String) {
@@ -244,12 +270,12 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 GET_START_ON_BOOT_OPT -> {
-                    val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, MODE_PRIVATE)
+                    val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                     result.success(prefs.getBoolean(KEY_START_ON_BOOT_OPT, false))
                 }
                 SET_START_ON_BOOT_OPT -> {
                     if (call.arguments is Boolean) {
-                        val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, MODE_PRIVATE)
+                        val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                         val edit = prefs.edit()
                         edit.putBoolean(KEY_START_ON_BOOT_OPT, call.arguments as Boolean)
                         edit.apply()
@@ -260,7 +286,7 @@ class MainActivity : FlutterActivity() {
                 }
                 SYNC_APP_DIR_CONFIG_PATH -> {
                     if (call.arguments is String) {
-                        val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, MODE_PRIVATE)
+                        val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                         val edit = prefs.edit()
                         edit.putString(KEY_APP_DIR_CONFIG_PATH, call.arguments as String)
                         edit.apply()

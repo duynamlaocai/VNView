@@ -411,6 +411,77 @@ impl<T: InvokeUiSession> Session<T> {
         msg_out.set_misc(misc);
         self.send(Data::Message(msg_out));
     }
+
+    fn send_annotation_msg(&self, annotation: Annotation) {
+        let mut misc = Misc::new();
+        misc.set_annotation(annotation);
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        self.send(Data::Message(msg_out));
+    }
+
+    pub fn send_annotation_v2(
+        &self,
+        kind: i32,
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        argb: u32,
+        width: i32,
+        shape_id: u64,
+        points: Vec<i32>,
+    ) {
+        let mut annotation = Annotation::new();
+        annotation.set_shape(DrawShape {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            argb,
+            width,
+            points,
+            shape_id,
+            ..Default::default()
+        });
+        self.send_annotation_msg(annotation);
+    }
+
+    pub fn send_annotation_undo(&self) {
+        let mut annotation = Annotation::new();
+        annotation.set_undo(true);
+        self.send_annotation_msg(annotation);
+    }
+
+    pub fn set_annotation_mode(&self, active: bool) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            if active {
+                crate::keyboard::release_remote_keys(&self.get_keyboard_mode());
+            }
+            crate::keyboard::client::ANNOTATION_KEY_PAUSE
+                .store(active, std::sync::atomic::Ordering::SeqCst);
+        }
+        let mut annotation = Annotation::new();
+        annotation.set_active(active);
+        self.send_annotation_msg(annotation);
+    }
+
+    pub fn clear_annotations(&self) {
+        let mut annotation = Annotation::new();
+        annotation.set_clear(true);
+        self.send_annotation_msg(annotation);
+    }
+
+    pub fn is_annotation_supported(&self) -> bool {
+        let lc = self.lc.read().unwrap();
+        lc.is_annotation_v2_supported() || crate::common::is_support_annotation_num(lc.version)
+    }
+
+    pub fn is_annotation_v2_supported(&self) -> bool {
+        self.lc.read().unwrap().is_annotation_v2_supported()
+    }
     
     pub fn get_toggle_option(&self, name: String) -> bool {
         self.lc.read().unwrap().get_toggle_option(&name)
@@ -721,8 +792,20 @@ impl<T: InvokeUiSession> Session<T> {
         return "".to_owned();
     }
 
+    fn should_swap_modifiers(&self) -> bool {
+        if self.get_toggle_option("allow_swap_key".to_string()) {
+            return true;
+        }
+        if self.get_raw_keyboard_mode() != "auto" {
+            return false;
+        }
+        let local_is_mac = cfg!(target_os = "macos");
+        let peer_is_mac = self.peer_platform().to_lowercase().contains("mac");
+        local_is_mac != peer_is_mac
+    }
+
     pub fn swap_modifier_key(&self, msg: &mut KeyEvent) {
-        let allow_swap_key = self.get_toggle_option("allow_swap_key".to_string());
+        let allow_swap_key = self.should_swap_modifiers();
         if allow_swap_key {
             if let Some(key_event::Union::ControlKey(ck)) = msg.union {
                 let ck = ck.enum_value_or_default();
@@ -1328,6 +1411,11 @@ impl<T: InvokeUiSession> Session<T> {
         *lock = Some(std::thread::spawn(move || {
             io_loop(cloned, round);
         }));
+    }
+
+    pub fn continue_insecure(&self) {
+        self.lc.write().unwrap().allow_insecure = true;
+        self.reconnect();
     }
 
     #[cfg(not(feature = "flutter"))]
@@ -2020,7 +2108,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn swap_modifier_mouse(&self, msg: &mut hbb_common::protos::message::MouseEvent) {
-        let allow_swap_key = self.get_toggle_option("allow_swap_key".to_string());
+        let allow_swap_key = self.should_swap_modifiers();
         if allow_swap_key {
             msg.modifiers = msg
                 .modifiers

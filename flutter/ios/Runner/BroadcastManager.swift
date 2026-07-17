@@ -14,7 +14,8 @@ class BroadcastManager {
     private var pollingTimer: DispatchSourceTimer?
     private var broadcastCheckTimer: DispatchSourceTimer?
     private var lastDetectedSeq: UInt32 = 0
-    private var isRunning = false
+    private(set) var isRunning = false
+    private var staleHeartbeatTicks = 0
     private var lastWidth: UInt32 = 0
     private var lastHeight: UInt32 = 0
     private var framesPushedToRust: UInt64 = 0
@@ -75,21 +76,26 @@ class BroadcastManager {
 
     /// Detect if the broadcast extension is actively writing frames, or has stopped.
     /// When not running: uses heartbeat timestamp and mmap sequence to detect start.
-    /// When running AND a stop was requested: checks if heartbeat has gone stale to
+    /// When running: checks if the extension's timer-driven heartbeat has gone stale to
     /// confirm the extension actually stopped (fallback for missed Darwin notifications).
     private func checkBroadcastActive() {
         if isRunning {
-            // Only check for stop if a stop was explicitly requested via the UI.
-            // Without this guard, a temporarily stale heartbeat during normal
-            // operation (e.g., extension startup delay) would falsely kill the broadcast.
-            if let defaults = UserDefaults(suiteName: kAppGroupIdentifier),
-               defaults.bool(forKey: kBroadcastStopRequestKey) {
-                let ts = defaults.double(forKey: kBroadcastActiveTimestampKey)
-                let age = ts > 0 ? Date().timeIntervalSince1970 - ts : Double.infinity
-                if ts == 0 || age > 5.0 {
-                    NSLog("BroadcastManager: Stop was requested and heartbeat is stale (age: %.1fs), stopping", age)
+            // Stop immediately on a stale heartbeat if a stop was explicitly requested;
+            // otherwise require several consecutive stale ticks so a briefly-suspended
+            // main app resuming ahead of the extension's next beat doesn't falsely stop.
+            guard let defaults = UserDefaults(suiteName: kAppGroupIdentifier) else { return }
+            let stopRequested = defaults.bool(forKey: kBroadcastStopRequestKey)
+            let ts = defaults.double(forKey: kBroadcastActiveTimestampKey)
+            let age = ts > 0 ? Date().timeIntervalSince1970 - ts : Double.infinity
+            if ts == 0 || age > 5.0 {
+                staleHeartbeatTicks += 1
+                if stopRequested || staleHeartbeatTicks >= 3 {
+                    NSLog("BroadcastManager: heartbeat is stale (age: %.1fs, ticks: %d, stopRequested: %d), stopping", age, staleHeartbeatTicks, stopRequested ? 1 : 0)
+                    staleHeartbeatTicks = 0
                     onBroadcastStopped()
                 }
+            } else {
+                staleHeartbeatTicks = 0
             }
             return
         }
@@ -189,6 +195,7 @@ class BroadcastManager {
     func startPolling() {
         guard !isRunning else { return }
         isRunning = true
+        staleHeartbeatTicks = 0
 
         frameReader = SharedFrameReader()
         guard frameReader != nil else {

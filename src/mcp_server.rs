@@ -837,7 +837,7 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check"],
+                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check"],
                                 "description": "The operation to execute"
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
@@ -1207,6 +1207,9 @@ fn handle_tools_call(request: &Value) -> Value {
         "wait_for_text" => tool_wait_for_text(arguments),
         "key_hold" => tool_key_hold(arguments),
         "key_release" => tool_key_release(arguments),
+        "get_device_health" => tool_get_device_health(),
+        "android_global_action" => tool_android_global_action(arguments),
+        "android_tap" => tool_android_tap(arguments),
         _ => Err(format!("Unknown tool: {}", tool_name)),
     };
 
@@ -1809,6 +1812,56 @@ fn tool_get_device_info() -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&info).unwrap_or_default() }]))
 }
 
+#[allow(unused_variables)]
+fn tool_get_device_health() -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        match scrap::android::call_main_service_get_by_name("device_health") {
+            Ok(s) => Ok(json!([{ "type": "text", "text": s }])),
+            Err(e) => Err(format!("device_health failed: {:?}", e)),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("get_device_health is only supported on Android".to_string())
+    }
+}
+
+#[allow(unused_variables)]
+fn tool_android_global_action(arguments: &Value) -> Result<Value, String> {
+    let action = arguments["action"].as_str().unwrap_or("home").to_string();
+    #[cfg(target_os = "android")]
+    {
+        match scrap::android::call_main_service_set_by_name("global_action", Some(&action), None) {
+            Ok(_) => Ok(json!([{ "type": "text", "text": format!("global_action {} dispatched", action) }])),
+            Err(e) => Err(format!("global_action failed: {:?}", e)),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("android_global_action is only supported on Android".to_string())
+    }
+}
+
+#[allow(unused_variables)]
+fn tool_android_tap(arguments: &Value) -> Result<Value, String> {
+    let x = arguments["x"].as_i64().unwrap_or(0) as i32;
+    let y = arguments["y"].as_i64().unwrap_or(0) as i32;
+    #[cfg(target_os = "android")]
+    {
+        let down = scrap::android::call_main_service_pointer_input("mouse", 9, x, y);
+        let up = scrap::android::call_main_service_pointer_input("mouse", 10, x, y);
+        match (down, up) {
+            (Ok(_), Ok(_)) => Ok(json!([{ "type": "text", "text": format!("tapped {},{}", x, y) }])),
+            _ => Err("android_tap failed".to_string()),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("android_tap is only supported on Android".to_string())
+    }
+}
+
 fn tool_list_peers(args: &Value) -> Result<Value, String> {
     let filter = args["filter"].as_str().unwrap_or("all");
     let mut result = json!({});
@@ -2152,7 +2205,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
 
     let valid_buttons = ["fullscreen", "chat", "action", "display", "keyboard",
                          "recording", "securitycode", "transfer-file", "remote-print",
-                         "screenshot", "switch-sides", "privacy-mode"];
+                         "screenshot", "switch-sides", "privacy-mode", "annotate"];
     let valid_action_items = ["request-elevation", "os-password", "tunnel", "ctrl-alt-del",
                               "restart_remote_device", "lock-screen", "block-input",
                               "take-screenshot", "refresh"];
@@ -2161,6 +2214,8 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
                                "disable-clipboard", "lock-after-session-end", "privacy-mode",
                                "show-quality-monitor"];
     let valid_keyboard_items = ["auto", "map", "translate"];
+    let valid_annotate_items = ["draw-pen", "draw-line", "draw-arrow", "draw-rect",
+                                "draw-ellipse", "draw-undo", "draw-clear", "draw-exit"];
 
     let is_valid = if let Some(colon) = button_id.find(':') {
         let menu = &button_id[..colon];
@@ -2169,6 +2224,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
             "action" => valid_action_items.contains(&item),
             "display" => valid_display_items.contains(&item),
             "keyboard" => valid_keyboard_items.contains(&item),
+            "annotate" => valid_annotate_items.contains(&item),
             _ => false,
         }
     } else {
@@ -2472,6 +2528,19 @@ fn add_submenu_info(item: &mut Value, id: &str) {
             ]);
             item["tip"] = json!("Use click_toolbar_button with button_id 'menu:item' format, e.g. 'keyboard:auto'");
         }
+        "annotate" => {
+            item["submenu"] = json!([
+                {"id": "draw-pen", "label": "Pen (freehand)"},
+                {"id": "draw-line", "label": "Line"},
+                {"id": "draw-arrow", "label": "Arrow"},
+                {"id": "draw-rect", "label": "Rectangle"},
+                {"id": "draw-ellipse", "label": "Ellipse"},
+                {"id": "draw-undo", "label": "Undo last drawing"},
+                {"id": "draw-clear", "label": "Clear drawings"},
+                {"id": "draw-exit", "label": "Exit draw mode"}
+            ]);
+            item["tip"] = json!("Use click_toolbar_button with button_id 'menu:item' format, e.g. 'annotate:draw-rect'; bare 'annotate' toggles draw mode");
+        }
         _ => {}
     }
 }
@@ -2588,6 +2657,7 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "get_service_logs" => exec_get_service_logs(args),
         "ping_test" => exec_ping_test(args),
         "installed_software" => exec_installed_software(),
+        "get_security_posture" => exec_get_security_posture(),
         "restart_hoptodesk" => exec_restart_hoptodesk(),
         "kill_process" => exec_kill_process(args),
         "flush_dns" => exec_flush_dns(),
@@ -2709,6 +2779,25 @@ fn exec_get_service_logs(args: &Value) -> Result<String, String> {
     let lines = args["lines"].as_u64().unwrap_or(50).min(200) as usize;
     let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
     let mut dirs = vec![hbb_common::config::Config::log_path()];
+    #[cfg(windows)]
+    {
+        let app_name = crate::get_app_name();
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+        let users_root = std::path::PathBuf::from(format!("{}\\Users", drive));
+        if let Ok(users) = std::fs::read_dir(&users_root) {
+            for user in users.flatten() {
+                let log_dir = user
+                    .path()
+                    .join("AppData")
+                    .join("Roaming")
+                    .join(&app_name)
+                    .join("log");
+                if log_dir.is_dir() {
+                    dirs.push(log_dir);
+                }
+            }
+        }
+    }
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -2755,11 +2844,125 @@ fn exec_ping_test(args: &Value) -> Result<String, String> {
 
 fn exec_installed_software() -> Result<String, String> {
     #[cfg(windows)]
-    { run_command("cmd", &["/C", "wmic product get name,version /format:list"], 30) }
+    {
+        use winreg::enums::*;
+        use winreg::RegKey;
+        let roots = [
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+            (HKEY_CURRENT_USER, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        ];
+        let mut apps: Vec<Value> = Vec::new();
+        for (hive, path) in roots.iter() {
+            let root = RegKey::predef(*hive);
+            if let Ok(uninstall) = root.open_subkey(path) {
+                for name in uninstall.enum_keys().flatten() {
+                    if let Ok(sub) = uninstall.open_subkey(&name) {
+                        let display: Result<String, _> = sub.get_value("DisplayName");
+                        if let Ok(dn) = display {
+                            if dn.trim().is_empty() {
+                                continue;
+                            }
+                            let system_component: Result<u32, _> = sub.get_value("SystemComponent");
+                            if let Ok(1) = system_component {
+                                continue;
+                            }
+                            let version: String = sub.get_value("DisplayVersion").unwrap_or_default();
+                            apps.push(json!({ "DisplayName": dn, "DisplayVersion": version }));
+                        }
+                    }
+                }
+            }
+        }
+        let mut serialized = serde_json::to_string(&apps).unwrap_or_else(|_| "[]".to_string());
+        while serialized.len() > 50000 && apps.len() > 1 {
+            let keep = (apps.len() * 50000 / serialized.len()).max(1);
+            apps.truncate(keep);
+            serialized = serde_json::to_string(&apps).unwrap_or_else(|_| "[]".to_string());
+        }
+        Ok(serialized)
+    }
     #[cfg(target_os = "macos")]
     { run_command("sh", &["-c", "ls /Applications/ && echo '---' && brew list --versions 2>/dev/null || true"], 15) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "dpkg -l 2>/dev/null | head -100 || rpm -qa 2>/dev/null | head -100 || echo 'Package manager not found'"], 15) }
+}
+
+fn exec_get_security_posture() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::*;
+        use winreg::RegKey;
+        let firewall = match run_command("netsh", &["advfirewall", "show", "allprofiles", "state"], 15) {
+            Ok(o) => {
+                let mut any_on = false;
+                let mut any_off = false;
+                for line in o.lines() {
+                    let l = line.to_ascii_uppercase();
+                    if l.contains("STATE") {
+                        if l.contains("OFF") {
+                            any_off = true;
+                        } else if l.contains("ON") {
+                            any_on = true;
+                        }
+                    }
+                }
+                if any_off { "off" } else if any_on { "on" } else { "unknown" }
+            }
+            Err(_) => "unknown",
+        };
+        let disk_encryption = match run_command("manage-bde", &["-status", "C:"], 30) {
+            Ok(o) => {
+                let u = o.to_ascii_uppercase();
+                if u.contains("PROTECTION ON") { "on" } else if u.contains("PROTECTION OFF") { "off" } else { "unknown" }
+            }
+            Err(_) => "unknown",
+        };
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let pending_reboot = hklm
+            .open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired")
+            .is_ok()
+            || hklm
+                .open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending")
+                .is_ok();
+        Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": pending_reboot }).to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let firewall = match run_command("/usr/libexec/ApplicationFirewall/socketfilterfw", &["--getglobalstate"], 10) {
+            Ok(o) => {
+                let l = o.to_ascii_lowercase();
+                if l.contains("state = 1") || (l.contains("enabled") && !l.contains("disabled")) { "on" } else { "off" }
+            }
+            Err(_) => "unknown",
+        };
+        let disk_encryption = match run_command("fdesetup", &["status"], 10) {
+            Ok(o) => {
+                let u = o.to_ascii_uppercase();
+                if u.contains("FILEVAULT IS ON") { "on" } else if u.contains("FILEVAULT IS OFF") { "off" } else { "unknown" }
+            }
+            Err(_) => "unknown",
+        };
+        Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": null }).to_string())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let firewall = {
+            let ufw = run_command("sh", &["-c", "ufw status 2>/dev/null"], 10).unwrap_or_default();
+            if ufw.to_ascii_lowercase().contains("status: active") {
+                "on"
+            } else {
+                let fw = run_command("sh", &["-c", "systemctl is-active firewalld 2>/dev/null"], 10).unwrap_or_default();
+                if fw.trim() == "active" { "on" } else { "off" }
+            }
+        };
+        let disk_encryption = {
+            let types = run_command("sh", &["-c", "lsblk -rno TYPE 2>/dev/null"], 10).unwrap_or_default();
+            if types.lines().any(|x| x.trim() == "crypt") { "on" } else { "off" }
+        };
+        let pending_reboot = std::path::Path::new("/var/run/reboot-required").exists();
+        Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": pending_reboot }).to_string())
+    }
 }
 
 fn exec_restart_hoptodesk() -> Result<String, String> {

@@ -207,8 +207,11 @@ class _PeerTabPageState extends State<PeerTabPage>
       }
     }
     return Expanded(
-        child: child.marginSymmetric(
-            vertical: (isDesktop || isWebDesktop) ? 12.0 : 6.0));
+        child: KeyedSubtree(
+            key: ValueKey(
+                'peersview_${model.currentTab}_${model.peersRefreshToken}'),
+            child: child.marginSymmetric(
+                vertical: (isDesktop || isWebDesktop) ? 12.0 : 6.0)));
   }
 
   Widget _createRefresh(
@@ -426,6 +429,9 @@ class _PeerTabPageState extends State<PeerTabPage>
             }
             gFFI.peerTabModel.setMultiSelectionMode(false);
             if (model.currentTab != 3) showToast(translate('Successful'));
+            if (isMobile) {
+              gFFI.peerTabModel.forceRefreshCurrentTabPeers();
+            }
           }
 
           deleteConfirmDialog(onSubmit, translate('Delete'));

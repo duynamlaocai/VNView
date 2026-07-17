@@ -162,7 +162,12 @@ void runMainApp(bool startService) async {
 void runMobileApp() async {
   await initEnv(kAppTypeMain);
   if (isAndroid) androidChannelInit();
+  if (isIOS) iosChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
+  if (isAndroid &&
+      bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty) {
+    gFFI.invokeMethod("start_dashboard_service");
+  }
   draggablePositions.load();
   //await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();

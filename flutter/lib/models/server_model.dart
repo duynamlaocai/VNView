@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException, rootBundle;
-import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/main.dart';
@@ -53,8 +51,6 @@ class ServerModel with ChangeNotifier {
 
   Timer? cmHiddenTimer;
 
-  bool _runApiLoop = false;
-  
   bool get isStart => _isStart;
 
   bool get isBroadcasting => _isBroadcasting;
@@ -393,70 +389,31 @@ class ServerModel with ChangeNotifier {
 
 toggleService() async {
   if (_isStart) {
-    final res = true;
-    if (res == true) {
-      stopService();
-    }
+    stopService();
   } else {
-    final res = true;
-    if (res == true) {
-      startService(); // This starts the service and sets _isStart = true
-      final id = await bind.mainGetMyId();
-      String contents = await rootBundle.loadString('assets/teamid.png');
-      if (contents != "1000000a00000001") {
-        var teamidparam = 'teamid';
-        var url = Uri.parse('https://api.hoptodesk.com?teamid=${Uri.encodeQueryComponent(contents)}&id=$id');
-
-        /*try {
-          var response = await http.get(url);
-          if (response.statusCode == 200) {
-            var jsonResponse = json.decode(response.body);
-            print('Initial API call success: $jsonResponse');
-          } else {
-            print('Initial API request failed with status: ${response.statusCode}.');
-          }
-        } catch (e) {
-           print('Initial API call exception: $e');
-        }*/
-
-
-        _runApiLoop = true;
-        print('Starting API loop for id: $id');
-
-        // Schedule the periodic task
-        Future(() async {
-          while (_runApiLoop) {
-            print('Periodic API call triggered at ${DateTime.now()}');
-            try {
-              var response = await http.get(url);
-              if (response.statusCode == 200) {
-                var jsonResponse = json.decode(response.body);
-                print('Periodic API call success: $jsonResponse');
-              } else {
-                print('Periodic request failed with status: ${response.statusCode}. Body: ${response.body}'); // Include body for more info
-              }
-            } catch (e) {
-              print('Periodic API call exception: $e');
-            }
-
-            if (_runApiLoop) {
-               await Future.delayed(Duration(seconds: 20));
-            }
-          }
-          print('API loop stopped gracefully.'); // This will print when _runApiLoop becomes false
-        });
-      } else {
-         print('Team ID condition not met, API loop not started.');
-      }
-    } else {
-       print('startService() result is not true (unexpected)');
-    }
+    startService();
   }
 }
 
 
+  Future<void> maybeRequestIgnoreBatteryOptimizations() async {
+    const promptedFlag = 'ignore-battery-optimizations-prompted';
+    if (bind.mainGetLocalOption(key: promptedFlag) == 'Y') {
+      return;
+    }
+    if (await AndroidPermissionManager.check(kRequestIgnoreBatteryOptimizations)) {
+      await bind.mainSetLocalOption(key: promptedFlag, value: 'Y');
+      return;
+    }
+    await AndroidPermissionManager.request(kRequestIgnoreBatteryOptimizations);
+    await bind.mainSetLocalOption(key: promptedFlag, value: 'Y');
+  }
+
   /// Start the screen sharing service.
   Future<void> startService() async {
+    if (isAndroid) {
+      await maybeRequestIgnoreBatteryOptimizations();
+    }
     _isStart = true;
     notifyListeners();
     parent.target?.ffiModel.updateEventListener(parent.target!.sessionId, "");
@@ -466,6 +423,8 @@ toggleService() async {
     updateClientState();
     if (isAndroid) {
       androidUpdatekeepScreenOn();
+    } else if (isIOS) {
+      WakelockPlus.enable();
     }
   }
 
@@ -475,7 +434,6 @@ Future<void> stopService() async {
   closeAll();
   await parent.target?.invokeMethod("stop_service");
   await bind.mainStopService();
-  _runApiLoop = false;
   notifyListeners();
   if (!isLinux) {
     WakelockPlus.disable();
@@ -685,6 +643,12 @@ Future<void> stopService() async {
           children: [
             Text(translate(contentTitle)),
             ClientInfo(client),
+            if (!client.secured)
+              Text(
+                translate('Connection not secure'),
+                style: const TextStyle(
+                    color: Color(0xFFDC3545), fontWeight: FontWeight.bold),
+              ),
             Text(
               translate(content),
               style: Theme.of(globalKey.currentContext!).textTheme.bodyMedium,
@@ -693,7 +657,7 @@ Future<void> stopService() async {
         ),
         actions: [
           dialogButton("Dismiss", onPressed: cancel, isOutline: true),
-          if (approveMode != 'password')
+          if (approveMode != 'password' || !client.secured)
             dialogButton("Accept", onPressed: submit),
         ],
         onSubmit: submit,
@@ -847,6 +811,7 @@ class Client {
   bool blockInput = false;
   bool disconnected = false;
   bool fromSwitch = false;
+  bool secured = true;
   bool inVoiceCall = false;
   bool incomingVoiceCall = false;
 
@@ -873,6 +838,7 @@ class Client {
     blockInput = json['block_input'];
     disconnected = json['disconnected'];
     fromSwitch = json['from_switch'];
+    secured = json['secured'] ?? true;
     inVoiceCall = json['in_voice_call'];
     incomingVoiceCall = json['incoming_voice_call'];
   }
@@ -895,6 +861,7 @@ class Client {
     data['block_input'] = blockInput;
     data['disconnected'] = disconnected;
     data['from_switch'] = fromSwitch;
+    data['secured'] = secured;
     data['in_voice_call'] = inVoiceCall;
     data['incoming_voice_call'] = incomingVoiceCall;
     return data;

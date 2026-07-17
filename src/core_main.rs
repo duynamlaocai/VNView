@@ -46,6 +46,9 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::fs::sweep_stale_bundles();
+    hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
+    crate::common::apply_builtin_custom_client();
+    crate::common::apply_managed_enrollment_config();
 
     let mut args: Vec<String> = Vec::new();
     let mut flutter_args: Vec<String> = Vec::new();
@@ -213,7 +216,7 @@ pub fn core_main() -> Option<Vec<String>> {
 			&& std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false)) {
         std::thread::spawn(move || crate::start_server(false, no_server));
         // Start dashboard WebSocket connection (works in both portable and installed mode)
-        if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+        if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
             std::thread::spawn(|| crate::dashboard::start());
         }
         // Start local MCP WebSocket server (localhost-only, auth token required)
@@ -250,18 +253,14 @@ pub fn core_main() -> Option<Vec<String>> {
                 let mut install_path_override: Option<String> = None;
                 let mut no_startup_flag = false;
                 let mut launch_after = false;
+                let mut proxy_url = String::new();
+                let mut proxy_username = String::new();
+                let mut proxy_password = String::new();
                 let mut i = 1;
                 while i < args.len() {
                     let arg = args[i].as_str();
                     if arg == "--enrollment-token" && i + 1 < args.len() {
-                        let token = args[i + 1].trim().to_string();
-                        if !token.is_empty() {
-                            let p = Config::shared_path("EnrollmentToken.toml");
-                            if let Some(parent) = p.parent() {
-                                let _ = fs::create_dir_all(parent);
-                            }
-                            let _ = fs::write(&p, &token);
-                        }
+                        crate::dashboard::set_prefilled_enrollment_token(&args[i + 1]);
                         i += 2;
                     } else if arg == "--invite-code" && i + 1 < args.len() {
                         let code = args[i + 1].trim().to_string();
@@ -292,9 +291,31 @@ pub fn core_main() -> Option<Vec<String>> {
                     } else if arg == "--launch-after" {
                         launch_after = true;
                         i += 1;
+                    } else if arg == "--proxy-url" && i + 1 < args.len() {
+                        proxy_url = args[i + 1].trim().to_string();
+                        i += 2;
+                    } else if arg == "--proxy-username" && i + 1 < args.len() {
+                        proxy_username = args[i + 1].to_string();
+                        i += 2;
+                    } else if arg == "--proxy-password" && i + 1 < args.len() {
+                        proxy_password = args[i + 1].to_string();
+                        i += 2;
                     } else {
                         i += 1;
                     }
+                }
+
+                if !proxy_url.is_empty() {
+                    let p = Config::shared_path("Proxy.json");
+                    if let Some(parent) = p.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let payload = serde_json::json!({
+                        "url": proxy_url,
+                        "username": proxy_username,
+                        "password": proxy_password,
+                    });
+                    let _ = fs::write(&p, payload.to_string());
                 }
 
                 let install_result = platform::install_me(
@@ -346,8 +367,12 @@ pub fn core_main() -> Option<Vec<String>> {
             }
         }
 		if args[0] == "--connect" && args.len() >= 2 {
+			if let Some(scheme_end) = args[1].find("://") {
+				let normalized = format!("hoptodesk://{}", &args[1][scheme_end + 3..]);
+				args[1] = normalized;
+			}
 			let input = &args[1];
-				
+
 			if input != "hoptodesk:///" {
 
 				if input.starts_with("hoptodesk://connect/") {
@@ -365,22 +390,11 @@ pub fn core_main() -> Option<Vec<String>> {
 					}
 
 
-					let config_path = Config::path("TeamID.toml");
-					
-					#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-					if let Some(parent_dir) = config_path.parent() {
-						if !parent_dir.exists() {
-							fs::create_dir_all(parent_dir)
-								.expect("Failed to create directory for TeamID.toml");
+					if let Some(token) = parts.next() {
+						if !token.is_empty() && token.len() != 16 && token.len() != 32 {
+							crate::dashboard::set_pending_quick_connect_token(token);
 						}
 					}
-					if let Some(teamid) = parts.next() {
-						if teamid.len() == 16 || teamid.len() == 32 {
-							fs::write(&Config::path("TeamID.toml"), teamid).expect("Failed to write TeamID to file");
-						} else if !teamid.is_empty() {
-							crate::dashboard::set_pending_quick_connect_token(teamid);
-						}
-					}					
 					if let Some(tokenex) = parts.next() {
 						fs::write(&Config::path("LastToken.toml"), tokenex).expect("Failed to write tokenex to file");
 					}					
@@ -536,7 +550,7 @@ pub fn core_main() -> Option<Vec<String>> {
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
             // Start dashboard WebSocket alongside the signal server
-            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
                 std::thread::spawn(|| crate::dashboard::start());
             }
             // Start local MCP WebSocket server (same as portable mode)
@@ -644,7 +658,7 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "--ticket" {
-            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() {
+            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
                 std::thread::spawn(|| crate::dashboard::start());
             }
         } else {

@@ -22,25 +22,41 @@ class BootReceiver : BroadcastReceiver() {
         if (Intent.ACTION_BOOT_COMPLETED == intent.action || DEBUG_BOOT_COMPLETED == intent.action) {
             // check SharedPreferences config
             val prefs = context.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
-            if (!prefs.getBoolean(KEY_START_ON_BOOT_OPT, false)) {
-                Log.d(logTag, "KEY_START_ON_BOOT_OPT is false")
-                return
-            }
-            // check pre-permission
-            if (!XXPermissions.isGranted(context, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, SYSTEM_ALERT_WINDOW)){
-                Log.d(logTag, "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS or SYSTEM_ALERT_WINDOW is not granted")
+            val startOnBoot = prefs.getBoolean(KEY_START_ON_BOOT_OPT, false)
+            val dashboardLinked = prefs.getBoolean(KEY_DASHBOARD_LINKED, false)
+            if (!startOnBoot && !dashboardLinked) {
+                Log.d(logTag, "neither start-on-boot nor dashboard-linked")
                 return
             }
 
-            val it = Intent(context, MainService::class.java).apply {
-                action = ACT_INIT_MEDIA_PROJECTION_AND_SERVICE
-                putExtra(EXT_INIT_FROM_BOOT, true)
+            if (dashboardLinked) {
+                val ds = Intent(context, DashboardService::class.java).apply {
+                    putExtra(EXT_INIT_FROM_BOOT, true)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(ds)
+                } else {
+                    context.startService(ds)
+                }
             }
-            Toast.makeText(context, "HopToDesk is Open", Toast.LENGTH_LONG).show()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(it)
-            } else {
-                context.startService(it)
+
+            if (startOnBoot) {
+                // check pre-permission
+                if (!XXPermissions.isGranted(context, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, SYSTEM_ALERT_WINDOW)){
+                    Log.d(logTag, "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS or SYSTEM_ALERT_WINDOW is not granted")
+                    return
+                }
+
+                val it = Intent(context, MainService::class.java).apply {
+                    action = ACT_INIT_MEDIA_PROJECTION_AND_SERVICE
+                    putExtra(EXT_INIT_FROM_BOOT, true)
+                }
+                Toast.makeText(context, "HopToDesk is Open", Toast.LENGTH_LONG).show()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(it)
+                } else {
+                    context.startService(it)
+                }
             }
         }
     }

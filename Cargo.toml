@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.2"
+version = "1.46.6"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -17,6 +17,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 inline = []
 packui = []
 standalone = []
+playstore = []
 cli = []
 appimage = []
 use_samplerate = ["samplerate"]
@@ -168,11 +169,11 @@ fontdb = "0.23"
 bytemuck = "1.23"
 ttf-parser = "0.25"
 
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "android"))'.dependencies]
 # https://github.com/rustdesk/rustdesk-server-pro/issues/189, using native-tls for better tls support
 reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "native-tls", "gzip", "multipart"], default-features=false }
 
-[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+[target.'cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))'.dependencies]
 reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip", "multipart"], default-features=false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -200,6 +201,7 @@ winit = "0.30"
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
 jni = "0.21"
+libc = "0.2"
 android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 openssl = { version = "0.10.66", features = ["vendored"] }
 
@@ -236,12 +238,16 @@ name = "HopToDesk"
 identifier = "com.hoptodesk.hoptodesk"
 icon = ["res/mac-32x32.png", "res/mac-128x128.png", "res/mac-128x128@2x.png"]
 deb_depends = ["libgtk-3-0", "libxcb-randr0", "libxdo3", "libxfixes3", "libxcb-shape0", "libxcb-xfixes0", "libasound2", "libsystemd0", "curl", "libva-drm2", "libva-x11-2", "libvdpau1", "libgstreamer-plugins-base1.0-0", "libpam0g", "xinput"]
-osx_minimum_system_version = "10.14"
+osx_minimum_system_version = "10.13"
+osx_url_schemes = ["hoptodesk"]
 resources = ["res/mac-tray.png"]
 
 [profile.dev]
 debug = false
 incremental = false
+
+[profile.dev.package.sciter-rs]
+debug-assertions = false
 
 
 #https://github.com/johnthagen/min-sized-rust

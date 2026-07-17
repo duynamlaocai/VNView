@@ -25,8 +25,8 @@ let kBroadcastActiveTimestampKey = "com.hoptodesk.app.broadcast_active_ts"
 /// [32..]   pixel data (BGRA)
 let kFrameHeaderSize: Int = 32
 let kFrameMagic: UInt32 = 0x48445346
-/// Max buffer: 20MB (enough for 2796×1290×4 ≈ 14.4MB + header)
-let kMaxFrameBufferSize: Int = 20 * 1024 * 1024
+/// Max buffer: 32MB (enough for iPad Pro 2732×2048×4 ≈ 22.4MB + header)
+let kMaxFrameBufferSize: Int = 32 * 1024 * 1024
 
 class SharedFrameWriter {
     private var fileHandle: FileHandle?
@@ -66,10 +66,26 @@ class SharedFrameWriter {
         self.mappedSize = kMaxFrameBufferSize
     }
 
+    var frameCapacity: Int {
+        mappedData == nil ? 0 : mappedSize - kFrameHeaderSize
+    }
+
+    func frameDataPointer() -> UnsafeMutableRawPointer? {
+        mappedData?.advanced(by: kFrameHeaderSize)
+    }
+
     func writeFrame(pixelData: UnsafeRawPointer, dataLen: Int, width: UInt32, height: UInt32, stride: UInt32) {
+        guard dataLen <= frameCapacity, let dataPtr = frameDataPointer() else { return }
+
+        // Write pixel data
+        memcpy(dataPtr, pixelData, dataLen)
+
+        commitFrame(dataLen: dataLen, width: width, height: height, stride: stride)
+    }
+
+    func commitFrame(dataLen: Int, width: UInt32, height: UInt32, stride: UInt32) {
         guard let mapped = mappedData else { return }
-        let requiredSize = kFrameHeaderSize + dataLen
-        guard requiredSize <= mappedSize else { return }
+        guard kFrameHeaderSize + dataLen <= mappedSize else { return }
 
         sequence += 1
 
@@ -83,10 +99,6 @@ class SharedFrameWriter {
         headerPtr[5] = 0               // format: BGRA
         headerPtr[6] = UInt32(dataLen)
         headerPtr[7] = 0               // reserved
-
-        // Write pixel data
-        let dataPtr = mapped.advanced(by: kFrameHeaderSize)
-        memcpy(dataPtr, pixelData, dataLen)
 
         // Write sequence last (signals new frame to reader)
         OSAtomicIncrement32(mapped.assumingMemoryBound(to: Int32.self).advanced(by: 1))
@@ -127,6 +139,8 @@ class SharedFrameReader {
             return nil
         }
         self.fileHandle = handle
+
+        try? handle.truncate(atOffset: UInt64(kMaxFrameBufferSize))
 
         let fd = handle.fileDescriptor
         let ptr = mmap(nil, kMaxFrameBufferSize, PROT_READ, MAP_SHARED, fd, 0)

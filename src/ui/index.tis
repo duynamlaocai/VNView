@@ -8,7 +8,7 @@ view.windowMinSize = (340, 280);
 view.windowMaxSize = (scaleIt(3840), scaleIt(2400));
 
 function setQS() {
-	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
+	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
 	if (isquicksupport) {
 		var pixelsPerInch = self.toPixels(1in);
 		if (pixelsPerInch >= 120) {
@@ -276,7 +276,6 @@ class MyIdMenu: Reactor.Component {
         var name = handler.get_app_name();
             msgbox("custom-nocancel-nook-hasclose", translate('About') + " " + name, "<div style='line-height: 2em'> \
                 <div>Version: " + handler.get_version() + " \
-                <div>TeamID: " + handler.get_teamid() + " \
             </div>
 			<div style='font-size: 13px; color: #000; text-decoration: none;'>
 				<div .link .custom-event url='https://www.hoptodesk.com'>Website</div> \
@@ -295,7 +294,7 @@ class MyIdMenu: Reactor.Component {
     }
 	
     function showUpdatePopup() {
-			var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
+			var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
 			if (isquicksupport) {
 				return;
 			}
@@ -495,7 +494,7 @@ class App: Reactor.Component
 
     function render() {
         var is_can_screen_recording = handler.is_can_screen_recording(false);
-		var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();
+		var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
 		var local_ip = handler.get_local_ip();
 		var prefer_ip = handler.get_option("show-local-ip") == "Y";
 		var show_ip = prefer_ip && local_ip != "";
@@ -718,6 +717,7 @@ class App: Reactor.Component
                         <div .section-label>{translate("Security")}</div>
                         <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div .toggle-switch style={toggleBg(serviceOn)}><div .toggle-knob style={knobStyle(serviceOn)} /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
+                        {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div .toggle-switch style={toggleBg(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob style={knobStyle(handler.get_option("enable-easy-access") == "Y")} /></div></div> : ""}
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Appearance")}</div>
@@ -1309,7 +1309,7 @@ function self.closing() {
 
 function self.ready() {
     var r = handler.get_size();
-	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs();	
+	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();	
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
 		if (sw <= 800) {
@@ -1416,10 +1416,25 @@ function handleSettingsToggle(id) {
         handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
     } else if (optionId == "enable-terminal") {
         handler.set_option("enable-terminal", handler.get_option("enable-terminal") == "Y" ? "" : "Y");
+    } else if (optionId == "enable-easy-access") {
+        var eaWasOn = handler.get_option("enable-easy-access") == "Y";
+        handler.set_option("enable-easy-access", eaWasOn ? "" : "Y");
+        if (!eaWasOn) {
+            closeSettingsPanel();
+            self.timer(100ms, showEasyAccessInfo);
+        }
     } else if (optionId.indexOf("enable-") == 0) {
         handler.set_option(optionId, handler.get_option(optionId) == "N" ? "" : "N");
     }
     app.update();
+}
+
+function showEasyAccessInfo() {
+    msgbox("nocancel", translate("Easy Access"),
+        <div .form>
+            <div style="margin-bottom:10px;">{translate("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.")}</div>
+            <div>{translate("To finish setup, also enable Easy Access for this device in your dashboard.")}</div>
+        </div>);
 }
 
 function showWolInstructions() {

@@ -15,6 +15,7 @@ import android.app.PendingIntent.FLAG_IMMUTABLE
 import android.app.PendingIntent.FLAG_UPDATE_CURRENT
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -25,6 +26,7 @@ import android.hardware.display.VirtualDisplay
 import android.media.*
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.wifi.WifiManager
 import android.os.*
 import android.util.DisplayMetrics
 import android.util.Log
@@ -39,6 +41,7 @@ import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import java.util.concurrent.Executors
 import org.json.JSONException
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
@@ -102,6 +105,9 @@ class MainService : Service() {
             }
             "is_start" -> {
                 isStart.toString()
+            }
+            "device_health", "list_apps" -> {
+                AgentCommands.getByName(applicationContext, name)
             }
             else -> ""
         }
@@ -187,6 +193,9 @@ class MainService : Service() {
 					updateScreenInfo(resources.configuration.orientation)
 				}
 			}
+			"global_action", "launch_app", "wake_screen" -> {
+				AgentCommands.setByName(applicationContext, name, arg1)
+			}
 			else -> {
 			}
 		}
@@ -197,6 +206,30 @@ class MainService : Service() {
 
     private val powerManager: PowerManager by lazy { applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "hoptodesk:wakelock")}
+    private val sessionWakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hoptodesk:session") }
+    private val wifiManager: WifiManager by lazy { applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager }
+    private val sessionWifiLock: WifiManager.WifiLock by lazy {
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiManager.createWifiLock(mode, "hoptodesk:session")
+    }
+
+    private fun acquireSessionLocks() {
+        if (!sessionWakeLock.isHeld) {
+            sessionWakeLock.acquire()
+        }
+        if (!sessionWifiLock.isHeld) {
+            sessionWifiLock.acquire()
+        }
+    }
+
+    private fun releaseSessionLocks() {
+        if (sessionWakeLock.isHeld) {
+            sessionWakeLock.release()
+        }
+        if (sessionWifiLock.isHeld) {
+            sessionWifiLock.release()
+        }
+    }
 
     companion object {
         private var _isReady = false // media permission ready status
@@ -421,6 +454,7 @@ class MainService : Service() {
             Log.w(logTag, "startCapture fail,mediaProjection is null")
             return false
         }
+        acquireSessionLocks()
         mediaProjection!!.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
@@ -467,6 +501,7 @@ class MainService : Service() {
     fun stopCapture() {
         Log.d(logTag, "Stop Capture")
         _isStart = false
+        releaseSessionLocks()
         FFI.setFrameRawEnable("video",false)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         // release video
@@ -508,6 +543,7 @@ class MainService : Service() {
         _isAudioStart = false
 
         stopCapture()
+        releaseSessionLocks()
 
         if (reuseVirtualDisplay) {
             virtualDisplay?.release()

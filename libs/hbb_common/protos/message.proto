@@ -106,6 +106,7 @@ message Features {
   bool privacy_mode = 1;
   bool terminal = 2;
   bool remote_printing = 3;
+  bool annotation = 4;
 }
 
 message CodecAbility {
@@ -827,6 +828,27 @@ message MessageQuery {
 
 message CloseWindow {}
 
+message DrawShape {
+  int32 kind = 1;
+  int32 x1 = 2;
+  int32 y1 = 3;
+  int32 x2 = 4;
+  int32 y2 = 5;
+  uint32 argb = 6;
+  int32 width = 7;
+  repeated int32 points = 8;
+  uint64 shape_id = 9;
+}
+
+message Annotation {
+  oneof union {
+    DrawShape shape = 1;
+    bool clear = 2;
+    bool active = 3;
+    bool undo = 4;
+  }
+}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -866,6 +888,7 @@ message Misc {
     CloseWindow close_window = 40;
     LinkDashboardRequest link_dashboard_request = 41;
     LinkDashboardResponse link_dashboard_response = 42;
+    Annotation annotation = 43;
   }
 }
 

@@ -39,23 +39,34 @@ pub fn get_key_cursor(conn_id: i32) -> String {
     format!("{}-cursor", conn_id)
 }
 
+#[inline]
+pub fn get_key_draw(conn_id: i32) -> String {
+    format!("{}-draw", conn_id)
+}
+
 pub fn register_whiteboard(k: String) {
-    std::thread::spawn(|| {
-        allow_err!(start_whiteboard_());
-    });
-    let mut conns = CONNS.write().unwrap();
-    if !conns.contains_key(&k) {
-        conns.insert(
-            k,
-            Conn {
-                last_cursor_pos: (0.0, 0.0),
-                last_cursor_evt: LastCursorEvent {
-                    evt: None,
-                    tm: Instant::now(),
-                    c: 0,
+    let mut newly_registered = false;
+    {
+        let mut conns = CONNS.write().unwrap();
+        if !conns.contains_key(&k) {
+            conns.insert(
+                k,
+                Conn {
+                    last_cursor_pos: (0.0, 0.0),
+                    last_cursor_evt: LastCursorEvent {
+                        evt: None,
+                        tm: Instant::now(),
+                        c: 0,
+                    },
                 },
-            },
-        );
+            );
+            newly_registered = true;
+        }
+    }
+    if newly_registered || TX_WHITEBOARD.read().unwrap().is_none() {
+        std::thread::spawn(|| {
+            allow_err!(start_whiteboard_());
+        });
     }
 }
 
@@ -128,9 +139,16 @@ fn tx_send_event(conn: &mut Conn, k: String, event: CustomEvent) {
         }
     }
 
-    TX_WHITEBOARD.read().unwrap().as_ref().map(|tx| {
-        allow_err!(tx.send((k, event)));
-    });
+    match TX_WHITEBOARD.read().unwrap().as_ref() {
+        Some(tx) => {
+            allow_err!(tx.send((k, event)));
+        }
+        None => {
+            std::thread::spawn(|| {
+                allow_err!(start_whiteboard_());
+            });
+        }
+    }
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -227,7 +245,10 @@ async fn start_whiteboard_() -> ResultType<()> {
                         if matches!(data.1, CustomEvent::Exit) {
                             break;
                         } else {
-                            allow_err!(stream.send(&Data::Whiteboard(data)).await);
+                            if let Err(e) = stream.send(&Data::Whiteboard(data)).await {
+                                log::error!("whiteboard ipc send failed, will respawn on next event: {}", e);
+                                break;
+                            }
                             timer.reset();
                         }
                     }
@@ -237,14 +258,29 @@ async fn start_whiteboard_() -> ResultType<()> {
                 }
             },
             _ = timer.tick() => {
-                let mut conns = CONNS.write().unwrap();
-                for (k, conn) in conns.iter_mut() {
-                    if conn.last_cursor_evt.tm.elapsed().as_millis() > 300 {
-                        if let Some(evt) = conn.last_cursor_evt.evt.take() {
-                            allow_err!(stream.send(&Data::Whiteboard((k.clone(), evt))).await);
-                            conn.last_cursor_evt.c = 0;
-                        }
+                let pending: Vec<(String, CustomEvent)> = {
+                    let mut conns = CONNS.write().unwrap();
+                    conns
+                        .iter_mut()
+                        .filter(|(_, conn)| conn.last_cursor_evt.tm.elapsed().as_millis() > 300)
+                        .filter_map(|(k, conn)| {
+                            conn.last_cursor_evt.evt.take().map(|evt| {
+                                conn.last_cursor_evt.c = 0;
+                                (k.clone(), evt)
+                            })
+                        })
+                        .collect()
+                };
+                let mut failed = false;
+                for data in pending {
+                    if let Err(e) = stream.send(&Data::Whiteboard(data)).await {
+                        log::error!("whiteboard ipc send failed, will respawn on next event: {}", e);
+                        failed = true;
+                        break;
                     }
+                }
+                if failed {
+                    break;
                 }
             }
         }

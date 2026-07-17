@@ -468,6 +468,7 @@ impl ClientInternal {
                 } else {
                     TcpStream::connect(from.clone()).await?
                 };
+                tcp_stream.set_nodelay(true).ok();
                 let mut tcp_turn = if let Some(tls) = tls_config.as_ref() {
                     TcpTurn::new_tls(tls.client_config.clone(), tcp_stream, tls.domain.clone()).await?
                 } else {
@@ -511,9 +512,9 @@ impl ClientInternal {
                     Box::new(FINGERPRINT),
                 ])?;
         
-                client.conn.send(&msg.raw).await.unwrap();
+                client.conn.send(&msg.raw).await?;
                 let mut buff = [0; MAX_DATA_BUFFER_SIZE];
-                client.conn.recv(&mut buff).await.unwrap();
+                client.conn.recv(&mut buff).await?;
 
                 let mut res = Message::new();
                 res.raw = buff.to_vec();

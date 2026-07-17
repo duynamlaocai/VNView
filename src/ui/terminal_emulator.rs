@@ -6,7 +6,7 @@ pub struct TerminalEmulator {
     view_offset: usize,
 }
 
-const SCROLLBACK_LEN: usize = 500;
+const SCROLLBACK_LEN: usize = 5000;
 
 pub struct FrameUpdate {
     pub dirty_rows: Vec<(u16, String)>,

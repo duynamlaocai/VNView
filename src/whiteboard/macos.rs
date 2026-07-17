@@ -115,6 +115,7 @@ fn draw_cursors(
     window_ripples: &mut HashMap<WindowId, Vec<Ripple>>,
     last_cursors: &HashMap<String, CursorInfo>,
     map_cursor_text: &mut HashMap<(String, u32), CoreGraphicsTextLayout>,
+    shapes: &HashMap<String, Vec<(WindowId, super::Shape)>>,
 ) {
     for window in windows.iter() {
         if window.window.id() != window_id {
@@ -148,6 +149,76 @@ fn draw_cursors(
                                     let circle =
                                         piet::kurbo::Circle::new((ripple.x, ripple.y), radius);
                                     context.stroke(circle, &color, 2.0);
+                                }
+                            }
+
+                            for (wid, shape) in shapes.values().flatten() {
+                                if *wid != window.window.id() {
+                                    continue;
+                                }
+                                let rgba = super::argb_to_rgba(shape.argb);
+                                let color =
+                                    piet::Color::rgba8(rgba.0, rgba.1, rgba.2, rgba.3);
+                                let sw = if shape.width > 0.0 {
+                                    shape.width as f64
+                                } else {
+                                    3.0
+                                };
+                                let (x1, y1, x2, y2) = (
+                                    shape.x1 as f64,
+                                    shape.y1 as f64,
+                                    shape.x2 as f64,
+                                    shape.y2 as f64,
+                                );
+                                match shape.kind {
+                                    1 | 2 => {
+                                        let mut pb = BezPath::new();
+                                        pb.move_to((x1, y1));
+                                        pb.line_to((x2, y2));
+                                        if shape.kind == 2 {
+                                            let angle = (y2 - y1).atan2(x2 - x1);
+                                            let head = 14.0f64;
+                                            for da in [0.5236f64, -0.5236f64] {
+                                                pb.move_to((x2, y2));
+                                                pb.line_to((
+                                                    x2 - head * (angle + da).cos(),
+                                                    y2 - head * (angle + da).sin(),
+                                                ));
+                                            }
+                                        }
+                                        context.stroke(pb, &color, sw);
+                                    }
+                                    3 => {
+                                        context.stroke(
+                                            piet::kurbo::Rect::from_points((x1, y1), (x2, y2)),
+                                            &color,
+                                            sw,
+                                        );
+                                    }
+                                    4 => {
+                                        context.stroke(
+                                            piet::kurbo::Ellipse::from_rect(
+                                                piet::kurbo::Rect::from_points(
+                                                    (x1, y1),
+                                                    (x2, y2),
+                                                ),
+                                            ),
+                                            &color,
+                                            sw,
+                                        );
+                                    }
+                                    5 => {
+                                        let mut pb = BezPath::new();
+                                        let mut it = shape.points.chunks_exact(2);
+                                        if let Some(p) = it.next() {
+                                            pb.move_to((p[0] as f64, p[1] as f64));
+                                        }
+                                        for p in it {
+                                            pb.line_to((p[0] as f64, p[1] as f64));
+                                        }
+                                        context.stroke(pb, &color, sw);
+                                    }
+                                    _ => {}
                                 }
                             }
 
@@ -234,6 +305,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut window_ripples: HashMap<WindowId, Vec<Ripple>> = HashMap::new();
     let mut last_cursors: HashMap<String, CursorInfo> = HashMap::new();
     let mut map_cursor_text: HashMap<(String, u32), CoreGraphicsTextLayout> = HashMap::new();
+    let mut shapes: HashMap<String, Vec<(WindowId, super::Shape)>> = HashMap::new();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Poll;
@@ -259,6 +331,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     &mut window_ripples,
                     &last_cursors,
                     &mut map_cursor_text,
+                    &shapes,
                 );
             }
             Event::MainEventsCleared => {
@@ -312,10 +385,88 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         break;
                     }
                 }
+                CustomEvent::Shape(shape) => {
+                    let mut min_x = shape.x1.min(shape.x2);
+                    let mut max_x = shape.x1.max(shape.x2);
+                    let mut min_y = shape.y1.min(shape.y2);
+                    let mut max_y = shape.y1.max(shape.y2);
+                    for (i, p) in shape.points.iter().enumerate() {
+                        if i % 2 == 0 {
+                            min_x = min_x.min(*p);
+                            max_x = max_x.max(*p);
+                        } else {
+                            min_y = min_y.min(*p);
+                            max_y = max_y.max(*p);
+                        }
+                    }
+                    let pad = (shape.width.max(3.0) + 14.0) as f64;
+                    let (bl, bt, br, bb) = (
+                        min_x as f64 - pad,
+                        min_y as f64 - pad,
+                        max_x as f64 + pad,
+                        max_y as f64 + pad,
+                    );
+                    if shape.id != 0 {
+                        shapes
+                            .get_mut(&k)
+                            .map(|v| v.retain(|(_, s)| s.id != shape.id));
+                    }
+                    for window in windows.iter() {
+                        let (l, t, r, b) = (
+                            window.display_origin.0,
+                            window.display_origin.1,
+                            window.display_origin.0 + window.logical_size.width,
+                            window.display_origin.1 + window.logical_size.height,
+                        );
+                        if br < l || bl > r || bb < t || bt > b {
+                            continue;
+                        }
+                        let ox = window.display_origin.0 as f32;
+                        let oy = window.display_origin.1 as f32;
+                        let mut translated = super::Shape {
+                            x1: shape.x1 - ox,
+                            y1: shape.y1 - oy,
+                            x2: shape.x2 - ox,
+                            y2: shape.y2 - oy,
+                            ..shape.clone()
+                        };
+                        for (i, p) in translated.points.iter_mut().enumerate() {
+                            *p -= if i % 2 == 0 { ox } else { oy };
+                        }
+                        shapes
+                            .entry(k.clone())
+                            .or_default()
+                            .push((window.window.id(), translated));
+                    }
+                    for window in windows.iter() {
+                        window.window.request_redraw();
+                    }
+                }
+                CustomEvent::Undo => {
+                    if let Some(v) = shapes.get_mut(&k) {
+                        if let Some((_, last)) = v.last() {
+                            let id = last.id;
+                            if id != 0 {
+                                v.retain(|(_, s)| s.id != id);
+                            } else {
+                                v.pop();
+                            }
+                        }
+                    }
+                    for window in windows.iter() {
+                        window.window.request_redraw();
+                    }
+                }
+                CustomEvent::Clear => {
+                    shapes.remove(&k);
+                    last_cursors.remove(&k);
+                    for window in windows.iter() {
+                        window.window.request_redraw();
+                    }
+                }
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;
                 }
-                _ => {}
             },
             _ => (),
         }

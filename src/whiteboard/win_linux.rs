@@ -1,6 +1,63 @@
+use super::Shape;
 use hbb_common::{bail, ResultType};
-use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Point, Rect, Transform};
+use std::collections::HashMap;
+use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Point, Rect, Stroke, Transform};
 use ttf_parser::Face;
+
+pub(super) fn draw_shapes(pixmap: &mut PixmapMut, shapes: &HashMap<String, Vec<Shape>>) {
+    for shape in shapes.values().flatten() {
+        let rgba = super::argb_to_rgba(shape.argb);
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(rgba.2, rgba.1, rgba.0, rgba.3);
+        paint.anti_alias = true;
+        let mut stroke = Stroke::default();
+        stroke.width = if shape.width > 0.0 { shape.width } else { 3.0 };
+        let mut pb = PathBuilder::new();
+        match shape.kind {
+            1 | 2 => {
+                pb.move_to(shape.x1, shape.y1);
+                pb.line_to(shape.x2, shape.y2);
+                if shape.kind == 2 {
+                    let angle = (shape.y2 - shape.y1).atan2(shape.x2 - shape.x1);
+                    let head = 14.0f32;
+                    for da in [0.5236f32, -0.5236f32] {
+                        pb.move_to(shape.x2, shape.y2);
+                        pb.line_to(
+                            shape.x2 - head * (angle + da).cos(),
+                            shape.y2 - head * (angle + da).sin(),
+                        );
+                    }
+                }
+            }
+            3 | 4 => {
+                let l = shape.x1.min(shape.x2);
+                let t = shape.y1.min(shape.y2);
+                let r = shape.x1.max(shape.x2).max(l + 1.0);
+                let b = shape.y1.max(shape.y2).max(t + 1.0);
+                if let Some(rect) = Rect::from_ltrb(l, t, r, b) {
+                    if shape.kind == 3 {
+                        pb.push_rect(rect);
+                    } else {
+                        pb.push_oval(rect);
+                    }
+                }
+            }
+            5 => {
+                let mut it = shape.points.chunks_exact(2);
+                if let Some(p) = it.next() {
+                    pb.move_to(p[0], p[1]);
+                }
+                for p in it {
+                    pb.line_to(p[0], p[1]);
+                }
+            }
+            _ => {}
+        }
+        if let Some(path) = pb.finish() {
+            pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        }
+    }
+}
 // A helper struct to bridge `ttf-parser` and `tiny-skia`.
 struct PathBuilderWrapper<'a> {
     path_builder: &'a mut PathBuilder,
