@@ -109,17 +109,30 @@ pub struct ConnectionManager<T: InvokeUiCM> {
 
 pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn add_connection(&self, client: &Client, security_numbers: String, avatar_image: String);
+    fn update_tech_identity(
+        &self,
+        _id: i32,
+        _verified: bool,
+        _display_name: String,
+        _org_name: String,
+        _png: String,
+    ) {
+    }
     fn remove_connection(&self, id: i32, close: bool);
     fn new_message(&self, id: i32, text: String);
+	#[allow(dead_code)]
 	fn change_theme(&self, dark: String);
+    #[allow(dead_code)]
     fn change_language(&self);
     fn show_elevation(&self, show: bool);    
     fn update_voice_call_state(&self, client: &Client);
     fn update_link_dashboard_state(&self, client: &Client);
     fn file_transfer_log(&self, action: &str, log: &str);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[allow(dead_code)]
 	fn accept_invite(&self, id: i32);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[allow(dead_code)]
 	fn decline_invite(&self, id: i32);
 }
 
@@ -478,6 +491,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 Data::ChatMessage { text } => {
                                     self.cm.new_message(self.conn_id, text);
                                 }
+                                Data::TechIdentity { id, verified, display_name, org_name, png } => {
+                                    self.cm.ui_handler.update_tech_identity(id, verified, display_name, org_name, png);
+                                }
                                 Data::FS(mut fs) => {
                                     if let ipc::FS::WriteBlock { id, file_num, data: _, compressed } = fs {
                                         if let Ok(bytes) = self.stream.next_raw().await {
@@ -589,7 +605,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         }
                                     }
                                 }
-                                #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                                #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
                                 Data::PrinterData(data) => {
                                     // Forward printer data to all authorized connections
                                     log::info!("[cm] Received PrinterData: {} bytes, forwarding to connections", data.len());

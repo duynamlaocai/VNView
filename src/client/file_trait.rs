@@ -55,6 +55,7 @@ pub trait FileManager: Interface {
         self.send(Data::CancelJob(id));
     }
 
+    #[allow(dead_code)]
     fn read_empty_dirs(&self, path: String, include_hidden: bool) {
         let mut msg_out = Message::new();
         let mut file_action = FileAction::new();
@@ -165,6 +166,7 @@ pub trait FileManager: Interface {
         self.send(Data::ResumeJob((id, is_remote)));
     }
 
+    #[allow(dead_code)]
     fn set_confirm_override_file(
         &self,
         id: i32,

@@ -1608,16 +1608,14 @@ Widget getPlatformImage(String platform, {double size = 50}) {
   if (platform.isEmpty) {
     return Container(width: size, height: size);
   }
-  if (platform == kPeerPlatformMacOS) {
+  if (platform == kPeerPlatformAndroid || platform == kPeerPlatformiOS) {
+    platform = 'phone';
+  } else if (platform == kPeerPlatformMacOS) {
     platform = 'mac';
-  } else if (platform != kPeerPlatformLinux &&
-      platform != kPeerPlatformAndroid) {
-    platform = 'win';
+  } else if (platform == kPeerPlatformLinux) {
+    platform = 'linux';
   } else {
-    platform = platform.toLowerCase();
-  }
-  if (platform == kPeerPlatformAndroid) {
-	platform = 'phone'; //hophere
+    platform = 'win';
   }
   return SvgPicture.asset('assets/$platform.svg', height: size, width: size);
 }

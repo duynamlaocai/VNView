@@ -31,13 +31,13 @@
 <body>
     <div #video-wrapper>
         <video #handler>
-            <div #quality-monitor style="position: absolute; display: none" />
+            <div #quality-monitor style="position: fixed; display: none" />
             <div style="position: relative">
                 <img #cursor src="in-memory:cursor" />
             </div>
             <div #draw-overlay style="display: none" />
-            <div #draw-palette style="display: none" />
         </video>
+        <div #draw-palette style="display: none" />
     </div>
     <div #file-transfer-wrapper>
     </div>

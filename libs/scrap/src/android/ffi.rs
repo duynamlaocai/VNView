@@ -104,6 +104,10 @@ pub fn get_video_raw<'a>(dst: &mut Vec<u8>, last: &mut Vec<u8>) -> Option<()> {
     VIDEO_RAW.lock().ok()?.take(dst, last)
 }
 
+pub fn is_video_raw_enabled() -> bool {
+    VIDEO_RAW.lock().map(|v| v.enable).unwrap_or(false)
+}
+
 pub fn get_audio_raw<'a>(dst: &mut Vec<u8>, last: &mut Vec<u8>) -> Option<()> {
     AUDIO_RAW.lock().ok()?.take(dst, last)
 }

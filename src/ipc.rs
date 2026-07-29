@@ -225,6 +225,13 @@ pub enum Data {
     ChatMessage {
         text: String,
     },
+    TechIdentity {
+        id: i32,
+        verified: bool,
+        display_name: String,
+        org_name: String,
+        png: String,
+    },
     SwitchPermission {
         name: String,
         enabled: bool,
@@ -235,6 +242,7 @@ pub enum Data {
     MouseMoveTime(i64),
     Authorize,
     Close,
+    CloseWithReason(String),
     CloseIncoming {
         id: String,
     },
@@ -325,7 +333,7 @@ pub enum Data {
     },
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     PrinterData(Vec<u8>),
 }
 
@@ -471,12 +479,12 @@ async fn handle(data: Data, stream: &mut Connection) {
                 if is_server() {
                     let _ = privacy_mode::turn_off_privacy(0, Some(PrivacyModeState::OffByPeer));
                 }
-                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
                 if crate::is_main() {
                     // below part is for main windows can be reopen during rustdesk installation and installing service from UI
                     // this make new ipc server (domain socket) can be created.
                     std::fs::remove_file(&Config::ipc_path("")).ok();
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     {
                         hbb_common::sleep((crate::platform::SERVICE_INTERVAL * 2) as f32 / 1000.0)
                             .await;
@@ -619,7 +627,18 @@ async fn handle(data: Data, stream: &mut Connection) {
                 }
                 let pre_opts = Config::get_options();
                 let new_audio_input = pre_opts.get("audio-input");
+                let clears_dashboard_link = pre_opts
+                    .get("dashboard_user_id")
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false)
+                    && value
+                        .get("dashboard_user_id")
+                        .map(|v| v.is_empty())
+                        .unwrap_or(true);
                 Config::set_options(value);
+                if clears_dashboard_link {
+                    crate::dashboard::remove_enrollment_artifacts();
+                }
                 if new_audio_input != pre_opts.get("audio-input") {
                     crate::audio_service::restart();
                 }

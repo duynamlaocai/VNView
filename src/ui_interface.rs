@@ -156,7 +156,7 @@ pub fn get_license() -> String {
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         #[cfg(feature = "flutter")]
         return format!("Key: {}\nHost: {}\nAPI: {}", lic.key, lic.host, lic.api);
-        // default license format is html formed (sciter)
+        // default license format is html formed
         #[cfg(not(feature = "flutter"))]
         return format!(
             "<br /> Key: {} <br /> Host: {} API: {}",
@@ -203,7 +203,7 @@ pub fn use_texture_render() -> bool {
     return cfg!(feature = "flutter")
         && LocalConfig::get_option(config::keys::OPTION_TEXTURE_RENDER) == "Y";
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     return cfg!(feature = "flutter")
         && LocalConfig::get_option(config::keys::OPTION_TEXTURE_RENDER) != "N";
 
@@ -378,7 +378,7 @@ pub fn get_sound_inputs() -> Vec<String> {
 
         let inputs = Arc::new(Mutex::new(Vec::new()));
         let cloned = inputs.clone();
-        // can not call below in UI thread, because conflict with sciter sound com initialization
+        // can not call below in UI thread, because it conflicts with sound COM initialization
         std::thread::spawn(move || *cloned.lock().unwrap() = get_sound_inputs_())
             .join()
             .ok();
@@ -386,7 +386,7 @@ pub fn get_sound_inputs() -> Vec<String> {
             a.push(name);
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         let inputs: Vec<String> = crate::platform::linux::get_pa_sources()
             .drain(..)
@@ -421,7 +421,7 @@ pub fn set_option(key: String, value: String) {
                 return;
             }
         }
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
         {
             if crate::platform::is_installed() {
                 if value == "Y" {
@@ -443,6 +443,10 @@ pub fn set_option(key: String, value: String) {
         #[cfg(target_os = "windows")]
         {
             if value == "Y" {
+                if !crate::platform::is_remote_printing_available() {
+                    log::warn!("Remote printing requires the PDF printer driver (Windows 10 or newer)");
+                    return;
+                }
                 // Printer will be installed when an incoming remote session starts
                 // If there's already an active session, install now
                 let active = crate::server::Connection::alive_conns();
@@ -479,7 +483,7 @@ pub fn set_option(key: String, value: String) {
                 }
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             if value != "Y" {
                 crate::server::printer_service::stop_remote_printing();
@@ -608,7 +612,7 @@ pub fn closing(x: i32, y: i32, w: i32, h: i32) {
     LocalConfig::set_size(x, y, w, h);
 	#[cfg(target_os = "windows")]
 	{
-		let (_, _, _, exe, _dll) = crate::platform::get_install_info();
+		let (_, _, _, exe) = crate::platform::get_install_info();
 	    if crate::platform::is_installed() {
 			if !crate::check_process("--tray", false) {
 				if !crate::check_process("", false) {
@@ -767,17 +771,17 @@ pub fn get_error() -> String {
 
 #[inline]
 pub fn is_login_wayland() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     return crate::platform::linux::is_login_wayland();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     return false;
 }
 
 #[inline]
 pub fn current_is_wayland() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     return crate::platform::linux::current_is_wayland();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     return false;
 }
 
@@ -957,9 +961,9 @@ pub fn video_save_directory(root: bool) -> String {
         }
     }
     //let dir = Config::get_option("video-save-directory");
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
     let dir = LocalConfig::get_option_from_file(OPTION_VIDEO_SAVE_DIRECTORY);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
     let dir = LocalConfig::get_option(OPTION_VIDEO_SAVE_DIRECTORY);
     if !dir.is_empty() {
         return dir;
@@ -1090,9 +1094,9 @@ pub fn is_root() -> bool {
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 #[inline]
 pub fn check_super_user_permission() -> bool {
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "macos"))]
     return crate::platform::check_super_user_permission().unwrap_or(false);
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd", target_os = "macos")))]
     return true;
 }
 
@@ -1498,9 +1502,9 @@ pub fn handle_relay_id(id: &str) -> &str {
 }
 
 pub fn support_remove_wallpaper() -> bool {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
     return crate::platform::WallPaperRemover::support();
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "freebsd")))]
     return false;
 }
 

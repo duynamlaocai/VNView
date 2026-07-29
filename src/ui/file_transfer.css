@@ -1,10 +1,12 @@
 div#file-transfer-wrapper {
     size:*;
+    min-height: 0;
     display: none;
 }
 
 div#file-transfer {
     size: *;
+    min-height: 0;
     margin: 0;
     flow: horizontal;
     background: color(gray-bg);
@@ -17,6 +19,7 @@ div#file-transfer {
 table
 {
   font: system;
+  min-height: 0;
   border: 1px solid color(border);
   border-radius: 6px;
   overflow: hidden;
@@ -147,6 +150,7 @@ table td:nth-child(4) {
 
 section {
   size: *;
+  min-height: 0;
   background: color(bg);
   border-radius: 8px;
   padding: 0.8em;
@@ -576,6 +580,7 @@ div#file-transfer.rdp-mode {
 
 div.table-wrap {
   size: *;
+  min-height: 0;
   position: relative;
 }
 
@@ -598,11 +603,12 @@ div.toolbar > div.send.noselection {
   opacity: 0.4;
 }
 
-div.job-toolbar {
+div.job-toolbar-bottom {
   flow: horizontal;
+  padding: 6px 4px 2px;
 }
 
-div.job-toolbar > div.clear-finished {
+div.job-toolbar-bottom > div.clear-finished {
   margin-left: *;
   padding: 3px 8px;
   font-size: 0.9em;
@@ -612,7 +618,7 @@ div.job-toolbar > div.clear-finished {
   cursor: pointer;
 }
 
-div.job-toolbar > div.clear-finished:hover {
+div.job-toolbar-bottom > div.clear-finished:hover {
   background: color(gray-bg);
 }
 
@@ -620,9 +626,19 @@ div.jobs-empty {
   size: *;
 }
 
-div.jobs-empty > div {
+div.jobs-empty > div.jobs-empty-inner {
   width: *;
   margin: * 0;
   text-align: center;
   color: color(lighter-text);
+}
+
+div.jobs-empty-icon {
+  text-align: center;
+  margin-bottom: 10px;
+  color: color(lighter-text);
+}
+
+div.jobs-empty-icon > svg {
+  size: 48px;
 }

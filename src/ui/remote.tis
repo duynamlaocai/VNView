@@ -360,10 +360,8 @@ handler.toggleZoom = function() {
     adaptDisplay();
 }
 
-// https://sciter.com/event-handling/
-// https://sciter.com/docs/content/sciter/Event.htm
 
-// Map Sciter VK codes to KEY_MAP name strings (for Wayland keyboard fallback)
+// Map engine VK codes to KEY_MAP name strings (for Wayland keyboard fallback)
 var vk_keymap = {};
 for (var (k, v) in Event) {
     k = k + "";
@@ -411,7 +409,7 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
         if (!entered) return false;
         // On X11/Windows/Mac, rdev grab handles keyboard — just consume event
         if (!handler.is_wayland_no_grab()) return true;
-        // On Wayland, rdev grab doesn't work — send via Sciter events
+        // On Wayland, rdev grab doesn't work — send via UI key events
         if (!keyboard_enabled) return true;
         var down_or_up;
         if (evt.type == Event.KEY_DOWN) down_or_up = 0;
@@ -579,7 +577,8 @@ function drawOverlayPaint(gfx) {
     if (!draw_dragging) return true;
     var c = DRAW_COLORS[draw_color_idx];
     gfx.strokeColor(color(c[1], c[2], c[3]));
-    gfx.strokeWidth(Math.max(1.0, DRAW_WIDTHS[draw_width_idx] * display_scale));
+    var sw = DRAW_WIDTHS[draw_width_idx] * display_scale;
+    gfx.strokeWidth(sw < 1.0 ? 1.0 : sw);
     if (draw_tool == 5) {
         var n = draw_points.length / 2;
         for (var j = 1; j < n; ++j) {
@@ -587,8 +586,8 @@ function drawOverlayPaint(gfx) {
                 toLocalX(draw_points[2 * j]), toLocalY(draw_points[2 * j + 1]));
         }
     } else if (draw_tool == 3) {
-        gfx.rectangle(Math.min(draw_sx, draw_cx), Math.min(draw_sy, draw_cy),
-            Math.max(draw_sx, draw_cx), Math.max(draw_sy, draw_cy));
+        gfx.rectangle(draw_sx < draw_cx ? draw_sx : draw_cx, draw_sy < draw_cy ? draw_sy : draw_cy,
+            draw_sx > draw_cx ? draw_sx : draw_cx, draw_sy > draw_cy ? draw_sy : draw_cy);
     } else if (draw_tool == 4) {
         gfx.ellipse((draw_sx + draw_cx) / 2.0, (draw_sy + draw_cy) / 2.0,
             Math.abs(draw_cx - draw_sx) / 2.0, Math.abs(draw_cy - draw_sy) / 2.0);
@@ -608,37 +607,37 @@ function drawOverlayPaint(gfx) {
 
 draw_overlay.paintContent = drawOverlayPaint;
 
-draw_overlay.onMouse = function(evt) {
+function drawOverlayMouse(evt, mx, my) {
     switch (evt.type) {
         case Event.MOUSE_DOWN:
             if (evt.buttons != 1) return true;
             draw_dragging = true;
             draw_shape_id += 1;
             draw_stream_sent = false;
-            draw_sx = evt.x;
-            draw_sy = evt.y;
-            draw_cx = evt.x;
-            draw_cy = evt.y;
-            draw_last_px = evt.x;
-            draw_last_py = evt.y;
+            draw_sx = mx;
+            draw_sy = my;
+            draw_cx = mx;
+            draw_cy = my;
+            draw_last_px = mx;
+            draw_last_py = my;
             draw_last_send = getTime();
-            draw_points = draw_tool == 5 ? [toRemoteX(evt.x), toRemoteY(evt.y)] : [];
+            draw_points = draw_tool == 5 ? [toRemoteX(mx), toRemoteY(my)] : [];
             draw_overlay.capture(#strict);
             draw_overlay.refresh();
             return true;
         case Event.MOUSE_MOVE:
-            checkFullscreenToolbarReveal(evt);
+            checkFullscreenToolbarReveal(my);
             if (!draw_dragging) return true;
-            draw_cx = evt.x;
-            draw_cy = evt.y;
+            draw_cx = mx;
+            draw_cy = my;
             if (draw_tool == 5) {
-                var dx = evt.x - draw_last_px;
-                var dy = evt.y - draw_last_py;
+                var dx = mx - draw_last_px;
+                var dy = my - draw_last_py;
                 if (dx * dx + dy * dy >= 4) {
-                    draw_last_px = evt.x;
-                    draw_last_py = evt.y;
-                    draw_points.push(toRemoteX(evt.x));
-                    draw_points.push(toRemoteY(evt.y));
+                    draw_last_px = mx;
+                    draw_last_py = my;
+                    draw_points.push(toRemoteX(mx));
+                    draw_points.push(toRemoteY(my));
                     if (draw_points.length >= 4000) {
                         sendCurrentShape();
                         draw_shape_id += 1;
@@ -658,11 +657,11 @@ draw_overlay.onMouse = function(evt) {
             if (!draw_dragging) return true;
             draw_dragging = false;
             draw_overlay.capture(false);
-            draw_cx = evt.x;
-            draw_cy = evt.y;
-            if (draw_tool == 5 && (evt.x != draw_last_px || evt.y != draw_last_py)) {
-                draw_points.push(toRemoteX(evt.x));
-                draw_points.push(toRemoteY(evt.y));
+            draw_cx = mx;
+            draw_cy = my;
+            if (draw_tool == 5 && (mx != draw_last_px || my != draw_last_py)) {
+                draw_points.push(toRemoteX(mx));
+                draw_points.push(toRemoteY(my));
             }
             if (!sendCurrentShape() && draw_stream_sent) {
                 handler.send_annotation_undo();
@@ -677,17 +676,36 @@ draw_overlay.onMouse = function(evt) {
     return false;
 }
 
-function checkFullscreenToolbarReveal(evt) {
+draw_overlay.onMouse = function(evt) {
+    return drawOverlayMouse(evt, evt.x, evt.y);
+}
+
+var draw_palette_el = $(#draw-palette);
+
+draw_palette_el.onMouse = function(evt) {
+    if (evt.target !== draw_palette_el) {
+        if ((evt.type & (Event.SINKING || 0x8000)) != 0) return false;
+        if (evt.type == Event.MOUSE_DOWN && evt.target.attributes.hasClass("color-swatch")) {
+            setDrawColor(evt.target.attributes["cidx"].toInteger());
+            return true;
+        }
+        return false;
+    }
+    var (pl, pt, pr, pb) = draw_palette_el.box(#rect, #border, #view);
+    var (ol, ot, orr, ob) = draw_overlay.box(#rect, #border, #view);
+    return drawOverlayMouse(evt, evt.x + pl - ol, evt.y + pt - ot);
+}
+
+function checkFullscreenToolbarReveal(y) {
     if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
-    var dy = evt.y - scroll_body.scroll(#top);
+    var dy = y - scroll_body.scroll(#top);
     if (dy <= 1) {
         if (!wait_window_toolbar) {
             wait_window_toolbar = true;
             self.timer(300ms, function() {
                 if (!wait_window_toolbar) return;
                 var extra = 0;
-                // workaround for stupid Sciter, without this, click
-                // event not triggered on top part of buttons on toolbar
+                // without this, clicks miss the top part of the toolbar buttons
                 if (is_osx) extra = 10;
                 if (view.windowState == View.WINDOW_FULL_SCREEN) {
                     $(header).style.set {
@@ -713,8 +731,9 @@ function handler.onMouse(evt)
 {
     is_mouse_event_triggered = true;
     if (is_file_transfer || is_port_forward || is_view_camera || is_terminal) return false;
-    checkFullscreenToolbarReveal(evt);
+    checkFullscreenToolbarReveal(evt.y);
     if (draw_mode) {
+        if ((evt.type & (Event.SINKING || 0x8000)) != 0) return false;
         if (evt.type == Event.MOUSE_WHEEL) {
             if (draw_dragging) return true;
             if (!(evt.ctrlKey || evt.commandKey || user_zoom_factor > 1)) return true;
@@ -1150,16 +1169,16 @@ class DrawPalette: Reactor.Component
     function render() {
         var v2 = annotationV2();
         var swatches = DRAW_COLORS.map(function(c, i) {
-            return <div .color-swatch title={translate('Color')} cidx={i}
-                class={draw_color_idx == i ? "selected" : ""}
+            return <div title={translate('Color')} cidx={i}
+                class={"color-swatch" + (draw_color_idx == i ? " selected" : "")}
                 style={"background-color: #" + c[0]} />;
         });
         var widths = [];
         if (v2) {
             var width_titles = [translate('Thin'), translate('Medium'), translate('Thick')];
             widths = DRAW_WIDTHS.map(function(w, i) {
-                return <button .width-btn title={width_titles[i]} widx={i}
-                    class={draw_width_idx == i ? "selected" : ""}>
+                return <button title={width_titles[i]} widx={i}
+                    class={"width-btn" + (draw_width_idx == i ? " selected" : "")}>
                     <div .width-dot style={"width:" + (3 + i * 4) + "px; height:" + (3 + i * 4) + "px"} />
                 </button>;
             });
@@ -1233,13 +1252,20 @@ handler.printerRequest = function(id, path) {
             }
 
             var alwaysUse = res.always_use_printer || false;
-
-            // Save "always use" preference if checked
-            if (alwaysUse && printerName) {
-                handler.set_option("printer-auto-print", "Y");
-            }
-
+            handler.save_printer_selection(printerName, alwaysUse);
             handler.on_printer_selected(id, path, printerName);
         }
     }, 220, 450, false);
 }
+
+self.timer(500ms, function() {
+    if (!is_file_transfer && !is_port_forward && !is_terminal) {
+        try {
+            var req = handler.get_pending_printer_request();
+            if (req && req.length == 2) {
+                handler.printerRequest(req[0], req[1]);
+            }
+        } catch(e) {}
+    }
+    return true;
+});

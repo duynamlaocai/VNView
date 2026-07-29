@@ -55,7 +55,7 @@ async fn connect_first(addrs: &[SocketAddr], attempt: usize) -> Option<TcpStream
 
 const KEEPALIVE_IDLE_SECS: hbb_common::libc::c_int = 30;
 const KEEPALIVE_INTVL_SECS: hbb_common::libc::c_int = 10;
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "ios"))]
 const KEEPALIVE_PROBES: hbb_common::libc::c_int = 3;
 
 fn set_aggressive_keepalive(socket: &TcpStream) {
@@ -72,7 +72,7 @@ fn set_aggressive_keepalive(socket: &TcpStream) {
                 &on as *const _ as *const hbb_common::libc::c_void,
                 std::mem::size_of_val(&on) as hbb_common::libc::socklen_t,
             );
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             hbb_common::libc::setsockopt(
                 fd,
                 hbb_common::libc::IPPROTO_TCP,
@@ -88,7 +88,7 @@ fn set_aggressive_keepalive(socket: &TcpStream) {
                 &KEEPALIVE_IDLE_SECS as *const _ as *const hbb_common::libc::c_void,
                 std::mem::size_of_val(&KEEPALIVE_IDLE_SECS) as hbb_common::libc::socklen_t,
             );
-            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "ios"))]
             {
                 hbb_common::libc::setsockopt(
                     fd,

@@ -1,5 +1,5 @@
 use hbb_common::{config, log};
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 use std::fs;
 #[cfg(target_os = "windows")]
 use std::process::{id};
@@ -22,14 +22,25 @@ macro_rules! my_println{
     };
 }
 
-/// shared by flutter and sciter main function
+/// shared by the flutter and desktop main functions
 ///
 /// [Note]
 /// If it returns [`None`], then the process will terminate, and flutter gui will not be started.
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
-    #[cfg(target_os = "linux")]
+    #[cfg(target_os = "freebsd")]
+    {
+        if std::env::var("SSL_CERT_FILE").is_err() {
+            for path in &["/usr/local/etc/ssl/cert.pem", "/usr/local/share/certs/ca-root-nss.crt", "/etc/ssl/cert.pem"] {
+                if std::path::Path::new(path).exists() {
+                    std::env::set_var("SSL_CERT_FILE", path);
+                    break;
+                }
+            }
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         let raw_args: Vec<String> = std::env::args().collect();
         if raw_args.len() >= 2 && raw_args[1] == "--cups-print-job" {
@@ -148,7 +159,7 @@ pub fn core_main() -> Option<Vec<String>> {
             let inst = hbb_common::get_version_number(&installed_version);
             if cur > inst {
                 // Also check we're not already running from the installed path
-                let (_, _, _, installed_exe, _) = crate::platform::get_install_info();
+                let (_, _, _, installed_exe) = crate::platform::get_install_info();
                 let current_exe = std::env::current_exe().unwrap_or_default();
                 if current_exe != std::path::PathBuf::from(&installed_exe) {
                     log::info!(
@@ -216,7 +227,7 @@ pub fn core_main() -> Option<Vec<String>> {
 			&& std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false)) {
         std::thread::spawn(move || crate::start_server(false, no_server));
         // Start dashboard WebSocket connection (works in both portable and installed mode)
-        if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
+        if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() || crate::dashboard::has_enrollment_sentinel() {
             std::thread::spawn(|| crate::dashboard::start());
         }
         // Start local MCP WebSocket server (localhost-only, auth token required)
@@ -481,7 +492,7 @@ pub fn core_main() -> Option<Vec<String>> {
 		        });
 		
 		        if crate::platform::is_installed() {
-		            let (subkey, mut path, _start_menu, _, _) = crate::platform::windows::get_install_info();
+		            let (subkey, mut path, _start_menu, _) = crate::platform::windows::get_install_info();
 		            path.push_str("\\HopToDesk.exe");
 		            
 		            for cmd in &[
@@ -550,9 +561,7 @@ pub fn core_main() -> Option<Vec<String>> {
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
             // Start dashboard WebSocket alongside the signal server
-            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
-                std::thread::spawn(|| crate::dashboard::start());
-            }
+            std::thread::spawn(|| crate::dashboard::start());
             // Start local MCP WebSocket server (same as portable mode)
             // Not needed on Linux where HopToDesk typically runs as a headless service
             #[cfg(not(target_os = "linux"))]
@@ -562,7 +571,7 @@ pub fn core_main() -> Option<Vec<String>> {
                     .unwrap_or(9333);
                 std::thread::spawn(move || crate::mcp_server::run_ws_local(port));
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());
                 std::process::Command::new("pkill")
@@ -578,7 +587,7 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             #[cfg(windows)]
             crate::privacy_mode::restore_reg_connectivity(true, false);
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
             {
                 crate::start_server(true, false);
             }
@@ -652,13 +661,13 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "-gtk-sudo" {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             if args.len() > 2 {
                 crate::platform::gtk_sudo::exec();
             }
             return None;
         } else if args[0] == "--ticket" {
-            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() {
+            if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() || crate::dashboard::has_enrollment_sentinel() {
                 std::thread::spawn(|| crate::dashboard::start());
             }
         } else {

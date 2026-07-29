@@ -1,4 +1,4 @@
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use linux::*;
 #[cfg(target_os = "macos")]
 pub use macos::*;
@@ -17,13 +17,13 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 pub mod delegate;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod linux;
 
 #[cfg(target_os = "linux")]
 pub mod linux_desktop_manager;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod gtk_sudo;
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -44,11 +44,11 @@ pub fn installing_service() -> bool {
 }
 
 pub fn is_xfce() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         return std::env::var_os("XDG_CURRENT_DESKTOP") == Some(std::ffi::OsString::from("XFCE"));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         return false;
     }
@@ -57,7 +57,7 @@ pub fn is_xfce() -> bool {
 #[cfg(not(debug_assertions))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn breakdown_callback() {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     crate::input_service::clear_remapped_keycode();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::input_service::release_device_modifiers();
@@ -133,7 +133,7 @@ pub fn get_wakelock(_display: bool) -> WakeLock {
 pub(crate) struct InstallingService; // please use new
 
 impl InstallingService {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
     pub fn new() -> Self {
         *INSTALLING_SERVICE.lock().unwrap() = true;
         Self

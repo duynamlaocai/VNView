@@ -65,6 +65,7 @@ pub mod client {
         }
     }
 
+    #[allow(dead_code)]
     pub struct RdpInputMouse {
         conn: Arc<SyncConnection>,
         session: Path<'static>,

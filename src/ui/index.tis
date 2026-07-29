@@ -12,9 +12,9 @@ function setQS() {
 	if (isquicksupport) {
 		var pixelsPerInch = self.toPixels(1in);
 		if (pixelsPerInch >= 120) {
-			view.windowMinSize = (scaleIt(200), scaleIt(350));
+			view.windowMinSize = (scaleIt(230), scaleIt(430));
 		} else {
-			view.windowMinSize = (scaleIt(250), scaleIt(300));
+			view.windowMinSize = (scaleIt(270), scaleIt(410));
 		}
 		
 		view.windowResizable = false;
@@ -267,9 +267,9 @@ class MyIdMenu: Reactor.Component {
 					msgbox("custom", translate("Success"), translate("2FA setup successfully."));
 				}
                 me.update();
-            }, 470);
+            });
         }
-        
+
     }
     
     function showAbout() {
@@ -284,7 +284,6 @@ class MyIdMenu: Reactor.Component {
 			<div .link .custom-event url='https://www.gnu.org/licenses/agpl-3.0.en.html'><span style='text-decoration: none'>This software is licensed under&nbsp;</span>AGPL 3.0</div> \
 			<div .link .custom-event url='https://gitlab.com/hoptodesk/hoptodesk/'><span style='text-decoration: none'>Source code is available&nbsp;</span>here</div><br>
 			</div><br>
-			<div style='font-size: 9px; color: #888; text-decoration: none;' .link .custom-event url='http://sciter.com/'>This Application (or Component) uses Sciter Engine, copyright Terra Informatica Software, Inc.</div>
 			<div style='font-size: 9px; color: #888; text-decoration: none;'>Copyright &copy; HopToDesk. Originally forked from RustDesk.</div>			\
 			", "", function(el) {
                 if (el && el.attributes) {
@@ -500,7 +499,7 @@ class App: Reactor.Component
 		var show_ip = prefer_ip && local_ip != "";
 
         return
-            <div .app style={isquicksupport ? "width:250px" : ""}>
+            <div .app>
                     <MyIdMenu />
                     <div .top-bar>
                         <div .brand-name>HopToDesk</div>
@@ -545,6 +544,7 @@ class App: Reactor.Component
                                 </div>
                             </div>
                         </div>
+                        {isquicksupport ? <img .footer-featured .qs-featured src="" /> : ""}
                         <div .sessions-area id="right-pane" style={isquicksupport ? "display:none" : ""}>
 							<MultipleSessions @{this.multipleSessions} />
 							<center><img .footer-featured src="" /></center>
@@ -570,9 +570,10 @@ class App: Reactor.Component
         var tempPw = password_cache[0] || handler.temporary_password() || "";
         var pwLength = handler.get_option('temporary-password-length') || '6';
         var pw = handler.permanent_password();
+        var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
 
         return <div #pw-settings-backdrop style="position:absolute;left:0;top:0;size:*;z-index:100;background:rgba(0,0,0,0.5);">
-            <div .pw-modal style="margin:*;">
+            <div .pw-modal style={isquicksupport ? "margin:8px;width:*;" : "margin:*;"}>
                 <div .pw-modal-header>
                     <span .pw-modal-title>{translate('Password Settings')}</span>
                     <div style="width:*;" />
@@ -680,10 +681,11 @@ class App: Reactor.Component
         var curLangName = "English";
         for (var lang in langs) { if (lang[0] == curLang) { curLangName = lang[1]; break; } }
         if (curLang == "default") curLangName = "Default";
+        var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
 
         return <div style="position:absolute;left:0;top:0;size:*;z-index:99;">
             <div #settings-backdrop style="size:*;background:rgba(0,0,0,0.3);" />
-            <div #settings-panel style="position:absolute;left:0;top:0;width:280px;height:*;z-index:1;">
+            <div #settings-panel style={isquicksupport ? "position:absolute;left:0;top:0;width:*;height:*;z-index:1;" : "position:absolute;left:0;top:0;width:280px;height:*;z-index:1;"}>
                 <div .settings-header>
                     <span .settings-title>{translate("Settings")}</span>
                     <div style="width:*;" />
@@ -698,7 +700,7 @@ class App: Reactor.Component
                         <div .setting-row tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-restart"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-restart"))} /></div></div>
                         <div .setting-row tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-tunnel"))}><div .toggle-knob style={knobStyle(isEnabled("enable-tunnel"))} /></div></div>
                         <div .setting-row tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-terminal"))}><div .toggle-knob style={knobStyle(isEnabled("enable-terminal"))} /></div></div>
-                        {is_win || is_osx || is_linux ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-printing"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-printing"))} /></div></div> : ""}
+                        {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-printing"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-printing"))} /></div></div> : ""}
                         <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-wol"))}><div .toggle-knob style={knobStyle(isEnabled("enable-wol"))} /></div></div>
                     </div>
                     {handler.get_sound_inputs().length || is_win ? <div .settings-section>
@@ -730,6 +732,7 @@ class App: Reactor.Component
                             ? <div .setting-row .setting-action tabindex="0" id="action-dashboard-link" title={translate("Dashboard") + " - " + translate("Linked")}><span .setting-name>{translate("Linked")}</span><span .setting-value .dashboard-id>{handler.get_option("dashboard_user_id").substr(0, 10) + ".."}</span></div>
                             : <div .setting-row .setting-action tabindex="0" id="action-dashboard-link" title={translate("Enter Invite Code")}><span .setting-name>{translate("Enter Invite Code")}</span><span .setting-arrow>&#x203A;</span></div>
                         }
+                        <div .setting-row .setting-action tabindex="0" id="action-identity-key" title={translate("Identity Key") + " - " + (handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Identity Key")}</span><span .setting-value>{handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off")}</span></div>
                     </div>
                     <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()} style="padding:8px 16px;"><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
                 </div>
@@ -1044,7 +1047,6 @@ class ModifyDefaultLogin: Reactor.Component {
 
     event click $(#modify-default-login) {
         if (var r = handler.modify_default_login()) {
-            // without handler, will fail, fucking stupid sciter
             handler.msgbox("custom-error", "Error", r);
         }
         app.update();
@@ -1152,6 +1154,9 @@ class PasswordArea: Reactor.Component {
     function render() {
         var isunattended = handler.get_option("unattended-access");
 		var is_sso = handler.get_option("sso-login");
+		if (handler.get_option('hide-password') == 'Y') {
+			return <div .password-area style="display:none" />;
+		}
 		if (is_sso) {
 			return
 			<div .password-area>
@@ -1248,7 +1253,6 @@ class ID: Reactor.Component {
         value={formatId(handler.get_remote_id())} />;
     }
 
-    // https://github.com/c-smile/sciter-sdk/blob/master/doc/content/sciter/Event.htm
     event change {
         var fid = formatId(this.value);
         var d = this.value.length - (this.old_value || "").length;
@@ -1332,9 +1336,9 @@ function self.ready() {
 		if (pixelsPerInch >= 120) {
 			var el = $(#right-pane);
 			el.style.set{display: "none"};
-			centerize(scaleIt(180), scaleIt(130));
+			centerize(scaleIt(230), scaleIt(430));
 		} else {
-			centerize(scaleIt(200), scaleIt(130));
+			centerize(scaleIt(270), scaleIt(410));
 		}
 		
 		view.windowResizable = false;
@@ -1472,7 +1476,47 @@ function handleSettingsAction(id) {
         return;
     } else if (actionId == "dashboard-link") {
         showDashboardLinkDialog();
+    } else if (actionId == "identity-key") {
+        showIdentityKeyDialog();
     }
+}
+
+function validateIdentityKey(key) {
+    if (key.length < 32 || key.length > 128) return false;
+    for (var i = 0; i < key.length; i++) {
+        var c = key.charAt(i);
+        var isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!isHex) return false;
+    }
+    return true;
+}
+
+function showIdentityKeyDialog() {
+    var hasKey = handler.get_option("avatar-mint-secret") != "";
+    msgbox("custom-identity-key", translate("Identity Key"),
+        "<div .form>" +
+        "<div style='margin-bottom:0.5em;'>" + translate("Paste the identity key from your dashboard team page to show your verified photo when you connect.") + "</div>" +
+        (hasKey ? "<div style='color:#28A745; font-size:0.85em; margin-bottom:0.5em;'>" + translate("An identity key is currently set. Leave empty and save to remove it.") + "</div>" : "") +
+        "<input|text(identity_key) style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='128' placeholder='" + translate("Identity Key") + "' />" +
+        "</div>",
+        null,
+        function(res) {
+            if (!res) return;
+            if (res && typeof res.identity_key !== 'undefined') {
+                var key = (res.identity_key || "").replace(/\s/g, "").toLowerCase();
+                if (key.length == 0) {
+                    handler.set_option("avatar-mint-secret", "");
+                    showSettingsPanel();
+                    return;
+                }
+                if (!validateIdentityKey(key)) {
+                    msgbox("custom-error", translate("Error"), translate("Invalid identity key."));
+                    return;
+                }
+                handler.set_option("avatar-mint-secret", key);
+                showSettingsPanel();
+            }
+        }, 240, 500, false, "size: *; margin: 0;");
 }
 
 function showDashboardLinkDialog() {

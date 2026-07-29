@@ -1399,6 +1399,20 @@ pub mod connection_manager {
             {
                 log::debug!("call_main_service_set_by_name fail,{}", e);
             }
+            #[cfg(target_os = "android")]
+            if client.authorized
+                && !client.is_file_transfer
+                && !client.is_view_camera
+                && !client.is_terminal
+                && client.port_forward.is_empty()
+                && !scrap::android::is_video_raw_enabled()
+            {
+                if let Err(e) = client.tx.send(crate::ipc::Data::CloseWithReason(
+                    "Screen capture permission is not granted on the remote device".to_owned(),
+                )) {
+                    log::error!("failed to close uncapturable connection {}: {}", client.id, e);
+                }
+            }
             // send to UI, refresh widget
             self.push_event("add_connection", &[("client", &client_json)]);
         }

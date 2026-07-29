@@ -1,42 +1,100 @@
 use crate::{
-    codec::{base_bitrate, codec_thread_num, enable_hwcodec_option, EncoderApi, EncoderCfg},
-    convert::*,
-    CodecFormat, EncodeInput, ImageFormat, ImageRgb, Pixfmt, HW_STRIDE_ALIGN,
+    codec::{base_bitrate, enable_hwcodec_option, EncoderApi, EncoderCfg},
+    CodecFormat, EncodeInput, Pixfmt,
 };
+#[cfg(windows)]
+use crate::{convert::*, mediafoundation::MfDecodedFrame, mediafoundation::MfDecoder, mediafoundation::MfEncoder, ImageFormat};
 use hbb_common::{
-    anyhow::{anyhow, bail, Context},
+    anyhow::{anyhow, bail},
     bytes::Bytes,
     log,
     message_proto::{EncodedVideoFrame, EncodedVideoFrames, VideoFrame},
     serde_derive::{Deserialize, Serialize},
     serde_json, ResultType,
 };
-use hwcodec::{
-    common::{
-        DataFormat, HwcodecErrno,
-        Quality::{self, *},
-        RateControl::{self, *},
-    },
-    ffmpeg::AVPixelFormat,
-    ffmpeg_ram::{
-        decode::{DecodeContext, DecodeFrame, Decoder},
-        encode::{EncodeContext, EncodeFrame, Encoder},
-        ffmpeg_linesize_offset_length, CodecInfo,
-    },
-};
 
-const DEFAULT_PIXFMT: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NV12;
 pub const DEFAULT_FPS: i32 = 30;
-const DEFAULT_GOP: i32 = i32::MAX;
-const DEFAULT_HW_QUALITY: Quality = Quality_Default;
-pub const ERR_HEVC_POC: i32 = HwcodecErrno::HWCODEC_ERR_HEVC_COULD_NOT_FIND_POC as i32;
 
+#[cfg(windows)]
 crate::generate_call_macro!(call_yuv, false);
 
-#[cfg(not(target_os = "android"))]
 lazy_static::lazy_static! {
     static ref CONFIG: std::sync::Arc<std::sync::Mutex<Option<HwCodecConfig>>> = Default::default();
     static ref CONFIG_SET_BY_IPC: std::sync::Arc<std::sync::Mutex<bool>> = Default::default();
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DataFormat {
+    VP8,
+    VP9,
+    AV1,
+    H264,
+    H265,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodecInfo {
+    pub name: String,
+    #[serde(default)]
+    pub mc_name: Option<String>,
+    pub format: DataFormat,
+    #[serde(default)]
+    pub priority: i32,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct CodecInfos {
+    pub h264: Option<CodecInfo>,
+    pub h265: Option<CodecInfo>,
+}
+
+impl CodecInfo {
+    pub fn prioritized(infos: Vec<CodecInfo>) -> CodecInfos {
+        let mut best = CodecInfos::default();
+        for info in infos {
+            match info.format {
+                DataFormat::H264 => {
+                    if best
+                        .h264
+                        .as_ref()
+                        .map_or(true, |c| info.priority < c.priority)
+                    {
+                        best.h264 = Some(info);
+                    }
+                }
+                DataFormat::H265 => {
+                    if best
+                        .h265
+                        .as_ref()
+                        .map_or(true, |c| info.priority < c.priority)
+                    {
+                        best.h265 = Some(info);
+                    }
+                }
+                _ => {}
+            }
+        }
+        best
+    }
+
+    pub fn soft() -> CodecInfos {
+        #[cfg(windows)]
+        {
+            CodecInfos {
+                h264: Some(CodecInfo {
+                    name: "h264_mf_dec".to_owned(),
+                    mc_name: None,
+                    format: DataFormat::H264,
+                    priority: 0,
+                }),
+                h265: None,
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            CodecInfos::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -49,11 +107,17 @@ pub struct HwRamEncoderConfig {
     pub keyframe_interval: Option<usize>,
 }
 
+pub struct EncodeFrame {
+    pub data: Vec<u8>,
+    pub pts: i64,
+    pub key: i32,
+}
+
 pub struct HwRamEncoder {
-    encoder: Encoder,
+    #[cfg(windows)]
+    encoder: MfEncoder,
     pub format: DataFormat,
-    pub pixfmt: AVPixelFormat,
-    bitrate: u32, //kbs
+    bitrate: u32,
     config: HwRamEncoderConfig,
 }
 
@@ -63,47 +127,28 @@ impl EncoderApi for HwRamEncoder {
         Self: Sized,
     {
         match cfg {
+            #[cfg(windows)]
             EncoderCfg::HWRAM(config) => {
-                let rc = Self::rate_control(&config);
                 let mut bitrate =
                     Self::bitrate(&config.name, config.width, config.height, config.quality);
                 bitrate = Self::check_bitrate_range(&config, bitrate);
-                let gop = config.keyframe_interval.unwrap_or(DEFAULT_GOP as _) as i32;
-                let ctx = EncodeContext {
-                    name: config.name.clone(),
-                    mc_name: config.mc_name.clone(),
-                    width: config.width as _,
-                    height: config.height as _,
-                    pixfmt: DEFAULT_PIXFMT,
-                    align: HW_STRIDE_ALIGN as _,
-                    kbs: bitrate as i32,
-                    fps: DEFAULT_FPS,
-                    gop,
-                    quality: DEFAULT_HW_QUALITY,
-                    rc,
-                    q: -1,
-                    thread_count: codec_thread_num(16) as _, // ffmpeg's thread_count is used for cpu
-                };
-                let format = match Encoder::format_from_name(config.name.clone()) {
-                    Ok(format) => format,
-                    Err(_) => {
-                        return Err(anyhow!(format!(
-                            "failed to get format from name:{}",
-                            config.name
-                        )))
-                    }
-                };
-                match Encoder::new(ctx.clone()) {
-                    Ok(encoder) => Ok(HwRamEncoder {
-                        encoder,
-                        format,
-                        pixfmt: ctx.pixfmt,
-                        bitrate,
-                        config,
-                    }),
-                    Err(_) => Err(anyhow!(format!("Failed to create encoder"))),
-                }
+                let encoder = MfEncoder::new(
+                    &config.name,
+                    config.width,
+                    config.height,
+                    bitrate,
+                    DEFAULT_FPS as u32,
+                )
+                .map_err(|e| anyhow!("failed to create MF encoder: {e:?}"))?;
+                Ok(HwRamEncoder {
+                    encoder,
+                    format: DataFormat::H264,
+                    bitrate,
+                    config,
+                })
             }
+            #[cfg(not(windows))]
+            EncoderCfg::HWRAM(_) => bail!("hardware encoder not supported on this platform"),
             _ => Err(anyhow!("encoder type mismatch")),
         }
     }
@@ -111,10 +156,7 @@ impl EncoderApi for HwRamEncoder {
     fn encode_to_message(&mut self, input: EncodeInput, ms: i64) -> ResultType<VideoFrame> {
         let mut vf = VideoFrame::new();
         let mut frames = Vec::new();
-        for frame in self
-            .encode(input.yuv()?, ms)
-            .with_context(|| "Failed to encode")?
-        {
+        for frame in self.encode(input.yuv()?, ms)? {
             frames.push(EncodedVideoFrame {
                 data: Bytes::from(frame.data),
                 pts: frame.pts,
@@ -139,29 +181,15 @@ impl EncoderApi for HwRamEncoder {
     }
 
     fn yuvfmt(&self) -> crate::EncodeYuvFormat {
-        let pixfmt = if self.pixfmt == AVPixelFormat::AV_PIX_FMT_NV12 {
-            Pixfmt::NV12
-        } else {
-            Pixfmt::I420
-        };
-        let stride = self
-            .encoder
-            .linesize
-            .clone()
-            .drain(..)
-            .map(|i| i as usize)
-            .collect();
+        let w = self.config.width;
+        let h = self.config.height;
         crate::EncodeYuvFormat {
-            pixfmt,
-            w: self.encoder.ctx.width as _,
-            h: self.encoder.ctx.height as _,
-            stride,
-            u: self.encoder.offset[0] as _,
-            v: if pixfmt == Pixfmt::NV12 {
-                0
-            } else {
-                self.encoder.offset[1] as _
-            },
+            pixfmt: Pixfmt::NV12,
+            w,
+            h,
+            stride: vec![w, w],
+            u: w * h,
+            v: 0,
         }
     }
 
@@ -171,17 +199,6 @@ impl EncoderApi for HwRamEncoder {
     }
 
     fn set_quality(&mut self, ratio: f32) -> ResultType<()> {
-        let mut bitrate = Self::bitrate(
-            &self.config.name,
-            self.config.width,
-            self.config.height,
-            ratio,
-        );
-        if bitrate > 0 {
-            bitrate = Self::check_bitrate_range(&self.config, bitrate);
-            self.encoder.set_bitrate(bitrate as _).ok();
-            self.bitrate = bitrate;
-        }
         self.config.quality = ratio;
         Ok(())
     }
@@ -191,13 +208,11 @@ impl EncoderApi for HwRamEncoder {
     }
 
     fn support_changing_quality(&self) -> bool {
-        ["vaapi"].iter().all(|&x| !self.config.name.contains(x))
+        false
     }
 
     fn latency_free(&self) -> bool {
-        ["mediacodec", "videotoolbox"]
-            .iter()
-            .all(|&x| !self.config.name.contains(x))
+        true
     }
 
     fn is_hardware(&self) -> bool {
@@ -211,41 +226,36 @@ impl EncoderApi for HwRamEncoder {
 
 impl HwRamEncoder {
     pub fn try_get(format: CodecFormat) -> Option<CodecInfo> {
-        let mut info = None;
+        if !enable_hwcodec_option() {
+            return None;
+        }
         let best = CodecInfo::prioritized(HwCodecConfig::get().ram_encode);
         match format {
-            CodecFormat::H264 => {
-                if let Some(v) = best.h264 {
-                    info = Some(v);
-                }
-            }
-            CodecFormat::H265 => {
-                if let Some(v) = best.h265 {
-                    info = Some(v);
-                }
-            }
-            _ => {}
+            CodecFormat::H264 => best.h264,
+            CodecFormat::H265 => best.h265,
+            _ => None,
         }
-        info
     }
 
+    #[cfg(windows)]
     pub fn encode(&mut self, yuv: &[u8], ms: i64) -> ResultType<Vec<EncodeFrame>> {
-        match self.encoder.encode(yuv, ms) {
-            Ok(v) => {
-                let mut data = Vec::<EncodeFrame>::new();
-                data.append(v);
-                Ok(data)
-            }
-            Err(_) => Ok(Vec::<EncodeFrame>::new()),
-        }
+        let frames = self
+            .encoder
+            .encode_nv12(yuv, ms)
+            .map_err(|e| anyhow!("MF encode failed: {e:?}"))?;
+        Ok(frames
+            .into_iter()
+            .map(|f| EncodeFrame {
+                data: f.data,
+                pts: f.pts_ms,
+                key: if f.key { 1 } else { 0 },
+            })
+            .collect())
     }
 
-    fn rate_control(_config: &HwRamEncoderConfig) -> RateControl {
-        #[cfg(target_os = "android")]
-        if _config.name.contains("mediacodec") {
-            return RC_VBR;
-        }
-        RC_CBR
+    #[cfg(not(windows))]
+    pub fn encode(&mut self, _yuv: &[u8], _ms: i64) -> ResultType<Vec<EncodeFrame>> {
+        bail!("hardware encoder not supported on this platform")
     }
 
     pub fn bitrate(name: &str, width: usize, height: usize, ratio: f32) -> u32 {
@@ -255,15 +265,8 @@ impl HwRamEncoder {
     pub fn calc_bitrate(width: usize, height: usize, ratio: f32, h264: bool) -> u32 {
         let base = base_bitrate(width as _, height as _) as f32 * ratio;
         let threshold = 2000.0;
-        let decay_rate = 0.001; // 1000 * 0.001 = 1
-        let factor: f32 = if cfg!(target_os = "android") {
-            // https://stackoverflow.com/questions/26110337/what-are-valid-bit-rates-to-set-for-mediacodec?rq=3
-            if base > threshold {
-                1.0 + 4.0 / (1.0 + (base - threshold) * decay_rate)
-            } else {
-                5.0
-            }
-        } else if h264 {
+        let decay_rate = 0.001;
+        let factor: f32 = if h264 {
             if base > threshold {
                 1.0 + 1.0 / (1.0 + (base - threshold) * decay_rate)
             } else {
@@ -280,210 +283,144 @@ impl HwRamEncoder {
     }
 
     pub fn check_bitrate_range(_config: &HwRamEncoderConfig, bitrate: u32) -> u32 {
-        #[cfg(target_os = "android")]
-        if _config.name.contains("mediacodec") {
-            let info = crate::android::ffi::get_codec_info();
-            if let Some(info) = info {
-                if let Some(codec) = info
-                    .codecs
-                    .iter()
-                    .find(|c| Some(c.name.clone()) == _config.mc_name && c.is_encoder)
-                {
-                    if codec.max_bitrate > codec.min_bitrate {
-                        if bitrate > codec.max_bitrate {
-                            return codec.max_bitrate;
-                        }
-                        if bitrate < codec.min_bitrate {
-                            return codec.min_bitrate;
-                        }
-                    }
-                }
-            }
-        }
         bitrate
     }
 }
 
 pub struct HwRamDecoder {
-    decoder: Decoder,
+    #[cfg(windows)]
+    decoder: MfDecoder,
     pub info: CodecInfo,
 }
 
 impl HwRamDecoder {
     pub fn try_get(format: CodecFormat) -> Option<CodecInfo> {
-        let mut info = None;
         let soft = CodecInfo::soft();
         match format {
-            CodecFormat::H264 => {
-                if let Some(v) = soft.h264 {
-                    info = Some(v);
-                }
-            }
-            CodecFormat::H265 => {
-                if let Some(v) = soft.h265 {
-                    info = Some(v);
-                }
-            }
-            _ => {}
+            CodecFormat::H264 => soft.h264,
+            CodecFormat::H265 => soft.h265,
+            _ => None,
         }
-        if enable_hwcodec_option() {
-            let best = CodecInfo::prioritized(HwCodecConfig::get().ram_decode);
-            match format {
-                CodecFormat::H264 => {
-                    if let Some(v) = best.h264 {
-                        info = Some(v);
-                    }
-                }
-                CodecFormat::H265 => {
-                    if let Some(v) = best.h265 {
-                        info = Some(v);
-                    }
-                }
-                _ => {}
-            }
-        }
-        info
     }
 
+    #[cfg(windows)]
     pub fn new(format: CodecFormat) -> ResultType<Self> {
         let info = HwRamDecoder::try_get(format);
-        log::info!("try create {info:?} ram decoder");
+        log::info!("try create {info:?} MF decoder");
         let Some(info) = info else {
             bail!("unsupported format: {:?}", format);
         };
-        let ctx = DecodeContext {
-            name: info.name.clone(),
-            device_type: info.hwdevice.clone(),
-            thread_count: codec_thread_num(16) as _,
-        };
-        match Decoder::new(ctx) {
+        match MfDecoder::new() {
             Ok(decoder) => Ok(HwRamDecoder { decoder, info }),
-            Err(_) => {
+            Err(e) => {
                 HwCodecConfig::clear(false, false);
-                Err(anyhow!(format!("Failed to create decoder")))
+                Err(anyhow!("failed to create MF decoder: {e:?}"))
             }
         }
     }
-    pub fn decode<'a>(&'a mut self, data: &[u8]) -> ResultType<Vec<HwRamDecoderImage<'a>>> {
-        match self.decoder.decode(data) {
-            Ok(v) => Ok(v.iter().map(|f| HwRamDecoderImage { frame: f }).collect()),
-            Err(e) => Err(anyhow!(e)),
-        }
+
+    #[cfg(not(windows))]
+    pub fn new(format: CodecFormat) -> ResultType<Self> {
+        bail!("hardware decoder not supported on this platform: {:?}", format)
+    }
+
+    #[cfg(windows)]
+    pub fn decode(&mut self, data: &[u8]) -> ResultType<Vec<HwRamDecoderImage>> {
+        let frames = self
+            .decoder
+            .decode(data, 0)
+            .map_err(|e| anyhow!("MF decode failed: {e:?}"))?;
+        Ok(frames
+            .into_iter()
+            .map(|frame| HwRamDecoderImage { frame })
+            .collect())
+    }
+
+    #[cfg(not(windows))]
+    pub fn decode(&mut self, _data: &[u8]) -> ResultType<Vec<HwRamDecoderImage>> {
+        bail!("hardware decoder not supported on this platform")
     }
 }
 
-pub struct HwRamDecoderImage<'a> {
-    frame: &'a DecodeFrame,
+#[cfg(windows)]
+pub struct HwRamDecoderImage {
+    frame: MfDecodedFrame,
 }
 
-impl HwRamDecoderImage<'_> {
-    // rgb [in/out] fmt and stride must be set in ImageRgb
-    pub fn to_fmt(&self, rgb: &mut ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
-        let frame = self.frame;
+#[cfg(not(windows))]
+pub struct HwRamDecoderImage {}
+
+#[cfg(windows)]
+impl HwRamDecoderImage {
+    pub fn to_fmt(&self, rgb: &mut crate::ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
+        let frame = &self.frame;
         let width = frame.width;
         let height = frame.height;
+        let stride_y = frame.stride_y as usize;
+        let expected = stride_y * height as usize * 3 / 2;
+        if frame.nv12.len() < expected {
+            bail!(
+                "nv12 buffer too small: {} < {expected} ({}x{} stride {stride_y})",
+                frame.nv12.len(),
+                width,
+                height
+            );
+        }
         rgb.w = width as _;
         rgb.h = height as _;
         let dst_align = rgb.align();
         let bytes_per_row = (rgb.w * 4 + dst_align - 1) & !(dst_align - 1);
         rgb.raw.resize(rgb.h * bytes_per_row, 0);
-        match frame.pixfmt {
-            AVPixelFormat::AV_PIX_FMT_NV12 => {
-                // I420ToARGB is much faster than NV12ToARGB in tests on Windows
-                if cfg!(windows) {
-                    let Ok((linesize_i420, offset_i420, len_i420)) = ffmpeg_linesize_offset_length(
-                        AVPixelFormat::AV_PIX_FMT_YUV420P,
-                        width as _,
-                        height as _,
-                        HW_STRIDE_ALIGN,
-                    ) else {
-                        bail!("failed to get i420 linesize, offset, length");
-                    };
-                    i420.resize(len_i420 as _, 0);
-                    let i420_offset_y = unsafe { i420.as_ptr().add(0) as _ };
-                    let i420_offset_u = unsafe { i420.as_ptr().add(offset_i420[0] as _) as _ };
-                    let i420_offset_v = unsafe { i420.as_ptr().add(offset_i420[1] as _) as _ };
-                    call_yuv!(NV12ToI420(
-                        frame.data[0].as_ptr(),
-                        frame.linesize[0],
-                        frame.data[1].as_ptr(),
-                        frame.linesize[1],
-                        i420_offset_y,
-                        linesize_i420[0],
-                        i420_offset_u,
-                        linesize_i420[1],
-                        i420_offset_v,
-                        linesize_i420[2],
-                        width,
-                        height,
-                    ));
-                    let f = match rgb.fmt() {
-                        ImageFormat::ARGB => I420ToARGB,
-                        ImageFormat::ABGR => I420ToABGR,
-                        _ => bail!("unsupported format: {:?} -> {:?}", frame.pixfmt, rgb.fmt()),
-                    };
-                    call_yuv!(f(
-                        i420_offset_y,
-                        linesize_i420[0],
-                        i420_offset_u,
-                        linesize_i420[1],
-                        i420_offset_v,
-                        linesize_i420[2],
-                        rgb.raw.as_mut_ptr(),
-                        bytes_per_row as _,
-                        width,
-                        height,
-                    ));
-                } else {
-                    let f = match rgb.fmt() {
-                        ImageFormat::ARGB => NV12ToARGB,
-                        ImageFormat::ABGR => NV12ToABGR,
-                        _ => bail!("unsupported format: {:?} -> {:?}", frame.pixfmt, rgb.fmt()),
-                    };
-                    call_yuv!(f(
-                        frame.data[0].as_ptr(),
-                        frame.linesize[0],
-                        frame.data[1].as_ptr(),
-                        frame.linesize[1],
-                        rgb.raw.as_mut_ptr(),
-                        bytes_per_row as _,
-                        width,
-                        height,
-                    ));
-                }
-            }
-            AVPixelFormat::AV_PIX_FMT_YUV420P => {
-                let f = match rgb.fmt() {
-                    ImageFormat::ARGB => I420ToARGB,
-                    ImageFormat::ABGR => I420ToABGR,
-                    _ => bail!("unsupported format: {:?} -> {:?}", frame.pixfmt, rgb.fmt()),
-                };
-                call_yuv!(f(
-                    frame.data[0].as_ptr(),
-                    frame.linesize[0],
-                    frame.data[1].as_ptr(),
-                    frame.linesize[1],
-                    frame.data[2].as_ptr(),
-                    frame.linesize[2],
-                    rgb.raw.as_mut_ptr(),
-                    bytes_per_row as _,
-                    width,
-                    height,
-                ));
-            }
-        }
+        let y_ptr = frame.nv12.as_ptr();
+        let uv_ptr = unsafe { y_ptr.add(stride_y * height as usize) };
+        let stride_i420_y = width as usize;
+        let stride_i420_c = (width as usize + 1) / 2;
+        let i420_len =
+            stride_i420_y * height as usize + 2 * stride_i420_c * ((height as usize + 1) / 2);
+        i420.resize(i420_len, 0);
+        let i420_offset_y = i420.as_mut_ptr();
+        let i420_offset_u = unsafe { i420_offset_y.add(stride_i420_y * height as usize) };
+        let i420_offset_v =
+            unsafe { i420_offset_u.add(stride_i420_c * ((height as usize + 1) / 2)) };
+        call_yuv!(NV12ToI420(
+            y_ptr,
+            stride_y as _,
+            uv_ptr,
+            stride_y as _,
+            i420_offset_y,
+            stride_i420_y as _,
+            i420_offset_u,
+            stride_i420_c as _,
+            i420_offset_v,
+            stride_i420_c as _,
+            width,
+            height,
+        ));
+        let f = match rgb.fmt() {
+            ImageFormat::ARGB => I420ToARGB,
+            ImageFormat::ABGR => I420ToABGR,
+            _ => bail!("unsupported image format: {:?}", rgb.fmt()),
+        };
+        call_yuv!(f(
+            i420_offset_y,
+            stride_i420_y as _,
+            i420_offset_u,
+            stride_i420_c as _,
+            i420_offset_v,
+            stride_i420_c as _,
+            rgb.raw.as_mut_ptr(),
+            bytes_per_row as _,
+            width,
+            height,
+        ));
         Ok(())
     }
 }
 
-#[cfg(target_os = "android")]
-fn get_mime_type(codec: DataFormat) -> &'static str {
-    match codec {
-        DataFormat::VP8 => "video/x-vnd.on2.vp8",
-        DataFormat::VP9 => "video/x-vnd.on2.vp9",
-        DataFormat::AV1 => "video/av01",
-        DataFormat::H264 => "video/avc",
-        DataFormat::H265 => "video/hevc",
+#[cfg(not(windows))]
+impl HwRamDecoderImage {
+    pub fn to_fmt(&self, _rgb: &mut crate::ImageRgb, _i420: &mut Vec<u8>) -> ResultType<()> {
+        bail!("unsupported platform")
     }
 }
 
@@ -495,29 +432,15 @@ pub struct HwCodecConfig {
     pub ram_encode: Vec<CodecInfo>,
     #[serde(default)]
     pub ram_decode: Vec<CodecInfo>,
-    #[cfg(feature = "vram")]
-    #[serde(default)]
-    pub vram_encode: Vec<hwcodec::vram::FeatureContext>,
-    #[cfg(feature = "vram")]
-    #[serde(default)]
-    pub vram_decode: Vec<hwcodec::vram::DecodeContext>,
 }
 
-// HwCodecConfig2 is used to store the config in json format,
-// confy can't serde HwCodecConfig successfully if the non-first struct Vec is empty due to old toml version.
-// struct T { a: Vec<A>, b: Vec<String>} will fail if b is empty, but struct T { a: Vec<String>, b: Vec<String>} is ok.
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 struct HwCodecConfig2 {
     #[serde(default)]
     pub config: String,
 }
 
-// ipc server process start check process once, other process get from ipc server once
-// install: --server start check process, check process send to --server,  ui get from --server
-// portable: ui start check process, check process send to ui
-// sciter and unilink: get from ipc server
 impl HwCodecConfig {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn set(config: String) {
         let config = serde_json::from_str(&config).unwrap_or_default();
         log::info!("set hwcodec config");
@@ -534,72 +457,7 @@ impl HwCodecConfig {
     }
 
     pub fn get() -> HwCodecConfig {
-        #[cfg(target_os = "android")]
-        {
-            let info = crate::android::ffi::get_codec_info();
-            log::info!("all codec info: {info:?}");
-            struct T {
-                name_prefix: &'static str,
-                data_format: DataFormat,
-            }
-            let ts = vec![
-                T {
-                    name_prefix: "h264",
-                    data_format: DataFormat::H264,
-                },
-                T {
-                    name_prefix: "hevc",
-                    data_format: DataFormat::H265,
-                },
-            ];
-            let mut e = vec![];
-            if let Some(info) = info {
-                ts.iter().for_each(|t| {
-                    let codecs: Vec<_> = info
-                        .codecs
-                        .iter()
-                        .filter(|c| {
-                            c.is_encoder
-                                && c.mime_type.as_str() == get_mime_type(t.data_format)
-                                && c.nv12
-                                && c.hw == Some(true) //only use hardware codec
-                        })
-                        .collect();
-                    let screen_wh = std::cmp::max(info.w, info.h);
-                    let mut best = None;
-                    if let Some(codec) = codecs
-                        .iter()
-                        .find(|c| c.max_width >= screen_wh && c.max_height >= screen_wh)
-                    {
-                        best = Some(codec.name.clone());
-                    } else {
-                        // find the max resolution
-                        let mut max_area = 0;
-                        for codec in codecs.iter() {
-                            if codec.max_width * codec.max_height > max_area {
-                                best = Some(codec.name.clone());
-                                max_area = codec.max_width * codec.max_height;
-                            }
-                        }
-                    }
-                    if let Some(best) = best {
-                        e.push(CodecInfo {
-                            name: format!("{}_mediacodec", t.name_prefix),
-                            mc_name: Some(best),
-                            format: t.data_format,
-                            hwdevice: hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE,
-                            priority: 0,
-                        });
-                    }
-                });
-            }
-            log::debug!("e: {e:?}");
-            HwCodecConfig {
-                ram_encode: e,
-                ..Default::default()
-            }
-        }
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(windows)]
         {
             let config = CONFIG.lock().unwrap().clone();
             match config {
@@ -608,7 +466,7 @@ impl HwCodecConfig {
                     log::info!("try load cached hwcodec config");
                     let c = hbb_common::config::common_load::<HwCodecConfig2>("_hwcodec");
                     let c: HwCodecConfig = serde_json::from_str(&c.config).unwrap_or_default();
-                    let new_signature = hwcodec::common::get_gpu_signature();
+                    let new_signature = crate::mediafoundation::gpu_signature();
                     if c.signature == new_signature {
                         log::debug!("load cached hwcodec config: {c:?}");
                         *CONFIG.lock().unwrap() = Some(c.clone());
@@ -624,17 +482,12 @@ impl HwCodecConfig {
                 }
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         {
             CONFIG.lock().unwrap().clone().unwrap_or_default()
         }
-        #[cfg(target_os = "ios")]
-        {
-            HwCodecConfig::default()
-        }
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn get_set_value() -> Option<HwCodecConfig> {
         let set = CONFIG_SET_BY_IPC.lock().unwrap().clone();
         if set {
@@ -644,32 +497,19 @@ impl HwCodecConfig {
         }
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn already_set() -> bool {
         CONFIG_SET_BY_IPC.lock().unwrap().clone()
     }
 
-    pub fn clear(vram: bool, encode: bool) {
-        log::info!("clear hwcodec config, vram: {vram}, encode: {encode}");
-        #[cfg(target_os = "android")]
-        crate::android::ffi::clear_codec_info();
-        #[cfg(not(target_os = "android"))]
+    pub fn clear(_vram: bool, encode: bool) {
+        log::info!("clear hwcodec config, encode: {encode}");
         {
             let mut c = CONFIG.lock().unwrap();
             if let Some(c) = c.as_mut() {
-                if vram {
-                    #[cfg(feature = "vram")]
-                    if encode {
-                        c.vram_encode = vec![];
-                    } else {
-                        c.vram_decode = vec![];
-                    }
+                if encode {
+                    c.ram_encode = vec![];
                 } else {
-                    if encode {
-                        c.ram_encode = vec![];
-                    } else {
-                        c.ram_decode = vec![];
-                    }
+                    c.ram_decode = vec![];
                 }
             }
         }
@@ -678,43 +518,43 @@ impl HwCodecConfig {
 }
 
 pub fn check_available_hwcodec() -> String {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    hwcodec::common::setup_parent_death_signal();
-    let ctx = EncodeContext {
-        name: String::from(""),
-        mc_name: None,
-        width: 1280,
-        height: 720,
-        pixfmt: DEFAULT_PIXFMT,
-        align: HW_STRIDE_ALIGN as _,
-        kbs: 1000,
-        fps: DEFAULT_FPS,
-        gop: DEFAULT_GOP,
-        quality: DEFAULT_HW_QUALITY,
-        rc: RC_CBR,
-        q: -1,
-        thread_count: 4,
-    };
-    #[cfg(feature = "vram")]
-    let vram = crate::vram::check_available_vram();
-    #[cfg(feature = "vram")]
-    let vram_string = vram.2;
-    #[cfg(not(feature = "vram"))]
-    let vram_string = "".to_owned();
-    let c = HwCodecConfig {
-        ram_encode: Encoder::available_encoders(ctx, Some(vram_string)),
-        ram_decode: Decoder::available_decoders(),
-        #[cfg(feature = "vram")]
-        vram_encode: vram.0,
-        #[cfg(feature = "vram")]
-        vram_decode: vram.1,
-        signature: hwcodec::common::get_gpu_signature(),
-    };
-    log::debug!("{c:?}");
-    serde_json::to_string(&c).unwrap_or_default()
+    #[cfg(windows)]
+    {
+        let (encoders, decoder_ok) = crate::mediafoundation::probe_hardware_h264();
+        let ram_encode = encoders
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| CodecInfo {
+                name: format!("h264_mf:{name}"),
+                mc_name: None,
+                format: DataFormat::H264,
+                priority: i as i32,
+            })
+            .collect();
+        let ram_decode = if decoder_ok {
+            vec![CodecInfo {
+                name: "h264_mf_dec".to_owned(),
+                mc_name: None,
+                format: DataFormat::H264,
+                priority: 0,
+            }]
+        } else {
+            vec![]
+        };
+        let c = HwCodecConfig {
+            ram_encode,
+            ram_decode,
+            signature: crate::mediafoundation::gpu_signature(),
+        };
+        log::debug!("{c:?}");
+        serde_json::to_string(&c).unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        serde_json::to_string(&HwCodecConfig::default()).unwrap_or_default()
+    }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_check_process() {
     if !enable_hwcodec_option() || HwCodecConfig::already_set() {
         return;
@@ -726,9 +566,6 @@ pub fn start_check_process() {
             if let Some(_) = exe.file_name().to_owned() {
                 let arg = "--check-hwcodec-config";
                 if let Ok(mut child) = std::process::Command::new(exe).arg(arg).spawn() {
-                    #[cfg(windows)]
-                    hwcodec::common::child_exit_when_parent_exit(child.id());
-                    // wait up to 30 seconds, it maybe slow on windows startup for poorly performing machines
                     for _ in 0..30 {
                         std::thread::sleep(std::time::Duration::from_secs(1));
                         if let Ok(Some(_)) = child.try_wait() {

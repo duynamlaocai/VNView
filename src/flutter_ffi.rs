@@ -1944,7 +1944,7 @@ pub fn session_register_gpu_texture(
     ))
 }
 
-pub fn query_onlines(ids: Vec<String>) {
+pub fn query_onlines(_ids: Vec<String>) {
     //#[cfg(not(any(target_os = "ios")))]
     // crate::rendezvous_mediator::query_online_states(ids, handle_query_onlines)
 }
@@ -2522,7 +2522,7 @@ pub mod server_side {
         env: JNIEnv,
         _class: JClass,
         app_dir: JString,
-        custom_client_config: JString,
+        _custom_client_config: JString,
     ) {
         log::debug!("startServer from jvm");
         let mut env = env;
@@ -2546,6 +2546,23 @@ pub mod server_side {
         log::debug!("startService from jvm");
         config::Config::set_option("stop-service".into(), "".into());
         crate::rendezvous_mediator::RendezvousMediator::restart();
+    }
+
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_clearPermanentPassword(
+        env: JNIEnv,
+        _class: JClass,
+        config_path: JString,
+    ) {
+        let mut env = env;
+        if let Ok(config_path) = env.get_string(&config_path) {
+            let config_path: String = config_path.into();
+            if !config_path.is_empty() {
+                *config::APP_DIR.write().unwrap() = config_path;
+            }
+        }
+        config::Config::set_permanent_password("");
+        log::info!("permanent password cleared: config restored from a different device");
     }
 
     #[no_mangle]
@@ -2590,7 +2607,7 @@ pub mod server_side {
 
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_isServiceClipboardEnabled(
-        env: JNIEnv,
+        _env: JNIEnv,
         _class: JClass,
     ) -> jboolean {
         jboolean::from(crate::server::is_clipboard_service_ok())

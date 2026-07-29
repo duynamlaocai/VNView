@@ -52,7 +52,12 @@ function stateChanged() {
     adjustBorder();
     adaptDisplay();
     if (cur_window_state != View.WINDOW_MINIMIZED) {
-        view.focus = handler; // to make focus away from restore/maximize button, so that enter key work
+        var tvp = $(#terminal-viewport);
+        if (tvp) {
+            tvp.state.focus = true;
+        } else {
+            view.focus = handler; // to make focus away from restore/maximize button, so that enter key work
+        }
     }
     var fs = view.windowState == View.WINDOW_FULL_SCREEN;
     var el = $(#fullscreen);
@@ -552,10 +557,7 @@ function showPrinterDialog() {
             if (!res) return;
             var name = res.printer || defaultPrinter;
             if (name) {
-                handler.set_option("printer-selected-name", name);
-                if (res.always_use_printer) {
-                    handler.set_option("always-use-printer", "Y");
-                }
+                handler.save_printer_selection(name, res.always_use_printer || false);
                 msgbox("nocancel", translate("Remote Print"),
                     "Printer set to: " + name, "", function() {});
             }

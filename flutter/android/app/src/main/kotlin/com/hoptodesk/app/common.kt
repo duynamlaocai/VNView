@@ -55,6 +55,7 @@ const val KEY_SHARED_PREFERENCES = "KEY_SHARED_PREFERENCES"
 const val KEY_START_ON_BOOT_OPT = "KEY_START_ON_BOOT_OPT"
 const val KEY_DASHBOARD_LINKED = "KEY_DASHBOARD_LINKED"
 const val KEY_APP_DIR_CONFIG_PATH = "KEY_APP_DIR_CONFIG_PATH"
+const val KEY_DEVICE_FINGERPRINT = "KEY_DEVICE_FINGERPRINT"
 
 @SuppressLint("ConstantLocale")
 val LOCAL_NAME = Locale.getDefault().toString()
@@ -63,6 +64,21 @@ val SCREEN_INFO = Info(0, 0, 1, 200)
 data class Info(
     var width: Int, var height: Int, var scale: Int, var dpi: Int
 )
+
+fun clearPasswordIfRestoredToNewDevice(context: Context) {
+    val androidId = Secure.getString(context.contentResolver, Secure.ANDROID_ID)
+    if (androidId.isNullOrEmpty()) return
+    val prefs = context.getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
+    val stored = prefs.getString(KEY_DEVICE_FINGERPRINT, "") ?: ""
+    if (stored == androidId) return
+    if (stored.isNotEmpty()) {
+        val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
+        if (configPath.isEmpty()) return
+        Log.w("common", "config restored from a different device, clearing permanent password")
+        FFI.clearPermanentPassword(configPath)
+    }
+    prefs.edit().putString(KEY_DEVICE_FINGERPRINT, androidId).apply()
+}
 
 fun isSupportVoiceCall(): Boolean {
     // https://developer.android.com/reference/android/media/MediaRecorder.AudioSource#VOICE_COMMUNICATION

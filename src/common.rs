@@ -219,7 +219,7 @@ pub fn set_sound_input(device: String) {
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_default_sound_input() -> Option<String> {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         use cpal::traits::{DeviceTrait, HostTrait};
         let host = cpal::default_host();
@@ -233,7 +233,7 @@ pub fn get_default_sound_input() -> Option<String> {
             None
         };
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         let input = crate::platform::linux::get_default_pa_source();
         return if let Some(input) = input {
@@ -609,7 +609,7 @@ async fn test_nat_type_() -> ResultType<bool> {
 
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub async fn get_rendezvous_server(ms_timeout: u64) -> Option<String> {
+pub async fn get_rendezvous_server(_ms_timeout: u64) -> Option<String> {
     Config::get_rendezvous_server().await
 }
 
@@ -972,7 +972,7 @@ pub fn make_http_client() -> reqwest::Client {
 }
 
 pub async fn post_request(url: String, body: String, header: &str) -> ResultType<String> {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         let mut req = make_http_client().post(url);
         if !header.is_empty() {
@@ -985,7 +985,7 @@ pub async fn post_request(url: String, body: String, header: &str) -> ResultType
         let to = std::time::Duration::from_secs(12);
         Ok(req.body(body).timeout(to).send().await?.text().await?)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         let mut data = vec![
             "-sS",

@@ -52,10 +52,10 @@ serde = [
     "dpi/serde",
 ]
 
-[target."cfg(target_os = \"linux\")".dependencies.gtk]
+[target."cfg(any(target_os = \"linux\", target_os = \"freebsd\"))".dependencies.gtk]
 version = "0.18"
 
-[target."cfg(target_os = \"linux\")".dependencies.libxdo]
+[target."cfg(any(target_os = \"linux\", target_os = \"freebsd\"))".dependencies.libxdo]
 version = "0.6.0"
 optional = true
 
@@ -83,3 +83,7 @@ features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_Controls",
 ]
+
+# objc's msg_send!/class! macros still expand the retired `cargo-clippy` cfg.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }

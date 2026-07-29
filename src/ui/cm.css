@@ -350,6 +350,12 @@ button.window#minimize {
     right: 0px!important;
 }
 
+div.window-buttons {
+    position: relative;
+    width: 42px;
+    height: 100%;
+}
+
 div.tab-arrows {
     position: absolute;
     right: 2px;

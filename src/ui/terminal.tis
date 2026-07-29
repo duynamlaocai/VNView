@@ -257,7 +257,7 @@ function buildGrid(rows) {
     if (!grid) return;
     var html = "";
     for (var r = 0; r < rows; r++) {
-        html += "<div class=\"term-row\">&nbsp;</div>";
+        html += "<div class=\"term-row\" style=\"white-space:pre\">&nbsp;</div>";
     }
     grid.html = html;
     term_row_elements = grid.$$(>.term-row);

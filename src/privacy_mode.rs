@@ -34,7 +34,7 @@ pub mod win_inline_privacy;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod linux;
 
 #[cfg(windows)]
@@ -125,7 +125,7 @@ lazy_static::lazy_static! {
             {
                 macos::PRIVACY_MODE_IMPL.to_owned()
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             {
                 if linux::is_supported() {
                     linux::PRIVACY_MODE_IMPL.to_owned()
@@ -133,7 +133,7 @@ lazy_static::lazy_static! {
                     "".to_owned()
                 }
             }
-            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
             {
                 "".to_owned()
             }
@@ -165,7 +165,7 @@ lazy_static::lazy_static! {
                 Box::new(macos::PrivacyModeImpl::new(impl_key))
             });
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             if linux::is_supported() {
                 map.insert(linux::PRIVACY_MODE_IMPL, |impl_key: &str| {
@@ -398,7 +398,7 @@ pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
         // doesn't provide multiple modes like Windows does.
         vec![(macos::PRIVACY_MODE_IMPL, "privacy_mode_impl_macos_tip")]
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         if linux::is_supported() {
             vec![(linux::PRIVACY_MODE_IMPL, "privacy_mode_impl_linux_tip")]
@@ -406,7 +406,7 @@ pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
             Vec::new()
         }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd")))]
     {
         Vec::new()
     }

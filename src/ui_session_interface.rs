@@ -1168,7 +1168,7 @@ impl<T: InvokeUiSession> Session<T> {
             target_os = "linux"
         )))]
         let platform_code: u32 = position_code as _;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let platform_code: u32 = position_code as _;
 
         let event_type = if down_or_up {

@@ -447,7 +447,6 @@ class SessionList: Reactor.Component {
                 display: in_fav ? "block" : "none",
             };
         }
-        // https://sciter.com/forums/topic/replacecustomize-context-menu/
         var menu = this.$(menu#remote-context);
         current_menu_peer_id = id;
         var conn = this.$(menu #connect);
@@ -618,7 +617,7 @@ class MultipleSessions: Reactor.Component {
     }
 
     function stupidUpdate() {
-        /* hidden is workaround of stupid sciter bug */
+        /* toggling hidden is what makes the update take effect */
         this.hidden = true;
         this.update();
         var me = this;

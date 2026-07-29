@@ -59,11 +59,11 @@ pub use thiserror;
 pub use toml;
 pub use uuid;
 pub use whoami;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use users;
 pub use libloading;
 pub use socket2;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use x11;
 
 pub type Stream = tcp::FramedStream;
@@ -418,7 +418,9 @@ pub fn init_log(_is_async: bool, _name: &str) -> Option<flexi_logger::LoggerHand
                 path.push(_name);
             }
             use flexi_logger::*;
-            if let Ok(x) = Logger::try_with_env_or_str("debug") {
+            if let Ok(x) = Logger::try_with_env_or_str(
+                "debug, wgpu_core=warn, wgpu_hal=warn, wgpu=warn, naga=warn",
+            ) {
                 logger_holder = x
                     .log_to_file(FileSpec::default().directory(path))
                     .write_mode(if _is_async {

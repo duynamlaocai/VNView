@@ -66,6 +66,21 @@ EOF
 		done
 	fi
 
+	if [ -d /usr/lib/cups/backend ]; then
+		cat > /usr/lib/cups/backend/hoptodesk << 'HOPCUPSEOF'
+#!/bin/sh
+if [ $# -eq 0 ]; then
+    echo "direct hoptodesk \"Unknown\" \"HopToDesk Printer\""
+    exit 0
+fi
+if [ -n "$6" ]; then
+    exec /usr/bin/hoptodesk --cups-print-job "$6"
+fi
+exec /usr/bin/hoptodesk --cups-print-job
+HOPCUPSEOF
+		chmod 755 /usr/lib/cups/backend/hoptodesk
+	fi
+
 	# Update desktop database and icon cache so app appears in menus
 	if command -v update-desktop-database >/dev/null 2>&1; then
 		update-desktop-database /usr/share/applications 2>/dev/null || true

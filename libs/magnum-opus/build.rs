@@ -3,17 +3,25 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[cfg(all(target_os = "linux", feature = "linux-pkg-config"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-pkg-config"))]
 fn link_pkg_config(name: &str) -> Vec<PathBuf> {
     let lib = pkg_config::probe_library(name)
         .expect(format!(
             "unable to find '{name}' development headers with pkg-config (feature linux-pkg-config is enabled).
             try installing '{name}-dev' from your system package manager.").as_str());
 
-    lib.include_paths
+    let mut paths = lib.include_paths.clone();
+    for p in &lib.include_paths {
+        if let Some(parent) = p.parent() {
+            if !paths.contains(&parent.to_path_buf()) {
+                paths.push(parent.to_path_buf());
+            }
+        }
+    }
+    paths
 }
 
-#[cfg(not(all(target_os = "linux", feature = "linux-pkg-config")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-pkg-config")))]
 fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     let mut target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap();
@@ -53,7 +61,7 @@ fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
     include
 }
 
-#[cfg(not(all(target_os = "linux", feature = "linux-pkg-config")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-pkg-config")))]
 fn link_homebrew_m1(name: &str) -> PathBuf {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap();
@@ -104,12 +112,12 @@ fn link_homebrew_m1(name: &str) -> PathBuf {
     include
 }
 
-#[cfg(all(target_os = "linux", feature = "linux-pkg-config"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-pkg-config"))]
 fn find_package(name: &str) -> Vec<PathBuf> {
     return link_pkg_config(name);
 }
 
-#[cfg(not(all(target_os = "linux", feature = "linux-pkg-config")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-pkg-config")))]
 fn find_package(name: &str) -> Vec<PathBuf> {
     if let Ok(vcpkg_root) = std::env::var("VCPKG_ROOT") {
         vec![link_vcpkg(vcpkg_root.into(), name)]

@@ -387,6 +387,11 @@ pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
     }
 }
 
+#[cfg(target_os = "freebsd")]
+fn start_uinput_service() {
+}
+
+#[cfg(target_os = "linux")]
 fn start_uinput_service() {
     use crate::server::uinput::service;
     std::thread::spawn(|| {
@@ -989,6 +994,7 @@ pub fn is_root() -> bool {
     crate::username() == "root"
 }
 
+#[allow(dead_code)]
 fn is_opensuse() -> bool {
     if let Ok(res) = run_cmds("cat /etc/os-release | grep opensuse") {
         if !res.is_empty() {
@@ -1088,6 +1094,12 @@ pub fn get_pa_source_name(desc: &str) -> String {
         .unwrap_or("".to_owned())
 }
 
+#[cfg(target_os = "freebsd")]
+pub fn get_pa_sources() -> Vec<(String, String)> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
 pub fn get_pa_sources() -> Vec<(String, String)> {
     use pulsectl::controllers::*;
     let mut out = Vec::new();
@@ -1109,6 +1121,12 @@ pub fn get_pa_sources() -> Vec<(String, String)> {
     out
 }
 
+#[cfg(target_os = "freebsd")]
+pub fn get_default_pa_source() -> Option<(String, String)> {
+    None
+}
+
+#[cfg(target_os = "linux")]
 pub fn get_default_pa_source() -> Option<(String, String)> {
     use pulsectl::controllers::*;
     match SourceController::create() {
@@ -1326,6 +1344,7 @@ extern "C" {
 }
 
 pub fn quit_gui() {
+    sciter::engine::host::request_quit();
     unsafe { gtk_main_quit() };
 }
 
@@ -1901,6 +1920,7 @@ mod desktop {
     }
 }
 
+#[allow(dead_code)]
 pub struct WakeLock(Option<keepawake::AwakeHandle>);
 
 impl WakeLock {

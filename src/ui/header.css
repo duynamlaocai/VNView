@@ -100,13 +100,8 @@ header span:active, header button:not(.window):active, header #screen:active {
   border-color: color(button);
 }
 
-button#fullscreen.active {
-  border: color(border) solid 1px;
-  border-radius: 4px;
-}
-
-button#annotate.active {
-  border: color(border) solid 1px;
+button#fullscreen.active, button#annotate.active {
+  background: color(border);
   border-radius: 4px;
 }
 

@@ -887,7 +887,7 @@ pub fn is_share_rdp() -> bool {
 }
 
 pub fn set_share_rdp(enable: bool) {
-    let (subkey, _, _, _, _) = get_install_info();
+    let (subkey, _, _, _) = get_install_info();
     let cmd = format!(
         "reg add {} /f /v share_rdp /t REG_SZ /d \"{}\"",
         subkey,
@@ -1140,11 +1140,11 @@ fn get_reg_of_hkcr(subkey: &str, name: &str) -> Option<String> {
     None
 }
 
-pub fn get_install_info() -> (String, String, String, String, String) {
+pub fn get_install_info() -> (String, String, String, String) {
     get_install_info_with_subkey(get_valid_subkey())
 }
 
-fn get_default_install_info() -> (String, String, String, String, String) {
+fn get_default_install_info() -> (String, String, String, String) {
     get_install_info_with_subkey(get_subkey(&crate::get_app_name(), false))
 }
 
@@ -1179,6 +1179,7 @@ pub fn check_update_broker_process() -> ResultType<()> {
 	#[cfg(feature = "standalone")]
 	let cur_dir = std::env::temp_dir();
 	let cur_exe = cur_dir.join(process_exe);
+	#[cfg(feature = "standalone")]
 	let tmp_path = std::env::temp_dir().to_string_lossy().to_string();
 	#[cfg(feature = "standalone")]
 	{
@@ -1260,7 +1261,7 @@ pub fn check_update_broker_process() -> ResultType<()> {
     Ok(())
 }
 
-fn get_install_info_with_subkey(subkey: String) -> (String, String, String, String, String) {
+fn get_install_info_with_subkey(subkey: String) -> (String, String, String, String) {
     let mut path = get_reg_of(&subkey, "InstallLocation");
     if path.is_empty() {
         path = get_default_install_path();
@@ -1271,8 +1272,7 @@ fn get_install_info_with_subkey(subkey: String) -> (String, String, String, Stri
         crate::get_app_name()
     );
     let exe = format!("{}\\{}.exe", path, crate::get_app_name());
-    let dll = format!("{}\\sciter.dll", path);
-    (subkey, path, start_menu, exe, dll)
+    (subkey, path, start_menu, exe)
 }
 
 fn get_after_install(exe: &str) -> String {
@@ -1584,7 +1584,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
             Err(e) => bail!("Failed to request elevation: {}", e),
         }
     }
-    let (subkey, _path, start_menu, exe, _dll) = get_default_install_info();
+    let (subkey, _path, start_menu, exe) = get_default_install_info();
     let origin_process_exe = win_topmost_window::ORIGIN_PROCESS_EXE;
     let mut path = path.trim_end_matches('\\').to_owned();
     let mut exe = exe;
@@ -1628,10 +1628,6 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
 
     let dst_exe = PathBuf::from(&exe);
     copy_if_exists(&src_exe, &dst_exe);
-
-    let sciter_dst = PathBuf::from(format!("{}\\sciter.dll", path));
-    copy_if_exists(&cur_dir.join("sciter.dll"), &sciter_dst);
-    copy_if_exists(&tmp_path.join("sciter.dll"), &sciter_dst);
 
     let pm_dst = PathBuf::from(format!("{}\\PrivacyMode.dll", path));
     let ph_dst = PathBuf::from(format!("{}\\privacyhelper.exe", path));
@@ -1797,7 +1793,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
 }
 
 pub fn run_after_install() -> ResultType<()> {
-    let (_, _, _, exe, _) = get_install_info();
+    let (_, _, _, exe) = get_install_info();
     run_cmds(get_after_install(&exe), true, "after_install")
 }
 
@@ -1836,7 +1832,7 @@ fn get_uninstall(kill_self: bool) -> String {
     if reg_uninstall_string.to_lowercase().contains("msiexec.exe") {
         return reg_uninstall_string;
     }
-    let (subkey, path, start_menu, _, _) = get_install_info();
+    let (subkey, path, start_menu, _) = get_install_info();
     let app_name = crate::get_app_name();
     let broker_exe = rbexe();
     format!(
@@ -1975,12 +1971,12 @@ pub fn add_recent_document(path: &str) {
 }
 
 pub fn is_installed() -> bool {
-    let (_, _, _, exe, _) = get_install_info();
+    let (_, _, _, exe) = get_install_info();
     std::fs::metadata(exe).is_ok()
 }
 
 pub fn get_installed_version() -> String {
-    let (_, _, _, exe, _) = get_install_info();
+    let (_, _, _, exe) = get_install_info();
     if let Ok(output) = std::process::Command::new(exe).arg("--version").output() {
         for line in String::from_utf8_lossy(&output.stdout).lines() {
             return line.to_owned();
@@ -1990,7 +1986,7 @@ pub fn get_installed_version() -> String {
 }
 
 fn get_reg(name: &str) -> String {
-    let (subkey, _, _, _, _) = get_install_info();
+    let (subkey, _, _, _) = get_install_info();
     get_reg_of(&subkey, name)
 }
 
@@ -2748,7 +2744,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
 pub fn install_service() -> bool {
     log::info!("Installing service...");
     let _installing = crate::platform::InstallingService::new();
-    let (_, _, _, exe, _) = get_install_info();
+    let (_, _, _, exe) = get_install_info();
     let tmp_path = std::env::temp_dir().to_string_lossy().to_string();
     let tray_shortcut = get_tray_shortcut(&exe, &tmp_path).unwrap_or_default();
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
@@ -2836,7 +2832,7 @@ sc start \"{app_name}\"
 }
 
 fn run_after_run_cmds(silent: bool) {
-    let (_, _, _, exe, _) = get_install_info();
+    let (_, _, _, exe) = get_install_info();
     if !silent {
         log::debug!("Spawn new window");
         allow_err!(std::process::Command::new("cmd")
@@ -3385,6 +3381,51 @@ pub fn get_default_printer() -> Option<String> {
     }
 }
 
+pub fn is_printer_online(printer_name: &str) -> bool {
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PRINTER_INFO_6 {
+        dwStatus: u32,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
+        fn GetPrinterW(
+            hPrinter: HANDLE,
+            Level: u32,
+            pPrinter: *mut u8,
+            cbBuf: u32,
+            pcbNeeded: *mut u32,
+        ) -> i32;
+        fn ClosePrinter(hPrinter: HANDLE) -> i32;
+    }
+
+    const PRINTER_STATUS_OFFLINE: u32 = 0x00000080;
+
+    unsafe {
+        let name = wide_string(printer_name);
+        let mut handle: HANDLE = std::ptr::null_mut();
+        if OpenPrinterW(name.as_ptr(), &mut handle, std::ptr::null()) == 0 {
+            return false;
+        }
+        let mut info = PRINTER_INFO_6 { dwStatus: 0 };
+        let mut needed: u32 = 0;
+        let ok = GetPrinterW(
+            handle,
+            6,
+            &mut info as *mut PRINTER_INFO_6 as *mut u8,
+            std::mem::size_of::<PRINTER_INFO_6>() as u32,
+            &mut needed,
+        );
+        ClosePrinter(handle);
+        if ok == 0 {
+            return true;
+        }
+        info.dwStatus & PRINTER_STATUS_OFFLINE == 0
+    }
+}
+
 pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<()> {
     let target_printer = match printer_name {
         Some(name) if !name.is_empty() => name,
@@ -3469,6 +3510,10 @@ fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
     }
 
     log::info!("Successfully sent PDF to printer '{}' via ShellExecute", printer_name);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(120));
+        let _ = std::fs::remove_file(&temp_path);
+    });
     Ok(())
 }
 
@@ -3618,13 +3663,15 @@ where
     const PIPE_READMODE_BYTE: u32 = 0x00000000;
     const PIPE_WAIT: u32 = 0x00000000;
     const PIPE_BUFFER_SIZE: u32 = 65536;
+    const PIPE_UNLIMITED_INSTANCES: u32 = 255;
     const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
-    const _FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x00080000;
 
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    let callback = std::sync::Arc::new(callback);
 
     std::thread::spawn(move || {
         let pipe_name = wide_string(PRINTER_PIPE_NAME);
+        let mut create_failures = 0u32;
 
         loop {
             if stop_rx.try_recv().is_ok() {
@@ -3637,29 +3684,33 @@ where
             }
 
             unsafe {
-                // Create named pipe
                 let pipe_handle = CreateNamedPipeW(
                     pipe_name.as_ptr(),
                     PIPE_ACCESS_INBOUND,
                     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                    1,  // Max instances
+                    PIPE_UNLIMITED_INSTANCES,
                     PIPE_BUFFER_SIZE,
                     PIPE_BUFFER_SIZE,
-                    0,  // Default timeout
+                    0,
                     std::ptr::null_mut(),
                 );
 
                 if pipe_handle == INVALID_HANDLE_VALUE {
+                    create_failures += 1;
                     log::error!("Failed to create named pipe: {}", io::Error::last_os_error());
-                    std::thread::sleep(Duration::from_secs(1));
+                    if create_failures > 60 {
+                        log::error!("Print pipe server giving up after repeated create failures");
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
                     continue;
                 }
+                create_failures = 0;
 
                 log::info!("Print pipe server waiting for connection...");
 
                 if ConnectNamedPipe(pipe_handle, std::ptr::null_mut()) == 0 {
                     let error = io::Error::last_os_error();
-                    // ERROR_PIPE_CONNECTED (535) means client connected before we called ConnectNamedPipe
                     if error.raw_os_error() != Some(535) {
                         log::error!("ConnectNamedPipe failed: {}", error);
                         CloseHandle(pipe_handle);
@@ -3676,44 +3727,63 @@ where
 
                 log::info!("Print client connected");
 
-                // Read all data from pipe
-                let mut all_data = Vec::new();
-                let mut buffer = vec![0u8; PIPE_BUFFER_SIZE as usize];
+                let handle_usize = pipe_handle as usize;
+                let callback = callback.clone();
+                std::thread::spawn(move || {
+                    let pipe_handle = handle_usize as HANDLE;
+                    let mut all_data = Vec::new();
+                    let mut buffer = vec![0u8; PIPE_BUFFER_SIZE as usize];
 
-                loop {
-                    let mut bytes_read: u32 = 0;
-                    let result = ReadFile(
-                        pipe_handle,
-                        buffer.as_mut_ptr() as *mut c_void,
-                        PIPE_BUFFER_SIZE,
-                        &mut bytes_read,
-                        std::ptr::null_mut(),
-                    );
+                    unsafe {
+                        loop {
+                            let mut bytes_read: u32 = 0;
+                            let result = ReadFile(
+                                pipe_handle,
+                                buffer.as_mut_ptr() as *mut c_void,
+                                PIPE_BUFFER_SIZE,
+                                &mut bytes_read,
+                                std::ptr::null_mut(),
+                            );
 
-                    if result == 0 || bytes_read == 0 {
-                        break;
+                            if result == 0 || bytes_read == 0 {
+                                break;
+                            }
+
+                            all_data.extend_from_slice(&buffer[..bytes_read as usize]);
+                        }
+
+                        log::info!("Received print job: {} bytes", all_data.len());
+
+                        if !all_data.is_empty() {
+                            callback(all_data);
+                        }
+
+                        FlushFileBuffers(pipe_handle);
+                        DisconnectNamedPipe(pipe_handle);
+                        CloseHandle(pipe_handle);
                     }
-
-                    all_data.extend_from_slice(&buffer[..bytes_read as usize]);
-                }
-
-                log::info!("Received print job: {} bytes", all_data.len());
-
-                // Call the callback with received data
-                if !all_data.is_empty() {
-                    callback(all_data);
-                }
-
-                // Cleanup
-                FlushFileBuffers(pipe_handle);
-                DisconnectNamedPipe(pipe_handle);
-                CloseHandle(pipe_handle);
+                });
             }
         }
         log::info!("Print pipe server thread exiting");
     });
 
     Ok(stop_tx)
+}
+
+pub fn is_print_pipe_alive() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WaitNamedPipeW(lpNamedPipeName: *const u16, nTimeOut: u32) -> i32;
+    }
+    const ERROR_SEM_TIMEOUT: i32 = 121;
+    let name = wide_string(PRINTER_PIPE_NAME);
+    unsafe {
+        if WaitNamedPipeW(name.as_ptr(), 1) != 0 {
+            return true;
+        }
+        io::Error::last_os_error().raw_os_error() == Some(ERROR_SEM_TIMEOUT)
+    }
 }
 
 /// Check if the HopToDesk virtual printer is installed
@@ -3799,30 +3869,33 @@ pub fn get_printer_drivers() -> Vec<String> {
     drivers
 }
 
+const PDF_PRINTER_DRIVER: &str = "microsoft print to pdf";
+
+pub fn is_remote_printing_available() -> bool {
+    get_printer_drivers()
+        .iter()
+        .any(|d| d.to_lowercase() == PDF_PRINTER_DRIVER)
+}
+
 /// Find a suitable printer driver for the virtual printer
 fn find_suitable_driver() -> Option<String> {
     let drivers = get_printer_drivers();
-
-    let preferred = [
-        "Microsoft Print To PDF",
-        "Microsoft XPS Document Writer v4",
-        "Generic / Text Only",
-    ];
-
-    for pref in &preferred {
-        if drivers.iter().any(|d| d == *pref) {
-            log::info!("Using printer driver: {}", pref);
-            return Some(pref.to_string());
+    match drivers
+        .iter()
+        .find(|d| d.to_lowercase() == PDF_PRINTER_DRIVER)
+    {
+        Some(driver) => {
+            log::info!("Using printer driver: {}", driver);
+            Some(driver.clone())
+        }
+        None => {
+            log::warn!(
+                "No PDF printer driver found ({} drivers present); remote printing requires Windows 10 or newer",
+                drivers.len()
+            );
+            None
         }
     }
-
-    // If none of the preferred drivers found, use any available driver
-    if let Some(driver) = drivers.first() {
-        log::info!("Using fallback printer driver: {}", driver);
-        return Some(driver.clone());
-    }
-
-    None
 }
 
 /// Install the HopToDesk virtual printer

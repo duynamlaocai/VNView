@@ -140,7 +140,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 Some(crate::SimpleCallOnReturn {
                     b: true,
                     f: Box::new(|| {
-                        // No need to call `enable(false)` for sciter version, because each client of sciter version is a new process.
+                        // No need to call `enable(false)` for the desktop version, because each of its clients is a new process.
                         // It's better to check if the peers are windows(support file copy&paste), but it's not necessary.
                         #[cfg(feature = "flutter")]
                         if !crate::flutter::sessions::has_sessions_running(ConnType::DEFAULT_CONN) {
@@ -1684,7 +1684,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                             "Receive print job done, data len: {:?}",
                                             printer_data.as_ref().map(|d| d.len()).unwrap_or(0)
                                         );
-                                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
                                         if let Some(data) = printer_data {
                                             use hbb_common::config::{keys};
 
@@ -1696,8 +1696,18 @@ impl<T: InvokeUiSession> Remote<T> {
                                                 keys::OPTION_PRINTER_SELECTED_NAME
                                             );
 
-                                            if auto_print && !saved_printer.is_empty() {
-                                                // Auto-print to saved printer
+                                            #[cfg(target_os = "windows")]
+                                            let printer_usable = !saved_printer.is_empty()
+                                                && crate::platform::is_printer_online(&saved_printer);
+                                            #[cfg(not(target_os = "windows"))]
+                                            let printer_usable = !saved_printer.is_empty();
+                                            if auto_print && !printer_usable && !saved_printer.is_empty() {
+                                                log::warn!(
+                                                    "Auto-print target '{}' is offline; showing the printer dialog instead",
+                                                    saved_printer
+                                                );
+                                            }
+                                            if auto_print && printer_usable {
                                                 let printer_name = saved_printer;
                                                 std::thread::spawn(move || {
                                                     if let Err(e) =
@@ -1975,7 +1985,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 Some(message::Union::FileAction(action)) => match action.union {
                     Some(file_action::Union::Send(_s)) => match _s.file_type.enum_value() {
-                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
                         Ok(file_transfer_send_request::FileType::Printer) => {
                             log::info!("Received printer SendRequest: id={}, path={}", _s.id, _s.path);
                             // Create a write job to receive the printer data

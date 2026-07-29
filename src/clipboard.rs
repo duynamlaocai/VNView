@@ -48,18 +48,94 @@ const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     ClipboardFormat::Special(RUSTDESK_CLIPBOARD_OWNER_FORMAT),
 ];
 
+#[cfg(target_os = "windows")]
+mod vm_clipboard_agent {
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+    static FAILS: AtomicU32 = AtomicU32::new(0);
+    static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    fn owner_is_vm_agent() -> bool {
+        use winapi::um::processthreadsapi::OpenProcess;
+        use winapi::um::winbase::QueryFullProcessImageNameW;
+        use winapi::um::winnt::PROCESS_QUERY_LIMITED_INFORMATION;
+        use winapi::um::winuser::{GetClipboardOwner, GetWindowThreadProcessId};
+
+        unsafe {
+            let hwnd = GetClipboardOwner();
+            if hwnd.is_null() {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == 0 {
+                return false;
+            }
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+            winapi::um::handleapi::CloseHandle(handle);
+            if ok == 0 {
+                return false;
+            }
+            let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+            let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+            matches!(name, "vboxtray.exe" | "vmtoolsd.exe" | "prl_cc.exe")
+        }
+    }
+
+    pub fn should_skip() -> bool {
+        now_ms() < SUPPRESS_UNTIL_MS.load(Ordering::Relaxed) && owner_is_vm_agent()
+    }
+
+    pub fn record_read(failed_or_empty: bool) {
+        if failed_or_empty && owner_is_vm_agent() {
+            let n = FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+            if n >= 2 {
+                let backoff_ms = (1000u64 << n.min(5)).min(30_000);
+                SUPPRESS_UNTIL_MS.store(now_ms() + backoff_ms, Ordering::Relaxed);
+                if n == 2 {
+                    hbb_common::log::info!(
+                        "Clipboard owned by a VM integration agent with unrenderable data; backing off reads"
+                    );
+                }
+            }
+        } else {
+            FAILS.store(0, Ordering::Relaxed);
+            SUPPRESS_UNTIL_MS.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn check_clipboard(
     ctx: &mut Option<ClipboardContext>,
     side: ClipboardSide,
     force: bool,
 ) -> Option<Message> {
+    #[cfg(target_os = "windows")]
+    if vm_clipboard_agent::should_skip() {
+        return None;
+    }
     if ctx.is_none() {
         *ctx = ClipboardContext::new().ok();
     }
     let ctx2 = ctx.as_mut()?;
     match ctx2.get(side, force) {
         Ok(content) => {
+            #[cfg(target_os = "windows")]
+            vm_clipboard_agent::record_read(content.is_empty());
             if !content.is_empty() {
                 let mut msg = Message::new();
                 let clipboards = proto::create_multi_clipboards(content);
@@ -69,6 +145,8 @@ pub fn check_clipboard(
             }
         }
         Err(e) => {
+            #[cfg(target_os = "windows")]
+            vm_clipboard_agent::record_read(true);
             log::error!("Failed to get clipboard content. {}", e);
         }
     }
@@ -143,7 +221,7 @@ pub fn try_empty_clipboard_files(_side: ClipboardSide, _conn_id: i32) {
         }
         #[allow(unused_mut)]
         if let Some(mut ctx) = ctx.as_mut() {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             {
                 use clipboard::platform::unix;
                 if unix::fuse::empty_local_files(_side == ClipboardSide::Client, _conn_id) {
@@ -248,11 +326,11 @@ pub struct ClipboardContext {
 impl ClipboardContext {
     pub fn new() -> ResultType<ClipboardContext> {
         let board;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         {
             board = arboard::Clipboard::new()?;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             let mut i = 1;
             loop {
@@ -417,7 +495,7 @@ impl ClipboardContext {
 
                 // Don't use `hbb_common::platform::linux::is_kde()` here.
                 // It's not correct in the server process.
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 let is_kde_x11 = {
                     use hbb_common::platform::linux::CMD_SH;
                     let is_kde = std::process::Command::new(CMD_SH.as_str())

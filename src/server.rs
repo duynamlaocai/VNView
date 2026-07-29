@@ -64,7 +64,7 @@ pub(crate) mod wayland;
 pub mod uinput;
 #[cfg(target_os = "linux")]
 pub mod rdp_input;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod dbus;
 #[cfg(not(target_os = "android"))]
 pub mod input_service;
@@ -86,7 +86,7 @@ mod connection;
 pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub mod printer_service;
 mod service;
 mod video_qos;
@@ -95,7 +95,7 @@ pub mod video_service;
 pub type Childs = Arc<Mutex<Vec<std::process::Child>>>;
 type ConnMap = HashMap<i32, ConnInner>;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 const CONFIG_SYNC_INTERVAL_SECS: f32 = 0.3;
 
 lazy_static::lazy_static! {
@@ -165,12 +165,12 @@ pub fn new() -> ServerPtr {
         if !display_service::capture_cursor_embedded() {
             server.add_service(Box::new(input_service::new_cursor()));
             server.add_service(Box::new(input_service::new_pos()));
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             if scrap::is_x11() {
                 // wayland does not support multiple displays currently
                 server.add_service(Box::new(input_service::new_window_focus()));
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
             server.add_service(Box::new(input_service::new_window_focus()));
         }
     }
@@ -276,7 +276,16 @@ pub async fn create_tcp_connection(
         let sk = sign::SecretKey(sk_);
         let mut msg_out = Message::new();
         let (our_pk_b, our_sk_b) = box_::gen_keypair();
-        let peer_id = if !direct { Config::get_id() } else { socket_client::get_lan_ipv4()?.to_string() };
+        let peer_id = if !direct {
+            Config::get_id()
+        } else {
+            let local_ip = stream.local_addr().ip();
+            if local_ip.is_unspecified() {
+                socket_client::get_lan_ipv4()?.to_string()
+            } else {
+                local_ip.to_string()
+            }
+        };
         msg_out.set_signed_id(SignedId {
             id: sign::sign(
                 &IdPk {
@@ -594,7 +603,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             log::info!("DISPLAY={:?}", std::env::var("DISPLAY"));
             log::info!("XAUTHORITY={:?}", std::env::var("XAUTHORITY"));
@@ -620,7 +629,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         if input_service::wayland_use_uinput() {
             allow_err!(input_service::setup_uinput(0, 1920, 0, 1080).await);
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         tokio::spawn(async { sync_and_watch_config_dir().await });
         #[cfg(target_os = "windows")]
         crate::platform::try_kill_broker();
@@ -648,7 +657,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                     }
                 }
                 #[cfg(feature = "hwcodec")]
-                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }
             Err(_err) => {
@@ -706,7 +715,7 @@ pub async fn start_ipc_url_server() {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 async fn sync_and_watch_config_dir() {
     if crate::platform::is_root() {
         return;
@@ -802,7 +811,7 @@ pub async fn stop_main_window_process() {
 
 /// Send printer data to active connections via IPC
 /// Called by printer_service when a print job is captured
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub fn on_printer_data(data: Vec<u8>) {
     log::info!("on_printer_data: {} bytes", data.len());
 

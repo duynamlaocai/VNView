@@ -1,6 +1,7 @@
 var remote_home_dir;
 var file_drag = null;
 
+var svg_file = <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>;
 var svg_add_folder = <svg viewBox="0 0 443.29 443.29">
 <path d="m277.06 332.47h27.706v-55.412h55.412v-27.706h-55.412v-55.412h-27.706v55.412h-55.412v27.706h55.412z"/>
 <path d="m415.59 83.118h-202.06l-51.353-51.353c-2.597-2.597-6.115-4.058-9.794-4.058h-124.68c-15.274-1e-3 -27.706 12.431-27.706 27.705v332.47c0 15.273 12.432 27.706 27.706 27.706h387.88c15.273 0 27.706-12.432 27.706-27.706v-277.06c0-15.274-12.432-27.706-27.706-27.706zm0 304.76h-387.88v-332.47h118.94l51.354 51.353c2.597 2.597 6.115 4.058 9.794 4.058h207.79z"/>
@@ -78,16 +79,21 @@ class JobTable: Reactor.Component {
     var me = this;
     var rows = this.jobs.map(function(job, i) { return me.renderRow(job, i); });
     return <section>
-      <div .job-toolbar style={this.hasClearable() ? "" : "display:none"}>
-        <div .clear-finished .button>{translate('Clear')}</div>
-      </div>
       {this.jobs.length == 0
-        ? <div .jobs-empty><div>{translate('No transfers in progress')}</div></div>
+        ? <div .jobs-empty>
+            <div .jobs-empty-inner>
+              <div .jobs-empty-icon>{svg_file}</div>
+              <div>{translate('File transfers appear here')}</div>
+            </div>
+          </div>
         : <table .has_current .job-table>
             <tbody key={rows.length}>
             {rows}
             </tbody>
           </table>}
+      {this.jobs.length > 0 && this.hasClearable()
+        ? <div .job-toolbar-bottom><div .clear-finished .button>{translate('Clear')}</div></div>
+        : ""}
     </section>;
   }
 
@@ -374,6 +380,8 @@ class FolderView : Reactor.Component {
     this var fd = {};
     this var history = [];
     this var show_hidden = false;
+    this var ta_prefix = "";
+    this var ta_time = 0;
 
     function sep() {
       return handler.get_path_sep(this.is_remote);
@@ -497,7 +505,10 @@ class FolderView : Reactor.Component {
 
     function renderTable() {
       var fd = this.fd;
-      var entries = fd.entries || [];
+      var entries = (fd.entries || []).filter(function(e) {
+        return !(e.name && e.name.length > 7
+                 && e.name.substr(e.name.length - 7) == ".digest");
+      });
       var table = this.table;
       if (!table || !table.sortBy) {
         entries.sort(this.foldersFirst);
@@ -981,6 +992,46 @@ class FolderView : Reactor.Component {
         if (!rows || rows.length <= 1) this.renameSelection();
         return true;
       }
+      return this.typeAhead(evt);
+    }
+
+    function typeAhead(evt) {
+      if (evt.ctrlKey || evt.altKey || evt.metaKey) return false;
+      var code = evt.keyCode;
+      var ch;
+      if (code >= 65 && code <= 90) ch = String.fromCharCode(code + 32);
+      else if (code >= 48 && code <= 57) ch = String.fromCharCode(code);
+      else return false;
+
+      var now = getTime();
+      var restart = (now - this.ta_time) > 1000;
+      this.ta_time = now;
+      if (restart) this.ta_prefix = ch;
+      else if (this.ta_prefix.length == 1 && this.ta_prefix == ch) ;
+      else this.ta_prefix += ch;
+
+      var rows = this.table.$$(tbody > tr);
+      if (!rows || rows.length == 0) return true;
+
+      // Repeating one letter steps through the matches, the way a file list does.
+      var cycle = !restart && this.ta_prefix.length == 1;
+      var start = 0;
+      for (var i = 0; i < rows.length; ++i) {
+        if (rows[i].state.current) { start = cycle ? i + 1 : i; break; }
+      }
+
+      var prefix = this.ta_prefix;
+      for (var n = 0; n < rows.length; ++n) {
+        var idx = (start + n) % rows.length;
+        var cell = rows[idx].$(td:nth-child(2));
+        var name = cell ? cell.text : "";
+        if (!name || name == "..") continue;
+        if (name.toLowerCase().substr(0, prefix.length) != prefix) continue;
+        for (var j = 0; j < rows.length; ++j) rows[j].state.current = (j == idx);
+        rows[idx].scrollToView();
+        return true;
+      }
+      return true;
     }
 
     function pushHistory() {

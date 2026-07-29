@@ -11,7 +11,7 @@ pub use crate::{
     clipboard::{check_clipboard_files, FILE_CLIPBOARD_NAME as FILE_NAME},
     clipboard_file::unix_file_clip,
 };
-#[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
+#[cfg(all(feature = "unix-file-copy-paste", any(target_os = "linux", target_os = "freebsd")))]
 use clipboard::platform::unix::fuse::{init_fuse_context, uninit_fuse_context};
 #[cfg(not(target_os = "android"))]
 use clipboard_master::CallbackResult;
@@ -50,7 +50,7 @@ pub fn new(name: String) -> GenericService {
 
 #[cfg(not(target_os = "android"))]
 fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
-    #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
+    #[cfg(all(feature = "unix-file-copy-paste", any(target_os = "linux", target_os = "freebsd")))]
     let _fuse_call_on_ret = {
         if sp.name() == FILE_NAME {
             Some(init_fuse_context(false).map(|_| crate::SimpleCallOnReturn {

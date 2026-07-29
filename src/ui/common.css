@@ -588,7 +588,7 @@ button.button#connect{
 	color: color(text);
 }
 
-/* macOS in-window popup overlay (Sciter's native <popup> is broken on ARM64) */
+/* macOS in-window popup overlay (a native <popup> is unreliable on ARM64) */
 menu.context.osx-popup-active {
     display: block;
     position: fixed;

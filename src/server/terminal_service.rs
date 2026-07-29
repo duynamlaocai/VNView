@@ -281,7 +281,7 @@ fn ensure_cleanup_task() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn get_terminal_session_count(include_zombie_tasks: bool) -> usize {
     let mut c = TERMINAL_SERVICES.lock().unwrap().len();
     if include_zombie_tasks {
@@ -533,7 +533,7 @@ impl TerminalSession {
         #[cfg(target_os = "windows")]
         { self.output_tx = None; }
 
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
         {
             self.pty_pair = None;
         }

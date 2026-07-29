@@ -66,7 +66,7 @@ mod ui_session_interface;
 
 //mod hbbs_http;
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub mod clipboard_file;
 
 pub mod privacy_mode;

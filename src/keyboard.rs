@@ -35,6 +35,23 @@ const OS_LOWER_ANDROID: &str = "android";
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 static KEYBOARD_HOOKED: AtomicBool = AtomicBool::new(false);
 
+#[allow(dead_code)]
+static GRAB_LAST_CAPTURE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[allow(dead_code)]
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[allow(dead_code)]
+pub fn grab_has_captured() -> bool {
+    let last = GRAB_LAST_CAPTURE_MS.load(Ordering::SeqCst);
+    last != 0 && epoch_ms().saturating_sub(last) <= 3000
+}
+
 #[cfg(feature = "flutter")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 static IS_RDEV_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -87,7 +104,7 @@ pub mod client {
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
                 KEYBOARD_HOOKED.swap(true, Ordering::SeqCst);
 
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 rdev::enable_grab();
             }
             GrabState::Wait => {
@@ -99,11 +116,11 @@ pub mod client {
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
                 KEYBOARD_HOOKED.swap(false, Ordering::SeqCst);
 
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 rdev::disable_grab();
             }
             GrabState::Exit => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 rdev::exit_grab_listen();
             }
         }
@@ -288,6 +305,7 @@ pub fn start_grab_loop() {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     std::thread::spawn(move || {
         let try_handle_keyboard = move |event: Event, key: Key, is_press: bool| -> Option<Event> {
+            GRAB_LAST_CAPTURE_MS.store(epoch_ms(), Ordering::SeqCst);
             // fix #2211：CAPS LOCK don't work
             if key == Key::CapsLock || key == Key::NumLock {
                 return Some(event);
@@ -353,7 +371,7 @@ pub fn start_grab_loop() {
         }
     });
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Err(err) = rdev::start_grab_listen(move |event: Event| match event.event_type {
         EventType::KeyPress(key) | EventType::KeyRelease(key) => {
             if client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
@@ -377,7 +395,7 @@ pub fn start_grab_loop() {
 fn stop_grab_loop() -> Result<(), rdev::GrabError> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     rdev::exit_grab()?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     rdev::exit_grab_listen();
     Ok(())
 }
@@ -985,6 +1003,19 @@ fn _map_keyboard_mode(_peer: &str, event: &Event, mut key_event: KeyEvent) -> Op
         OS_LOWER_ANDROID => rdev::linux_code_to_android_key_code(event.position_code as _)?,
         _ => event.position_code as _,
     };
+    #[cfg(target_os = "freebsd")]
+    let keycode = match _peer {
+        OS_LOWER_WINDOWS => rdev::usb_hid_code_to_win_scancode(event.position_code as _)?,
+        OS_LOWER_MACOS => {
+            if hbb_common::config::LocalConfig::get_kb_layout_type() == "ISO" {
+                rdev::usb_hid_code_to_macos_iso_code(event.position_code as _)?
+            } else {
+                rdev::usb_hid_code_to_macos_code(event.position_code as _)?
+            }
+        }
+        OS_LOWER_ANDROID => rdev::usb_hid_code_to_android_key_code(event.position_code as _)?,
+        _ => event.position_code as _,
+    };
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let keycode = match _peer {
         OS_LOWER_WINDOWS => rdev::usb_hid_code_to_win_scancode(event.usb_hid as _)?,
@@ -1078,9 +1109,9 @@ fn is_hot_key_modifiers_down() -> bool {
 }
 
 #[inline]
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
 fn is_altgr(event: &Event) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if event.platform_code == 0xFE03 {
         true
     } else {
@@ -1096,7 +1127,7 @@ fn is_altgr(event: &Event) -> bool {
 }
 
 #[inline]
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
 fn is_press(event: &Event) -> bool {
     matches!(event.event_type, EventType::KeyPress(_))
 }
@@ -1135,7 +1166,7 @@ pub fn translate_keyboard_mode(peer: &str, event: &Event, key_event: KeyEvent) -
         return events;
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
     if is_altgr(event) {
         return events;
     }
@@ -1148,7 +1179,7 @@ pub fn translate_keyboard_mode(peer: &str, event: &Event, key_event: KeyEvent) -
     #[cfg(target_os = "windows")]
     try_fill_win2win_hotkey(peer, event, &key_event, &mut events);
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
     if events.is_empty() && is_press(event) {
         try_fill_unicode(peer, event, &key_event, &mut events);
     }
@@ -1176,7 +1207,7 @@ pub fn translate_keyboard_mode(peer: &str, event: &Event, key_event: KeyEvent) -
 pub fn keycode_to_rdev_key(keycode: u32) -> Key {
     #[cfg(target_os = "windows")]
     return rdev::win_key_from_scancode(keycode);
-    #[cfg(any(target_os = "linux"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     return rdev::linux_key_from_code(keycode);
     #[cfg(any(target_os = "android"))]
     return rdev::android_key_from_code(keycode);
@@ -1204,7 +1235,7 @@ pub mod input_source {
     pub const CONFIG_INPUT_SOURCE_DEFAULT: &str = CONFIG_INPUT_SOURCE_1;
 
     pub fn init_input_source() {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if !crate::platform::linux::is_x11() {
             // If switching from X11 to Wayland, the grab loop will not be started.
             // Do not change the config here.
@@ -1251,7 +1282,7 @@ pub mod input_source {
 
     #[inline]
     pub fn get_cur_session_input_source() -> String {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if !crate::platform::linux::is_x11() {
             return CONFIG_INPUT_SOURCE_2.to_string();
         }
@@ -1265,7 +1296,7 @@ pub mod input_source {
 
     #[inline]
     pub fn get_supported_input_source() -> Vec<(String, String)> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if !crate::platform::linux::is_x11() {
             return vec![(
                 CONFIG_INPUT_SOURCE_2.to_string(),

@@ -41,13 +41,12 @@ pub type Children = Arc<Mutex<(bool, HashMap<(String, String), Child>)>>;
 type Status = (i32, bool, i64, String);
 
 lazy_static::lazy_static! {
-    // stupid workaround for https://sciter.com/forums/topic/crash-on-latest-tis-mac-sdk-sometimes/
     static ref STUPID_VALUES: Mutex<Vec<Arc<Vec<Value>>>> = Default::default();
 }
 
 #[cfg(not(any(feature = "flutter", feature = "cli")))]
 lazy_static::lazy_static! {
-    pub static ref CUR_SESSION: Arc<Mutex<Option<Session<remote::SciterHandler>>>> = Default::default();
+    pub static ref CUR_SESSION: Arc<Mutex<Option<Session<remote::RemoteUiHandler>>>> = Default::default();
     static ref CHILDREN : Children = Default::default();
     static ref CHILD_STDINS: Mutex<HashMap<String, std::process::ChildStdin>> = Mutex::new(HashMap::new());
 }
@@ -55,8 +54,6 @@ lazy_static::lazy_static! {
 struct UIHostHandler;
 
 //use std::env;
-#[cfg(feature = "standalone")]
-static DLL_BYTES: &[u8] = include_bytes!("../../sciter.dll");
 #[cfg(feature = "standalone")]
 static DLL_BYTESPM: &[u8] = include_bytes!("../../PrivacyMode.dll");
 #[cfg(feature = "standalone")]
@@ -66,37 +63,8 @@ static DLL_BYTESPH: &[u8] = include_bytes!("../../privacyhelper.exe");
 struct UI {}
 
 pub fn start(args: &mut [String]) {
-    #[cfg(all(feature = "standalone", target_os = "windows"))]
-	if !crate::platform::is_installed() {
-		let dll_path = env::temp_dir().join("sciter.dll");
-		let dll_path_str = dll_path.to_str().expect("Failed to convert path to string");
-		sciter::set_library(dll_path_str).ok();
-	} else {
-		use std::path::Path;
-		use std::fs;
-		if !Path::new("sciter.dll").exists() {
-			let dll_bytes = get_dll_bytes();
-			let dll_path = env::temp_dir().join("sciter.dll");
-			let dll_path_str = dll_path.to_str().expect("Failed to convert path to string");			
-			if fs::metadata(&dll_path).is_err() {
-				fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
-				sciter::set_library(dll_path_str).ok();
-			}
-			sciter::set_library(dll_path_str).ok();			
-		}			
-	}
 	#[cfg(target_os = "macos")]
     crate::platform::delegate::show_dock();
-    #[cfg(windows)]
-    // Check if there is a sciter.dll nearby.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            let sciter_dll_path = parent.join("sciter.dll");
-            if sciter_dll_path.exists() {
-                let _ = sciter_dll_path.to_string_lossy().to_string();
-            }
-        }
-    }    
     #[cfg(windows)]
     allow_err!(sciter::set_options(sciter::RuntimeOptions::GfxLayer(
         sciter::GFX_LAYER::WARP
@@ -173,13 +141,14 @@ pub fn start(args: &mut [String]) {
         page = "install.html";
     } else if args[0] == "--cm" {
         frame.register_behavior("connection-manager", move || {
-            Box::new(cm::SciterConnectionManager::new())
+            Box::new(cm::CmConnectionManager::new())
         });
         #[cfg(target_os = "macos")]
         {
             crate::platform::delegate::set_no_activate_on_launch();
             crate::platform::hide_dock();
             crate::platform::set_cm_window_over_fullscreen(frame.get_host().get_hwnd() as _);
+            crate::platform::disable_app_nap();
         }
         page = "cm.html";
     } else if args[0] == "--ticket" {
@@ -300,7 +269,7 @@ pub fn start(args: &mut [String]) {
         frame.set_title(&id);
         frame.register_behavior("native-remote", move || {
             let handler =
-                remote::SciterSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), remaining_args_vec.clone());
+                remote::RemoteSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), remaining_args_vec.clone());
             #[cfg(not(any(feature = "flutter", feature = "cli")))]
             {
                 *CUR_SESSION.lock().unwrap() = Some(handler.inner());
@@ -335,7 +304,7 @@ pub fn start(args: &mut [String]) {
             
 			frame.set_title(&id);
 			frame.register_behavior("native-remote", move || {
-				let handler = remote::SciterSession::new(
+				let handler = remote::RemoteSession::new(
 					"--connect".to_string(),
 					id.clone(),
 					pass.clone(),
@@ -412,11 +381,6 @@ fn resolve_hostname(hostname: &str) -> Option<String> {
 fn is_numeric_id(peer_id: &str) -> bool {
 	let len = peer_id.len();
 	len >= 10 && len <= 12 && peer_id.chars().all(|c| c.is_ascii_digit())
-}
-
-#[cfg(feature = "standalone")]
-pub fn get_dll_bytes() -> &'static [u8] {
-    DLL_BYTES
 }
 
 #[cfg(feature = "standalone")]
@@ -623,6 +587,17 @@ impl UI {
         is_installed()
     }
 
+    fn is_remote_printing_available(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            crate::platform::is_remote_printing_available()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            true
+        }
+    }
+
     fn is_root(&self) -> bool {
         is_root()
     }
@@ -792,6 +767,8 @@ impl UI {
         let p = "dmg";
         #[cfg(target_os = "linux")]
         let p = "deb";
+        #[cfg(target_os = "freebsd")]
+        let p = "pkg";
         p.to_owned()
     }
 
@@ -844,7 +821,7 @@ impl UI {
         let p = "explorer";
         #[cfg(target_os = "macos")]
         let p = "open";
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let p = if std::path::Path::new("/usr/bin/firefox").exists() {
             "firefox"
         } else {
@@ -1169,6 +1146,7 @@ impl sciter::EventHandler for UI {
         fn get_icon();
         fn install_me(String, String);
         fn is_installed();
+        fn is_remote_printing_available();
         fn is_root();
         fn is_release();
         fn set_socks(String, String, String, String);
@@ -1404,7 +1382,7 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
 
     // Spawn with piped stdin so MCP can send commands (e.g. dismiss_dialog)
     let cmd = {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             if let Ok(appdir) = std::env::var("APPDIR") {
                 let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
@@ -1413,7 +1391,7 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
                 match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } }
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } }
     };
     match std::process::Command::new(cmd).args(&args).stdin(Stdio::piped()).spawn() {

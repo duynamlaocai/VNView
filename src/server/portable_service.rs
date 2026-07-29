@@ -582,7 +582,7 @@ pub mod client {
                 }
             }
             StartPara::Logon(_username, _password) => {
-                #[allow(unused_mut)]
+                #[allow(unused_mut, unused_variables)]
                 let mut exe = std::env::current_exe()?.to_string_lossy().to_string();
                 #[cfg(feature = "flutter")]
                 {
@@ -592,27 +592,6 @@ pub mod client {
                             bail!("Failed to set permission of {:?}", dir);
                         }
                     }
-                }
-                #[cfg(not(feature = "flutter"))]
-                match hbb_common::directories_next::UserDirs::new() {
-                    Some(user_dir) => {
-                        let dir = user_dir
-                            .home_dir()
-                            .join("AppData")
-                            .join("Local")
-                            .join("hoptodesk-sciter");
-                        if std::fs::create_dir_all(&dir).is_ok() {
-                            let dst = dir.join("hoptodesk.exe");
-                            if std::fs::copy(&exe, &dst).is_ok() {
-                                if dst.exists() {
-                                    if set_path_permission(&dir, "RX").is_ok() {
-                                        //exe = dst.to_string_lossy().to_string();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    None => {}
                 }
                 /*if let Err(e) = crate::platform::windows::create_process_with_logon(
                     username.as_str(),

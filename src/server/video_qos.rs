@@ -327,7 +327,7 @@ impl VideoQoS {
             user.delay.fps = Some(fps);
         }
         self.adjust_fps();
-        if adjust_ratio && !cfg!(target_os = "linux") {
+        if adjust_ratio && !cfg!(any(target_os = "linux", target_os = "freebsd")) {
             //Reduce the possibility of vaapi being created twice
             self.adjust_ratio(false);
         }

@@ -37,8 +37,12 @@ core-graphics = "0.22"
 objc = "0.2"
 unicode-segmentation = "1.10"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 libxdo-sys = "0.11"
 
 [build-dependencies]
 pkg-config = "0.3"
+
+# objc's msg_send!/class! macros still expand the retired `cargo-clippy` cfg.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }

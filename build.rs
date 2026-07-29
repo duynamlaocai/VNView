@@ -1,7 +1,49 @@
-#[cfg(not(feature = "flutter"))]
-use std::process::Command;
-#[cfg(not(feature = "flutter"))]
+#[cfg(feature = "packui")]
 use std::path::PathBuf;
+
+#[cfg(feature = "packui")]
+fn pack_ui_archive(root: &std::path::Path, out: &std::path::Path) {
+    const SUFFIXES: [&str; 5] = [".html", ".css", ".tis", ".jpg", ".png"];
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let mut children: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("read_dir {}: {}", dir.display(), e))
+            .filter_map(|e| e.ok())
+            .collect();
+        children.sort_by_key(|e| e.path());
+        for entry in children {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                let name = rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                let lower = name.to_ascii_lowercase();
+                if SUFFIXES.iter().any(|suf| lower.ends_with(suf)) {
+                    let data = std::fs::read(&path)
+                        .unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
+                    entries.push((name, data));
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice(b"WUIAR1");
+    buf.extend_from_slice(&[0u8, 0u8]);
+    buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (name, data) in &entries {
+        buf.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        buf.extend_from_slice(name.as_bytes());
+        buf.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        buf.extend_from_slice(data);
+    }
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(out, &buf).unwrap_or_else(|e| panic!("write {}: {}", out.display(), e));
+    println!("cargo:warning=packed {} UI files into {}", entries.len(), out.display());
+}
 
 #[cfg(windows)]
 fn build_windows() {
@@ -11,7 +53,7 @@ fn build_windows() {
 	println!("cargo:rerun-if-changed={}", file);
 
 	let target = std::env::var("TARGET").unwrap_or_default();
-	if target == "i686-pc-windows-msvc" {
+	if target.ends_with("-pc-windows-msvc") {
 		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll");
 		println!("cargo:rustc-link-arg-bins=delayimp.lib");
 	}
@@ -97,37 +139,11 @@ fn main() {
 
     #[cfg(all(feature = "packui", ))]
     {
-        // Download packfolder if it doesn't exist (Linux only)
-        #[cfg(target_os = "linux")]
-		{
-			let packfolder_url = "https://github.com/c-smile/sciter-sdk/raw/9f1724a45f5a53c4d513b02ed01cdbdab08fa0e5/bin.lnx/packfolder";
-			let packfolder_out = "target/packfolder";
-			let packfolder_path = PathBuf::from(packfolder_out);
-			if !packfolder_path.exists() {
-				Command::new("wget").args([packfolder_url, "-O", packfolder_out]).output().expect("wget packfolder failed");
-				Command::new("chmod").args(["+x", packfolder_out]).output().expect("chmod failed");
-			}
-		}
-
-        // Run packfolder to create target/resources.rc
 		let rc_path = PathBuf::from("target/resources.rc");
-		if cfg!(target_arch = "arm") {
-
-		} else if rc_path.exists() {
-			println!("cargo:warning=target/resources.rc already exists, skipping packfolder");
-		} else {
-			#[cfg(windows)]
-			let pf_path = PathBuf::from("target/packfolder.exe");
-			#[cfg(not(windows))]
-			let pf_path = PathBuf::from("target/packfolder");
-			if !pf_path.exists() {
-				panic!("packfolder not found at {:?} — place it in target/ before building with packui", pf_path);
-			}
-			let pf_output = Command::new(&pf_path).args(["src/ui", "target/resources.rc", "-i", "*.html;*.css;*.tis;*.jpg;*.png", "-v", "resources", "-binary",]).output().expect("packfolder failed to execute!");
-			if !pf_output.status.success() {
-				panic!("packfolder failed with status {}: {}", pf_output.status, String::from_utf8_lossy(&pf_output.stderr));
-			}
+		if !cfg!(target_arch = "arm") {
+			pack_ui_archive(std::path::Path::new("src/ui"), &rc_path);
 		}
+		println!("cargo:rerun-if-changed=src/ui");
     }
 
 

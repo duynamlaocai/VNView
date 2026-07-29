@@ -3,6 +3,10 @@
 .cargo
 .idea
 .DS_Store
+*.local
+*log
+*.bak
+.ios-build-number
 src/ui/inline.rs
 extractor
 __pycache__

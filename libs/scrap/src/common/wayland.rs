@@ -6,6 +6,7 @@ use std::{io, sync::RwLock, time::Duration};
 
 use super::x11::PixelBuffer;
 
+#[allow(dead_code)]
 pub struct Capturer(Display, Box<dyn Recorder>, Vec<u8>);
 
 

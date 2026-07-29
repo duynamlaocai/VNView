@@ -9,7 +9,7 @@ use crate::clipboard_file::*;
 use crate::keyboard::client::map_key_to_control_key;
 #[cfg(target_os = "linux")]
 use crate::platform::linux_desktop_manager;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
 use crate::platform::WallPaperRemover;
 #[cfg(windows)]
 use crate::portable_service::client as portable_client;
@@ -24,7 +24,7 @@ use crate::flutter::connection_manager::start_channel;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::common::DEVICE_NAME;
 //use cidr_utils::cidr::IpCidr;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use hbb_common::platform::linux::run_cmds;
 #[cfg(target_os = "android")]
 use hbb_common::protobuf::EnumOrUnknown;
@@ -55,7 +55,10 @@ use std::sync::atomic::Ordering;
 use std::{
     num::NonZeroI64,
     path::PathBuf,
-    sync::{atomic::AtomicI64, mpsc as std_mpsc},
+    sync::{
+        atomic::{AtomicI64, AtomicUsize},
+        mpsc as std_mpsc,
+    },
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use system_shutdown;
@@ -79,7 +82,7 @@ lazy_static::lazy_static! {
     static ref WAKELOCK_SENDER: Arc::<Mutex<std::sync::mpsc::Sender<(usize, usize)>>> = Arc::new(Mutex::new(start_wakelock_thread()));
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
 lazy_static::lazy_static! {
     static ref WALLPAPER_REMOVER: Arc<Mutex<Option<WallPaperRemover>>> = Default::default();
 }
@@ -179,6 +182,7 @@ struct StartCmIpcPara {
     tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
     rx_desktop_ready: mpsc::Receiver<()>,
     tx_cm_stream_ready: mpsc::Sender<()>,
+    fs_write_backlog: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -248,7 +252,7 @@ pub struct Connection {
     // by peer
     disable_clipboard: bool,
     disable_audio: bool,
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
     #[allow(dead_code)]
     enable_file_transfer: bool,
     audio_sender: Option<MediaSender>,
@@ -269,11 +273,13 @@ pub struct Connection {
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
     pressed_modifiers: HashSet<rdev::Key>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     linux_headless_handle: LinuxHeadlessHandle,
     closed: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     start_cm_ipc_para: Option<StartCmIpcPara>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fs_write_backlog: Arc<AtomicUsize>,
     auto_disconnect_timer: Option<(Instant, u64)>,
     authed_conn_id: Option<self::raii::AuthedConnID>,
     file_remove_log_control: FileRemoveLogControl,
@@ -332,6 +338,8 @@ const H1: Duration = Duration::from_secs(3600);
 const MILLI1: Duration = Duration::from_millis(1);
 const SEND_TIMEOUT_VIDEO: u64 = 12_000;
 const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Connection {
@@ -361,12 +369,14 @@ impl Connection {
         let (tx_cm_stream_ready, _rx_cm_stream_ready) = mpsc::channel(1);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let (_tx_desktop_ready, rx_desktop_ready) = mpsc::channel(1);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let linux_headless_handle =
             LinuxHeadlessHandle::new(_rx_cm_stream_ready, _tx_desktop_ready);
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let tx_cloned = tx.clone();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let fs_write_backlog = Arc::new(AtomicUsize::new(0));
         let mut conn = Self {
             inner: ConnInner {
                 id,
@@ -405,7 +415,7 @@ impl Connection {
             multi_ui_session: false,
             ip: "".to_owned(),
             disable_audio: false,
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
             enable_file_transfer: false,
             disable_clipboard: false,
             disable_keyboard: false,
@@ -429,7 +439,7 @@ impl Connection {
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
             pressed_modifiers: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             linux_headless_handle,
             closed: false,
             security_numbers,
@@ -439,7 +449,10 @@ impl Connection {
                 tx_from_cm,
                 rx_desktop_ready,
                 tx_cm_stream_ready,
+                fs_write_backlog: fs_write_backlog.clone(),
             }),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            fs_write_backlog,
             auto_disconnect_timer: None,
             authed_conn_id: None,
             file_remove_log_control: FileRemoveLogControl::new(id),
@@ -552,6 +565,19 @@ impl Connection {
                             }
                             conn.on_close("Close requested from connection manager", false).await;
                             log::info!("Closed: {}", &conn.lr.my_id);
+                            break;
+                        }
+                        ipc::Data::CloseWithReason(reason) => {
+                            conn.chat_unanswered = false;
+                            conn.file_transferred = false;
+                            let mut misc = Misc::new();
+                            misc.set_close_reason(reason.clone());
+                            let mut msg_out = Message::new();
+                            msg_out.set_misc(misc);
+                            if let Err(e) = conn.send(msg_out).await {
+                                log::error!("[Connection] Failed to send CloseWithReason message for conn_id {}: {:?}", conn.inner.id(), e);
+                            }
+                            conn.on_close(&reason, false).await;
                             break;
                         }
                         ipc::Data::InviteResponse { id: _, accepted } => {
@@ -753,7 +779,7 @@ impl Connection {
                         ipc::Data::LinkDashboardResponse(accepted) => {
                             conn.handle_link_dashboard_response(accepted).await;
                         }
-                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
                         ipc::Data::PrinterData(data) => {
                             log::info!("[pid={}] Received PrinterData via IPC: {} bytes", std::process::id(), data.len());
                             conn.send_printer_data(data).await;
@@ -1096,7 +1122,7 @@ impl Connection {
                 }
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         clear_remapped_keycode();
         log::debug!("Input thread exited");
     }
@@ -1437,10 +1463,11 @@ impl Connection {
         #[cfg(any(
             target_os = "windows",
             target_os = "linux",
+            target_os = "freebsd",
             all(target_os = "macos", feature = "unix-file-copy-paste")
         ))]
         let mut platform_additions = serde_json::Map::new();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             if crate::platform::current_is_wayland() {
                 platform_additions.insert("is_wayland".into(), json!(true));
@@ -1492,12 +1519,12 @@ impl Connection {
             platform_additions.insert("has_file_clipboard".into(), json!(has_file_clipboard));
         }
 
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
         {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
 
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows", target_os = "macos"))]
         if !platform_additions.is_empty() {
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());
         }
@@ -1794,7 +1821,7 @@ impl Connection {
     
     fn on_remote_authorized(&self) {
         self.update_codec_on_login();
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
         if config::option2bool(
             "allow-remove-wallpaper",
             &Config::get_option("allow-remove-wallpaper"),
@@ -1877,6 +1904,24 @@ impl Connection {
         };
         log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
         self.send_to_cm(login_data);
+
+        let avatar_token = self.lr.avatar_token.clone();
+        if !avatar_token.is_empty() {
+            let id = self.inner.id();
+            let tx = self.tx_to_cm.clone();
+            tokio::spawn(async move {
+                if let Some(identity) = crate::dashboard::fetch_avatar_identity(&avatar_token).await {
+                    tx.send(ipc::Data::TechIdentity {
+                        id,
+                        verified: identity.verified,
+                        display_name: identity.display_name,
+                        org_name: identity.org_name,
+                        png: identity.png,
+                    })
+                    .ok();
+                }
+            });
+        }
     }
 
     #[inline]
@@ -2165,6 +2210,7 @@ impl Connection {
                     p.tx_from_cm,
                     p.rx_desktop_ready,
                     p.tx_cm_stream_ready,
+                    p.fs_write_backlog,
                 )
                 .await
                 {
@@ -2278,9 +2324,9 @@ impl Connection {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             self.try_start_cm_ipc();
             
-			#[cfg(not(target_os = "linux"))]
+			#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
             let err_msg = "".to_owned();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             let err_msg = self
                 .linux_headless_handle
                 .try_start_desktop(lr.os_login.as_ref());
@@ -2304,7 +2350,7 @@ impl Connection {
                     }
                 }
             };
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
             let is_logon = || crate::platform::is_prelogin() || crate::platform::is_locked();
             #[cfg(any(target_os = "android", target_os = "ios"))]
             let is_logon = || crate::platform::is_prelogin();
@@ -2332,7 +2378,7 @@ impl Connection {
                 return true;
             } else if self.is_recent_session(false) {
                 if err_msg.is_empty() {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     self.linux_headless_handle.wait_desktop_cm_ready().await;
                     self.send_logon_response().await;
                     self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), lr.avatar_image, self.authorized);
@@ -2368,7 +2414,7 @@ impl Connection {
                 } else {
                     self.update_failure(failure, true, 0);
                     if err_msg.is_empty() {
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                         self.linux_headless_handle.wait_desktop_cm_ready().await;
                         self.send_logon_response().await;
                         self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, self.authorized);
@@ -2646,7 +2692,7 @@ impl Connection {
                         // fix unexpected repeating key on remote linux, seems also fix abnormal alt/shift, which
                         // make sure all key are released
                         // https://github.com/rustdesk/rustdesk/issues/6793
-                        let is_press = if cfg!(target_os = "linux") {
+                        let is_press = if cfg!(any(target_os = "linux", target_os = "freebsd")) {
                             (me.press || me.down) && !(crate::is_modifier(&me) || key.is_some())
                         } else {
                             me.press
@@ -3044,6 +3090,17 @@ impl Connection {
                 }
                 Some(message::Union::FileResponse(fr)) => match fr.union {
                     Some(file_response::Union::Block(block)) => {
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        {
+                            while self.fs_write_backlog.load(Ordering::SeqCst)
+                                >= MAX_FS_WRITE_BACKLOG
+                                && !self.tx_to_cm.is_closed()
+                            {
+                                sleep(0.02).await;
+                            }
+                            self.fs_write_backlog
+                                .fetch_add(block.data.len(), Ordering::SeqCst);
+                        }
                         self.send_fs(ipc::FS::WriteBlock {
                             id: block.id,
                             file_num: block.file_num,
@@ -3109,7 +3166,7 @@ impl Connection {
                     Some(misc::Union::RefreshVideo(r)) => {
                         if r {
                             // Refresh all videos.
-                            // Compatibility with old versions and sciter(remote).
+                            // Compatibility with old versions and the desktop remote window.
                             self.refresh_video_display(None);
                         }
                         self.update_auto_disconnect_timer();
@@ -3137,12 +3194,12 @@ impl Connection {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.restart {
                             // force_reboot, not work on linux vm and macos 14
-                            #[cfg(any(target_os = "linux", target_os = "windows"))]
+                            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
                             match system_shutdown::force_reboot() {
                                 Ok(_) => log::info!("Restart by the peer"),
                                 Err(e) => log::error!("Failed to restart: {}", e),
                             }
-                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
                             match system_shutdown::reboot() {
                                 Ok(_) => log::info!("Restart by the peer"),
                                 Err(e) => log::error!("Failed to restart: {}", e),
@@ -3406,7 +3463,7 @@ impl Connection {
 
             // Send display changed message.
             // 1. For compatibility with old versions ( < 1.2.4 ).
-            // 2. Sciter version.
+            // 2. Desktop version.
             // 3. Update `SupportedResolutions`.
             if let Some(msg_out) =
                 video_service::make_display_changed_msg(self.display_idx, None, self.video_source())
@@ -4189,13 +4246,14 @@ impl Connection {
         #[cfg(target_os = "windows")]
         {
             Config::get_option("enable-remote-printing") != "N"
+                && crate::platform::is_remote_printing_available()
         }
         #[cfg(target_os = "macos")]
         {
             Config::get_option("enable-remote-printing") != "N"
                 && crate::platform::macos::is_virtual_printer_installed()
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             Config::get_option("enable-remote-printing") != "N"
                 && crate::platform::linux::is_cups_available()
@@ -4203,7 +4261,8 @@ impl Connection {
         #[cfg(not(any(
             target_os = "windows",
             target_os = "macos",
-            target_os = "linux"
+            target_os = "linux",
+            target_os = "freebsd"
         )))]
         {
             false
@@ -4288,7 +4347,7 @@ impl Connection {
         self.stream.send(&msg).await
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     async fn send_printer_data(&mut self, data: Vec<u8>) {
         use crate::server::printer_service::{PrintJob, create_print_job_messages};
         use std::sync::atomic::{AtomicI32};
@@ -4521,6 +4580,7 @@ async fn start_ipc(
     tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
     mut _rx_desktop_ready: mpsc::Receiver<()>,
     tx_stream_ready: mpsc::Sender<()>,
+    fs_write_backlog: Arc<AtomicUsize>,
 ) -> ResultType<()> {
     //use hbb_common::anyhow::anyhow;
 
@@ -4541,7 +4601,7 @@ async fn start_ipc(
             args.push("--hide");
         }
         #[allow(unused_mut)]
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let mut user = None;
 
         // Cm run as user, wait until desktop session is ready.
@@ -4570,11 +4630,11 @@ async fn start_ipc(
         if crate::platform::is_root() {
             let mut res = Ok(None);
             for _ in 0..10 {
-                #[cfg(not(any(target_os = "linux")))]
+                #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                 {
                     res = crate::platform::run_as_user(args.clone());
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 {
                     res = crate::platform::run_as_user(
                         args.clone(),
@@ -4643,8 +4703,10 @@ async fn start_ipc(
                             file_num,
                             data,
                             compressed}) = data {
+                                let block_len = data.len();
                                 stream.send(&Data::FS(ipc::FS::WriteBlock{id, file_num, data: Bytes::new(), compressed})).await?;
                                 stream.send_raw(data).await?;
+                                fs_write_backlog.fetch_sub(block_len, Ordering::SeqCst);
                         } else {
                             stream.send(&data).await?;
                         }
@@ -4828,7 +4890,7 @@ fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
                                 }
                             }
                         } else {
-                            if cfg!(target_os = "linux") {
+                            if cfg!(any(target_os = "linux", target_os = "freebsd")) {
                                 display = true;
                             }
                             wakelock = Some(get_wakelock(display));
@@ -4872,7 +4934,7 @@ impl Drop for Connection {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 struct LinuxHeadlessHandle {
     pub is_headless_allowed: bool,
     pub is_headless: bool,
@@ -4916,10 +4978,29 @@ impl LinuxHeadlessHandle {
     }
 }
 
+#[cfg(target_os = "freebsd")]
+impl LinuxHeadlessHandle {
+    pub fn new(rx_cm_stream_ready: mpsc::Receiver<()>, tx_desktop_ready: mpsc::Sender<()>) -> Self {
+        Self {
+            is_headless_allowed: false,
+            is_headless: false,
+            wait_ipc_timeout: 10_000,
+            rx_cm_stream_ready,
+            tx_desktop_ready,
+        }
+    }
+
+    pub fn try_start_desktop(&mut self, _os_login: Option<&OSLogin>) -> String {
+        "".to_string()
+    }
+
+    pub async fn wait_desktop_cm_ready(&mut self) {}
+}
+
 extern "C" fn connection_shutdown_hook() {
     // https://stackoverflow.com/questions/35980148/why-does-an-atexit-handler-panic-when-it-accesses-stdout
     // Please make sure there is no print in the call stack
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
     {
         *WALLPAPER_REMOVER.lock().unwrap() = None;
     }
@@ -5032,17 +5113,26 @@ mod raii {
                     .on_connection_open(conn_id);
             }
             // Start remote printing service when remote session starts (if enabled)
-            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
             if conn_type == AuthConnType::Remote {
                 if Config::get_option("enable-remote-printing") == "Y" {
                     // On Windows, install printer here (no admin prompt needed).
                     // On macOS, printer is installed when user enables the setting
                     // (requires admin prompt, so we only do it once from settings UI).
                     #[cfg(target_os = "windows")]
-                    if let Err(e) = crate::platform::install_virtual_printer() {
-                        log::error!("Failed to install virtual printer on session start: {}", e);
+                    if crate::platform::is_remote_printing_available() {
+                        if let Err(e) = crate::platform::install_virtual_printer() {
+                            log::error!("Failed to install virtual printer on session start: {}", e);
+                        }
+                    } else {
+                        if crate::platform::is_virtual_printer_installed() {
+                            if let Err(e) = crate::platform::uninstall_virtual_printer() {
+                                log::error!("Failed to remove stale virtual printer: {}", e);
+                            }
+                        }
+                        log::warn!("Remote printing requires the PDF printer driver (Windows 10 or newer); skipping");
                     }
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     if let Err(e) = crate::platform::install_virtual_printer() {
                         log::error!("Failed to install virtual printer on session start: {}", e);
                     }
@@ -5052,10 +5142,10 @@ mod raii {
                     }
                     #[cfg(target_os = "macos")]
                     let should_start_printing = crate::platform::macos::is_virtual_printer_installed();
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     let should_start_printing = crate::platform::linux::is_virtual_printer_installed();
                     #[cfg(target_os = "windows")]
-                    let should_start_printing = true;
+                    let should_start_printing = crate::platform::is_remote_printing_available();
                     if should_start_printing {
                         crate::server::printer_service::start_remote_printing();
                     }
@@ -5183,7 +5273,7 @@ mod raii {
                 .filter(|c| c.1 == AuthConnType::Remote)
                 .count();
             if remote_count == 0 {
-                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
                 {
                     *WALLPAPER_REMOVER.lock().unwrap() = None;
                 }
@@ -5197,7 +5287,7 @@ mod raii {
                 // Keep the virtual printer installed to avoid clipboard conflicts
                 // caused by AddPrinterW/DeletePrinter triggering clipboard events
                 // (which VirtualBox shared clipboard syncs to the host, locking it).
-                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
                 {
                     crate::server::printer_service::stop_remote_printing();
                 }

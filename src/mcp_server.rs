@@ -2607,7 +2607,7 @@ fn get_window_list_platform() -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": text }]))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn get_window_list_platform() -> Result<Value, String> {
     use std::process::Command;
     let output = Command::new("wmctrl")
@@ -2631,7 +2631,7 @@ fn get_window_list_platform() -> Result<Value, String> {
     Ok(json!(windows))
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd")))]
 fn get_window_list_platform() -> Result<Value, String> {
     Err("Window listing not supported on this platform".to_string())
 }
@@ -2734,6 +2734,14 @@ fn exec_get_system_info() -> Result<String, String> {
         if let Ok(o) = run_command("uptime", &[], 5) { info.push_str(&o); }
         Ok(info)
     }
+    #[cfg(target_os = "freebsd")]
+    {
+        let mut info = String::new();
+        if let Ok(o) = run_command("uname", &["-a"], 5) { info.push_str(&o); }
+        if let Ok(o) = run_command("sysctl", &["-n", "hw.physmem"], 5) { info.push_str(&format!("Memory: {} bytes\n", o.trim())); }
+        if let Ok(o) = run_command("uptime", &[], 5) { info.push_str(&o); }
+        Ok(info)
+    }
 }
 
 fn exec_disk_usage() -> Result<String, String> {
@@ -2764,6 +2772,12 @@ fn exec_list_processes(args: &Value) -> Result<String, String> {
         let cmd = format!("ps aux {} | head -n {}", sort_key, limit + 1);
         run_command("sh", &["-c", &cmd], 10)
     }
+    #[cfg(target_os = "freebsd")]
+    {
+        let sort_flag = if sort_by == "memory" { "-m" } else { "-r" };
+        let cmd = format!("ps aux {} | head -n {}", sort_flag, limit + 1);
+        run_command("sh", &["-c", &cmd], 10)
+    }
 }
 
 fn exec_network_info() -> Result<String, String> {
@@ -2773,6 +2787,8 @@ fn exec_network_info() -> Result<String, String> {
     { run_command("sh", &["-c", "ifconfig | grep -E 'flags|inet'"], 10) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "ip addr show 2>/dev/null || ifconfig"], 10) }
+    #[cfg(target_os = "freebsd")]
+    { run_command("ifconfig", &[], 10) }
 }
 
 fn exec_get_service_logs(args: &Value) -> Result<String, String> {
@@ -2886,6 +2902,8 @@ fn exec_installed_software() -> Result<String, String> {
     { run_command("sh", &["-c", "ls /Applications/ && echo '---' && brew list --versions 2>/dev/null || true"], 15) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "dpkg -l 2>/dev/null | head -100 || rpm -qa 2>/dev/null | head -100 || echo 'Package manager not found'"], 15) }
+    #[cfg(target_os = "freebsd")]
+    { run_command("sh", &["-c", "pkg info 2>/dev/null | head -100 || echo 'Package manager not found'"], 15) }
 }
 
 fn exec_get_security_posture() -> Result<String, String> {
@@ -2963,6 +2981,19 @@ fn exec_get_security_posture() -> Result<String, String> {
         let pending_reboot = std::path::Path::new("/var/run/reboot-required").exists();
         Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": pending_reboot }).to_string())
     }
+    #[cfg(target_os = "freebsd")]
+    {
+        let firewall = {
+            let pf = run_command("sh", &["-c", "pfctl -s info 2>/dev/null"], 10).unwrap_or_default();
+            if pf.contains("Status: Enabled") { "on" } else { "off" }
+        };
+        let disk_encryption = {
+            let geli = run_command("sh", &["-c", "geli status 2>/dev/null"], 10).unwrap_or_default();
+            if geli.trim().is_empty() { "off" } else { "on" }
+        };
+        let pending_reboot = false;
+        Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": pending_reboot }).to_string())
+    }
 }
 
 fn exec_restart_hoptodesk() -> Result<String, String> {
@@ -3012,6 +3043,21 @@ fn exec_restart_hoptodesk() -> Result<String, String> {
             15,
         )
     }
+    #[cfg(target_os = "freebsd")]
+    {
+        let service_name = crate::get_app_name().to_lowercase();
+        run_command(
+            "sh",
+            &[
+                "-c",
+                &format!(
+                    "service {} restart 2>/dev/null || echo 'Service restart requested'",
+                    service_name
+                ),
+            ],
+            15,
+        )
+    }
 }
 
 fn exec_kill_process(args: &Value) -> Result<String, String> {
@@ -3046,6 +3092,8 @@ fn exec_flush_dns() -> Result<String, String> {
     { run_command("sh", &["-c", "sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder && echo 'DNS cache flushed'"], 10) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "systemd-resolve --flush-caches 2>/dev/null && echo 'DNS cache flushed' || echo 'DNS flush not supported'"], 10) }
+    #[cfg(target_os = "freebsd")]
+    { run_command("sh", &["-c", "service local_unbound restart 2>/dev/null && echo 'DNS cache flushed' || echo 'DNS flush not supported'"], 10) }
 }
 
 fn exec_reboot_device() -> Result<String, String> {
@@ -3064,7 +3112,7 @@ fn exec_clear_temp_files() -> Result<String, String> {
     }
     #[cfg(target_os = "macos")]
     { run_command("sh", &["-c", "rm -rf /tmp/com.apple.* ~/Library/Caches/com.apple.* 2>/dev/null; du -sh /tmp/ ~/Library/Caches/ 2>/dev/null || echo 'Temp files cleared'"], 30) }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     { run_command("sh", &["-c", "rm -rf /tmp/hoptodesk-* 2>/dev/null; du -sh /tmp/ 2>/dev/null || echo 'Temp files cleared'"], 30) }
 }
 
@@ -3075,6 +3123,8 @@ fn exec_run_update_check() -> Result<String, String> {
     { run_command("sh", &["-c", "softwareupdate -l 2>&1 | head -20"], 60) }
     #[cfg(target_os = "linux")]
     { run_command("sh", &["-c", "apt list --upgradable 2>/dev/null | head -20 || yum check-update 2>/dev/null | head -20 || echo 'Package manager not found'"], 60) }
+    #[cfg(target_os = "freebsd")]
+    { run_command("sh", &["-c", "pkg upgrade -n 2>/dev/null | head -20 || echo 'Package manager not found'"], 60) }
 }
 
 fn tool_run_command(args: &Value) -> Result<Value, String> {

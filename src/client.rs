@@ -41,7 +41,7 @@ use crate::{
 #[cfg(feature = "unix-file-copy-paste")]
 use crate::{clipboard::check_clipboard_files, clipboard_file::unix_file_clip};
 pub use file_trait::FileManager;
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd", target_os = "android", target_os = "ios"))]
 use hbb_common::tokio;
 
 #[cfg(not(feature = "flutter"))]
@@ -99,7 +99,7 @@ pub const SEC30: Duration = Duration::from_secs(30);
 pub const VIDEO_QUEUE_SIZE: usize = 120;
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub const LOGIN_MSG_DESKTOP_NOT_INITED: &str = "Desktop env is not inited";
 pub const LOGIN_MSG_DESKTOP_SESSION_NOT_READY: &str = "Desktop session not ready";
 pub const LOGIN_MSG_DESKTOP_XSESSION_FAILED: &str = "Desktop xsession failed";
@@ -774,6 +774,21 @@ async fn _connect_both(
         }
     }
 
+    fn direct_ip_matches(id: &str, peer_id: &str) -> bool {
+        if !hbb_common::is_ip_str(peer_id) {
+            return false;
+        }
+        let host = if hbb_common::is_ipv4_str(peer_id) {
+            peer_id.split(':').next().unwrap_or(peer_id)
+        } else {
+            peer_id.trim_start_matches('[').split(']').next().unwrap_or(peer_id)
+        };
+        match (id.parse::<IpAddr>(), host.parse::<IpAddr>()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+
     pub async fn secure_connection(
         peer_id: &str,
         id_pk: Vec<u8>,
@@ -843,7 +858,7 @@ async fn _connect_both(
                     }
                 }
                 if let Ok((id, their_pk_b)) = decoded {
-                    if id == peer_id {
+                    if id == peer_id || Self::direct_ip_matches(&id, peer_id) {
                         let their_pk_b = box_::PublicKey(their_pk_b);
                         let (our_pk_b, out_sk_b) = box_::gen_keypair();
                         let key = secretbox::gen_key();
@@ -1720,6 +1735,7 @@ pub struct LoginConfigHandler {
     hash: Hash,
     password: Vec<u8>, // remember password for reconnect
     tokenex: String,
+    pub avatar_token: String,
     pub remember: bool,
     config: PeerConfig,
     pub port_forward: (String, i32),
@@ -2691,8 +2707,9 @@ impl LoginConfigHandler {
                 ..Default::default()
             })
             .into(),
-            hwid,            
+            hwid,
             avatar_image: avatar,
+            avatar_token: self.avatar_token.clone(),
             ..Default::default()
         };
         match self.conn_type {
@@ -3514,6 +3531,10 @@ async fn send_login(
     password: Vec<u8>,
     peer: &mut Stream,
 ) {
+    let avatar_token = crate::dashboard::mint_avatar_token().await;
+    if !avatar_token.is_empty() {
+        lc.write().unwrap().avatar_token = avatar_token;
+    }
     let msg_out = lc
         .read()
         .unwrap()
@@ -3593,6 +3614,7 @@ pub trait Interface: Send + Clone + 'static + Sized {
     /// Send message data to remote peer.
     fn send(&self, data: Data);
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str);
+    #[allow(dead_code)]
     fn show_printer_dialog(&self, _data: Vec<u8>) {}
     fn handle_login_error(&self, err: &str) -> bool;
     fn handle_peer_info(&self, pi: PeerInfo);
@@ -3612,6 +3634,7 @@ pub trait Interface: Send + Clone + 'static + Sized {
     async fn handle_test_delay(&self, t: TestDelay, peer: &mut Stream);
 
     fn get_lch(&self) -> Arc<RwLock<LoginConfigHandler>>;
+    #[allow(dead_code)]
     fn is_force_relay(&self) -> bool {
         self.get_lch().read().unwrap().force_relay
     }
@@ -3748,7 +3771,7 @@ lazy_static::lazy_static! {
         ("VK_RBRACKET", Key::Chr(']' as _)),
         ("VK_BACKSLASH", Key::Chr('\\' as _)),
         ("VK_MINUS", Key::Chr('-' as _)),
-        ("VK_PLUS", Key::Chr('=' as _)), // it is =, but sciter return VK_PLUS
+        ("VK_PLUS", Key::Chr('=' as _)), // it is =, but the engine reports VK_PLUS
         ("VK_DIVIDE", Key::ControlKey(ControlKey::Divide)), // numpad
         ("VK_MULTIPLY", Key::ControlKey(ControlKey::Multiply)), // numpad
         ("VK_SUBTRACT", Key::ControlKey(ControlKey::Subtract)), // numpad
@@ -3872,22 +3895,6 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
         && !text_lower.contains("closed the session")
         && !text_lower.contains("not allowed")
 }
-/*pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
-	msgtype == "error"
-        && title == "Connection Error"
-        && (text.contains("10054")
-            || text.contains("104")
-            || (!text.to_lowercase().contains("offline")
-                && !text.to_lowercase().contains("not exist")
-                && !text.to_lowercase().contains("handshake")
-                && !text.to_lowercase().contains("failed")
-                && !text.to_lowercase().contains("resolve")
-                && !text.to_lowercase().contains("mismatch")
-                && !text.to_lowercase().contains("manually")
-                && !text.to_lowercase().contains("as expected")
-                && !text.to_lowercase().contains("closed the session")
-                && !text.to_lowercase().contains("not allowed")))
-}*/
 
 #[inline]
 fn get_pk(pk: &[u8]) -> Option<[u8; 32]> {
@@ -3912,199 +3919,3 @@ fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8
 }
 
 
-/*pub async fn hc_connection(
-    feedback: i32,
-    rendezvous_server: String,
-    token: &str,
-) -> Option<tokio::sync::mpsc::UnboundedSender<()>> {
-    if feedback == 0 || rendezvous_server.is_empty() || token.is_empty() {
-        return None;
-    }
-    let (tx, rx) = unbounded_channel::<()>();
-    let token = token.to_owned();
-    tokio::spawn(async move {
-        allow_err!(hc_connection_(rendezvous_server, rx, token).await);
-    });
-    Some(tx)
-}
-
-async fn hc_connection_(
-    rendezvous_server: String,
-    mut rx: UnboundedReceiver<()>,
-    token: String,
-) -> ResultType<()> {
-    let mut timer = crate::rustdesk_interval(interval(crate::TIMER_OUT));
-    let mut last_recv_msg = Instant::now();
-    let mut keep_alive = crate::DEFAULT_KEEP_ALIVE;
-
-    let host = check_port(&rendezvous_server, RENDEZVOUS_PORT);
-    let mut conn = connect_tcp(host.clone(), CONNECT_TIMEOUT).await?;
-    let key = crate::get_key(true).await;
-    crate::secure_tcp(&mut conn, &key).await?;
-    let mut msg_out = RendezvousMessage::new();
-    msg_out.set_hc(HealthCheck {
-        token,
-        ..Default::default()
-    });
-    conn.send(&msg_out).await?;
-    loop {
-        tokio::select! {
-            res = rx.recv() => {
-                if res.is_none() {
-                    log::debug!("HC connection is closed as controlling connection exits");
-                    break;
-                }
-            }
-            res = conn.next() => {
-                last_recv_msg = Instant::now();
-                let bytes = res.ok_or_else(|| anyhow!("Rendezvous connection is reset by the peer"))??;
-                if bytes.is_empty() {
-                    conn.send_bytes(bytes::Bytes::new()).await?;
-                    continue; // heartbeat
-                }
-                let msg = RendezvousMessage::parse_from_bytes(&bytes)?;
-                match msg.union {
-                    Some(rendezvous_message::Union::RegisterPkResponse(rpr)) => {
-                        if rpr.keep_alive > 0 {
-                            keep_alive = rpr.keep_alive * 1000;
-                            log::info!("keep_alive: {}ms", keep_alive);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            _  = timer.tick() => {
-                // https://www.emqx.com/en/blog/mqtt-keep-alive
-                if last_recv_msg.elapsed().as_millis() as u64 > keep_alive as u64 * 3 / 2 {
-                    bail!("HC connection is timeout");
-                }
-            }
-        }
-    }
-    Ok(())
-}
-pub mod peer_online {
-    use hbb_common::{
-        anyhow::bail,
-        config::{Config, CONNECT_TIMEOUT, READ_TIMEOUT},
-        log,
-        rendezvous_proto::*,
-        sleep,
-        socket_client::connect_tcp,
-        ResultType, Stream,
-    };
-
-    pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
-        let test = false;
-        if test {
-            sleep(1.5).await;
-            let mut onlines = ids;
-            let offlines = onlines.drain((onlines.len() / 2)..).collect();
-            f(onlines, offlines)
-        } else {
-            let query_timeout = std::time::Duration::from_millis(3_000);
-            match query_online_states_(&ids, query_timeout).await {
-                Ok((onlines, offlines)) => {
-                    f(onlines, offlines);
-                }
-                Err(e) => {
-                    log::debug!("query onlines, {}", &e);
-                }
-            }
-        }
-    }
-
-    async fn create_online_stream() -> ResultType<Stream> {
-        let rendezvous_server = match crate::get_rendezvous_server(READ_TIMEOUT).await {
-            Some(server) => server,
-            None => bail!("Failed to get rendezvous server"),
-        };
-        let online_server = crate::increase_port(&rendezvous_server, -1);
-        if online_server == rendezvous_server {
-            bail!("Invalid server address: {}", rendezvous_server);
-        }
-        connect_tcp(online_server, CONNECT_TIMEOUT).await
-    }
-
-    async fn query_online_states_(
-        ids: &Vec<String>,
-        timeout: std::time::Duration,
-    ) -> ResultType<(Vec<String>, Vec<String>)> {
-        let mut msg_out = RendezvousMessage::new();
-        msg_out.set_online_request(OnlineRequest {
-            id: Config::get_id(),
-            peers: ids.clone(),
-            ..Default::default()
-        });
-
-        let mut socket = match create_online_stream().await {
-            Ok(s) => s,
-            Err(e) => {
-                log::debug!("Failed to create peers online stream, {e}");
-                return Ok((vec![], ids.clone()));
-            }
-        };
-        // TODO: Use long connections to avoid socket creation
-        // If we use a Arc<Mutex<Option<FramedStream>>> to hold and reuse the previous socket,
-        // we may face the following error:
-        // An established connection was aborted by the software in your host machine. (os error 10053)
-        if let Err(e) = socket.send(&msg_out).await {
-            log::debug!("Failed to send peers online states query, {e}");
-            return Ok((vec![], ids.clone()));
-        }
-        // Retry for 2 times to get the online response
-        for _ in 0..2 {
-            if let Some(msg_in) =
-                crate::get_next_nonkeyexchange_msg(&mut socket, Some(timeout.as_millis() as _))
-                    .await
-            {
-                match msg_in.union {
-                    Some(rendezvous_message::Union::OnlineResponse(online_response)) => {
-                        let states = online_response.states;
-                        let mut onlines = Vec::new();
-                        let mut offlines = Vec::new();
-                        for i in 0..ids.len() {
-                            // bytes index from left to right
-                            let bit_value = 0x01 << (7 - i % 8);
-                            if (states[i / 8] & bit_value) == bit_value {
-                                onlines.push(ids[i].clone());
-                            } else {
-                                offlines.push(ids[i].clone());
-                            }
-                        }
-                        return Ok((onlines, offlines));
-                    }
-                    _ => {
-                        // ignore
-                    }
-                }
-            } else {
-                // TODO: Make sure socket closed?
-                bail!("Online stream receives None");
-            }
-        }
-
-        bail!("Failed to query online states, no online response");
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use hbb_common::tokio;
-
-        #[tokio::test]
-        async fn test_query_onlines() {
-            super::query_online_states(
-                vec![
-                    "152183996".to_owned(),
-                    "165782066".to_owned(),
-                    "155323351".to_owned(),
-                    "460952777".to_owned(),
-                ],
-                |onlines: Vec<String>, offlines: Vec<String>| {
-                    println!("onlines: {:?}, offlines: {:?}", &onlines, &offlines);
-                },
-            )
-            .await;
-        }
-    }
-}*/

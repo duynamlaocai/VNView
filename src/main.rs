@@ -8,9 +8,7 @@ use libhoptodesk::*;
 use std::ptr;
 #[cfg(feature = "standalone")]
 use {
-    std::ffi::CString,
-    winapi::um::{libloaderapi::{GetModuleHandleA, GetModuleFileNameA, FreeLibrary}, winreg::{RegCreateKeyExA, RegSetValueExA, HKEY_CURRENT_USER}},	
-    crate::ui::get_dll_bytes,
+    winapi::um::winreg::{RegCreateKeyExA, RegSetValueExA, HKEY_CURRENT_USER},
 	winapi::shared::minwindef::HKEY,
 	winapi::um::winnt::REG_SZ
 };
@@ -128,7 +126,7 @@ fn search_dir_for_invite_dmg(dir: &std::path::Path) -> Option<String> {
 	candidates.into_iter().next().map(|(_, code)| code)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 fn validate_invite_code(s: &str) -> Option<String> {
 	if s.len() != 16 {
 		return None;
@@ -144,7 +142,7 @@ fn validate_invite_code(s: &str) -> Option<String> {
 	if has_uppercase { Some(s.to_string()) } else { None }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn find_linux_invite_code() -> Option<String> {
 	// Search current user's home dirs first
 	if let Some(home) = std::env::var_os("HOME") {
@@ -189,7 +187,7 @@ fn find_linux_invite_code() -> Option<String> {
 	None
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn search_dir_for_invite_deb(dir: &std::path::Path) -> Option<String> {
 	let entries = std::fs::read_dir(dir).ok()?;
 	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
@@ -240,29 +238,6 @@ fn main() {
 
 		
 	
-		let dll_bytes = get_dll_bytes();
-		let dll_path = env::temp_dir().join("sciter.dll");
-		
-		let expected_size = if cfg!(target_arch = "x86") {
-			6_036_992
-		} else if cfg!(target_arch = "x86_64") {
-			8_296_448
-		} else if cfg!(target_arch = "aarch64") {
-			8_326_192
-		} else {
-			0
-		};
-
-		let file_size_matches = if let Ok(metadata) = fs::metadata(&dll_path) {
-			metadata.len() == expected_size
-		} else {
-			false
-		};
-
-		if !file_size_matches {
-			fs::write(&dll_path, dll_bytes).expect("Failed to write DLL file");
-		}
-
 	}	
 
 	#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
@@ -332,7 +307,7 @@ fn main() {
 		}
 
 		// Linux: installed binary at /usr/bin/hoptodesk never has invite code in its name,
-		#[cfg(target_os = "linux")]
+		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 		{
 			if hbb_common::config::Config::get_option("invite_code").is_empty()
 				&& !std::path::Path::new(&hbb_common::config::Config::path("InviteCode.toml")).exists()
@@ -421,40 +396,13 @@ fn main() {
         ui::start(args);
     } else {
         // core_main returned None — check if this was a simple CLI command
-        // (--get-id, --version) that should exit without sciter cleanup.
+        // (--get-id, --version) that should exit without further cleanup.
         let args: Vec<String> = env::args().collect();
         if args.iter().any(|a| a == "--get-id" || a == "--version") {
             return;
         }
     }
 	common::global_clean();
-	#[cfg(feature = "standalone")]
-	{
-		let args: Vec<String> = env::args().collect();
-		if !(args.len() > 1 && args[1] == "--import-config") {
-			if !crate::platform::is_installed() {
-				let dll_name_cstring = CString::new("sciter.dll").expect("Failed to create CString");
-
-			
-				unsafe {
-					let h_module = ptr::null_mut();
-					let mut file_name = vec![0u8; 1024];
-					let file_name_len = GetModuleFileNameA(h_module, file_name.as_mut_ptr() as *mut _, file_name.len() as u32);
-					if file_name_len == 0 {
-						panic!("Failed to get module file name");
-					}
-					let dll_name_cstring = dll_name_cstring.clone().into_bytes_with_nul();
-					let dll_handle = GetModuleHandleA(dll_name_cstring.as_ptr() as *const _);
-					if dll_handle.is_null() {
-						panic!("Failed to get handle for DLL");
-					}
-					FreeLibrary(dll_handle);
-					FreeLibrary(dll_handle);
-				}
-				let _ = std::fs::remove_file(env::temp_dir().join("sciter.dll")).ok();
-			}
-		}
-	}
 }
 
 #[cfg(feature = "cli")]

@@ -39,13 +39,17 @@ lazy_static::lazy_static! {
     static ref MULTI_LAYOUT: Arc<Mutex<Option<MultiLayout>>> = Default::default();
 }
 
-// MCP dismiss signal: set by stdin reader thread, checked by Sciter timer
+lazy_static::lazy_static! {
+    static ref PENDING_PRINTER_REQUESTS: Mutex<Vec<(i32, String)>> = Mutex::new(Vec::new());
+}
+
+// MCP dismiss signal: set by stdin reader thread, checked by the UI timer
 static MCP_DISMISS_FLAG: AtomicBool = AtomicBool::new(false);
 // MCP query state flag: set by stdin reader, TIS gathers state and writes back
 static MCP_QUERY_STATE_FLAG: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {
-    // MCP click button command: button ID to click, consumed by Sciter timer
+    // MCP click button command: button ID to click, consumed by the UI timer
     static ref MCP_CLICK_BUTTON: Mutex<String> = Mutex::new(String::new());
     static ref MCP_CHAT_MSG: Mutex<String> = Mutex::new(String::new());
     static ref MCP_PASSWORD: Mutex<String> = Mutex::new(String::new());
@@ -125,17 +129,16 @@ pub fn start_file_command_watcher() {
     });
 }
 
-/// SciterHandler
 /// * element
 /// * close_state  for file path when close
 #[derive(Clone, Default)]
-pub struct SciterHandler {
+pub struct RemoteUiHandler {
     element: Arc<Mutex<Option<Element>>>,
     close_state: HashMap<String, String>,
     terminals: Arc<Mutex<HashMap<i32, TerminalEmulator>>>,
 }
 
-impl SciterHandler {
+impl RemoteUiHandler {
     #[inline]
     fn call(&self, func: &str, args: &[Value]) {
         if let Some(ref e) = self.element.lock().unwrap().as_ref() {
@@ -246,7 +249,7 @@ impl SciterHandler {
 
 }
 
-impl InvokeUiSession for SciterHandler {
+impl InvokeUiSession for RemoteUiHandler {
     fn set_cursor_data(&self, cd: CursorData) {
         let mut colors = hbb_common::compress::decompress(&cd.colors);
         let needed = cd.width as usize * cd.height as usize * 4;
@@ -468,7 +471,7 @@ impl InvokeUiSession for SciterHandler {
     }
 
     fn set_platform_additions(&self, _data: &str) {
-        // Ignore for sciter version.
+        // Ignore for the desktop version.
     }
     
     fn set_current_display(&self, _disp_idx: i32) {
@@ -517,7 +520,7 @@ impl InvokeUiSession for SciterHandler {
     }
 
     fn printer_request(&self, id: i32, path: String) {
-        self.call("printerRequest", &make_args!(id, path));
+        PENDING_PRINTER_REQUESTS.lock().unwrap().push((id, path));
     }
 
     fn cancel_msgbox(&self, tag: &str) {
@@ -558,7 +561,7 @@ impl InvokeUiSession for SciterHandler {
         self.call("onVoiceCallIncoming", &make_args!());
     }
 
-    /// RGBA is directly rendered by [on_rgba]. No need to store the rgba for the sciter ui.
+    /// RGBA is directly rendered by [on_rgba]. No need to store the rgba for the desktop ui.
     fn get_rgba(&self, _display: usize) -> *const u8 {
         std::ptr::null()
     }
@@ -597,24 +600,24 @@ impl InvokeUiSession for SciterHandler {
     }
 }
 
-pub struct SciterSession {
-    session: Session<SciterHandler>,
+pub struct RemoteSession {
+    session: Session<RemoteUiHandler>,
 }
 
-impl Deref for SciterSession {
-    type Target = Session<SciterHandler>;
+impl Deref for RemoteSession {
+    type Target = Session<RemoteUiHandler>;
     fn deref(&self) -> &Self::Target {
         &self.session
     }
 }
 
-impl DerefMut for SciterSession {
+impl DerefMut for RemoteSession {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.session
     }
 }
 
-impl SciterSession {
+impl RemoteSession {
     fn send_terminal_open(&self, terminal_id: i32, rows: i32, cols: i32) {
         self.session.ui_handler.ensure_terminal(
             terminal_id,
@@ -644,7 +647,7 @@ impl SciterSession {
     }
 }
 
-impl sciter::EventHandler for SciterSession {
+impl sciter::EventHandler for RemoteSession {
     fn get_subscription(&mut self) -> Option<EVENT_GROUPS> {
         Some(EVENT_GROUPS::HANDLE_BEHAVIOR_EVENT)
     }
@@ -665,7 +668,6 @@ impl sciter::EventHandler for SciterSession {
         });
     }
 
-    // https://github.com/sciter-sdk/rust-sciter/blob/master/examples/video.rs
     fn on_event(
         &mut self,
         _root: HELEMENT,
@@ -829,6 +831,8 @@ impl sciter::EventHandler for SciterSession {
         fn has_file_clipboard();
         fn get_printer_names();
         fn get_default_printer();
+        fn get_pending_printer_request();
+        fn save_printer_selection(String, bool);
         fn on_printer_selected(i32, String, String);
         fn check_mcp_dismiss();
         fn get_mcp_click_button();
@@ -841,14 +845,14 @@ impl sciter::EventHandler for SciterSession {
     }
 }
 
-impl SciterSession {
+impl RemoteSession {
     pub fn new(cmd: String, id: String, password: String, tokenexp: String, args: Vec<String>) -> Self {
         let force_relay = args.contains(&"--relay".to_string());
-        let handler = SciterHandler {
+        let handler = RemoteUiHandler {
             ..Default::default()
         };
 
-        let session: Session<SciterHandler> = Session {
+        let session: Session<RemoteUiHandler> = Session {
             id: id.clone(),
             password: password.clone(),
             tokenexp: tokenexp.clone(),
@@ -894,12 +898,12 @@ impl SciterSession {
         start_stdin_command_reader();
         start_file_command_watcher();
 
-        SciterSession {
+        RemoteSession {
             session,
         }
     }
 
-    pub fn inner(&self) -> Session<SciterHandler> {
+    pub fn inner(&self) -> Session<RemoteUiHandler> {
         self.session.clone()
     }
 
@@ -1079,7 +1083,7 @@ impl SciterSession {
         #[cfg(target_os = "linux")]
         { return !crate::platform::linux::is_x11(); }
         #[cfg(not(target_os = "linux"))]
-        { return false; }
+        { return !crate::keyboard::grab_has_captured(); }
     }
 
     fn send_key_to_remote(
@@ -1339,15 +1343,35 @@ impl SciterSession {
         }
     }
 
+    fn get_pending_printer_request(&self) -> Value {
+        let mut v = Value::array(0);
+        if let Some((id, path)) = PENDING_PRINTER_REQUESTS.lock().unwrap().pop() {
+            v.push(Value::from(id));
+            v.push(Value::from(path));
+        }
+        v
+    }
+
+    fn save_printer_selection(&self, printer_name: String, always_use: bool) {
+        use hbb_common::config::{keys, LocalConfig};
+        if !printer_name.is_empty() {
+            LocalConfig::set_option(
+                keys::OPTION_PRINTER_SELECTED_NAME.to_string(),
+                printer_name,
+            );
+        }
+        LocalConfig::set_option(
+            keys::OPTION_PRINTER_ALLOW_AUTO_PRINT.to_string(),
+            if always_use { "Y" } else { "" }.to_string(),
+        );
+    }
+
     fn on_printer_selected(&self, id: i32, _path: String, printer_name: String) {
         use crate::ui_session_interface::take_print_job;
         use hbb_common::config::{keys, LocalConfig};
 
         log::info!("on_printer_selected called: id={}, printer={}", id, printer_name);
 
-        // Check if "always use this printer" should be saved
-        // The UI should call this with a special flag or we handle it differently
-        // For now, we'll save the printer name if it's selected
         if !printer_name.is_empty() {
             LocalConfig::set_option(keys::OPTION_PRINTER_SELECTED_NAME.to_string(), printer_name.clone());
         }

@@ -5,6 +5,7 @@ use dbus;
 use dbus::arg;
 use dbus::blocking;
 
+#[allow(dead_code)]
 pub trait OrgFreedesktopPortalScreenCast {
     fn create_session(&self, options: arg::PropMap) -> Result<dbus::Path<'static>, dbus::Error>;
     fn select_sources(

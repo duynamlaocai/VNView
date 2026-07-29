@@ -9,12 +9,28 @@ use hbb_common::log;
 #[cfg(target_os = "linux")]
 use crate::ipc::start_pa;
 
-#[derive(Clone, Default)]
-pub struct SciterHandler {
-    pub element: Arc<Mutex<Option<Element>>>,
+enum UiCall {
+    Method(&'static str, Vec<Value>),
+    TransferLog(String, String),
 }
 
-impl InvokeUiCM for SciterHandler {
+#[derive(Clone)]
+pub struct CmUiHandler {
+    pub element: Arc<Mutex<Option<Element>>>,
+    ui_tx: std::sync::mpsc::Sender<UiCall>,
+}
+
+impl Default for CmUiHandler {
+    fn default() -> Self {
+        let element: Arc<Mutex<Option<Element>>> = Default::default();
+        let (ui_tx, ui_rx) = std::sync::mpsc::channel();
+        let dispatch_element = element.clone();
+        std::thread::spawn(move || Self::dispatch_ui_calls(dispatch_element, ui_rx));
+        Self { element, ui_tx }
+    }
+}
+
+impl InvokeUiCM for CmUiHandler {
     fn add_connection(&self, client: &crate::ui_cm_interface::Client, security_numbers: String, avatar_image: String) {
         self.call(
             "addConnection",
@@ -41,6 +57,20 @@ impl InvokeUiCM for SciterHandler {
                 client.is_terminal,
                 client.secured
             ),
+        );
+    }
+
+    fn update_tech_identity(
+        &self,
+        id: i32,
+        verified: bool,
+        display_name: String,
+        org_name: String,
+        png: String,
+    ) {
+        self.call(
+            "updateTechIdentity",
+            &make_args!(id, verified, display_name, org_name, png),
         );
     }
 
@@ -87,7 +117,9 @@ impl InvokeUiCM for SciterHandler {
     }
 
     fn file_transfer_log(&self, action: &str, log: &str) {
-        self.call("file_transfer_log", &make_args!(action, log));
+        self.ui_tx
+            .send(UiCall::TransferLog(action.to_string(), log.to_string()))
+            .ok();
     }
 
     fn accept_invite(&self, id: i32) {
@@ -99,26 +131,54 @@ impl InvokeUiCM for SciterHandler {
     }
 }
 
-impl SciterHandler {
+impl CmUiHandler {
     #[inline]
-    fn call(&self, func: &str, args: &[Value]) {
-        if let Some(e) = self.element.lock().unwrap().as_ref() {
-            allow_err!(e.call_method(func, &super::value_crash_workaround(args)[..]));
+    fn call(&self, func: &'static str, args: &[Value]) {
+        self.ui_tx.send(UiCall::Method(func, args.to_vec())).ok();
+    }
+
+    fn dispatch_ui_calls(
+        element: Arc<Mutex<Option<Element>>>,
+        ui_rx: std::sync::mpsc::Receiver<UiCall>,
+    ) {
+        while let Ok(first) = ui_rx.recv() {
+            let mut pending = vec![first];
+            while let Ok(next) = ui_rx.try_recv() {
+                if let (UiCall::TransferLog(next_action, _), Some(UiCall::TransferLog(last_action, _))) =
+                    (&next, pending.last())
+                {
+                    if next_action == last_action {
+                        pending.pop();
+                    }
+                }
+                pending.push(next);
+            }
+            for ui_call in pending {
+                let (func, args) = match ui_call {
+                    UiCall::Method(func, args) => (func, args),
+                    UiCall::TransferLog(action, log) => {
+                        ("file_transfer_log", make_args!(action, log).to_vec())
+                    }
+                };
+                if let Some(e) = element.lock().unwrap().as_ref() {
+                    allow_err!(e.call_method(func, &super::value_crash_workaround(&args)[..]));
+                }
+            }
         }
     }
 }
 
-pub struct SciterConnectionManager(ConnectionManager<SciterHandler>);
+pub struct CmConnectionManager(ConnectionManager<CmUiHandler>);
 
-impl Deref for SciterConnectionManager {
-    type Target = ConnectionManager<SciterHandler>;
+impl Deref for CmConnectionManager {
+    type Target = ConnectionManager<CmUiHandler>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
 
-impl SciterConnectionManager {
+impl CmConnectionManager {
     pub fn new() -> Self {
         #[cfg(target_os = "windows")]
         {
@@ -133,11 +193,11 @@ impl SciterConnectionManager {
         #[cfg(target_os = "linux")]
         std::thread::spawn(start_pa);
         let cm = ConnectionManager {
-            ui_handler: SciterHandler::default(),
+            ui_handler: CmUiHandler::default(),
         };
         let cloned = cm.clone();
         std::thread::spawn(move || start_ipc(cloned));
-        SciterConnectionManager(cm)
+        CmConnectionManager(cm)
     }
 
     fn get_icon(&mut self) -> String {
@@ -244,7 +304,7 @@ impl SciterConnectionManager {
     }
 }
 
-impl sciter::EventHandler for SciterConnectionManager {
+impl sciter::EventHandler for CmConnectionManager {
     fn attached(&mut self, root: HELEMENT) {
         *self.ui_handler.element.lock().unwrap() = Some(Element::from(root));
     }

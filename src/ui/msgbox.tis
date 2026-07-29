@@ -216,13 +216,13 @@ class MsgboxComponent: Reactor.Component {
         };
         self.timer(3ms, msgboxTimerFunc);
         return (<div><div style="position: absolute; size:*; background:black; opacity:0.5;" />
-        <div style="size: *; position: absolute;">
-            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); width:" + (this.width) + "px; min-height:" + (this.height) + "px"}>
+        <div style="size: *; position: absolute; padding: 8px;">
+            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + (this.width) + "px; max-width:100%; min-height:" + (this.height) + "px; max-height:100%"}>
             <div .caption style={"background: linear-gradient(135deg, #4a4f57, #2f3338)"}>
                 {translate(this.title)}
             </div>
             <div style="padding: 1.5em 2em; size: *;">
-                <div style="height: *; flow: horizontal">
+                <div style="height: *; flow: horizontal; overflow-y: scroll-indicator;">
                     {icon && <div style="height: *; margin: * 0; padding-right: 2em;" .msgbox-icon>{icon}</div>}
                     <div style={this.contentStyle || "size: *; margin: * 0;"} #content />
                 </div>

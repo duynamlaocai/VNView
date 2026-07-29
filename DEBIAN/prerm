@@ -4,6 +4,10 @@ set -e
 
 case $1 in
     remove|upgrade)
+                if [ "$1" = "remove" ]; then
+                        command -v lpadmin >/dev/null 2>&1 && lpadmin -x HopToDesk-Printer >/dev/null 2>&1 || true
+                        rm -f /usr/lib/cups/backend/hoptodesk || true
+                fi
                 INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
                 rm /usr/bin/hoptodesk
                 if [ "systemd" == "${INITSYS}" ]; then

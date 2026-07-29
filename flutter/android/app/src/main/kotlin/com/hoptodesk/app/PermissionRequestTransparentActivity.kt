@@ -32,6 +32,7 @@ class PermissionRequestTransparentActivity: Activity() {
                 launchService(data)
             } else {
                 setResult(RES_FAILED)
+                MainActivity.flutterMethodChannel?.invokeMethod("on_media_projection_canceled", null)
             }
         }
 

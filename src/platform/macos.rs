@@ -651,6 +651,16 @@ pub fn hide_dock() {
     }
 }
 
+pub fn disable_app_nap() {
+    unsafe {
+        let process_info: id = msg_send![class!(NSProcessInfo), processInfo];
+        let reason = NSString::alloc(nil).init_str("HopToDesk session active");
+        let activity: id =
+            msg_send![process_info, beginActivityWithOptions: 0x00EFFFFFu64 reason: reason];
+        let _: id = msg_send![activity, retain];
+    }
+}
+
 pub fn set_cm_window_over_fullscreen(view: *mut c_void) {
     if view.is_null() {
         return;

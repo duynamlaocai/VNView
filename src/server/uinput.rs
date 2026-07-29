@@ -868,6 +868,7 @@ mod mouce {
     }
 
     #[derive(Debug, Copy, Clone)]
+    #[allow(dead_code)]
     pub enum MouseButton {
         Left,
         Middle,
@@ -880,6 +881,7 @@ mod mouce {
     }
 
     #[derive(Debug, Copy, Clone)]
+    #[allow(dead_code)]
     pub enum ScrollDirection {
         Up,
         Down,

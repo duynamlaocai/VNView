@@ -4,8 +4,46 @@ use std::process::{Child, Command, Stdio};
 
 pub const PRIVACY_MODE_IMPL: &str = "privacy_mode_impl_linux";
 
+const VIRTUAL_GPU_DRIVERS: &[&str] = &[
+    "vboxvideo",
+    "vmwgfx",
+    "virtio_gpu",
+    "qxl",
+    "bochs",
+    "bochs-drm",
+    "cirrus",
+    "hyperv_drm",
+    "hyperv_fb",
+    "simpledrm",
+    "simple-framebuffer",
+];
+
 pub fn is_supported() -> bool {
-    crate::platform::is_x11() && has_cmd("xrandr") && has_cmd("xinput")
+    crate::platform::is_x11() && has_gamma_capable_gpu() && has_cmd("xrandr") && has_cmd("xinput")
+}
+
+fn has_gamma_capable_gpu() -> bool {
+    let entries = match std::fs::read_dir("/sys/class/drm") {
+        Ok(entries) => entries,
+        Err(_) => return true,
+    };
+    let mut found_driver = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        if let Ok(link) = std::fs::read_link(entry.path().join("device/driver")) {
+            if let Some(driver) = link.file_name() {
+                found_driver = true;
+                if !VIRTUAL_GPU_DRIVERS.contains(&driver.to_string_lossy().as_ref()) {
+                    return true;
+                }
+            }
+        }
+    }
+    !found_driver
 }
 
 fn has_cmd(cmd: &str) -> bool {

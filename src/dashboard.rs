@@ -14,6 +14,8 @@ const HEARTBEAT_INTERVAL_SECS: u64 = 30;
 const RECONNECT_DELAY_BASE_SECS: u64 = 1;
 const RECONNECT_DELAY_MAX_SECS: u64 = 10;
 const WS_SEND_TIMEOUT_SECS: u64 = 15;
+const LINK_RETRY_INTERVAL_SECS: u64 = 300;
+const LINK_POLL_INTERVAL_SECS: u64 = 30;
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
@@ -392,6 +394,75 @@ pub async fn link_device() -> ResultType<()> {
     Ok(())
 }
 
+fn write_enrollment_sentinel() {
+    let sentinel = Config::shared_path("Enrolled.toml");
+    if let Some(parent) = sentinel.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let mut body = format!(
+        "user_id={}\ndevice_id={}\n",
+        get_dashboard_user_id(),
+        Config::get_id()
+    );
+    let account_name = Config::get_option("dashboard_account_name");
+    if !account_name.is_empty() {
+        body.push_str(&format!("account_name={}\n", account_name));
+    }
+    std::fs::write(&sentinel, body).ok();
+}
+
+fn read_enrollment_sentinel() -> Option<(String, String, String)> {
+    let text = std::fs::read_to_string(Config::shared_path("Enrolled.toml")).ok()?;
+    let mut user_id = String::new();
+    let mut device_id = String::new();
+    let mut account_name = String::new();
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("user_id=") {
+            user_id = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("device_id=") {
+            device_id = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("account_name=") {
+            account_name = v.trim().to_string();
+        }
+    }
+    if user_id.is_empty() {
+        None
+    } else {
+        Some((user_id, device_id, account_name))
+    }
+}
+
+pub fn has_enrollment_sentinel() -> bool {
+    read_enrollment_sentinel().is_some()
+}
+
+fn adopt_enrollment_sentinel() -> bool {
+    match read_enrollment_sentinel() {
+        Some((user_id, device_id, account_name)) => {
+            log::info!(
+                "Adopting dashboard link from enrollment sentinel (user_id={})",
+                user_id
+            );
+            Config::set_option("dashboard_user_id".to_owned(), user_id);
+            if !device_id.is_empty() {
+                Config::set_option("dashboard_device_id".to_owned(), device_id);
+            }
+            if !account_name.is_empty() {
+                Config::set_option("dashboard_account_name".to_owned(), account_name);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn remove_enrollment_artifacts() {
+    std::fs::remove_file(Config::path("InviteCode.toml")).ok();
+    std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
+    std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
+    std::fs::remove_file(Config::shared_path("Enrolled.toml")).ok();
+}
+
 pub fn percent_decode_path(s: &str) -> String {
     let mut result = Vec::new();
     let bytes = s.as_bytes();
@@ -493,28 +564,54 @@ pub async fn start() {
 
     refresh_dashboard_endpoints().await;
 
-    if !get_invite_code().is_empty() || !get_prefilled_enrollment_token().is_empty() {
-        let used_code = get_invite_code();
-        if let Err(e) = link_device().await {
-            log::error!("Failed to link device: {}", e);
-            DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
-            return;
+    let mut last_link_attempt: Option<tokio::time::Instant> = None;
+    loop {
+        let invite_code = get_invite_code();
+        let has_artifacts =
+            !invite_code.is_empty() || !get_prefilled_enrollment_token().is_empty();
+        let artifacts_actionable = if is_linked() {
+            !invite_code.is_empty()
+                && invite_code != Config::get_option("last_enrolled_invite_code")
+        } else {
+            has_artifacts
+        };
+        if is_linked() && !artifacts_actionable {
+            break;
         }
-        Config::set_option("invite_code".to_owned(), String::new());
-        Config::set_option("last_enrolled_invite_code".to_owned(), used_code);
-        std::fs::remove_file(Config::path("InviteCode.toml")).ok();
-        std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
-        std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
-        let sentinel = Config::shared_path("Enrolled.toml");
-        if let Some(parent) = sentinel.parent() {
-            std::fs::create_dir_all(parent).ok();
+        let attempt_due = last_link_attempt
+            .map(|t| t.elapsed().as_secs() >= LINK_RETRY_INTERVAL_SECS)
+            .unwrap_or(true);
+        if artifacts_actionable && attempt_due {
+            if last_link_attempt.is_some() {
+                refresh_dashboard_endpoints().await;
+            }
+            last_link_attempt = Some(tokio::time::Instant::now());
+            match link_device().await {
+                Ok(()) => {
+                    Config::set_option("invite_code".to_owned(), String::new());
+                    Config::set_option("last_enrolled_invite_code".to_owned(), invite_code);
+                    std::fs::remove_file(Config::path("InviteCode.toml")).ok();
+                    if crate::is_server() {
+                        std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
+                        std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
+                    }
+                    write_enrollment_sentinel();
+                    continue;
+                }
+                Err(e) => {
+                    log::error!("Failed to link device: {}", e);
+                    if is_linked() {
+                        break;
+                    }
+                }
+            }
+        } else if !is_linked() && adopt_enrollment_sentinel() {
+            continue;
         }
-        let body = format!(
-            "user_id={}\ndevice_id={}\n",
-            get_dashboard_user_id(),
-            Config::get_id()
-        );
-        std::fs::write(&sentinel, body).ok();
+        if is_linked() {
+            break;
+        }
+        hbb_common::sleep(LINK_POLL_INTERVAL_SECS as _).await;
     }
 
     let dashboard_user_id = get_dashboard_user_id();
@@ -856,6 +953,7 @@ fn handle_incoming_message(
                         log::warn!("Dashboard: device has been permanently deleted, unlinking");
                         Config::set_option("dashboard_user_id".to_owned(), String::new());
                         Config::set_option("invite_code".to_owned(), String::new());
+                        remove_enrollment_artifacts();
                         hbb_common::bail!("Device unlinked from dashboard");
                     }
                     "ticket:reply" => {
@@ -1177,4 +1275,127 @@ pub fn get_attachment_download_url(download_url: &str) -> String {
     } else {
         format!("{}/{}", dashboard_api_base(), download_url)
     }
+}
+
+#[derive(Clone)]
+pub struct AvatarIdentity {
+    pub verified: bool,
+    pub display_name: String,
+    pub org_name: String,
+    pub png: String,
+}
+
+static AVATAR_CACHE: Mutex<Vec<(String, std::time::Instant, AvatarIdentity)>> = Mutex::new(Vec::new());
+const AVATAR_CACHE_TTL_SECS: u64 = 900;
+const AVATAR_FETCH_TIMEOUT_SECS: u64 = 3;
+const AVATAR_PNG_MAX_LEN: usize = 400_000;
+
+fn is_hex_token(s: &str, min: usize, max: usize) -> bool {
+    s.len() >= min && s.len() <= max && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn clean_identity_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+}
+
+fn valid_avatar_png(png: &str) -> bool {
+    let prefix = "data:image/png;base64,";
+    if !png.starts_with(prefix) || png.len() > AVATAR_PNG_MAX_LEN {
+        return false;
+    }
+    png[prefix.len()..]
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+fn unverified_identity() -> AvatarIdentity {
+    AvatarIdentity {
+        verified: false,
+        display_name: String::new(),
+        org_name: String::new(),
+        png: String::new(),
+    }
+}
+
+pub async fn mint_avatar_token() -> String {
+    let secret = Config::get_option("avatar-mint-secret");
+    if !is_hex_token(&secret, 32, 128) {
+        return String::new();
+    }
+    let client = crate::common::make_http_client();
+    let url = format!("{}?action=avatarMintToken", dashboard_api_base());
+    let body = serde_json::json!({ "mint_secret": secret });
+    let resp = tokio::time::timeout(
+        Duration::from_secs(AVATAR_FETCH_TIMEOUT_SECS),
+        client.post(&url).json(&body).send(),
+    )
+    .await;
+    if let Ok(Ok(resp)) = resp {
+        if let Ok(v) = resp.json::<serde_json::Value>().await {
+            if v["success"].as_bool() == Some(true) {
+                let token = v["avatar_token"].as_str().unwrap_or("").to_string();
+                if is_hex_token(&token, 16, 64) {
+                    return token;
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+pub async fn fetch_avatar_identity(token: &str) -> Option<AvatarIdentity> {
+    if !is_hex_token(token, 16, 64) {
+        return None;
+    }
+    {
+        let cache = AVATAR_CACHE.lock().unwrap();
+        if let Some((_, at, identity)) = cache.iter().find(|(t, _, _)| t == token) {
+            if at.elapsed().as_secs() < AVATAR_CACHE_TTL_SECS {
+                return Some(identity.clone());
+            }
+        }
+    }
+    let client = crate::common::make_http_client();
+    let base = dashboard_api_base();
+    let base = base.trim_end_matches('/').trim_end_matches("/api");
+    let url = format!("{}/avatar/{}", base, token);
+    let resp = tokio::time::timeout(
+        Duration::from_secs(AVATAR_FETCH_TIMEOUT_SECS),
+        client.get(&url).send(),
+    )
+    .await;
+    let identity = match resp {
+        Ok(Ok(r)) => {
+            let status = r.status();
+            if status.is_success() {
+                match r.json::<serde_json::Value>().await {
+                    Ok(v) if v["success"].as_bool() == Some(true) => {
+                        let display_name = clean_identity_text(v["display_name"].as_str().unwrap_or(""));
+                        let org_name = clean_identity_text(v["org_name"].as_str().unwrap_or(""));
+                        let png = v["png"].as_str().unwrap_or("").to_string();
+                        if display_name.is_empty() || !valid_avatar_png(&png) {
+                            unverified_identity()
+                        } else {
+                            AvatarIdentity {
+                                verified: true,
+                                display_name,
+                                org_name,
+                                png,
+                            }
+                        }
+                    }
+                    _ => unverified_identity(),
+                }
+            } else if status.is_client_error() {
+                unverified_identity()
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let mut cache = AVATAR_CACHE.lock().unwrap();
+    cache.retain(|(t, at, _)| t != token && at.elapsed().as_secs() < AVATAR_CACHE_TTL_SECS);
+    cache.push((token.to_string(), std::time::Instant::now(), identity.clone()));
+    Some(identity)
 }

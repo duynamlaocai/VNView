@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.6"
+version = "1.46.8"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -37,6 +37,9 @@ screencapturekit = ["cpal/screencapturekit"]
 
 [dependencies]
 async-trait = "0.1"
+default-net = "0.14"
+rdev = { git = "https://github.com/rustdesk-org/rdev" }
+system_shutdown = "4.0"
 scrap = { path = "libs/scrap", features = ["wayland"] }
 hbb_common = { path = "libs/hbb_common" }
 serde_derive = "1.0"
@@ -57,11 +60,9 @@ clap = "4.2"
 rpassword = "7.2"
 num_cpus = "1.15"
 bytes = { version = "1.4", features = ["serde"] }
-default-net = "0.14"
 wol-rs = "1.0"
 flutter_rust_bridge = { version = "=1.80", features = ["uuid"], optional = true}
 errno = "0.3"
-rdev = { git = "https://github.com/rustdesk-org/rdev" }
 url = { version = "=2.4.0", features = ["serde"] }
 crossbeam-queue = "0.3"
 hex = "0.4.3"
@@ -88,7 +89,7 @@ native-tls = { version = "=0.2.11", features = ["alpn"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mac_address = "1.1"
-sciter-rs = { git = "https://github.com/open-trade/rust-sciter", branch = "dyn" }
+sciter = { path = "wireui", package = "wireui" }
 sys-locale = "0.3"
 enigo = { path = "libs/enigo", features = [ "with_serde" ] }
 clipboard = { path = "libs/clipboard" }
@@ -96,7 +97,6 @@ ctrlc = "3.2"
 # arboard = { version = "3.4", features = ["wayland-data-control"] }
 arboard = { git = "https://github.com/rustdesk-org/arboard", features = ["wayland-data-control"] }
 clipboard-master = { git = "https://github.com/rustdesk-org/clipboard-master" }
-system_shutdown = "4.0"
 qrcode-generator = "4.1"
 portable-pty = "0.8"
 vt100 = "0.15"
@@ -155,13 +155,13 @@ piet-coregraphics = "0.6"
 foreign-types = "0.3"
 block = "0.1"
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "freebsd"))'.dependencies]
 tray-icon = { git = "https://github.com/tauri-apps/tray-icon", rev = "d4078696edba67b0ab42cef67e6a421a0332c96f" }
 tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
 notify-rust = { version = "4", default-features = false, features = ["z"] }
 image = "=0.24.7"
 
-[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
 tiny-skia = "0.11"
 softbuffer = "0.4"
@@ -176,27 +176,29 @@ reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocki
 [target.'cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))'.dependencies]
 reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip", "multipart"], default-features=false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
 libxdo-sys = "0.11"
-psimple = { package = "libpulse-simple-binding", version = "2.27" }
-pulse = { package = "libpulse-binding", version = "2.27" }
-rust-pulsectl = { git = "https://github.com/rustdesk-org/pulsectl" }
 async-process = "1.7"
-evdev = { git="https://github.com/rustdesk-org/evdev" }
 dbus = "0.9"
 dbus-crossroads = "0.5"
-pam = { git="https://github.com/rustdesk-org/pam" }
 xrandr-parser = "0.3.0"
-tokio-tungstenite = { version = "^0.21.0", features = ["native-tls-vendored"] }
-native-tls = { version = "0.2.10", features = ["vendored", "alpn"] }
 users = { version = "0.11" }
 x11-clipboard = {git="https://github.com/clslaid/x11-clipboard", branch = "feat/store-batch", optional = true}
-keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
 nix = { version = "0.29", features = ["term", "process"]}
 gtk = "0.18"
 termios = "0.3"
 terminfo = "0.8"
 winit = "0.30"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+psimple = { package = "libpulse-simple-binding", version = "2.27" }
+pulse = { package = "libpulse-binding", version = "2.27" }
+rust-pulsectl = { git = "https://github.com/rustdesk-org/pulsectl" }
+evdev = { git="https://github.com/rustdesk-org/evdev" }
+pam = { git="https://github.com/rustdesk-org/pam" }
+tokio-tungstenite = { version = "^0.21.0", features = ["native-tls-vendored"] }
+native-tls = { version = "0.2.10", features = ["vendored", "alpn"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
@@ -207,12 +209,30 @@ openssl = { version = "0.10.66", features = ["vendored"] }
 
 [workspace]
 members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/stun", "libs/turn", "libs/magnum-opus", "libs/privacyhelper"]
-exclude = ["vdi/host", "examples/custom_plugin"]
+exclude = ["vdi/host", "examples/custom_plugin", "wireui"]
 
 [patch.crates-io]
+default-net = { path = "libs/default-net" }
+fontique = { path = "libs/fontique" }
+system_shutdown = { path = "libs/system_shutdown" }
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
 muda = { path = "libs/muda" }
 stun = { path = "libs/stun" }
+
+[patch."https://github.com/rustdesk-org/arboard"]
+arboard = { path = "libs/arboard" }
+
+[patch."https://github.com/rustdesk-org/rdev"]
+rdev = { path = "libs/rdev" }
+
+[patch."https://github.com/rustdesk-org/keepawake-rs"]
+keepawake = { path = "libs/keepawake" }
+
+[patch."https://github.com/rustdesk-org/The-Fat-Controller"]
+tfc = { path = "libs/tfc" }
+
+[patch."https://github.com/tauri-apps/tray-icon"]
+tray-icon = { path = "libs/tray-icon" }
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © 2026 Begonia Holdings.  Copyright © 2026 Purslane Ltd."
@@ -246,7 +266,13 @@ resources = ["res/mac-tray.png"]
 debug = false
 incremental = false
 
-[profile.dev.package.sciter-rs]
+[profile.dev.package.objc2]
+debug-assertions = false
+
+[profile.dev.package.objc2-foundation]
+debug-assertions = false
+
+[profile.dev.package.objc2-app-kit]
 debug-assertions = false
 
 
@@ -258,3 +284,7 @@ panic = 'abort'
 strip = true
 opt-level = 'z' # only have smaller size after strip
 rpath = true
+
+# objc's msg_send!/class! macros still expand the retired `cargo-clippy` cfg.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }

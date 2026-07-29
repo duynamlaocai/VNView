@@ -6,7 +6,6 @@ script:
  - dpkg-deb -x ../hoptodeskdeb.deb ./AppDir/
  - cd ./AppDir && ar -x ../../hoptodeskdeb.deb && cd ..
  - tar -xvf ./AppDir/data.tar.xz -C ./AppDir/
- - pushd ./AppDir/usr/lib/hoptodesk && wget https://github.com/c-smile/sciter-sdk/raw/29a598b6d20220b93848b5e8abab704619296857/bin.lnx/x64/libsciter-gtk.so && popd
  - for i in {32,128}; do mkdir -p ./AppDir/usr/share/icons/hicolor/$i\x$i/apps/; cp res/$i\x$i.png ./AppDir/usr/share/icons/hicolor/$i\x$i/apps/hoptodesk.png; done
  - cp hoptodesk.desktop ./AppDir/usr/share/applications/
  - rm -rf ./AppDir/usr/share/applications
