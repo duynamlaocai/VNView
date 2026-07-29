@@ -3012,7 +3012,7 @@ fn fps_calculate(
 /*
 fn get_hwcodec_config() {
     // for sciter and unilink
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
         use std::sync::Once;

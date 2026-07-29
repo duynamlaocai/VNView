@@ -18,9 +18,9 @@ use windows::Win32::Media::MediaFoundation::{
     MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_NV12,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY,
     MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-    MF_TRANSFORM_ASYNC_UNLOCK, MFSampleExtension_CleanPoint,
-    MFVideoInterlace_Progressive,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
+    MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC_UNLOCK, MFSampleExtension_CleanPoint,
+    MFVideoInterlace_Progressive, eAVEncH264VProfile_Main,
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
@@ -131,7 +131,12 @@ pub fn list_hardware_h264_encoders() -> Vec<String> {
     )
     .into_iter()
     .map(|(name, _)| name)
-    .collect()
+    .fold(Vec::new(), |mut acc, name| {
+        if !acc.contains(&name) {
+            acc.push(name);
+        }
+        acc
+    })
 }
 
 pub struct MfEncodedFrame {
@@ -199,6 +204,7 @@ impl MfEncoder {
             out_type.SetUINT64(&MF_MT_FRAME_RATE, ratio_u64(fps, 1))?;
             out_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, ratio_u64(1, 1))?;
             out_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+            out_type.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
             transform.SetOutputType(0, &out_type, 0)?;
 
             let in_type: IMFMediaType = MFCreateMediaType()?;
@@ -206,6 +212,7 @@ impl MfEncoder {
             in_type.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
             in_type.SetUINT64(&MF_MT_FRAME_SIZE, frame_size_u64(w, h))?;
             in_type.SetUINT64(&MF_MT_FRAME_RATE, ratio_u64(fps, 1))?;
+            in_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             in_type.SetUINT32(&MF_MT_DEFAULT_STRIDE, w)?;
             transform.SetInputType(0, &in_type, 0)?;
         }

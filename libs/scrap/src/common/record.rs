@@ -205,14 +205,14 @@ impl Recorder {
                     self.as_mut().map(|x| x.write_video(f));
                 }
             }
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             video_frame::Union::H264s(h264s) => {
                 for f in h264s.frames.iter() {
                     self.check_pts(f.pts, f.key, w, h, format)?;
                     self.as_mut().map(|x| x.write_video(f));
                 }
             }
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             video_frame::Union::H265s(h265s) => {
                 for f in h265s.frames.iter() {
                     self.check_pts(f.pts, f.key, w, h, format)?;

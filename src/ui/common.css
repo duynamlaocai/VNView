@@ -356,6 +356,10 @@ header .window-toolbar {
   top: 0;
   bottom: 0;
 }
+
+header .window-toolbar button {
+  margin: * 0;
+}
 }
 
 /* Hide menus by default - shown via osx-popup-active class overlay */

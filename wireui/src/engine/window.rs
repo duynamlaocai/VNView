@@ -292,6 +292,38 @@ fn apply_rounded_corners(window: &Window) {
 #[cfg(not(target_os = "windows"))]
 fn apply_rounded_corners(_window: &Window) {}
 
+#[cfg(target_os = "windows")]
+fn set_window_cloak(window: &Window, cloaked: bool) {
+    if os_needs_cpu_backend() {
+        return;
+    }
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(w) = handle.as_raw() else { return };
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            attr: u32,
+            pv: *const std::ffi::c_void,
+            cb: u32,
+        ) -> i32;
+    }
+    const DWMWA_CLOAK: u32 = 13;
+    let on: i32 = if cloaked { 1 } else { 0 };
+    unsafe {
+        DwmSetWindowAttribute(
+            w.hwnd.get(),
+            DWMWA_CLOAK,
+            &on as *const i32 as *const std::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_window_cloak(_window: &Window, _cloaked: bool) {}
+
 // The caption icon is a DIFFERENT size from the taskbar/alt-tab icon (16px at
 // 100% DPI, 20px at 125%, 24px at 150%, vs 32px), and winit's set_window_icon
 // feeds one bitmap to both ICON_SMALL and ICON_BIG -- so the 32x32 PNG gets
@@ -898,6 +930,52 @@ fn os_needs_cpu_backend() -> bool {
     false
 }
 
+#[cfg(target_os = "macos")]
+fn macos_major_version() -> Option<i64> {
+    unsafe {
+        use objc::runtime::Object;
+        use objc::{class, msg_send, sel, sel_impl};
+        #[repr(C)]
+        struct NSOperatingSystemVersion {
+            major: i64,
+            minor: i64,
+            patch: i64,
+        }
+        let pi: *mut Object = msg_send![class!(NSProcessInfo), processInfo];
+        if pi.is_null() {
+            return None;
+        }
+        let v: NSOperatingSystemVersion = msg_send![pi, operatingSystemVersion];
+        Some(v.major)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_gpu_needs_cpu_backend() -> bool {
+    if std::env::var("WIREUI_FORCE_GPU").map_or(false, |v| v == "1") {
+        return false;
+    }
+    if !macos_major_version().map_or(false, |v| v < 12) {
+        return false;
+    }
+    let instance = wgpu::Instance::default();
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    }))
+    .map_or(false, |a| {
+        let info = a.get_info();
+        matches!(info.device_type, wgpu::DeviceType::IntegratedGpu)
+            && info.name.to_lowercase().contains("intel")
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_gpu_needs_cpu_backend() -> bool {
+    false
+}
+
 // Whether it is safe to enumerate the OS font collection. fontique's DirectWrite
 // backend needs IDWriteFactory2 (Windows 8.1+); on Win7/8 the scan AVs. Reuses
 // the same pre-10 detection as the render backend.
@@ -952,6 +1030,7 @@ impl Gpu {
         let force_cpu = std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
             || os_needs_cpu_backend()
             || gpu_is_blocked()
+            || macos_gpu_needs_cpu_backend()
             || !gpu_probe_passes();
         boot_crumb(&format!("Gpu::new: force_cpu={}", force_cpu));
         if !force_cpu {
@@ -1445,6 +1524,21 @@ fn window_control_role(doc: &Document, hit: NodeKey) -> Option<String> {
     None
 }
 
+fn window_control_at_point(e: &host::Engine, x: f32, y: f32) -> Option<String> {
+    for (&k, &(rx, ry, rw, rh)) in &e.screen_rects {
+        if x >= rx && x < rx + rw && y >= ry && y < ry + rh {
+            if let Some(n) = e.doc.arena.get(k) {
+                if let Some(r) = n.attr("role") {
+                    if matches!(r, "window-minimize" | "window-maximize" | "window-close") {
+                        return Some(r.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 // The caption's app-icon element (Sciter's role="window-icon"). A left-click on
 // it opens the native window system menu, matching the stock client.
 fn window_icon_at(doc: &Document, hit: NodeKey) -> Option<NodeKey> {
@@ -1525,6 +1619,9 @@ fn vk_keycode(key: &Key) -> i64 {
             .map(|c| c.to_ascii_uppercase() as i64)
             .unwrap_or(0),
         Key::Named(n) => match n {
+            N::Shift => 16,
+            N::Control => 17,
+            N::Alt => 18,
             N::Enter => 13,
             N::Escape => 27,
             N::Tab => 9,
@@ -2004,7 +2101,9 @@ pub fn run_window_source(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        builder = builder.with_decorations(!extended_frame);
+        builder = builder
+            .with_decorations(!extended_frame)
+            .with_theme(Some(winit::window::Theme::Light));
     }
     if let Some((x, y, _, _)) = initial_move {
         builder = builder.with_position(winit::dpi::LogicalPosition::new(x, y));
@@ -2076,7 +2175,7 @@ pub fn run_window_source(
     let last_rects: Rc<
         std::cell::RefCell<std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>>,
     > = Rc::new(std::cell::RefCell::new(std::collections::HashMap::new()));
-    let scale = window.scale_factor() as f32;
+    let mut scale = window.scale_factor() as f32;
     engine.borrow_mut().scale = scale;
     if super::paint_backend::backend_is_cpu() {
         host::set_scroll_ease_default(1.0);
@@ -2139,13 +2238,14 @@ pub fn run_window_source(
                     host::dispatch_mouse_subscriptions(interp, &main_engine, 0x1003, hit, x, y);
                     host::drain_events(interp, &main_engine);
                     host::record_fg_overlays(interp, &main_engine);
+                    let sc = main_engine.borrow().scale;
                     repaint_main(
                         &mut gpu.borrow_mut(),
                         &main_engine,
                         &mut ts.borrow_mut(),
                         &mut lr.borrow_mut(),
                         &mut lc.borrow_mut(),
-                        scale,
+                        sc,
                     );
                 }
                 keep_queue_alive();
@@ -2178,12 +2278,13 @@ pub fn run_window_source(
             let styles = styles.as_ref();
             if stale {
                 let e = main_engine.borrow();
+                let sc = e.scale;
                 let layout = super::layout::layout_document(
                     &e.doc,
                     &styles,
                     &mut ts.borrow_mut(),
-                    (dev_w as f32 / scale, dev_h as f32 / scale),
-                    scale,
+                    (dev_w as f32 / sc, dev_h as f32 / sc),
+                    sc,
                 );
                 drop(e);
                 *cache = Some((epoch, dev_w, dev_h, layout));
@@ -2212,6 +2313,7 @@ pub fn run_window_source(
                 return None;
             }
             let rect = target.borrow().screen_rects.get(&key).copied()?;
+            let sc = main_engine.borrow().scale;
             let gpu = gpu.borrow();
             let (dev_w, dev_h) = (gpu.width(), gpu.height());
             let scene = build_main_scene(
@@ -2220,15 +2322,15 @@ pub fn run_window_source(
                 &main_engine,
                 &mut ts.borrow_mut(),
                 &mut lc.borrow_mut(),
-                scale,
+                sc,
             );
             let full = gpu.render_offscreen(&scene, dev_w, dev_h)?;
             let page: image::RgbaImage =
                 image::ImageBuffer::from_raw(dev_w, dev_h, full)?;
-            let cx = ((rect.0 * scale).max(0.0) as u32).min(dev_w.saturating_sub(1));
-            let cy = ((rect.1 * scale).max(0.0) as u32).min(dev_h.saturating_sub(1));
-            let cw = ((rect.2 * scale) as u32).clamp(1, dev_w - cx);
-            let ch = ((rect.3 * scale) as u32).clamp(1, dev_h - cy);
+            let cx = ((rect.0 * sc).max(0.0) as u32).min(dev_w.saturating_sub(1));
+            let cy = ((rect.1 * sc).max(0.0) as u32).min(dev_h.saturating_sub(1));
+            let cw = ((rect.2 * sc) as u32).clamp(1, dev_w - cx);
+            let ch = ((rect.3 * sc) as u32).clamp(1, dev_h - cy);
             let crop = image::imageops::crop_imm(&page, cx, cy, cw, ch).to_image();
             let out = image::imageops::resize(
                 &crop,
@@ -2282,6 +2384,7 @@ pub fn run_window_source(
     boot_crumb("run_window_source: first repaint done; showing window");
     // The GPU survived the first frame, so this machine's GPU path is good.
     gpu_mark_success();
+    set_window_cloak(&window, true);
     window.set_visible(true);
     window.focus_window();
     // Showing the window is itself a chance for the client size to settle.
@@ -2296,6 +2399,7 @@ pub fn run_window_source(
         );
     }
     window.request_redraw();
+    let mut uncloak_pending = true;
 
     boot_crumb("run_window_source: entering event loop");
     event_loop
@@ -2325,12 +2429,18 @@ pub fn run_window_source(
             }
             // A view.window() call (the chat window) asked for a native window.
             for req in host::take_child_windows() {
-                if let Ok(w) = WindowBuilder::new()
+                #[allow(unused_mut)]
+                let mut child_builder = WindowBuilder::new()
                     .with_title(&req.title)
                     .with_inner_size(winit::dpi::LogicalSize::new(req.width, req.height))
                     .with_window_icon(load_app_icon())
-                    .with_visible(false)
-                    .build(elwt)
+                    .with_visible(false);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    child_builder =
+                        child_builder.with_theme(Some(winit::window::Theme::Light));
+                }
+                if let Ok(w) = child_builder.build(elwt)
                 {
                     let w = Arc::new(w);
                     apply_rounded_corners(&w);
@@ -2366,6 +2476,16 @@ pub fn run_window_source(
                         });
                     }
                 }
+            }
+            if let Some(dark) = host::take_native_theme() {
+                #[cfg(not(target_os = "macos"))]
+                window.set_theme(Some(if dark {
+                    winit::window::Theme::Dark
+                } else {
+                    winit::window::Theme::Light
+                }));
+                #[cfg(target_os = "macos")]
+                let _ = dark;
             }
             // view.move(x,y,w,h) resizes/positions the window (the CM window sizes
             // itself to its content this way).
@@ -2431,6 +2551,11 @@ pub fn run_window_source(
                                 }
                                 WindowEvent::Resized(sz) => {
                                     cw.gpu.resize(sz.width, sz.height);
+                                    cw.window.request_redraw();
+                                }
+                                WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                                    cw.scale = scale_factor as f32;
+                                    cw.engine.borrow_mut().scale = cw.scale;
                                     cw.window.request_redraw();
                                 }
                                 WindowEvent::RedrawRequested => {
@@ -2532,6 +2657,13 @@ pub fn run_window_source(
                             scale,
                         );
                     }
+                    WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                        scale = scale_factor as f32;
+                        engine.borrow_mut().scale = scale;
+                        host::fire_view_event(&mut interp, &engine, "resolutionchange");
+                        host::fire_view_event(&mut interp, &engine, "size");
+                        window.request_redraw();
+                    }
                     WindowEvent::CursorMoved { position, .. } => {
                         cursor = (position.x as f32 / scale as f64 as f32, position.y as f32 / scale);
                         if let Some(d) = &col_drag {
@@ -2554,7 +2686,7 @@ pub fn run_window_source(
                                         let e = engine.borrow();
                                         e.doc.arena.get(t).map_or(false, |n| n.tag == "textarea")
                                     };
-                                    let pad = if is_ta { 5.0 } else { 10.0 };
+                                    let pad = if is_ta { 5.0 } else { host::input_pad_left(styles.get(&t)) };
                                     let (y, wrap) = if is_ta {
                                         (cursor.1 - r.1 - pad, Some((r.2 - 2.0 * pad).max(8.0)))
                                     } else {
@@ -2941,7 +3073,7 @@ pub fn run_window_source(
                                             let e = engine.borrow();
                                             e.doc.arena.get(t).map_or(false, |n| n.tag == "textarea")
                                         };
-                                        let pad = if is_ta { 5.0 } else { 10.0 };
+                                        let pad = if is_ta { 5.0 } else { host::input_pad_left(styles.get(&t)) };
                                         let (y, wrap) = if is_ta {
                                             (cursor.1 - r.1 - pad, Some((r.2 - 2.0 * pad).max(8.0)))
                                         } else {
@@ -3074,6 +3206,7 @@ pub fn run_window_source(
                             let role = {
                                 let e = engine.borrow();
                                 window_control_role(&e.doc, target)
+                                    .or_else(|| window_control_at_point(&e, cursor.0, cursor.1))
                             };
                             match role.as_deref() {
                                 Some("window-close") => host::request_view_close(),
@@ -3192,6 +3325,7 @@ pub fn run_window_source(
                     WindowEvent::ModifiersChanged(m) => {
                         let s = m.state();
                         key_mods = (s.alt_key(), s.control_key(), s.shift_key(), s.super_key());
+                        host::set_key_mods(key_mods);
                     }
                     WindowEvent::KeyboardInput { event: kev, .. } => {
                         {
@@ -3439,6 +3573,11 @@ pub fn run_window_source(
                     }
                 }
                 Event::AboutToWait => {
+                    if uncloak_pending {
+                        uncloak_pending = false;
+                        gpu.borrow().flush();
+                        set_window_cloak(&window, false);
+                    }
                     // Flush a completed OS file drop: dispatch one `drop` to the
                     // pane under the pointer with all the paths.
                     if os_drop_ready {

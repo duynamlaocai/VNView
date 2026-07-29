@@ -1683,7 +1683,23 @@ impl Interp {
                         Some(JsxAttrValue::Ident(s)) => SV::Str(s.as_str().into()),
                         Some(JsxAttrValue::Expr(e)) => self.eval(e, env)?,
                     };
-                    attrs.props.borrow_mut().push((name.clone(), v));
+                    let mut props = attrs.props.borrow_mut();
+                    if name == "class" {
+                        if let Some(slot) = props.iter_mut().find(|(k, _)| k == "class") {
+                            let base = to_display(&slot.1);
+                            let add = to_display(&v);
+                            let merged = if base.trim().is_empty() {
+                                add
+                            } else if add.trim().is_empty() {
+                                base
+                            } else {
+                                format!("{} {}", base, add)
+                            };
+                            slot.1 = SV::Str(merged.into());
+                            continue;
+                        }
+                    }
+                    props.push((name.clone(), v));
                 }
             }
         }

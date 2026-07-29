@@ -31,6 +31,7 @@ pub struct FrameData {
     // The desktop client feeds Rgb32 == libyuv ARGB == BGRA byte order; peniko
     // only uploads Rgba8, so swap R<->B per pixel to avoid a red/blue swap.
     pub swap_rb: bool,
+    pub cached_image: Option<(u64, vello::peniko::Image)>,
 }
 
 pub type FrameSink = Arc<Mutex<FrameData>>;

@@ -493,7 +493,7 @@ fn init_ndk_context(java_vm: *mut c_void, context_jobject: *mut c_void) {
     }
     unsafe {
         ndk_context::initialize_android_context(java_vm, context_jobject);
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         hwcodec::android::ffmpeg_set_java_vm(java_vm);
     }
     *lock = true;

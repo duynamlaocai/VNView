@@ -187,9 +187,11 @@ impl ChangeDisplayRecord {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl SessionPermissionConfig {
     pub fn is_text_clipboard_required(&self) -> bool {
-        *self.server_clipboard_enabled.read().unwrap()
+        let lc = self.lc.read().unwrap();
+        lc.conn_type.eq(&ConnType::DEFAULT_CONN)
+            && *self.server_clipboard_enabled.read().unwrap()
             && *self.server_keyboard_enabled.read().unwrap()
-            && !self.lc.read().unwrap().disable_clipboard.v
+            && !lc.disable_clipboard.v
     }
 
     #[cfg(feature = "unix-file-copy-paste")]
@@ -499,7 +501,8 @@ impl<T: InvokeUiSession> Session<T> {
 
     #[cfg(not(target_os = "ios"))]
     pub fn is_text_clipboard_required(&self) -> bool {
-        *self.server_clipboard_enabled.read().unwrap()
+        self.is_default()
+            && *self.server_clipboard_enabled.read().unwrap()
             && *self.server_keyboard_enabled.read().unwrap()
             && !self.lc.read().unwrap().disable_clipboard.v
     }

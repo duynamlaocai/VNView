@@ -930,6 +930,23 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("You can also call {}", "يمكنك أيضًا الاتصال بـ {}"),
         ("Connection not secure", "الاتصال غير آمن"),
         ("A secure connection could not be established. Continue anyway?", "تعذر إنشاء اتصال آمن. هل تريد المتابعة على أي حال؟"),
+        ("Draw on screen", "الرسم على الشاشة"),
+        ("Line", "خط"),
+        ("Arrow", "سهم"),
+        ("Rectangle", "مستطيل"),
+        ("Ellipse", "شكل بيضاوي"),
+        ("Clear drawings", "مسح الرسومات"),
+        ("Exit draw mode", "الخروج من وضع الرسم"),
+        ("Pen", "قلم"),
+        ("Undo", "تراجع"),
+        ("Color", "لون"),
+        ("Thin", "رفيع"),
+        ("Thick", "سميك"),
+        ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "يتيح Easy Access لفريق لوحة التحكم الاتصال بهذا الجهاز دون إدخال كلمة مرور. يتم اعتماد كل جلسة أولاً من حساب لوحة التحكم الخاص بك."),
+        ("To finish setup, also enable Easy Access for this device in your dashboard.", "لإكمال الإعداد، قم أيضًا بتفعيل Easy Access لهذا الجهاز في لوحة التحكم."),
+        ("Default cursor size", "حجم المؤشر الافتراضي"),
+        ("Larger cursor (1.5x)", "مؤشر أكبر (1.5x)"),
+        ("Largest cursor (2x)", "أكبر مؤشر (2x)"),
     ].iter().cloned().collect();
 }
 

@@ -419,7 +419,7 @@ pub fn init_log(_is_async: bool, _name: &str) -> Option<flexi_logger::LoggerHand
             }
             use flexi_logger::*;
             if let Ok(x) = Logger::try_with_env_or_str(
-                "debug, wgpu_core=warn, wgpu_hal=warn, wgpu=warn, naga=warn",
+                "debug, wgpu_core=warn, wgpu_hal=warn, wgpu=warn, naga=warn, metal=error",
             ) {
                 logger_holder = x
                     .log_to_file(FileSpec::default().directory(path))

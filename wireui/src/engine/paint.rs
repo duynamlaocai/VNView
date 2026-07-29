@@ -442,7 +442,7 @@ fn paint_node(
             }
         }
     } else if node.tag == "input" || node.tag == "select" {
-        let pad_left = 10.0 * s;
+        let pad_left = super::host::input_pad_left(Some(&style)) as f64 * s;
         // A long value must not paint past the control (the file-transfer path
         // box was drawing over the folder/trash icons to the window edge):
         // truncate with an ellipsis inside the box, leaving the select's
@@ -581,7 +581,14 @@ fn paint_node(
             Some([style.color.r, style.color.g, style.color.b, style.color.a]),
         );
     } else {
+        for pass in 0..2 {
         for &child in &node.children {
+            let child_abs = styles
+                .get(&child)
+                .map_or(false, |st| st.position == super::style::Position::Absolute);
+            if (pass == 0) == child_abs {
+                continue;
+            }
             if let Some(z) = super::host::deferred_z(styles.get(&child)) {
                 *seq += 1;
                 deferred.push(Deferred {
@@ -619,6 +626,7 @@ fn paint_node(
                 scene, doc, styles, layout, child, scale, ctx, child_offset_x, child_offset,
                 deferred, seq,
             );
+        }
         }
     }
 
@@ -828,8 +836,8 @@ fn paint_video(scene: &mut Scene, ctx: &PaintCtx, key: NodeKey, dest: Rect) {
         }
         return;
     }
-    let (w, h, data) = {
-        let f = sink.lock().unwrap();
+    let (w, h, image) = {
+        let mut f = sink.lock().unwrap();
         if f.version == 0 || f.width <= 0 || f.height <= 0 {
             return;
         }
@@ -837,10 +845,22 @@ fn paint_video(scene: &mut Scene, ctx: &PaintCtx, key: NodeKey, dest: Rect) {
         if f.rgba.len() < expected {
             return;
         }
-        (f.width as u32, f.height as u32, f.rgba[..expected].to_vec())
+        let (w, h) = (f.width as u32, f.height as u32);
+        let cached = match &f.cached_image {
+            Some((v, img)) if *v == f.version => Some(img.clone()),
+            _ => None,
+        };
+        let image = match cached {
+            Some(img) => img,
+            None => {
+                let blob = peniko::Blob::new(std::sync::Arc::new(f.rgba[..expected].to_vec()));
+                let img = peniko::Image::new(blob, peniko::Format::Rgba8, w, h);
+                f.cached_image = Some((f.version, img.clone()));
+                img
+            }
+        };
+        (w, h, image)
     };
-    let blob = peniko::Blob::new(std::sync::Arc::new(data));
-    let image = peniko::Image::new(blob, peniko::Format::Rgba8, w, h);
     // letterbox: scale to fit the destination box preserving aspect
     let (dw, dh) = (dest.width(), dest.height());
     let scale = (dw / w as f64).min(dh / h as f64);
@@ -1031,7 +1051,7 @@ pub fn paint_tooltip(
         [0.96, 0.97, 0.98, 1.0],
         None,
         parley::layout::Alignment::Start,
-        scale,
+        1.0,
         None,
         0.0,
         true,

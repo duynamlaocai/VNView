@@ -709,12 +709,12 @@ async fn handle(data: Data, stream: &mut Connection) {
                     .await
             );
         }
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Data::CheckHwcodec => {
             scrap::hwcodec::start_check_process();
         }
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Data::HwCodecConfig(c) => {
             match c {
@@ -1347,7 +1347,7 @@ pub async fn notify_server_to_check_hwcodec() -> ResultType<()> {
     Ok(())
 }
 
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_hwcodec_config_from_server() -> ResultType<()> {
@@ -1370,7 +1370,7 @@ pub async fn get_hwcodec_config_from_server() -> ResultType<()> {
     bail!("failed to get hwcodec config");
 }
 
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn client_get_hwcodec_config_thread(wait_sec: u64) {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -1396,7 +1396,7 @@ pub fn client_get_hwcodec_config_thread(wait_sec: u64) {
     });
 }
 
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 #[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn hwcodec_process() {

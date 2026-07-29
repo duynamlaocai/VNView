@@ -40,10 +40,14 @@ cfg_if! {
 
 pub mod codec;
 pub mod convert;
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 pub mod hwcodec;
-#[cfg(all(windows, feature = "hwcodec"))]
+#[cfg(all(windows, feature = "nativecodec"))]
 pub mod mediafoundation;
+#[cfg(all(target_os = "macos", feature = "nativecodec"))]
+pub mod videotoolbox;
+#[cfg(all(any(windows, target_os = "macos"), feature = "nativecodec"))]
+pub mod codec_bench;
 #[cfg(feature = "mediacodec")]
 pub mod mediacodec;
 pub mod vpxcodec;

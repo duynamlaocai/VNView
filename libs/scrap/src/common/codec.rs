@@ -5,7 +5,7 @@ use std::{
     time::Instant,
 };
 
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 use crate::hwcodec::*;
 #[cfg(feature = "mediacodec")]
 use crate::mediacodec::{MediaCodecDecoder, H264_DECODER_SUPPORT, H265_DECODER_SUPPORT};
@@ -18,7 +18,7 @@ use crate::{
     CodecFormat, EncodeInput, EncodeYuvFormat, ImageRgb, ImageTexture,
 };
 
-#[cfg(any(windows, feature = "hwcodec", feature = "mediacodec", feature = "vram"))]
+#[cfg(any(windows, feature = "nativecodec", feature = "mediacodec", feature = "vram"))]
 use hbb_common::config::{option2bool, Config};
 use hbb_common::{
     anyhow::anyhow,
@@ -46,7 +46,7 @@ pub const ENCODE_NEED_SWITCH: &'static str = "ENCODE_NEED_SWITCH";
 pub enum EncoderCfg {
     VPX(VpxEncoderConfig),
     //AOM(AomEncoderConfig),
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     HWRAM(HwRamEncoderConfig),
     #[cfg(feature = "vram")]
     VRAM(VRamEncoderConfig),
@@ -99,9 +99,9 @@ pub struct Decoder {
     vp8: Option<VpxDecoder>,
     vp9: Option<VpxDecoder>,
     //av1: Option<AomDecoder>,
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     h264_ram: Option<HwRamDecoder>,
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     h265_ram: Option<HwRamDecoder>,
     #[cfg(feature = "vram")]
     h264_vram: Option<VRamDecoder>,
@@ -113,7 +113,7 @@ pub struct Decoder {
     h265_media_codec: MediaCodecDecoder,
     format: CodecFormat,
     valid: bool,
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     i420: Vec<u8>,
 }
 
@@ -136,7 +136,7 @@ impl Encoder {
                 codec: Box::new(AomEncoder::new(config, i444)?),
             }),*/
 
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             EncoderCfg::HWRAM(_) => match HwRamEncoder::new(config, i444) {
                 Ok(hw) => Ok(Encoder {
                     codec: Box::new(hw),
@@ -214,7 +214,7 @@ impl Encoder {
         let mut h264hw_encoding: Option<String> = None;
         #[allow(unused_mut)]
         let mut h265hw_encoding: Option<String> = None;
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         if enable_hwcodec_option() {
             if _all_support_h264_decoding {
                 h264hw_encoding =
@@ -331,7 +331,7 @@ impl Encoder {
             .into(),
             ..Default::default()
         };
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         if enable_hwcodec_option() {
             encoding.h264 |= HwRamEncoder::try_get(CodecFormat::H264).is_some();
             encoding.h265 |= HwRamEncoder::try_get(CodecFormat::H265).is_some();
@@ -355,7 +355,7 @@ impl Encoder {
                 VpxVideoCodecId::VP9 => CodecFormat::VP9,
             },
             //EncoderCfg::AOM(_) => CodecFormat::AV1,
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             EncoderCfg::HWRAM(hw) => {
                 let name = hw.name.to_lowercase();
                 if name.contains("vp8") {
@@ -401,7 +401,7 @@ impl Encoder {
                 VpxVideoCodecId::VP9 => decodings.iter().all(|d| d.1.i444.vp9),
             },
             //EncoderCfg::AOM(_) => decodings.iter().all(|d| d.1.i444.av1),
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             EncoderCfg::HWRAM(_) => false,
             #[cfg(feature = "vram")]
             EncoderCfg::VRAM(_) => false,
@@ -434,7 +434,7 @@ impl Decoder {
             prefer_chroma: prefer_chroma.into(),
             ..Default::default()
         };
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         {
             decoding.ability_h264 |= if HwRamDecoder::try_get(CodecFormat::H264).is_some() {
                 1
@@ -491,7 +491,7 @@ impl Decoder {
     pub fn new(format: CodecFormat, _luid: Option<i64>) -> Decoder {
         //log::info!("try create new decoder, format: {format:?}, _luid: {_luid:?}");
         let (mut vp8, mut vp9) = (None, None);
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         let (mut h264_ram, mut h265_ram) = (None, None);
         #[cfg(feature = "vram")]
         let (mut h264_vram, mut h265_vram) = (None, None);
@@ -534,7 +534,7 @@ impl Decoder {
                     }
                     valid = h264_vram.is_some();
                 }
-                #[cfg(feature = "hwcodec")]
+                #[cfg(feature = "nativecodec")]
                 if !valid {
                     match HwRamDecoder::new(format) {
                         Ok(v) => h264_ram = Some(v),
@@ -560,7 +560,7 @@ impl Decoder {
                     }
                     valid = h265_vram.is_some();
                 }
-                #[cfg(feature = "hwcodec")]
+                #[cfg(feature = "nativecodec")]
                 if !valid {
                     match HwRamDecoder::new(format) {
                         Ok(v) => h265_ram = Some(v),
@@ -590,9 +590,9 @@ impl Decoder {
             vp8,
             vp9,
             //av1,
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             h264_ram,
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             h265_ram,
             #[cfg(feature = "vram")]
             h264_vram,
@@ -604,7 +604,7 @@ impl Decoder {
             h265_media_codec,
             format,
             valid,
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             i420: vec![],
         }
     }
@@ -648,7 +648,7 @@ impl Decoder {
                     bail!("av1 decoder not available");
                 }
             }*/
-            #[cfg(any(feature = "hwcodec", feature = "vram"))]
+            #[cfg(any(feature = "nativecodec", feature = "vram"))]
             video_frame::Union::H264s(h264s) => {
                 *chroma = Some(Chroma::I420);
                 #[cfg(feature = "vram")]
@@ -656,13 +656,13 @@ impl Decoder {
                     *_pixelbuffer = false;
                     return Decoder::handle_vram_video_frame(decoder, h264s, _texture);
                 }
-                #[cfg(feature = "hwcodec")]
+                #[cfg(feature = "nativecodec")]
                 if let Some(decoder) = &mut self.h264_ram {
                     return Decoder::handle_hwram_video_frame(decoder, h264s, rgb, &mut self.i420);
                 }
                 Err(anyhow!("don't support h264!"))
             }
-            #[cfg(any(feature = "hwcodec", feature = "vram"))]
+            #[cfg(any(feature = "nativecodec", feature = "vram"))]
             video_frame::Union::H265s(h265s) => {
                 *chroma = Some(Chroma::I420);
                 #[cfg(feature = "vram")]
@@ -670,7 +670,7 @@ impl Decoder {
                     *_pixelbuffer = false;
                     return Decoder::handle_vram_video_frame(decoder, h265s, _texture);
                 }
-                #[cfg(feature = "hwcodec")]
+                #[cfg(feature = "nativecodec")]
                 if let Some(decoder) = &mut self.h265_ram {
                     return Decoder::handle_hwram_video_frame(decoder, h265s, rgb, &mut self.i420);
                 }
@@ -753,7 +753,7 @@ impl Decoder {
     }*/
 
     // rgb [in/out] fmt and stride must be set in ImageRgb
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     fn handle_hwram_video_frame(
         decoder: &mut HwRamDecoder,
         frames: &EncodedVideoFrames,
@@ -837,7 +837,7 @@ impl Decoder {
     }
 }
 
-#[cfg(any(feature = "hwcodec", feature = "mediacodec"))]
+#[cfg(any(feature = "nativecodec", feature = "mediacodec"))]
 pub fn enable_hwcodec_option() -> bool {
     use hbb_common::config::keys::OPTION_ENABLE_HWCODEC;
 

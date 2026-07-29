@@ -48,7 +48,7 @@ fn epoch_ms() -> u64 {
 
 #[allow(dead_code)]
 pub fn grab_has_captured() -> bool {
-    let last = GRAB_LAST_CAPTURE_MS.load(Ordering::SeqCst);
+    let last = GRAB_LAST_CAPTURE_MS.load(std::sync::atomic::Ordering::SeqCst);
     last != 0 && epoch_ms().saturating_sub(last) <= 3000
 }
 

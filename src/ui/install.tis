@@ -3,8 +3,10 @@ function self.ready() {
     var root_element = self;
     if (handler.get_option("allow-darktheme") == "Y") {
         root_element.attributes.toggleClass("darktheme", true);
+        try { view.nativeTheme(true); } catch (e) {}
     } else {
         root_element.attributes.toggleClass("darktheme", false);
+        try { view.nativeTheme(false); } catch (e) {}
     }
 	
 }

@@ -422,7 +422,6 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     }
 }
 
-var wait_window_toolbar = false;
 var last_mouse_mask;
 var is_left_down = false;
 var acc_wheel_delta_x = 0;
@@ -697,33 +696,14 @@ draw_palette_el.onMouse = function(evt) {
 }
 
 function checkFullscreenToolbarReveal(y) {
-    if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
-    var dy = y - scroll_body.scroll(#top);
-    if (dy <= 1) {
-        if (!wait_window_toolbar) {
-            wait_window_toolbar = true;
-            self.timer(300ms, function() {
-                if (!wait_window_toolbar) return;
-                var extra = 0;
-                // without this, clicks miss the top part of the toolbar buttons
-                if (is_osx) extra = 10;
-                if (view.windowState == View.WINDOW_FULL_SCREEN) {
-                    $(header).style.set {
-                      display: "block",
-                      padding: (2 * workarea_offset + extra) + "px 0 0 0",
-                    };
-                }
-                wait_window_toolbar = false;
-            });
-        }
-    } else {
-        wait_window_toolbar = false;
-        var h = $(header).style;
-        if (dy > 20 && h#display != "none") {
-          h.set {
-              display: "none",
-          };
-        }
+    if (view.windowState != View.WINDOW_FULL_SCREEN) return;
+    var h = $(header).style;
+    if (h#display != "block") {
+        var extra = is_osx ? 10 : 0;
+        h.set {
+            display: "block",
+            padding: (2 * workarea_offset + extra) + "px 0 0 0",
+        };
     }
 }
 
@@ -1083,12 +1063,8 @@ handler.adaptSize = function() {
     if (is_osx) workarea_offset = sy;
     var r = handler.get_size();
     if (isReasonableSize(r) && r[2] > 0) {
-        if (r[2] >= fw && r[3] >= fh && !is_linux) {
-            view.windowState = View.WINDOW_FULL_SCREEN;
-            //stdout.println("Initialize to full screen");
-        } else if (r[2] >= sw && r[3] >= sh) {
+        if (r[2] >= sw && r[3] >= sh) {
             view.windowState = View.WINDOW_MAXIMIZED;
-            //stdout.println("Initialize to full screen");
         } else {
             view.move(r[0], r[1], r[2], r[3]);
         }

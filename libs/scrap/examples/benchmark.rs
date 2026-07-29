@@ -86,7 +86,7 @@ fn main() {
         )
     });
     test_av1(&mut c, width, height, quality, yuv_count, args.flag_i444);
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     {
         hw::test(&mut c, width, height, quality, yuv_count);
     }
@@ -236,7 +236,7 @@ fn test_av1(
     println!("AV1 decode: {:?}", start.elapsed() / yuv_count as _);
 }
 */
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 mod hw {
     use hwcodec::ffmpeg_ram::CodecInfo;
     use scrap::{

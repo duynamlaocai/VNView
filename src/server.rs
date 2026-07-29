@@ -633,7 +633,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         tokio::spawn(async { sync_and_watch_config_dir().await });
         #[cfg(target_os = "windows")]
         crate::platform::try_kill_broker();
-        #[cfg(feature = "hwcodec")]
+        #[cfg(feature = "nativecodec")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         scrap::hwcodec::start_check_process();
         crate::RendezvousMediator::start_all().await;
@@ -656,7 +656,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                         }
                     }
                 }
-                #[cfg(feature = "hwcodec")]
+                #[cfg(feature = "nativecodec")]
                 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }

@@ -3,7 +3,25 @@ use crate::{
     CodecFormat, EncodeInput, Pixfmt,
 };
 #[cfg(windows)]
-use crate::{convert::*, mediafoundation::MfDecodedFrame, mediafoundation::MfDecoder, mediafoundation::MfEncoder, ImageFormat};
+use crate::{
+    convert::*,
+    mediafoundation::gpu_signature as nat_gpu_signature,
+    mediafoundation::probe_hardware_h264 as nat_probe_hardware_h264,
+    mediafoundation::MfDecodedFrame as NatDecodedFrame,
+    mediafoundation::MfDecoder as NatDecoder,
+    mediafoundation::MfEncoder as NatEncoder,
+    ImageFormat,
+};
+#[cfg(target_os = "macos")]
+use crate::{
+    convert::*,
+    videotoolbox::gpu_signature as nat_gpu_signature,
+    videotoolbox::probe_hardware_h264 as nat_probe_hardware_h264,
+    videotoolbox::VtDecodedFrame as NatDecodedFrame,
+    videotoolbox::VtDecoder as NatDecoder,
+    videotoolbox::VtEncoder as NatEncoder,
+    ImageFormat,
+};
 use hbb_common::{
     anyhow::{anyhow, bail},
     bytes::Bytes,
@@ -15,7 +33,7 @@ use hbb_common::{
 
 pub const DEFAULT_FPS: i32 = 30;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 crate::generate_call_macro!(call_yuv, false);
 
 lazy_static::lazy_static! {
@@ -90,7 +108,19 @@ impl CodecInfo {
                 h265: None,
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            CodecInfos {
+                h264: Some(CodecInfo {
+                    name: "h264_vt_dec".to_owned(),
+                    mc_name: None,
+                    format: DataFormat::H264,
+                    priority: 0,
+                }),
+                h265: None,
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             CodecInfos::default()
         }
@@ -114,8 +144,8 @@ pub struct EncodeFrame {
 }
 
 pub struct HwRamEncoder {
-    #[cfg(windows)]
-    encoder: MfEncoder,
+    #[cfg(any(windows, target_os = "macos"))]
+    encoder: NatEncoder,
     pub format: DataFormat,
     bitrate: u32,
     config: HwRamEncoderConfig,
@@ -127,19 +157,19 @@ impl EncoderApi for HwRamEncoder {
         Self: Sized,
     {
         match cfg {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             EncoderCfg::HWRAM(config) => {
                 let mut bitrate =
                     Self::bitrate(&config.name, config.width, config.height, config.quality);
                 bitrate = Self::check_bitrate_range(&config, bitrate);
-                let encoder = MfEncoder::new(
+                let encoder = NatEncoder::new(
                     &config.name,
                     config.width,
                     config.height,
                     bitrate,
                     DEFAULT_FPS as u32,
                 )
-                .map_err(|e| anyhow!("failed to create MF encoder: {e:?}"))?;
+                .map_err(|e| anyhow!("failed to create hardware encoder: {e:?}"))?;
                 Ok(HwRamEncoder {
                     encoder,
                     format: DataFormat::H264,
@@ -147,7 +177,7 @@ impl EncoderApi for HwRamEncoder {
                     config,
                 })
             }
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             EncoderCfg::HWRAM(_) => bail!("hardware encoder not supported on this platform"),
             _ => Err(anyhow!("encoder type mismatch")),
         }
@@ -237,12 +267,12 @@ impl HwRamEncoder {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn encode(&mut self, yuv: &[u8], ms: i64) -> ResultType<Vec<EncodeFrame>> {
         let frames = self
             .encoder
             .encode_nv12(yuv, ms)
-            .map_err(|e| anyhow!("MF encode failed: {e:?}"))?;
+            .map_err(|e| anyhow!("hardware encode failed: {e:?}"))?;
         Ok(frames
             .into_iter()
             .map(|f| EncodeFrame {
@@ -253,7 +283,7 @@ impl HwRamEncoder {
             .collect())
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn encode(&mut self, _yuv: &[u8], _ms: i64) -> ResultType<Vec<EncodeFrame>> {
         bail!("hardware encoder not supported on this platform")
     }
@@ -288,8 +318,8 @@ impl HwRamEncoder {
 }
 
 pub struct HwRamDecoder {
-    #[cfg(windows)]
-    decoder: MfDecoder,
+    #[cfg(any(windows, target_os = "macos"))]
+    decoder: NatDecoder,
     pub info: CodecInfo,
 }
 
@@ -303,54 +333,54 @@ impl HwRamDecoder {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn new(format: CodecFormat) -> ResultType<Self> {
         let info = HwRamDecoder::try_get(format);
-        log::info!("try create {info:?} MF decoder");
+        log::info!("try create {info:?} hardware decoder");
         let Some(info) = info else {
             bail!("unsupported format: {:?}", format);
         };
-        match MfDecoder::new() {
+        match NatDecoder::new() {
             Ok(decoder) => Ok(HwRamDecoder { decoder, info }),
             Err(e) => {
                 HwCodecConfig::clear(false, false);
-                Err(anyhow!("failed to create MF decoder: {e:?}"))
+                Err(anyhow!("failed to create hardware decoder: {e:?}"))
             }
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn new(format: CodecFormat) -> ResultType<Self> {
         bail!("hardware decoder not supported on this platform: {:?}", format)
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn decode(&mut self, data: &[u8]) -> ResultType<Vec<HwRamDecoderImage>> {
         let frames = self
             .decoder
             .decode(data, 0)
-            .map_err(|e| anyhow!("MF decode failed: {e:?}"))?;
+            .map_err(|e| anyhow!("hardware decode failed: {e:?}"))?;
         Ok(frames
             .into_iter()
             .map(|frame| HwRamDecoderImage { frame })
             .collect())
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn decode(&mut self, _data: &[u8]) -> ResultType<Vec<HwRamDecoderImage>> {
         bail!("hardware decoder not supported on this platform")
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub struct HwRamDecoderImage {
-    frame: MfDecodedFrame,
+    frame: NatDecodedFrame,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub struct HwRamDecoderImage {}
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl HwRamDecoderImage {
     pub fn to_fmt(&self, rgb: &mut crate::ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
         let frame = &self.frame;
@@ -417,7 +447,7 @@ impl HwRamDecoderImage {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl HwRamDecoderImage {
     pub fn to_fmt(&self, _rgb: &mut crate::ImageRgb, _i420: &mut Vec<u8>) -> ResultType<()> {
         bail!("unsupported platform")
@@ -457,7 +487,7 @@ impl HwCodecConfig {
     }
 
     pub fn get() -> HwCodecConfig {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let config = CONFIG.lock().unwrap().clone();
             match config {
@@ -466,7 +496,7 @@ impl HwCodecConfig {
                     log::info!("try load cached hwcodec config");
                     let c = hbb_common::config::common_load::<HwCodecConfig2>("_hwcodec");
                     let c: HwCodecConfig = serde_json::from_str(&c.config).unwrap_or_default();
-                    let new_signature = crate::mediafoundation::gpu_signature();
+                    let new_signature = nat_gpu_signature();
                     if c.signature == new_signature {
                         log::debug!("load cached hwcodec config: {c:?}");
                         *CONFIG.lock().unwrap() = Some(c.clone());
@@ -482,7 +512,7 @@ impl HwCodecConfig {
                 }
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             CONFIG.lock().unwrap().clone().unwrap_or_default()
         }
@@ -499,6 +529,26 @@ impl HwCodecConfig {
 
     pub fn already_set() -> bool {
         CONFIG_SET_BY_IPC.lock().unwrap().clone()
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn has_valid_cache() -> bool {
+        if CONFIG.lock().unwrap().is_some() {
+            return true;
+        }
+        let stored = hbb_common::config::common_load::<HwCodecConfig2>("_hwcodec");
+        if stored.config.is_empty() {
+            return false;
+        }
+        match serde_json::from_str::<HwCodecConfig>(&stored.config) {
+            Ok(c) => c.signature == nat_gpu_signature(),
+            Err(_) => false,
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    pub fn has_valid_cache() -> bool {
+        false
     }
 
     pub fn clear(_vram: bool, encode: bool) {
@@ -518,45 +568,69 @@ impl HwCodecConfig {
 }
 
 pub fn check_available_hwcodec() -> String {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        let (encoders, decoder_ok) = crate::mediafoundation::probe_hardware_h264();
+        #[cfg(windows)]
+        let prefix = "h264_mf";
+        #[cfg(target_os = "macos")]
+        let prefix = "h264_vt";
+        let (encoders, decoder_ok) = nat_probe_hardware_h264();
         let ram_encode = encoders
             .into_iter()
             .enumerate()
             .map(|(i, name)| CodecInfo {
-                name: format!("h264_mf:{name}"),
+                name: format!("{prefix}:{name}"),
                 mc_name: None,
                 format: DataFormat::H264,
                 priority: i as i32,
             })
             .collect();
         let ram_decode = if decoder_ok {
-            vec![CodecInfo {
-                name: "h264_mf_dec".to_owned(),
-                mc_name: None,
-                format: DataFormat::H264,
-                priority: 0,
-            }]
+            CodecInfo::soft().h264.into_iter().collect()
         } else {
             vec![]
         };
         let c = HwCodecConfig {
             ram_encode,
             ram_decode,
-            signature: crate::mediafoundation::gpu_signature(),
+            signature: nat_gpu_signature(),
         };
         log::debug!("{c:?}");
         serde_json::to_string(&c).unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         serde_json::to_string(&HwCodecConfig::default()).unwrap_or_default()
     }
 }
 
+#[cfg(windows)]
+fn kill_child_when_parent_exits(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use winapi::um::jobapi2::{AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject};
+    use winapi::um::winnt::{
+        JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        if job.is_null() {
+            return;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &mut info as *mut _ as *mut _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        AssignProcessToJobObject(job, child.as_raw_handle() as _);
+    }
+}
+
 pub fn start_check_process() {
-    if !enable_hwcodec_option() || HwCodecConfig::already_set() {
+    if !enable_hwcodec_option() || HwCodecConfig::already_set() || HwCodecConfig::has_valid_cache() {
         return;
     }
     use hbb_common::allow_err;
@@ -566,6 +640,8 @@ pub fn start_check_process() {
             if let Some(_) = exe.file_name().to_owned() {
                 let arg = "--check-hwcodec-config";
                 if let Ok(mut child) = std::process::Command::new(exe).arg(arg).spawn() {
+                    #[cfg(windows)]
+                    kill_child_when_parent_exits(&child);
                     for _ in 0..30 {
                         std::thread::sleep(std::time::Duration::from_secs(1));
                         if let Ok(Some(_)) = child.try_wait() {

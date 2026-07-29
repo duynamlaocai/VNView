@@ -38,7 +38,7 @@ use hbb_common::{
         Mutex as TokioMutex,
     },
 };
-#[cfg(feature = "hwcodec")]
+#[cfg(feature = "nativecodec")]
 use scrap::hwcodec::{HwRamEncoder, HwRamEncoderConfig};
 #[cfg(feature = "vram")]
 use scrap::vram::{VRamEncoder, VRamEncoderConfig};
@@ -937,7 +937,7 @@ fn get_encoder_config(
                     keyframe_interval,
                 });
             }
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             if let Some(hw) = HwRamEncoder::try_get(negotiated_codec) {
                 return EncoderCfg::HWRAM(HwRamEncoderConfig {
                     name: hw.name,

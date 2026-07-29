@@ -2020,6 +2020,9 @@ pub fn is_win_10_or_greater() -> bool {
     unsafe { is_windows_10_or_greater() > 0 }
 }
 pub fn create_shortcut(id: &str) -> ResultType<()> {
+    if !crate::common::is_valid_untrusted_peer_id(id) {
+        bail!("Invalid peer id for shortcut");
+    }
     let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
     let filename = id.replace(':', "_");
     let shortcut = write_cmds(
@@ -3734,34 +3737,32 @@ where
                     let mut all_data = Vec::new();
                     let mut buffer = vec![0u8; PIPE_BUFFER_SIZE as usize];
 
-                    unsafe {
-                        loop {
-                            let mut bytes_read: u32 = 0;
-                            let result = ReadFile(
-                                pipe_handle,
-                                buffer.as_mut_ptr() as *mut c_void,
-                                PIPE_BUFFER_SIZE,
-                                &mut bytes_read,
-                                std::ptr::null_mut(),
-                            );
+                    loop {
+                        let mut bytes_read: u32 = 0;
+                        let result = ReadFile(
+                            pipe_handle,
+                            buffer.as_mut_ptr() as *mut c_void,
+                            PIPE_BUFFER_SIZE,
+                            &mut bytes_read,
+                            std::ptr::null_mut(),
+                        );
 
-                            if result == 0 || bytes_read == 0 {
-                                break;
-                            }
-
-                            all_data.extend_from_slice(&buffer[..bytes_read as usize]);
+                        if result == 0 || bytes_read == 0 {
+                            break;
                         }
 
-                        log::info!("Received print job: {} bytes", all_data.len());
-
-                        if !all_data.is_empty() {
-                            callback(all_data);
-                        }
-
-                        FlushFileBuffers(pipe_handle);
-                        DisconnectNamedPipe(pipe_handle);
-                        CloseHandle(pipe_handle);
+                        all_data.extend_from_slice(&buffer[..bytes_read as usize]);
                     }
+
+                    log::info!("Received print job: {} bytes", all_data.len());
+
+                    if !all_data.is_empty() {
+                        callback(all_data);
+                    }
+
+                    FlushFileBuffers(pipe_handle);
+                    DisconnectNamedPipe(pipe_handle);
+                    CloseHandle(pipe_handle);
                 });
             }
         }

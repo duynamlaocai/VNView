@@ -134,7 +134,7 @@ class Header: Reactor.Component {
         }
         updateWindowToolbarPosition();
         var style = "flow:horizontal;";
-        if (is_osx) style += "margin:*";
+        style += is_osx ? "margin:*" : "margin:* 0;";
 		self.timer(1ms, updatePrivacyMode);
         self.timer(1ms, toggleMenuState);
 		privacyon = handler.get_toggle_option("privacy-mode");

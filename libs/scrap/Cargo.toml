@@ -13,7 +13,7 @@ edition = "2018"
 wayland = ["gstreamer", "gstreamer-app", "gstreamer-video", "dbus", "tracing", "zbus"]
 mediacodec = ["ndk"]
 linux-pkg-config = ["dep:pkg-config"]
-hwcodec = ["dep:windows"]
+nativecodec = ["dep:windows", "dep:cidre"]
 vram = []
 
 [dependencies]
@@ -27,10 +27,18 @@ serde = {version="1.0", features=["derive"]}
 [dependencies.winapi]
 version = "0.3"
 default-features = true
-features = ["dxgi", "dxgi1_2", "dxgi1_5", "d3d11", "winuser", "winerror", "errhandlingapi", "libloaderapi"]
+features = ["dxgi", "dxgi1_2", "dxgi1_5", "d3d11", "winuser", "winerror", "errhandlingapi", "libloaderapi", "jobapi2", "winnt"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"
+cidre = { git = "https://github.com/yury/cidre.git", rev = "f05c428", optional = true, default-features = false, features = [
+    "blocks",
+    "async",
+    "dispatch",
+    "at",
+    "classic-objc-retain-release",
+    "vt",
+] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
@@ -66,6 +74,7 @@ features = [
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
+    "Win32_System_Threading",
 ]
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dependencies]

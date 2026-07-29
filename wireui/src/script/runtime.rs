@@ -845,6 +845,9 @@ pub fn install_globals(interp: &mut Interp) {
         // Full VK_ letter/digit set so remote.tis's vk_keymap (built by
         // iterating Event) names every key the client's KEY_MAP expects
         // (VK_A..VK_Z, VK_0..VK_9 -- Windows VK codes, matching vk_keycode()).
+        ("VK_SHIFT", 16),
+        ("VK_CONTROL", 17),
+        ("VK_MENU", 18),
         ("VK_A", 65),
         ("VK_B", 66),
         ("VK_C", 67),

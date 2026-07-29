@@ -2116,6 +2116,13 @@ fn make_view_mock(engine: &EngineRef, handler: Option<crate::bridge::SharedHandl
         }),
     ));
     overrides.push((
+        "nativeTheme".into(),
+        native_fn("nativeTheme", |_i, _t, argv| {
+            request_native_theme(matches!(argv.get(0), Some(SV::Bool(true))));
+            Ok(SV::Undefined)
+        }),
+    ));
+    overrides.push((
         "selectFile".into(),
         native_fn("selectFile", |_i, _t, argv| {
             let mode = match argv.first() {
@@ -2815,6 +2822,18 @@ pub fn take_view_move() -> Option<(f64, f64, f64, f64)> {
     VIEW_MOVE.with(|c| c.replace(None))
 }
 
+thread_local! {
+    static NATIVE_THEME: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn request_native_theme(dark: bool) {
+    NATIVE_THEME.with(|c| c.set(Some(dark)));
+}
+
+pub fn take_native_theme() -> Option<bool> {
+    NATIVE_THEME.with(|c| c.replace(None))
+}
+
 // A child window (the chat window) that view.window loaded into a new engine and
 // wants the window loop to give a native OS window.
 pub struct PendingChildWindow {
@@ -2897,6 +2916,15 @@ pub fn set_workarea_rect(r: (f64, f64, f64, f64)) {
 }
 pub fn workarea_rect() -> Option<(f64, f64, f64, f64)> {
     WORKAREA_RECT.with(|c| c.get())
+}
+
+thread_local! {
+    static SELECT_KEY_MODS: std::cell::Cell<(bool, bool, bool, bool)> =
+        const { std::cell::Cell::new((false, false, false, false)) };
+    static SELECT_ANCHOR: std::cell::Cell<Option<NodeKey>> = const { std::cell::Cell::new(None) };
+}
+pub fn set_key_mods(m: (bool, bool, bool, bool)) {
+    SELECT_KEY_MODS.with(|c| c.set(m));
 }
 
 thread_local! {
@@ -3925,10 +3953,33 @@ pub fn dispatch_dom_event_with(
                         .get(tbody)
                         .map(|n| n.children.clone())
                         .unwrap_or_default();
-                    for r in rows {
-                        if let Some(rn) = e.doc.arena.get_mut(r) {
-                            rn.states.current = r == tr;
+                    let mods = SELECT_KEY_MODS.with(|c| c.get());
+                    let toggle = if cfg!(target_os = "macos") { mods.3 } else { mods.1 };
+                    let range = mods.2;
+                    let anchor = SELECT_ANCHOR.with(|c| c.get());
+                    let anchor_idx = anchor.and_then(|a| rows.iter().position(|&r| r == a));
+                    if range && anchor_idx.is_some() {
+                        let ai = anchor_idx.unwrap();
+                        let ti = rows.iter().position(|&r| r == tr).unwrap_or(ai);
+                        let (lo, hi) = if ai <= ti { (ai, ti) } else { (ti, ai) };
+                        for (i, &r) in rows.iter().enumerate() {
+                            if let Some(rn) = e.doc.arena.get_mut(r) {
+                                rn.states.current = i >= lo && i <= hi;
+                            }
                         }
+                    } else if toggle {
+                        let was = e.doc.arena.get(tr).map_or(false, |n| n.states.current);
+                        if let Some(rn) = e.doc.arena.get_mut(tr) {
+                            rn.states.current = !was;
+                        }
+                        SELECT_ANCHOR.with(|c| c.set(Some(tr)));
+                    } else {
+                        for &r in &rows {
+                            if let Some(rn) = e.doc.arena.get_mut(r) {
+                                rn.states.current = r == tr;
+                            }
+                        }
+                        SELECT_ANCHOR.with(|c| c.set(Some(tr)));
                     }
                 }
                 let handler_name = if event_name == "dblclick" {
@@ -4963,6 +5014,13 @@ pub fn set_focus(engine: &EngineRef, target: Option<NodeKey>) -> bool {
 /// stay in normal document order and land on top because they render last -- so
 /// a low z-index absolute element (a card's fav-heart) does NOT float above a
 /// later modal. Shared by paint and hit-order so they cannot diverge.
+pub fn input_pad_left(style: Option<&crate::engine::style::Computed>) -> f32 {
+    match style.map(|s| s.padding[3]) {
+        Some(crate::engine::style::Length::Px(v)) if v > 0.0 => v,
+        _ => 10.0,
+    }
+}
+
 pub fn deferred_z(style: Option<&crate::engine::style::Computed>) -> Option<i32> {
     match style {
         // fixed with no z-index still escapes; treat as z 0.
@@ -5049,7 +5107,14 @@ pub fn compute_screen_geometry(
         } else {
             clip
         };
+        for pass in 0..2 {
         for &child in &node.children {
+            let child_abs = styles
+                .get(&child)
+                .map_or(false, |st| st.position == crate::engine::style::Position::Absolute);
+            if (pass == 0) == child_abs {
+                continue;
+            }
             if let Some(z) = deferred_z(styles.get(&child)) {
                 *seq += 1;
                 // Deferred overlays paint after ancestor clip layers pop, so
@@ -5067,6 +5132,7 @@ pub fn compute_screen_geometry(
                     deferred, seq,
                 );
             }
+        }
         }
     }
     let mut deferred: Vec<Deferred> = Vec::new();

@@ -262,9 +262,12 @@ pub fn start(args: &mut [String]) {
 					}
 				} else {
 					tokenexp = args.get(2).cloned().unwrap_or_default();
+					if pass.is_empty() && !tokenexp.is_empty() && !tokenexp.starts_with("--") {
+						pass = tokenexp.clone();
+					}
 				}
 			}
-		}		
+		}
 
         frame.set_title(&id);
         frame.register_behavior("native-remote", move || {

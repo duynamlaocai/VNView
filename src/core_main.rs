@@ -135,6 +135,8 @@ pub fn core_main() -> Option<Vec<String>> {
             } else if current_arg == "--no-server" {
                 no_server = true;
                 is_special_bool_flag_not_pushed_to_args = true;
+            } else if current_arg.starts_with("-psn_") {
+                is_special_bool_flag_not_pushed_to_args = true;
             }
 
             if !is_special_bool_flag_not_pushed_to_args {
@@ -180,6 +182,7 @@ pub fn core_main() -> Option<Vec<String>> {
     #[cfg(windows)]
     if args.contains(&"--mcp".to_string())
         || args.contains(&"--get-id".to_string())
+        || args.contains(&"--bench-codec".to_string())
         || args.contains(&"--version".to_string())
     {
         crate::platform::attach_console_for_stdio();
@@ -639,8 +642,16 @@ pub fn core_main() -> Option<Vec<String>> {
 			println!("{}", crate::ipc::get_id());
 			return None;
         } else if args[0] == "--check-hwcodec-config" {
-            #[cfg(feature = "hwcodec")]
+            #[cfg(feature = "nativecodec")]
             crate::ipc::hwcodec_process();
+            return None;
+        } else if args[0] == "--bench-codec" {
+            #[cfg(all(any(windows, target_os = "macos"), feature = "nativecodec"))]
+            {
+                let w = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+                let h = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+                println!("{}", scrap::codec_bench::run(w, h));
+            }
             return None;
         } else if args[0] == "--cm" {
             // call connection manager to establish connections

@@ -222,7 +222,7 @@ class MsgboxComponent: Reactor.Component {
                 {translate(this.title)}
             </div>
             <div style="padding: 1.5em 2em; size: *;">
-                <div style="height: *; flow: horizontal; overflow-y: scroll-indicator;">
+                <div style="height: *; flow: horizontal; overflow-y: scroll-indicator; padding: 4px;">
                     {icon && <div style="height: *; margin: * 0; padding-right: 2em;" .msgbox-icon>{icon}</div>}
                     <div style={this.contentStyle || "size: *; margin: * 0;"} #content />
                 </div>

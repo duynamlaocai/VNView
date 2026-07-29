@@ -208,9 +208,11 @@ function updateTheme() {
     if (handler.get_option("allow-darktheme") == "Y") {
         // enable dark theme
         root_element.attributes.toggleClass("darktheme", true);
+        try { view.nativeTheme(true); } catch (e) {}
     } else {
         // disable dark theme
         root_element.attributes.toggleClass("darktheme", false);
+        try { view.nativeTheme(false); } catch (e) {}
     }
 }
 

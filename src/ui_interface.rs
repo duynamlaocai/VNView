@@ -1049,7 +1049,7 @@ pub fn get_api_server() -> String {
 #[inline]
 pub fn has_hwcodec() -> bool {
     // Has real hardware codec using gpu
-    (cfg!(feature = "hwcodec") && (cfg!(windows) || cfg!(target_os = "linux")))
+    (cfg!(feature = "nativecodec") && (cfg!(windows) || cfg!(target_os = "linux")))
         || cfg!(feature = "mediacodec")
 }
 
@@ -1542,7 +1542,7 @@ pub fn verify_bot(token: String) -> String {
 }
 
 pub fn check_hwcodec() {
-    #[cfg(feature = "hwcodec")]
+    #[cfg(feature = "nativecodec")]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         use std::sync::Once;
