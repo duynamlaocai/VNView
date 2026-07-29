@@ -248,6 +248,10 @@ pub async fn register_device(
                 log::info!("Deployment profile: set default password");
             }
         }
+        if settings["enable_auto_record"].as_bool() == Some(true) {
+            Config::set_option("allow-auto-record-incoming".to_owned(), "Y".to_owned());
+            log::info!("Deployment profile: enabled automatic session recording");
+        }
     }
 
     Ok(dashboard_user_id)
@@ -822,6 +826,12 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     "boot_time": boot_time
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
+
+                for entry in take_recording_outbox() {
+                    let mut payload = entry;
+                    payload["device_id"] = serde_json::json!(device_id);
+                    send_socketio_event(&mut sender, "recording", &payload).await?;
+                }
             }
             Some((mcp_event, mcp_data)) = mcp_rx.recv() => {
                 send_socketio_event(&mut sender, &mcp_event, &mcp_data).await?;
@@ -1289,6 +1299,56 @@ static AVATAR_CACHE: Mutex<Vec<(String, std::time::Instant, AvatarIdentity)>> = 
 const AVATAR_CACHE_TTL_SECS: u64 = 900;
 const AVATAR_FETCH_TIMEOUT_SECS: u64 = 3;
 const AVATAR_PNG_MAX_LEN: usize = 400_000;
+
+fn take_recording_outbox() -> Vec<serde_json::Value> {
+    let path = scrap::record::recording_outbox_path();
+    let Ok(content) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let entries: Vec<serde_json::Value> = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    if !entries.is_empty() {
+        std::fs::remove_file(&path).ok();
+    }
+    entries
+}
+
+pub fn purge_old_recordings() {
+    let days: i64 = crate::ui_interface::get_option("recording-retention-days")
+        .parse()
+        .unwrap_or(0);
+    if days <= 0 {
+        return;
+    }
+    let dir = crate::ui_interface::video_save_directory(false);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let cutoff = std::time::SystemTime::now() - Duration::from_secs(days as u64 * 86400);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_recording = path
+            .extension()
+            .map(|e| e == "webm" || e == "mp4")
+            .unwrap_or(false);
+        if !is_recording {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| t < cutoff)
+            .unwrap_or(false);
+        if old {
+            if let Err(e) = std::fs::remove_file(&path) {
+                log::warn!("failed to purge old recording: {}", e);
+            }
+        }
+    }
+}
 
 fn is_hex_token(s: &str, min: usize, max: usize) -> bool {
     s.len() >= min && s.len() <= max && s.bytes().all(|b| b.is_ascii_hexdigit())

@@ -60,6 +60,7 @@ pub fn core_main() -> Option<Vec<String>> {
     hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
     crate::common::apply_builtin_custom_client();
     crate::common::apply_managed_enrollment_config();
+    std::thread::spawn(crate::dashboard::purge_old_recordings);
 
     let mut args: Vec<String> = Vec::new();
     let mut flutter_args: Vec<String> = Vec::new();

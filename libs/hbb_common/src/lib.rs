@@ -157,6 +157,28 @@ pub fn try_into_v4(addr: SocketAddr) -> SocketAddr {
     }
 }
 
+pub fn truncate_ip(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            format!("{}.{}.{}", o[0], o[1], o[2])
+        }
+        IpAddr::V6(_) => ip.to_string(),
+    }
+}
+
+pub fn truncate_socket_addr(addr: SocketAddr) -> String {
+    format!("{}:{}", truncate_ip(addr.ip()), addr.port())
+}
+
+pub fn truncate_addr_display<T: std::fmt::Display>(addr: &T) -> String {
+    let shown = addr.to_string();
+    match shown.parse::<SocketAddr>() {
+        Ok(addr) => truncate_socket_addr(addr),
+        Err(_) => shown,
+    }
+}
+
 impl AddrMangle {
     pub fn encode(addr: SocketAddr) -> Vec<u8> {
         // not work with [:1]:<port>

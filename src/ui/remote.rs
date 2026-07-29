@@ -724,6 +724,7 @@ impl sciter::EventHandler for RemoteSession {
         fn get_id();
         fn get_default_pi();
         fn get_option(String);
+        fn get_app_option(String);
         fn t(String);
         fn set_option(String, String);
         fn input_os_password(String, bool);
@@ -1048,6 +1049,10 @@ impl RemoteSession {
             v.push(x);
         }
         v
+    }
+
+    fn get_app_option(&self, key: String) -> String {
+        crate::ui_interface::get_option(key)
     }
 
     fn get_size(&mut self) -> Value {

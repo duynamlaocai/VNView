@@ -1,8 +1,11 @@
 use futures::{SinkExt, StreamExt};
 use std::{
     net::SocketAddr,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex as StdMutex,
+    },
+    time::{Duration as StdDuration, Instant},
 };
 use tokio::net::TcpStream;
 //use tokio_tungstenite::Connector::NativeTls;
@@ -32,6 +35,151 @@ use crate::{
 static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
 static MANUAL_RESTARTED: AtomicBool = AtomicBool::new(false);
 
+static RELAY_HANDSHAKE_FAILS: StdMutex<Vec<Instant>> = StdMutex::new(Vec::new());
+static PROCESS_START: StdMutex<Option<Instant>> = StdMutex::new(None);
+const RELAY_FAIL_THRESHOLD: usize = 5;
+const RELAY_FAIL_WINDOW_SECS: u64 = 120;
+const MIN_UPTIME_BEFORE_RESTART_SECS: u64 = 300;
+
+pub fn mark_process_start() {
+    if let Ok(mut start) = PROCESS_START.lock() {
+        if start.is_none() {
+            *start = Some(Instant::now());
+        }
+    }
+}
+
+pub fn note_relay_handshake_success() {
+    if let Ok(mut fails) = RELAY_HANDSHAKE_FAILS.lock() {
+        fails.clear();
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum WedgeAction {
+    Wait,
+    NotSupervised,
+    DeferActiveSessions(usize),
+    DeferYoungProcess(u64),
+    Restart,
+}
+
+pub fn decide_wedge_action(
+    fails_in_window: usize,
+    is_supervised_server: bool,
+    active_sessions: usize,
+    uptime_secs: u64,
+) -> WedgeAction {
+    if fails_in_window < RELAY_FAIL_THRESHOLD {
+        return WedgeAction::Wait;
+    }
+    if !is_supervised_server {
+        return WedgeAction::NotSupervised;
+    }
+    if active_sessions > 0 {
+        return WedgeAction::DeferActiveSessions(active_sessions);
+    }
+    if uptime_secs < MIN_UPTIME_BEFORE_RESTART_SECS {
+        return WedgeAction::DeferYoungProcess(uptime_secs);
+    }
+    WedgeAction::Restart
+}
+
+pub fn note_relay_handshake_failure() {
+    let now = Instant::now();
+    let window = StdDuration::from_secs(RELAY_FAIL_WINDOW_SECS);
+    let count = {
+        let mut fails = match RELAY_HANDSHAKE_FAILS.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        fails.retain(|t| now.duration_since(*t) <= window);
+        fails.push(now);
+        fails.len()
+    };
+    let uptime = PROCESS_START
+        .lock()
+        .ok()
+        .and_then(|s| *s)
+        .map(|t| now.duration_since(t).as_secs())
+        .unwrap_or(0);
+    let active = crate::server::CONN_COUNT.lock().map(|c| *c).unwrap_or(0);
+    match decide_wedge_action(count, crate::common::is_server(), active, uptime) {
+        WedgeAction::Wait => {}
+        WedgeAction::NotSupervised => log::warn!(
+            "Relay handshake send stalled {} times in {}s; not the supervised server process, so not restarting",
+            count,
+            RELAY_FAIL_WINDOW_SECS
+        ),
+        WedgeAction::DeferActiveSessions(n) => log::warn!(
+            "Relay handshake send stalled {} times in {}s but {} session(s) active; deferring restart",
+            count,
+            RELAY_FAIL_WINDOW_SECS,
+            n
+        ),
+        WedgeAction::DeferYoungProcess(up) => log::warn!(
+            "Relay handshake send stalled {} times in {}s but process has only been up {}s; deferring restart",
+            count,
+            RELAY_FAIL_WINDOW_SECS,
+            up
+        ),
+        WedgeAction::Restart => {
+            log::error!(
+                "Relay handshake send stalled {} times in {}s with no active sessions; outbound socket state is wedged",
+                count,
+                RELAY_FAIL_WINDOW_SECS
+            );
+            #[cfg(windows)]
+            {
+                log::error!("Exiting so the service supervisor respawns with fresh socket state");
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod wedge_tests {
+    use super::*;
+
+    #[test]
+    fn below_threshold_does_nothing() {
+        assert_eq!(decide_wedge_action(RELAY_FAIL_THRESHOLD - 1, true, 0, 10_000), WedgeAction::Wait);
+    }
+
+    #[test]
+    fn an_unsupervised_process_is_never_killed() {
+        assert_eq!(
+            decide_wedge_action(RELAY_FAIL_THRESHOLD, false, 0, 10_000),
+            WedgeAction::NotSupervised
+        );
+    }
+
+    #[test]
+    fn a_live_session_defers_the_restart() {
+        assert_eq!(
+            decide_wedge_action(RELAY_FAIL_THRESHOLD, true, 1, 10_000),
+            WedgeAction::DeferActiveSessions(1)
+        );
+    }
+
+    #[test]
+    fn a_freshly_started_process_defers_so_restarts_cannot_loop() {
+        assert_eq!(
+            decide_wedge_action(RELAY_FAIL_THRESHOLD, true, 0, 1),
+            WedgeAction::DeferYoungProcess(1)
+        );
+    }
+
+    #[test]
+    fn only_a_supervised_idle_long_running_process_restarts() {
+        assert_eq!(
+            decide_wedge_action(RELAY_FAIL_THRESHOLD, true, 0, MIN_UPTIME_BEFORE_RESTART_SECS),
+            WedgeAction::Restart
+        );
+    }
+}
+
 #[derive(Clone)]
 pub struct RendezvousMediator {
     //addr: SocketAddr,
@@ -45,6 +193,7 @@ impl RendezvousMediator {
     }
 
     pub async fn start_all() {
+        mark_process_start();
 		let mut nat_tested = false;
         check_zombie();
         let server = new_server();
@@ -294,14 +443,17 @@ impl RendezvousMediator {
 												let server_clone = server.clone();
                                                 let addr = relay_connection.addr;
                                                 tokio::spawn(async move {
-													let _ = crate::create_tcp_connection(
+													if let Err(e) = crate::create_tcp_connection(
                                                         server_clone,
                                                         stream,
                                                         addr,
                                                         true,
                                                         false
                                                     )
-                                                        .await;
+                                                        .await
+                                                    {
+                                                        log::error!("Relay connection to {} failed: {}", addr, e);
+                                                    }
                                                 });
                                             }
                                         }

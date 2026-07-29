@@ -369,6 +369,16 @@ for (var (k, v) in Event) {
 }
 
 var entered = false;
+
+view << event windowblur {
+    handler.leave(handler.get_keyboard_mode());
+}
+
+view << event windowfocus {
+    if (entered) {
+        handler.enter(handler.get_keyboard_mode());
+    }
+}
 if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     self.onKey = function(evt) {
         if (evt.type == Event.KEY_DOWN && evt.ctrlKey && evt.shiftKey) {
@@ -434,6 +444,7 @@ var acc_wheel_delta_y0 = 0;
 var total_wheel_time = 0;
 var wheeling = false;
 var rapid_wheel_count = 0;
+var wait_window_toolbar = false;
 var dragging = false;
 var is_mouse_event_triggered = false;
 
@@ -696,15 +707,32 @@ draw_palette_el.onMouse = function(evt) {
 }
 
 function checkFullscreenToolbarReveal(y) {
-    if (view.windowState != View.WINDOW_FULL_SCREEN) return;
-    var h = $(header).style;
-    if (h#display != "block") {
-        var extra = is_osx ? 10 : 0;
-        h.set {
-            display: "block",
-            padding: (2 * workarea_offset + extra) + "px 0 0 0",
-        };
+    if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
+    if (y > 1) {
+        wait_window_toolbar = false;
+        return;
     }
+    if (wait_window_toolbar) return;
+    wait_window_toolbar = true;
+    self.timer(300ms, function() {
+        if (!wait_window_toolbar) return;
+        var extra = is_osx ? 10 : 0;
+        if (view.windowState == View.WINDOW_FULL_SCREEN) {
+            $(header).style.set {
+                display: "block",
+                padding: (2 * workarea_offset + extra) + "px 0 0 0",
+            };
+        }
+        wait_window_toolbar = false;
+    });
+}
+
+$(header).onMouse = function(evt) {
+    if (evt.type == Event.MOUSE_LEAVE && view.windowState == View.WINDOW_FULL_SCREEN) {
+        wait_window_toolbar = false;
+        $(header).style.set { display: "none" };
+    }
+    return false;
 }
 
 function handler.onMouse(evt)
@@ -814,17 +842,16 @@ function handler.onMouse(evt)
             } else {
                 dx = 0;
             }
+            if (is_touchpad) {
+                dx *= 40;
+                dy *= 40;
+            }
             acc_wheel_delta_x += dx;
             acc_wheel_delta_y += dy;
             wheel_delta_x = acc_wheel_delta_x.toInteger();
             wheel_delta_y = acc_wheel_delta_y.toInteger();
             acc_wheel_delta_x -= wheel_delta_x;
             acc_wheel_delta_y -= wheel_delta_y;
-
-            if (is_touchpad) {
-                wheel_delta_x *= 40;
-                wheel_delta_y *= 40;
-            }
             var now = getTime();
             var dt = last_wheel_time > 0 ? (now - last_wheel_time) / 1000 : 0;
             if (dt > 0) {
@@ -1035,6 +1062,7 @@ handler.setCursorPosition = function(x, y) {
 }
 
 function self.ready() {
+    applyDarkTheme();
     var w = scaleIt(960);
     var h = scaleIt(640);
     if (is_file_transfer || is_port_forward || is_terminal) {
@@ -1207,7 +1235,13 @@ handler.setPermission = function(name, enabled) {
     if (name == "file") file_enabled = enabled;
     if (name == "clipboard") clipboard_enabled = enabled;
     if (name == "restart") restart_enabled = enabled;
-    if (name == "recording") recording_enabled = enabled;
+    if (name == "recording") {
+        recording_enabled = enabled;
+        if (enabled && !recording && handler.get_option("allow-auto-record-outgoing") == "Y") {
+            recording = true;
+            handler.record_screen(true);
+        }
+    }
     input_blocked = false;
     header.update();
     });

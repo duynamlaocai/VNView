@@ -256,6 +256,28 @@ async fn next_message_for_handshake(stream: &mut Stream) -> ResultType<Message> 
     bail!("Handshake failed: invalid message format");
 }
 
+const HANDSHAKE_SEND_TIMEOUT_MS: u64 = 5_000;
+
+async fn send_handshake_msg(
+    stream: &mut Stream,
+    msg: &Message,
+    step: &'static str,
+) -> ResultType<()> {
+    match timeout(HANDSHAKE_SEND_TIMEOUT_MS, stream.send(msg)).await {
+        Err(_) => {
+            log::error!(
+                "Handshake send ({}) stalled past {}ms; outbound socket is not draining",
+                step,
+                HANDSHAKE_SEND_TIMEOUT_MS
+            );
+            crate::rendezvous_mediator::note_relay_handshake_failure();
+            bail!("handshake send stalled at step: {}", step);
+        }
+        Ok(Err(e)) => Err(e.into()),
+        Ok(Ok(())) => Ok(()),
+    }
+}
+
 pub async fn create_tcp_connection(
     server: ServerPtr,
     stream: Stream,
@@ -300,7 +322,7 @@ pub async fn create_tcp_connection(
             .into(),
             ..Default::default()
         });
-        timeout(CONNECT_TIMEOUT, stream.send(&msg_out)).await??;
+        send_handshake_msg(&mut stream, &msg_out, "signed_id").await?;
 
         let msg_in = next_message_for_handshake(&mut stream).await?;
         if is_direct_initial_public_key_request(&msg_in) {
@@ -312,7 +334,7 @@ pub async fn create_tcp_connection(
                 }
             );
             msg_out.set_misc(misc);
-            timeout(CONNECT_TIMEOUT, stream.send(&msg_out)).await??;
+            send_handshake_msg(&mut stream, &msg_out, "initial_pk_response").await?;
             let msg_in = next_message_for_handshake(&mut stream).await?;
             if let Some(message::Union::PublicKey(pk)) = msg_in.union {
                 match process_client_public_key_message(pk, &our_sk_b, &mut security_numbers)? {
@@ -345,6 +367,7 @@ pub async fn create_tcp_connection(
             .ok();
         log::info!("wake up macos");
     }
+    crate::rendezvous_mediator::note_relay_handshake_success();
     Connection::start(addr,stream,id,Arc::downgrade(&server),security_numbers).await;
     Ok(())
 }

@@ -1905,6 +1905,8 @@ impl Connection {
         log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
         self.send_to_cm(login_data);
 
+        #[cfg(not(target_os = "ios"))]
+        {
         let avatar_token = self.lr.avatar_token.clone();
         if !avatar_token.is_empty() {
             let id = self.inner.id();
@@ -1921,6 +1923,7 @@ impl Connection {
                     .ok();
                 }
             });
+        }
         }
     }
 

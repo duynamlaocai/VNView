@@ -41,11 +41,11 @@ table > tbody {
   behavior: select-multiple;
   overflow-y: scroll-indicator;
   size: *;
-  background: white;
+  background: color(bg);
 }
 
 table th {
-  background-color: #f7f8fa;
+  background-color: color(gray-bg-grad);
   font-weight: 600;
   font-size: 0.9em;
   color: color(light-text);
@@ -94,8 +94,8 @@ table.has_current thead th:current {
   color: color(text);
 }
 
-table tr:nth-child(odd) { background-color: white; }
-table tr:nth-child(even) { background-color: #f9fafb; }
+table tr:nth-child(odd) { background-color: color(bg); }
+table tr:nth-child(even) { background-color: color(gray-bg-grad); }
 
 table.has_current tr:current
 {
@@ -350,7 +350,7 @@ table#port-forward td.remove svg {
 table#port-forward tr.value td {
   padding-left: 1em;
   font-size: 1.5em;
-  color: black;
+  color: color(text);
 }
 
 

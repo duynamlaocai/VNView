@@ -92,7 +92,7 @@ class JobTable: Reactor.Component {
             </tbody>
           </table>}
       {this.jobs.length > 0 && this.hasClearable()
-        ? <div .job-toolbar-bottom><div .clear-finished .button>{translate('Clear')}</div></div>
+        ? <div .job-toolbar-bottom><div .clear-finished .button tabindex="0">{translate('Clear')}</div></div>
         : ""}
     </section>;
   }
@@ -433,11 +433,11 @@ class FolderView : Reactor.Component {
 
     function renderNavBar() {
       return <div .toolbar .navbar>
-        <div .home .button title={translate('Home')}>{svg_home}</div>
-        <div .goback .button title={translate('Back')}>{svg_arrow}</div>
-        <div .goup .button title={translate('Parent directory')}>{svg_arrow}</div>
+        <div .home .button tabindex="0" title={translate('Home')}>{svg_home}</div>
+        <div .goback .button tabindex="0" title={translate('Back')}>{svg_arrow}</div>
+        <div .goup .button tabindex="0" title={translate('Parent directory')}>{svg_arrow}</div>
         {this.renderSelect()}
-        <div .refresh .button title={translate('Refresh File')}>{svg_refresh}</div>
+        <div .refresh .button tabindex="0" title={translate('Refresh File')}>{svg_refresh}</div>
       </div>;
     }
 
@@ -450,17 +450,17 @@ class FolderView : Reactor.Component {
     function renderOpBar() {
       if (this.is_remote) {
         return <div .toolbar .remote>
-          <div .send .button>{svg_send}<span>{translate('Receive')}</span></div>
+          <div .send .button tabindex="0">{svg_send}<span>{translate('Receive')}</span></div>
           <div .spacer></div>
-          <div .add-folder .button title={translate('Create Folder')}>{svg_add_folder}</div>
-          <div .trash .button title={translate('Delete')}>{svg_trash}</div>
+          <div .add-folder .button tabindex="0" title={translate('Create Folder')}>{svg_add_folder}</div>
+          <div .trash .button tabindex="0" title={translate('Delete')}>{svg_trash}</div>
         </div>;
       }
       return <div .toolbar>
-        <div .add-folder .button title={translate('Create Folder')}>{svg_add_folder}</div>
-        <div .trash .button title={translate('Delete')}>{svg_trash}</div>
+        <div .add-folder .button tabindex="0" title={translate('Create Folder')}>{svg_add_folder}</div>
+        <div .trash .button tabindex="0" title={translate('Delete')}>{svg_trash}</div>
         <div .spacer></div>
-        <div .send .button><span>{translate('Send')}</span>{svg_send}</div>
+        <div .send .button tabindex="0"><span>{translate('Send')}</span>{svg_send}</div>
       </div>;
     }
 

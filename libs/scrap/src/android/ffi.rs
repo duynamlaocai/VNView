@@ -300,6 +300,13 @@ pub extern "system" fn Java_ffi_FFI_setCodecInfo(env: JNIEnv, _class: JClass, in
     }
 }
 
+fn clear_pending_exception(env: &JNIEnv) {
+    if matches!(env.exception_check(), Ok(true)) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+}
+
 pub fn get_codec_info() -> Option<MediaCodecInfos> {
     MEDIA_CODEC_INFOS.read().unwrap().as_ref().cloned()
 }
@@ -313,7 +320,7 @@ pub fn clear_codec_info() {
 /*
         env.with_local_frame(10, || {
             let kind = env.new_string(kind)?;
-            env.call_method(
+            let __r = env.call_method(
                 ctx,
                 "rustPointerInput",
                 "(Ljava/lang/String;III)V",
@@ -323,7 +330,11 @@ pub fn clear_codec_info() {
                     JValue::Int(x),
                     JValue::Int(y),
                 ],
-            )?;
+            );
+            if __r.is_err() {
+                clear_pending_exception(&env);
+            }
+            __r?;
             Ok(JObject::null())
         })?;
 */
@@ -334,7 +345,7 @@ pub fn call_main_service_pointer_input(kind: &str, mask: i32, x: i32, y: i32) ->
     ) {
         let mut env = jvm.attach_current_thread_as_daemon()?;
         let kind = if kind == "touch" { 0 } else { 1 };
-        env.call_method(
+        let __r = env.call_method(
             ctx,
             "rustPointerInput",
             "(IIII)V",
@@ -344,7 +355,11 @@ pub fn call_main_service_pointer_input(kind: &str, mask: i32, x: i32, y: i32) ->
                 JValue::Int(x),
                 JValue::Int(y),
             ],
-        )?;
+        );
+        if __r.is_err() {
+            clear_pending_exception(&env);
+        }
+        __r?;
         return Ok(());
     } else {
         return Err(JniError::ThrowFailed(-1));
@@ -359,12 +374,16 @@ pub fn call_main_service_key_event(data: &[u8]) -> JniResult<()> {
         let mut env = jvm.attach_current_thread_as_daemon()?;
         let data = env.byte_array_from_slice(data)?;
 
-        env.call_method(
+        let __r = env.call_method(
             ctx,
             "rustKeyEventInput",
             "([B)V",
             &[JValue::Object(&JObject::from(data))],
-        )?;
+        );
+        if __r.is_err() {
+            clear_pending_exception(&env);
+        }
+        __r?;
         return Ok(());
     } else {
         return Err(JniError::ThrowFailed(-1));
@@ -381,7 +400,11 @@ where
         CLIPBOARD_MANAGER.read().unwrap().as_ref(),
     ) {
         let mut env = jvm.attach_current_thread()?;
-        env.call_method(cm, name, sig, args)?;
+        let __r = env.call_method(cm, name, sig, args);
+        if __r.is_err() {
+            clear_pending_exception(&env);
+        }
+        __r?;
         return Ok(());
     } else {
         return Err(JniError::ThrowFailed(-1));
@@ -396,12 +419,16 @@ pub fn call_clipboard_manager_update_clipboard(data: &[u8]) -> JniResult<()> {
         let mut env = jvm.attach_current_thread()?;
         let data = env.byte_array_from_slice(data)?;
 
-        env.call_method(
+        let __r = env.call_method(
             cm,
             "rustUpdateClipboard",
             "([B)V",
             &[JValue::Object(&JObject::from(data))],
-        )?;
+        );
+        if __r.is_err() {
+            clear_pending_exception(&env);
+        }
+        __r?;
         return Ok(());
     } else {
         return Err(JniError::ThrowFailed(-1));
@@ -436,7 +463,11 @@ pub fn call_main_service_get_by_name(name: &str) -> JniResult<String> {
             let res = env.get_string(&res)?;
             let res = res.to_string_lossy().to_string();
             Ok(res)
-        })?;
+        });
+        if res.is_err() {
+            clear_pending_exception(&env);
+        }
+        let res = res?;
         Ok(res)
     } else {
         return Err(JniError::ThrowFailed(-1));
@@ -458,7 +489,7 @@ pub fn call_main_service_set_by_name(
             let arg1 = env.new_string(arg1.unwrap_or(""))?;
             let arg2 = env.new_string(arg2.unwrap_or(""))?;
 
-            env.call_method(
+            let __r = env.call_method(
                 ctx,
                 "rustSetByName",
                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
@@ -467,7 +498,11 @@ pub fn call_main_service_set_by_name(
                     JValue::Object(&JObject::from(arg1)),
                     JValue::Object(&JObject::from(arg2)),
                 ],
-            )?;
+            );
+            if __r.is_err() {
+                clear_pending_exception(&env);
+            }
+            __r?;
             Ok(())
         })?;
         return Ok(());

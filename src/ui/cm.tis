@@ -131,15 +131,15 @@ class Body: Reactor.Component
                             </div>
                         </div> :
                         <div> <div .permissions style={c.is_invite ? "visibility:hidden;" : ""}>
-                    <div class={!c.keyboard ? "disabled" : ""} title={translate('Enable Keyboard/Mouse')}><icon .keyboard /></div>
-                    <div class={!c.clipboard ? "disabled" : ""} title={translate('Enable Clipboard')}><icon .clipboard /></div>
-                    <div class={!c.audio ? "disabled" : ""} title={translate('Enable Audio')}><icon .audio /></div>
-                    <div class={!c.file ? "disabled" : ""} title={translate('Enable File Transfer')}><icon .file /></div>
-                    <div class={!c.restart ? "disabled" : ""} title={translate('Enable remote restart')}><icon .restart /></div>
+                    <div class={!c.keyboard ? "disabled" : ""} title={translate('Enable Keyboard/Mouse')}><icon .keyboard tabindex="0" title={translate('Enable Keyboard/Mouse')} /></div>
+                    <div class={!c.clipboard ? "disabled" : ""} title={translate('Enable Clipboard')}><icon .clipboard tabindex="0" title={translate('Enable Clipboard')} /></div>
+                    <div class={!c.audio ? "disabled" : ""} title={translate('Enable Audio')}><icon .audio tabindex="0" title={translate('Enable Audio')} /></div>
+                    <div class={!c.file ? "disabled" : ""} title={translate('Enable File Transfer')}><icon .file tabindex="0" title={translate('Enable File Transfer')} /></div>
+                    <div class={!c.restart ? "disabled" : ""} title={translate('Enable remote restart')}><icon .restart tabindex="0" title={translate('Enable remote restart')} /></div>
                 </div> <div .permissions style={c.is_invite ? "visibility:hidden;margin-top:8px;" : "margin-top:8px;"} >
-					{c.is_view_camera ? <div .permissions><div class={!c.camera ? "disabled" : ""} title={translate('Enable Camera')}><icon .camera /></div></div> : ""}
-                    <div class={!c.recording ? "disabled" : ""} style="display: none;" title={translate('Enable Recording Session')}><icon .recording /></div>
-                    {is_win ? <div class={!c.block_input ? "disabled" : ""} title={translate('Enable blocking user input')}><icon .block_input /></div> : ""}
+					{c.is_view_camera ? <div .permissions><div class={!c.camera ? "disabled" : ""} title={translate('Enable Camera')}><icon .camera tabindex="0" title={translate('Enable Camera')} /></div></div> : ""}
+                    <div class={!c.recording ? "disabled" : ""} title={c.recording ? translate('This session is being recorded') : translate('Enable Recording Session')}><icon .recording tabindex="0" title={translate('Enable Recording Session')} /></div>
+                    {is_win ? <div class={!c.block_input ? "disabled" : ""} title={translate('Enable blocking user input')}><icon .block_input tabindex="0" title={translate('Enable blocking user input')} /></div> : ""}
                 </div></div>
                     )
                 }
@@ -159,7 +159,7 @@ class Body: Reactor.Component
 		                     {auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
 		                </div>
 		            }
-                {c.is_file_transfer || c.port_forward ? "" : <div .chaticon>{svg_chat}</div>}
+                {c.is_file_transfer || c.port_forward ? "" : <div .chaticon tabindex="0" title={translate('Chat')}>{svg_chat}</div>}
             </div>
             <div .right-panel style={right_style}>
                 {c.is_file_transfer || c.port_forward ? "" : <ChatBox msgs={c.msgs} callback={callback} />}
@@ -652,6 +652,7 @@ view << event statechange {
 }
 
 function self.ready() {
+    applyDarkTheme();
     adjustBorder();
     var (sw, sh) = view.screenBox(#workarea, #dimension);
     var w = scaleIt(300);

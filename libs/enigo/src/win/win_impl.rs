@@ -39,6 +39,29 @@ fn mouse_event(flags: u32, data: u32, dx: i32, dy: i32) -> DWORD {
     unsafe { SendInput(1, &mut input as LPINPUT, size_of::<INPUT>() as c_int) }
 }
 
+fn is_extended_vk(vk: u16) -> bool {
+    matches!(
+        vk as i32,
+        VK_INSERT
+            | VK_DELETE
+            | VK_HOME
+            | VK_END
+            | VK_PRIOR
+            | VK_NEXT
+            | VK_LEFT
+            | VK_RIGHT
+            | VK_UP
+            | VK_DOWN
+            | VK_DIVIDE
+            | VK_SNAPSHOT
+            | VK_RCONTROL
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+            | VK_APPS
+    )
+}
+
 fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
     let mut scan = scan;
     unsafe {
@@ -54,6 +77,9 @@ fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
 
     if flags & KEYEVENTF_UNICODE == 0 {
         if scan >> 8 == 0xE0 || scan >> 8 == 0xE1 {
+            flags |= winapi::um::winuser::KEYEVENTF_EXTENDEDKEY;
+            scan &= 0x00FF;
+        } else if is_extended_vk(vk) {
             flags |= winapi::um::winuser::KEYEVENTF_EXTENDEDKEY;
         }
     }

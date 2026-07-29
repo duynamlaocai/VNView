@@ -16,13 +16,13 @@ class AddressBook: Reactor.Component
     
     function render() {
         if (!handler.get_local_option("access_token")) {
-            return <div style="margin: *"><div #login-link .link style="margin: *; width: 100px; text-align: center; font-size: 1.2em;">{translate("Login")}</div></div>;
+            return <div style="margin: *"><div #login-link tabindex="0" .link style="margin: *; width: 100px; text-align: center; font-size: 1.2em;">{translate("Login")}</div></div>;
         }
         if (abLoading) {
             return <div style="margin: *"><progress style="color: #0071ff" /></div>;
         } else if (abError) {
             return <div style="margin: *; text-align: center;">{abError}
-                <div #retry .link style="margin-left: 1em;">{translate("Retry")}</div>
+                <div #retry tabindex="0" .link style="margin-left: 1em;">{translate("Retry")}</div>
             </div>;
         }
         var peers = this.getPeers();

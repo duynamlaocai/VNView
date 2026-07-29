@@ -1,6 +1,8 @@
 use crate::CodecFormat;
 use hbb_common::{
-    bail, chrono, log,
+    bail, chrono,
+    config::Config,
+    log,
     message_proto::{message, video_frame, EncodedVideoFrame, Message},
     ResultType,
 };
@@ -335,12 +337,55 @@ impl RecorderApi for WebmRecorder {
 
 impl Drop for WebmRecorder {
     fn drop(&mut self) {
+        let elapsed = self.start.elapsed().as_secs();
         let _ = std::mem::replace(&mut self.webm, None).map_or(false, |webm| webm.finalize(None));
         let mut state = RecordState::WriteTail;
-        if !self.written || self.start.elapsed().as_secs() < MIN_SECS {
+        if !self.written || elapsed < MIN_SECS {
             std::fs::remove_file(&self.ctx2.filename).ok();
             state = RecordState::RemoveFile;
+        } else {
+            queue_recording_metadata(&self.ctx, &self.ctx2, elapsed);
         }
         self.ctx.tx.as_ref().map(|tx| tx.send(state));
+    }
+}
+
+pub fn recording_outbox_path() -> PathBuf {
+    Config::path("recordings-outbox.jsonl")
+}
+
+fn json_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, duration_secs: u64) {
+    let path = PathBuf::from(&ctx2.filename);
+    let file_name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let line = format!(
+        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"session_end\":\"{}\"}}\n",
+        if ctx.server { "incoming" } else { "outgoing" },
+        json_escape(&file_name),
+        json_escape(&ctx2.filename),
+        size,
+        duration_secs,
+        json_escape(&ctx.id),
+        chrono::Local::now().to_rfc3339(),
+    );
+    match OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(recording_outbox_path())
+    {
+        Ok(mut f) => {
+            use std::io::Write;
+            if let Err(e) = f.write_all(line.as_bytes()) {
+                log::warn!("failed to queue recording metadata: {}", e);
+            }
+        }
+        Err(e) => log::warn!("failed to open recording outbox: {}", e),
     }
 }

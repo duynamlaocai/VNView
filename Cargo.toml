@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.9"
+version = "1.46.10"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -154,7 +154,7 @@ block = "0.1"
 tray-icon = { git = "https://github.com/tauri-apps/tray-icon", rev = "d4078696edba67b0ab42cef67e6a421a0332c96f" }
 tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
 notify-rust = { version = "4", default-features = false, features = ["z"] }
-image = { version = "=0.24.7", default-features = false, features = ["png"] }
+image = { version = "=0.24.7", default-features = false, features = ["png", "ico"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }

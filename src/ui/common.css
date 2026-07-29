@@ -96,6 +96,10 @@ input:empty {
     color: color(placeholder);
 }
 
+[keyfocus] {
+    outline: color(button) solid 2px;
+}
+
 input.outline-focus:focus {
     outline: color(button) solid 3px;
 }
@@ -223,7 +227,7 @@ header caption {
     padding: 0 10px;
     width: 22px;
     position: absolute;
-    color: black;
+    color: color(text);
     border: none;
     background: none;
     border-radius: 0;

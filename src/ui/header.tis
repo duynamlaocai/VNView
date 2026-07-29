@@ -235,11 +235,11 @@ class Header: Reactor.Component {
     function renderActionPop() {
         var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera() && !is_terminal;
         var menu = <menu.context #action-options>
+                {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert Ctrl + Alt + Del')}</li> : ""}
                 {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}</li> : ""}
                 <li #tunnel>{translate('TCP Tunneling')}</li>
                 <div .separator />
-                {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert')} Ctrl + Alt + Del</li> : ""}
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
@@ -252,9 +252,9 @@ class Header: Reactor.Component {
     function renderScreenSwitcher() {
         if (!pi.displays || pi.displays.length < 2) return "";
         var tiles = pi.displays.map(function(d, i) {
-            return <div .screen-tile title={translate("Display") + " " + (i+1)} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
+            return <div .screen-tile tabindex="0" title={translate("Display") + " " + (i+1)} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
         });
-        tiles.push(<div .screen-tile #screen-all title={translate("All Displays")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
+        tiles.push(<div .screen-tile tabindex="0" #screen-all title={translate("All Displays")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
         return <div #screen-switcher>{tiles}</div>;
     }
 
@@ -1083,7 +1083,7 @@ function startChat() {
         width: w,
         height: h,
         client: true,
-        parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, onclose: function() { chatbox = null; } },
+        parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; } },
         caption: get_id(),
     };
     var html = handler.get_chatbox();

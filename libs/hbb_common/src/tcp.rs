@@ -109,7 +109,10 @@ impl FramedStream {
                 }
             }
         }
-        bail!(format!("Failed to connect to {remote_addr}"));
+        bail!(format!(
+            "Failed to connect to {}",
+            crate::truncate_addr_display(&remote_addr)
+        ));
     }
 
     pub async fn connect<'a, 't, P, T>(

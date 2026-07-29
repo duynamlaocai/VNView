@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub mod a11y;
 pub mod archive;
 pub mod cpu_raster;
 pub mod css;

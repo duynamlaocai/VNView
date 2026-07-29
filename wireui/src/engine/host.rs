@@ -896,6 +896,15 @@ impl NativeObj for ElementNative {
                     key: self.key,
                 })),
             })),
+            "sortBy" => {
+                let engine = self.engine.borrow();
+                let col = grid_sort_column(&engine.doc, self.key);
+                drop(engine);
+                Some(match col {
+                    Some(k) => element_sv(&self.engine, k),
+                    None => SV::Undefined,
+                })
+            }
             "parent" => {
                 let engine = self.engine.borrow();
                 let parent = engine.doc.arena.get(self.key)?.parent?;
@@ -1156,7 +1165,12 @@ impl NativeObj for ElementNative {
                 }
                 Some(Ok(SV::Undefined))
             }
-            "sortRows" | "sortColumn" | "getRow" => Some(Ok(SV::Undefined)),
+            "sortRows" => {
+                let clicked = matches!(argv.first(), Some(SV::Bool(true)));
+                grid_sort_rows(&self.engine, self.key, None, clicked);
+                Some(Ok(SV::Undefined))
+            }
+            "sortColumn" | "getRow" => Some(Ok(SV::Undefined)),
             "$" | "select" => {
                 let sel = to_display(argv.first().unwrap_or(&SV::Undefined));
                 let engine = self.engine.borrow();
@@ -1243,10 +1257,7 @@ impl NativeObj for ElementNative {
             }
             "url" => Some(Ok(argv.first().cloned().unwrap_or(SV::Str("".into())))),
             "box" => {
-                let known = self.engine.borrow().last_rects.contains_key(&self.key);
-                if !known {
-                    ensure_layout(&self.engine);
-                }
+                ensure_layout(&self.engine);
                 let rect = {
                     let e = self.engine.borrow();
                     e.last_rects.get(&self.key).copied().unwrap_or((0.0, 0.0, 0.0, 0.0))
@@ -2922,6 +2933,25 @@ thread_local! {
     static SELECT_KEY_MODS: std::cell::Cell<(bool, bool, bool, bool)> =
         const { std::cell::Cell::new((false, false, false, false)) };
     static SELECT_ANCHOR: std::cell::Cell<Option<NodeKey>> = const { std::cell::Cell::new(None) };
+    static SELECT_CURSOR: std::cell::Cell<Option<NodeKey>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn grid_arrow_target(engine: &EngineRef, down: bool) -> Option<NodeKey> {
+    let e = engine.try_borrow().ok()?;
+    if let Some(f) = focused_element(&e) {
+        if e.doc.arena.get(f).map_or(false, is_text_editable) {
+            return None;
+        }
+    }
+    let cursor = SELECT_CURSOR.with(|c| c.get())?;
+    let tbody = e.doc.arena.get(cursor).and_then(|n| n.parent)?;
+    let rows = match e.doc.arena.get(tbody) {
+        Some(n) if n.tag == "tbody" => n.children.clone(),
+        _ => return None,
+    };
+    let at = rows.iter().position(|&r| r == cursor)?;
+    let next = if down { at.checked_add(1)? } else { at.checked_sub(1)? };
+    rows.get(next).copied()
 }
 pub fn set_key_mods(m: (bool, bool, bool, bool)) {
     SELECT_KEY_MODS.with(|c| c.set(m));
@@ -2956,6 +2986,150 @@ pub fn node_in_subtree(doc: &Document, ancestor: NodeKey, mut key: NodeKey) -> b
 // and return the first context menu found among an ancestor's direct children
 // (the folder-view <table> holds its menu as `table > popup > menu.context`, or
 // `table > menu.context` on OSX).
+fn thead_headers(doc: &Document, table: NodeKey) -> Vec<NodeKey> {
+    let mut out = Vec::new();
+    for &sect in doc.arena.get(table).map(|n| &n.children).into_iter().flatten() {
+        if doc.arena.get(sect).map_or(false, |n| n.tag == "thead") {
+            for &row in doc.arena.get(sect).map(|n| &n.children).into_iter().flatten() {
+                if doc.arena.get(row).map_or(false, |n| n.tag == "tr") {
+                    for &cell in doc.arena.get(row).map(|n| &n.children).into_iter().flatten() {
+                        if doc.arena.get(cell).map_or(false, |n| n.tag == "th") {
+                            out.push(cell);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn tbody_of(doc: &Document, table: NodeKey) -> Option<NodeKey> {
+    doc.arena
+        .get(table)?
+        .children
+        .iter()
+        .copied()
+        .find(|&c| doc.arena.get(c).map_or(false, |n| n.tag == "tbody"))
+}
+
+pub fn grid_sort_column(doc: &Document, table: NodeKey) -> Option<NodeKey> {
+    thead_headers(doc, table)
+        .into_iter()
+        .find(|&th| doc.arena.get(th).map_or(false, |n| n.attr("sort").is_some()))
+}
+
+fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, f64, String) {
+    let cells: Vec<NodeKey> = doc
+        .arena
+        .get(row)
+        .map(|n| {
+            n.children
+                .iter()
+                .copied()
+                .filter(|&c| doc.arena.get(c).map_or(false, |x| x.tag == "td"))
+                .collect()
+        })
+        .unwrap_or_default();
+    let name = cells
+        .get(1)
+        .map(|&c| doc.collect_text(c))
+        .unwrap_or_default();
+    let is_parent = name.trim() == "..";
+    let cell = match cells.get(col) {
+        Some(&c) => c,
+        None => return (is_parent, 0.0, String::new()),
+    };
+    match doc.arena.get(cell).and_then(|n| n.attr("value")) {
+        Some(v) => (is_parent, v.trim().parse::<f64>().unwrap_or(0.0), String::new()),
+        None => (is_parent, 0.0, doc.collect_text(cell).trim().to_lowercase()),
+    }
+}
+
+pub fn grid_sort_rows(engine: &EngineRef, table: NodeKey, th: Option<NodeKey>, clicked: bool) -> bool {
+    let mut e = engine.borrow_mut();
+    let headers = thead_headers(&e.doc, table);
+    let col_key = match th.or_else(|| grid_sort_column(&e.doc, table)) {
+        Some(k) => k,
+        None => return false,
+    };
+    let col = match headers.iter().position(|&k| k == col_key) {
+        Some(i) => i,
+        None => return false,
+    };
+    let current = e
+        .doc
+        .arena
+        .get(col_key)
+        .and_then(|n| n.attr("sort"))
+        .map(|s| s.to_string());
+    let asc = if clicked {
+        current.as_deref() != Some("asc")
+    } else {
+        current.as_deref() == Some("asc")
+    };
+    for &h in &headers {
+        if let Some(n) = e.doc.arena.get_mut(h) {
+            n.remove_attr("sort");
+            n.states.current = false;
+        }
+    }
+    if let Some(n) = e.doc.arena.get_mut(col_key) {
+        n.set_attr("sort", if asc { "asc" } else { "desc" });
+        n.states.current = true;
+    }
+    let body = match tbody_of(&e.doc, table) {
+        Some(b) => b,
+        None => return false,
+    };
+    let mut rows: Vec<NodeKey> = e
+        .doc
+        .arena
+        .get(body)
+        .map(|n| {
+            n.children
+                .iter()
+                .copied()
+                .filter(|&c| e.doc.arena.get(c).map_or(false, |x| x.tag == "tr"))
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return false;
+    }
+    let mut keyed: Vec<(NodeKey, (bool, f64, String))> = rows
+        .drain(..)
+        .map(|r| {
+            let k = row_sort_key(&e.doc, r, col);
+            (r, k)
+        })
+        .collect();
+    keyed.sort_by(|a, b| {
+        if a.1 .0 != b.1 .0 {
+            return b.1 .0.cmp(&a.1 .0);
+        }
+        let ord = if a.1 .2.is_empty() && b.1 .2.is_empty() {
+            a.1 .1.partial_cmp(&b.1 .1).unwrap_or(std::cmp::Ordering::Equal)
+        } else {
+            a.1 .2.cmp(&b.1 .2)
+        };
+        if asc { ord } else { ord.reverse() }
+    });
+    let ordered: Vec<NodeKey> = keyed.into_iter().map(|(r, _)| r).collect();
+    if let Some(n) = e.doc.arena.get_mut(body) {
+        let others: Vec<NodeKey> = n
+            .children
+            .iter()
+            .copied()
+            .filter(|c| !ordered.contains(c))
+            .collect();
+        n.children = ordered.into_iter().chain(others).collect();
+    }
+    drop(e);
+    super::dom::bump_layout_epoch();
+    true
+}
+
 fn find_context_menu(doc: &Document, from: NodeKey) -> Option<NodeKey> {
     let is_ctx =
         |k: NodeKey| doc.arena.get(k).map_or(false, |n| n.tag == "menu" && n.has_class("context"));
@@ -3901,6 +4075,34 @@ pub fn dispatch_dom_event_with(
     // Grid prototype: a folder-view <table> assigns onRowClick/onRowDoubleClick
     // (in FolderView.attached); Sciter's Grid invokes them when a body row is
     // clicked. Reproduce that so files/folders respond to click and double-click.
+    if event_name == "click" {
+        let hit = {
+            let e = engine.borrow();
+            let mut th = None;
+            let mut tbl = None;
+            let mut cur = Some(target);
+            while let Some(k) = cur {
+                let n = match e.doc.arena.get(k) {
+                    Some(n) => n,
+                    None => break,
+                };
+                if n.tag == "th" && n.has_class("sortable") {
+                    th = Some(k);
+                }
+                if n.tag == "table" {
+                    tbl = Some(k);
+                    break;
+                }
+                cur = n.parent;
+            }
+            th.zip(tbl)
+        };
+        if let Some((th, table)) = hit {
+            if grid_sort_rows(engine, table, Some(th), true) {
+                return Ok(true);
+            }
+        }
+    }
     if event_name == "click" || event_name == "dblclick" {
         let (tr, table) = {
             let e = engine.borrow();
@@ -3922,19 +4124,6 @@ pub fn dispatch_dom_event_with(
             }
             (tr, table)
         };
-        if tr.is_none() || table.is_none() {
-            let e = engine.borrow();
-            let tag = e.doc.arena.get(target).map(|n| n.tag.clone()).unwrap_or_default();
-            if matches!(tag.as_str(), "tbody" | "table" | "thead" | "th") {
-                eprintln!(
-                    "DBG grid {} MISSED-ROW target={} tr={} table={}",
-                    event_name,
-                    tag,
-                    tr.is_some(),
-                    table.is_some()
-                );
-            }
-        }
         if let (Some(tr), Some(table)) = (tr, table) {
             let (in_body, tbody) = {
                 let e = engine.borrow();
@@ -3981,6 +4170,7 @@ pub fn dispatch_dom_event_with(
                         }
                         SELECT_ANCHOR.with(|c| c.set(Some(tr)));
                     }
+                    SELECT_CURSOR.with(|c| c.set(Some(tr)));
                 }
                 let handler_name = if event_name == "dblclick" {
                     "onRowDoubleClick"
@@ -4636,6 +4826,84 @@ pub fn focused_element(engine: &Engine) -> Option<NodeKey> {
         .find(|k| engine.doc.arena.get(*k).map_or(false, |n| n.states.focus))
 }
 
+pub fn is_focusable(n: &crate::engine::dom::Node) -> bool {
+    if n.is_text() || n.attr("disabled").is_some() {
+        return false;
+    }
+    if let Some(t) = n.attr("tabindex") {
+        return !t.trim().starts_with('-');
+    }
+    matches!(n.tag.as_str(), "input" | "textarea" | "button" | "select" | "a")
+}
+
+pub fn activatable_focus(e: &Engine) -> Option<NodeKey> {
+    let k = focused_element(e)?;
+    let n = e.doc.arena.get(k)?;
+    if is_text_editable(n) || !is_focusable(n) {
+        return None;
+    }
+    Some(k)
+}
+
+pub fn focus_move(engine: &EngineRef, backwards: bool) -> bool {
+    let mut e = engine.borrow_mut();
+    let root = e.doc.root;
+    let order: Vec<NodeKey> = e
+        .doc
+        .descendants(root)
+        .into_iter()
+        .filter(|k| e.doc.arena.get(*k).map_or(false, is_focusable))
+        .filter(|k| {
+            e.last_rects
+                .get(k)
+                .map_or(false, |r| r.2 > 0.0 && r.3 > 0.0)
+        })
+        .collect();
+    if order.is_empty() {
+        return false;
+    }
+    let current = order
+        .iter()
+        .position(|k| e.doc.arena.get(*k).map_or(false, |n| n.states.focus));
+    let next = match current {
+        Some(i) => {
+            if backwards {
+                (i + order.len() - 1) % order.len()
+            } else {
+                (i + 1) % order.len()
+            }
+        }
+        None => {
+            if backwards {
+                order.len() - 1
+            } else {
+                0
+            }
+        }
+    };
+    let target = order[next];
+    for k in e.doc.descendants(root) {
+        if let Some(n) = e.doc.arena.get_mut(k) {
+            if n.states.focus && k != target {
+                n.states.focus = false;
+            }
+        }
+    }
+    if let Some(n) = e.doc.arena.get_mut(target) {
+        n.states.focus = true;
+    }
+    for k in e.doc.descendants(root) {
+        if let Some(n) = e.doc.arena.get_mut(k) {
+            if k == target {
+                n.set_attr("keyfocus", "");
+            } else if n.attr("keyfocus").is_some() {
+                n.remove_attr("keyfocus");
+            }
+        }
+    }
+    true
+}
+
 // input, textarea, and `<select editable>` (the file-transfer path box) are
 // text-editable: caret from click, typing, caret painting.
 pub fn is_text_editable(n: &crate::engine::dom::Node) -> bool {
@@ -4986,6 +5254,13 @@ pub fn finish_text_drag(engine: &EngineRef, key: NodeKey) {
 pub fn set_focus(engine: &EngineRef, target: Option<NodeKey>) -> bool {
     let mut e = engine.borrow_mut();
     let all = e.doc.descendants(e.doc.root);
+    for k in all.iter() {
+        if let Some(n) = e.doc.arena.get_mut(*k) {
+            if n.attr("keyfocus").is_some() {
+                n.remove_attr("keyfocus");
+            }
+        }
+    }
     let mut changed = false;
     for k in all {
         let want = Some(k) == target

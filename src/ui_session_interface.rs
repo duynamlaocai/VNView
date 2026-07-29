@@ -112,6 +112,7 @@ pub struct ConnectionRoundState {
     round: u32,
     state: ConnectionState,
     pub ever_connected: bool,
+    closed: bool,
 }
 
 impl ConnectionRoundState {
@@ -124,6 +125,15 @@ impl ConnectionRoundState {
     pub fn set_connected(&mut self) {
         self.state = ConnectionState::Connected;
         self.ever_connected = true;
+    }
+
+    pub fn set_closed(&mut self) {
+        self.closed = true;
+        self.state = ConnectionState::Disconnected;
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 
     pub fn is_round_gt(&self, round: u32) -> bool {
@@ -150,6 +160,7 @@ impl Default for ConnectionRoundState {
             round: 0,
             state: ConnectionState::Connecting,
             ever_connected: false,
+            closed: false,
         }
     }
 }
@@ -1391,6 +1402,9 @@ impl<T: InvokeUiSession> Session<T> {
         // 2. If the connection is established, send `Data::Close`.
         // 3. If the connection is disconnected, do nothing.
         let mut connection_round_state_lock = self.connection_round_state.lock().unwrap();
+        if connection_round_state_lock.is_closed() {
+            return;
+        }
         if self.thread.lock().unwrap().is_some() {
             match connection_round_state_lock.state {
                 ConnectionState::Connecting => return,
@@ -1511,7 +1525,8 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn close(&self) {
-		self.send(Data::Close);
+        self.connection_round_state.lock().unwrap().set_closed();
+        self.send(Data::Close);
     }
 
     fn try_auto_start_job_str(is_reconnected: bool, job_str: &str) -> Option<String> {
@@ -1950,12 +1965,11 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             );
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(delay));
-                if !cloned
-                    .connection_round_state
-                    .lock()
-                    .unwrap()
-                    .is_round_gt(round)
-                {
+                let skip = {
+                    let state = cloned.connection_round_state.lock().unwrap();
+                    state.is_closed() || state.is_round_gt(round)
+                };
+                if !skip {
                     cloned.reconnect();
                 }
             });

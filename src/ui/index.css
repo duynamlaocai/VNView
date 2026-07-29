@@ -780,7 +780,7 @@ div.search-id:hover span.clear-input {
 }
 
 span.clear-input:hover {
-    color: black;
+    color: color(text);
 }
 
 .your-desktop {
@@ -1554,7 +1554,7 @@ div.install-me, div.trust-me {
     padding-left: 8px;
 	padding-right: 8px;
 	padding-bottom: 8px;
-    color: black;
+    color: color(text);
 	font-family: 'opensans-semb';
 	font-weight: 500;
 	font-size: 1em;

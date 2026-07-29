@@ -689,13 +689,7 @@ async fn _connect_both(
             .map(|&addr| {
                 async move {
                     let result = socket_client::connect_tcp(addr, connect_timeout).await;
-                    let truncated_ip = match addr.ip() {
-                        IpAddr::V4(v4) => {
-                            let o = v4.octets();
-                            format!("{}.{}.{}", o[0], o[1], o[2])
-                        }
-                        IpAddr::V6(_) => addr.ip().to_string(),
-                    };
+                    let truncated_ip = hbb_common::truncate_ip(addr.ip());
                     match &result {
                         Ok(_) => log::info!("Connected successfully to {} directly!", truncated_ip),
                         Err(e) => log::warn!("Direct connection to {} failed: {}", truncated_ip, e),
@@ -3531,7 +3525,10 @@ async fn send_login(
     password: Vec<u8>,
     peer: &mut Stream,
 ) {
+    #[cfg(not(target_os = "ios"))]
     let avatar_token = crate::dashboard::mint_avatar_token().await;
+    #[cfg(target_os = "ios")]
+    let avatar_token = String::new();
     if !avatar_token.is_empty() {
         lc.write().unwrap().avatar_token = avatar_token;
     }

@@ -276,7 +276,15 @@ fn paint_node(
         let cy = device_rect.y0 + (device_rect.height() - box_sz) / 2.0;
         let bx = Rect::new(cx, cy, cx + box_sz, cy + box_sz);
         let br = RoundedRect::from_rect(bx, 3.0 * s);
-        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &br);
+        let tick = style.color;
+        let tick_is_light =
+            0.2126 * tick.r + 0.7152 * tick.g + 0.0722 * tick.b > 0.5 && tick.a > 0.0;
+        let fill = if tick_is_light {
+            Color::rgb8(0x0f, 0x17, 0x2a)
+        } else {
+            Color::WHITE
+        };
+        scene.fill(Fill::NonZero, Affine::IDENTITY, fill, None, &br);
         let border = Color::rgb8(0x94, 0xa3, 0xb8);
         scene.stroke(
             &vello::kurbo::Stroke::new(1.5 * s),
@@ -455,7 +463,7 @@ fn paint_node(
         let avail_w = ((device_rect.width() - pad_left - right_reserve * s) / s).max(8.0) as f32;
         let mut text_w = 0.0;
         if let Some(run) = layout.text_layouts.get(&key) {
-            let text_h = run.layout.height() as f64;
+            let text_h = run.layout.height() as f64 * s;
             let ty = device_rect.y0 + (device_rect.height() - text_h) / 2.0;
             draw_text(
                 scene,
@@ -1139,8 +1147,12 @@ fn draw_text(
     color_now: Option<[f32; 4]>,
 ) {
     // When the line overflows an ellipsis box, stop at `limit` (leaving room for
-    // the dots) and remember where to paint them.
-    let truncate = clip_width.map_or(false, |cw| run.layout.width() > cw);
+    // the dots) and remember where to paint them. Sub-pixel overflow from layout
+    // rounding must not trigger the dots: replacing trailing characters with an
+    // ellipsis over a fraction of a pixel is how the remote-window device name
+    // flipped to "Mac M..." after a minimize/restore reshuffled fractional
+    // box positions.
+    let truncate = clip_width.map_or(false, |cw| run.layout.width() > cw + 1.0);
     let limit = clip_width.map(|cw| cw - run.layout.height() * 0.75);
     let xf = Affine::translate((origin.0, origin.1)).pre_scale(scale);
     let mut dots: Option<(f64, f64, f64, Color)> = None; // (x, baseline, font_size, color)

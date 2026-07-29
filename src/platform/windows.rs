@@ -1350,6 +1350,49 @@ fn subkey_to_path(subkey: &str) -> String {
         .to_string()
 }
 
+fn cleanup_stale_installs(new_path: &str) {
+    let app_name = crate::get_app_name();
+    let norm = |v: &str| v.trim().trim_end_matches('\\').to_lowercase();
+    let target = norm(new_path);
+    let uninstall_root = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    for name in [app_name.as_str(), IS1] {
+        for flag in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+            let Ok(root) = hklm.open_subkey_with_flags(uninstall_root, KEY_ALL_ACCESS | flag)
+            else {
+                continue;
+            };
+            let loc = root
+                .open_subkey(name)
+                .ok()
+                .and_then(|k| k.get_value::<String, _>("InstallLocation").ok())
+                .unwrap_or_default();
+            if loc.is_empty() || norm(&loc) == target {
+                continue;
+            }
+            match root.delete_subkey_all(name) {
+                Ok(_) => install_log(&format!(
+                    "removed stale uninstall entry {} (wow flag {:#x}) pointing at {:?}",
+                    name, flag, loc
+                )),
+                Err(e) => install_log(&format!(
+                    "failed to remove stale uninstall entry {} (wow flag {:#x}): {}",
+                    name, flag, e
+                )),
+            }
+            let old_exe = PathBuf::from(&loc).join(format!("{}.exe", app_name));
+            if old_exe.exists() {
+                match fs::remove_dir_all(&loc) {
+                    Ok(_) => install_log(&format!("removed stale install dir {:?}", loc)),
+                    Err(e) => {
+                        install_log(&format!("failed to remove stale install dir {:?}: {}", loc, e))
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn write_uninstall_reg(
     subkey: &str,
     app_name: &str,
@@ -1701,6 +1744,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         version_build,
         size_kb,
     )?;
+    cleanup_stale_installs(&path);
 
     let work_dir = PathBuf::from(&path);
     let main_lnk = work_dir.join(format!("{}.lnk", app_name));

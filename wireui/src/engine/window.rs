@@ -224,6 +224,22 @@ struct ChildWin {
     cursor: (f32, f32),
 }
 
+pub fn is_shortcut_chord(alt: bool, ctrl: bool, cmd: bool, mac: bool) -> bool {
+    if mac {
+        cmd
+    } else {
+        ctrl && !alt
+    }
+}
+
+pub fn modifiers_suppress_text(alt: bool, ctrl: bool, mac: bool) -> bool {
+    if mac {
+        alt || ctrl
+    } else {
+        alt != ctrl
+    }
+}
+
 // Layout + paint a window's engine into its surface. Shared by the main window's
 // inline repaint and the child window.
 fn repaint_win(gpu: &mut Gpu, engine: &EngineRef, ts: &mut TextSystem, scale: f32) {
@@ -555,6 +571,11 @@ fn repaint_main(
     if let Some((_, _, _, layout)) = cache.as_ref() {
         *rects_out = layout.rects.clone();
     }
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let e = engine.borrow();
+        super::a11y::push(&e.doc, rects_out, scale);
+    }
     gpu.present(&scene);
 }
 
@@ -634,7 +655,7 @@ fn build_main_scene(
     // handler).
     {
         let e = engine.borrow();
-        if !super::paint_backend::backend_is_cpu() && !e.cursor_images.is_empty() {
+        if !cfg!(windows) && !super::paint_backend::backend_is_cpu() && !e.cursor_images.is_empty() {
             let (px, py) = e.pointer;
             let hit = hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, px, py);
             let mut cur = hit;
@@ -1497,6 +1518,136 @@ fn point_in_caption_region(e: &host::Engine, x: f32, y: f32) -> bool {
     false
 }
 
+#[cfg(windows)]
+#[derive(Default)]
+struct NativeCursor {
+    key: Option<(usize, u32, u32, u32, u32)>,
+    handle: Option<isize>,
+}
+
+#[cfg(windows)]
+impl Drop for NativeCursor {
+    fn drop(&mut self) {
+        if let Some(h) = self.handle.take() {
+            unsafe {
+                winapi::um::winuser::DestroyIcon(h as winapi::shared::windef::HICON);
+            }
+        }
+    }
+}
+
+pub fn scale_cursor_rgba(
+    w: u32,
+    h: u32,
+    rgba: &[u8],
+    scale: f32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+        return None;
+    }
+    if scale <= 1.0 {
+        return Some((w, h, rgba[..(w as usize) * (h as usize) * 4].to_vec()));
+    }
+    let nw = ((w as f32 * scale).round() as u32).max(1);
+    let nh = ((h as f32 * scale).round() as u32).max(1);
+    let mut out = vec![0u8; (nw as usize) * (nh as usize) * 4];
+    for y in 0..nh {
+        let sy = ((y as f32 + 0.5) / scale) as u32;
+        let sy = sy.min(h - 1);
+        for x in 0..nw {
+            let sx = ((x as f32 + 0.5) / scale) as u32;
+            let sx = sx.min(w - 1);
+            let src = ((sy * w + sx) * 4) as usize;
+            let dst = ((y * nw + x) * 4) as usize;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+        }
+    }
+    Some((nw, nh, out))
+}
+
+#[cfg(windows)]
+fn build_hcursor(w: u32, h: u32, rgba: &[u8], hotx: f32, hoty: f32, scale: f32) -> Option<isize> {
+    let (w, h, scaled) = scale_cursor_rgba(w, h, rgba, scale)?;
+    let rgba: &[u8] = &scaled;
+    let (hotx, hoty) = (hotx * scale.max(1.0), hoty * scale.max(1.0));
+    use winapi::shared::windef::{HBITMAP, HICON};
+    use winapi::um::wingdi::{CreateBitmap, DeleteObject};
+    use winapi::um::winuser::{CreateIconIndirect, ICONINFO};
+    let mut bgra = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    unsafe {
+        let color: HBITMAP = CreateBitmap(w as i32, h as i32, 1, 32, bgra.as_ptr() as *const _);
+        if color.is_null() {
+            return None;
+        }
+        let mask_stride = ((w as usize) + 15) / 16 * 2;
+        let mask_bits = vec![0u8; mask_stride * (h as usize)];
+        let mask: HBITMAP = CreateBitmap(w as i32, h as i32, 1, 1, mask_bits.as_ptr() as *const _);
+        if mask.is_null() {
+            DeleteObject(color as *mut _);
+            return None;
+        }
+        let mut info = ICONINFO {
+            fIcon: 0,
+            xHotspot: hotx.max(0.0) as u32,
+            yHotspot: hoty.max(0.0) as u32,
+            hbmMask: mask,
+            hbmColor: color,
+        };
+        let hicon: HICON = CreateIconIndirect(&mut info);
+        DeleteObject(color as *mut _);
+        DeleteObject(mask as *mut _);
+        if hicon.is_null() {
+            None
+        } else {
+            Some(hicon as isize)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn apply_native_cursor(
+    cache: &mut NativeCursor,
+    img: Option<(u32, u32, std::sync::Arc<Vec<u8>>, f32, f32)>,
+    scale: f32,
+) {
+    let Some((w, h, rgba, hotx, hoty)) = img else {
+        cache.key = None;
+        if let Some(old) = cache.handle.take() {
+            unsafe {
+                winapi::um::winuser::DestroyIcon(old as winapi::shared::windef::HICON);
+            }
+        }
+        return;
+    };
+    let key = (
+        std::sync::Arc::as_ptr(&rgba) as usize,
+        w,
+        h,
+        hotx.to_bits(),
+        hoty.to_bits().wrapping_add(scale.to_bits()),
+    );
+    if cache.key != Some(key) {
+        let Some(next) = build_hcursor(w, h, &rgba, hotx, hoty, scale) else {
+            return;
+        };
+        if let Some(old) = cache.handle.take() {
+            unsafe {
+                winapi::um::winuser::DestroyIcon(old as winapi::shared::windef::HICON);
+            }
+        }
+        cache.handle = Some(next);
+        cache.key = Some(key);
+    }
+    if let Some(h) = cache.handle {
+        unsafe {
+            winapi::um::winuser::SetCursor(h as winapi::shared::windef::HCURSOR);
+        }
+    }
+}
+
 fn resize_cursor_icon(dir: winit::window::ResizeDirection) -> winit::window::CursorIcon {
     use winit::window::CursorIcon as C;
     use winit::window::ResizeDirection::*;
@@ -2158,7 +2309,10 @@ pub fn run_window_source(
     let mut last_edit_click: Option<(Instant, NodeKey)> = None;
     let mut last_window_state: i64 = 1;
     let mut pending_statechange: u8 = 0;
+    #[cfg(not(windows))]
     let mut os_cursor_hidden = false;
+    #[cfg(windows)]
+    let mut native_cursor = NativeCursor::default();
     let mut col_drag: Option<host::ColumnDrag> = None;
     // OS file drag-and-drop (Explorer -> the file-transfer pane). winit fires
     // one HoveredFile/DroppedFile per file with no batch boundary and no
@@ -2385,6 +2539,32 @@ pub fn run_window_source(
     // The GPU survived the first frame, so this machine's GPU path is good.
     gpu_mark_success();
     set_window_cloak(&window, true);
+    #[cfg(target_os = "windows")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(h) = window.window_handle() {
+            if let RawWindowHandle::Win32(w) = h.as_raw() {
+                let redraw = window.clone();
+                super::a11y::install(
+                    w.hwnd.get(),
+                    std::sync::Arc::new(move || redraw.request_redraw()),
+                );
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(h) = window.window_handle() {
+            if let RawWindowHandle::AppKit(v) = h.as_raw() {
+                let redraw = window.clone();
+                super::a11y::install(
+                    v.ns_view.as_ptr(),
+                    std::sync::Arc::new(move || redraw.request_redraw()),
+                );
+            }
+        }
+    }
     window.set_visible(true);
     window.focus_window();
     // Showing the window is itself a chance for the client size to settle.
@@ -2657,6 +2837,13 @@ pub fn run_window_source(
                             scale,
                         );
                     }
+                    WindowEvent::Focused(focused) => {
+                        host::fire_view_event(
+                            &mut interp,
+                            &engine,
+                            if focused { "windowfocus" } else { "windowblur" },
+                        );
+                    }
                     WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                         scale = scale_factor as f32;
                         engine.borrow_mut().scale = scale;
@@ -2755,29 +2942,32 @@ pub fn run_window_source(
                         {
                             let mut e = engine.borrow_mut();
                             e.pointer = cursor;
-                            let custom = if super::paint_backend::backend_is_cpu()
-                                || e.cursor_images.is_empty()
+                            #[cfg(not(windows))]
                             {
-                                false
-                            } else {
-                                let mut cur = hit;
-                                let mut found = false;
-                                while let Some(k) = cur {
-                                    if e.cursor_images.contains_key(&k) {
-                                        found = true;
-                                        break;
+                                let custom = if super::paint_backend::backend_is_cpu()
+                                    || e.cursor_images.is_empty()
+                                {
+                                    false
+                                } else {
+                                    let mut cur = hit;
+                                    let mut found = false;
+                                    while let Some(k) = cur {
+                                        if e.cursor_images.contains_key(&k) {
+                                            found = true;
+                                            break;
+                                        }
+                                        cur = e.doc.arena.get(k).and_then(|n| n.parent);
                                     }
-                                    cur = e.doc.arena.get(k).and_then(|n| n.parent);
+                                    found
+                                };
+                                drop(e);
+                                if custom != os_cursor_hidden {
+                                    os_cursor_hidden = custom;
+                                    window.set_cursor_visible(!custom);
                                 }
-                                found
-                            };
-                            drop(e);
-                            if custom != os_cursor_hidden {
-                                os_cursor_hidden = custom;
-                                window.set_cursor_visible(!custom);
-                            }
-                            if custom {
-                                window.request_redraw();
+                                if custom {
+                                    window.request_redraw();
+                                }
                             }
                         }
                         let om_target = host::on_mouse_target(&engine, hit);
@@ -2822,6 +3012,23 @@ pub fn run_window_source(
                         if icon != current_cursor {
                             current_cursor = icon;
                             window.set_cursor_icon(icon);
+                        }
+                        #[cfg(windows)]
+                        {
+                            let img = {
+                                let e = engine.borrow();
+                                let mut cur = hit;
+                                let mut found = None;
+                                while let Some(k) = cur {
+                                    if let Some(v) = e.cursor_images.get(&k) {
+                                        found = Some(v.clone());
+                                        break;
+                                    }
+                                    cur = e.doc.arena.get(k).and_then(|n| n.parent);
+                                }
+                                found
+                            };
+                            apply_native_cursor(&mut native_cursor, img, scale);
                         }
                         if set_hover_chain(&engine, hit) {
                             window.request_redraw();
@@ -3384,7 +3591,13 @@ pub fn run_window_source(
                                     )
                                     .unwrap_or(false);
                                 }
-                                if !consumed && !key_mods.0 && !key_mods.1 {
+                                if !consumed
+                                    && !modifiers_suppress_text(
+                                        key_mods.0,
+                                        key_mods.1,
+                                        cfg!(target_os = "macos"),
+                                    )
+                                {
                                     if let Some(txt) = &kev.text {
                                         for ch in txt.chars().filter(|c| !c.is_control()) {
                                             if host::dispatch_dom_event_with(
@@ -3410,10 +3623,57 @@ pub fn run_window_source(
                                 .ok();
                             }
                         }
+                        if kev.state == ElementState::Pressed
+                            && matches!(
+                                kev.logical_key,
+                                Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Space)
+                            )
+                        {
+                            let target = {
+                                let e = engine.borrow();
+                                host::activatable_focus(&e)
+                            };
+                            if let Some(t) = target {
+                                host::dispatch_dom_event(&mut interp, &engine, "click", t).ok();
+                                host::drain_events(&mut interp, &engine);
+                                window.request_redraw();
+                                return;
+                            }
+                        }
+                        if kev.state == ElementState::Pressed
+                            && matches!(kev.logical_key, Key::Named(NamedKey::Tab))
+                            && !key_mods.1
+                            && !key_mods.3
+                        {
+                            if host::focus_move(&engine, key_mods.2) {
+                                host::drain_events(&mut interp, &engine);
+                                window.request_redraw();
+                                return;
+                            }
+                        }
+                        if kev.state == ElementState::Pressed
+                            && matches!(
+                                kev.logical_key,
+                                Key::Named(NamedKey::ArrowUp) | Key::Named(NamedKey::ArrowDown)
+                            )
+                        {
+                            let down = matches!(kev.logical_key, Key::Named(NamedKey::ArrowDown));
+                            if let Some(row) = host::grid_arrow_target(&engine, down) {
+                                host::dispatch_dom_event(&mut interp, &engine, "click", row).ok();
+                                host::drain_events(&mut interp, &engine);
+                                window.request_redraw();
+                                return;
+                            }
+                        }
                         if kev.state == ElementState::Pressed {
                             let mut dirty = false;
                             let shift = key_mods.2;
-                            let shortcut = if cfg!(target_os = "macos") { key_mods.3 } else { key_mods.1 };
+                            let shortcut = is_shortcut_chord(
+                                key_mods.0,
+                                key_mods.1,
+                                key_mods.3,
+                                cfg!(target_os = "macos"),
+                            );
                             match &kev.logical_key {
                                 Key::Named(NamedKey::Backspace) => {
                                     dirty = host::backspace(&engine);
@@ -3502,6 +3762,27 @@ pub fn run_window_source(
                         }
                     }
                     WindowEvent::RedrawRequested => {
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        {
+                            let pending = {
+                                let e = engine.borrow();
+                                super::a11y::take_pending(&e.doc)
+                            };
+                            for (action, target) in pending {
+                                match action {
+                                    super::a11y::PendingAction::Click => {
+                                        host::dispatch_dom_event(
+                                            &mut interp, &engine, "click", target,
+                                        )
+                                        .ok();
+                                    }
+                                    super::a11y::PendingAction::Focus => {
+                                        host::set_focus(&engine, Some(target));
+                                    }
+                                }
+                                host::drain_events(&mut interp, &engine);
+                            }
+                        }
                         host::record_fg_overlays(&mut interp, &engine);
                         repaint_main(
                             &mut gpu.borrow_mut(),

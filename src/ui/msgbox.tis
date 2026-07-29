@@ -56,6 +56,9 @@ class MsgboxComponent: Reactor.Component {
         if (this.type == "custom-nocancel" && this.title == "Privacy Mode") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><path fill="#fff" fill-rule="evenodd" d="M256 156C168 156 92 214 56 256 92 298 168 356 256 356 344 356 420 298 456 256 420 214 344 156 256 156ZM256 196C289 196 316 223 316 256 316 289 289 316 256 316 223 316 196 289 196 256 196 223 223 196 256 196Z"/><circle cx="256" cy="256" r="30" fill="#fff"/></svg>;
         }
+        if (this.type == "Switch sides confirmation") {
+            return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><g fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"><path d="M328 94l72 72-72 72"/><path d="M400 166H112"/><path d="M184 418l-72-72 72-72"/><path d="M112 346h288"/></g></svg>;
+        }
         return null;
     }
 

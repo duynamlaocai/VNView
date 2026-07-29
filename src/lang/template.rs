@@ -132,6 +132,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Disable clipboard", ""),
         ("Lock after session end", ""),
         ("Insert", ""),
+        ("Insert Ctrl + Alt + Del", ""),
         ("Insert Lock", ""),
         ("Refresh", ""),
         ("ID does not exist", ""),

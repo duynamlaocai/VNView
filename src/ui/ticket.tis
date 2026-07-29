@@ -25,12 +25,12 @@ class TicketApp: Reactor.Component {
         ticket_app = this;
         return <div .content>
             <div .tabs>
-                <div #tab-new .active>{translate("New Ticket")}</div>
-                <div #tab-my>{translate("My Tickets")}</div>
+                <div #tab-new .active tabindex="0">{translate("New Ticket")}</div>
+                <div #tab-my tabindex="0">{translate("My Tickets")}</div>
             </div>
             <div #notification-bar style="display:none">
                 <span #notification-text></span>
-                <span #notification-dismiss title="Dismiss">{"\u00D7"}</span>
+                <span #notification-dismiss tabindex="0" title="Dismiss">{"\u00D7"}</span>
             </div>
             <div #destination-banner style="display:none"></div>
             <div .tab-content>
@@ -264,7 +264,7 @@ class MyTickets: Reactor.Component {
             </div>
             <div .conversation #conversation-view>
                 <div .conv-header>
-                    <span .back #btn-back>{"< " + translate("Back")}</span>
+                    <span .back #btn-back tabindex="0">{"< " + translate("Back")}</span>
                     <span .title #conv-title></span>
                     <span .status #conv-status></span>
                 </div>

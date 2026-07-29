@@ -52,6 +52,8 @@ x11-dl = "2.21"
 # objc: the client installs its own NSApp delegate (menubar/dock/URL-scheme),
 # clobbering winit's; a runtime-built multiplexing delegate keeps both alive.
 [target.'cfg(target_os = "macos")'.dependencies]
+accesskit = "=0.17.0"
+accesskit_macos = "=0.18.0"
 ctor = "0.2"
 objc = "0.2"
 
@@ -59,7 +61,9 @@ objc = "0.2"
 # while the winit handler is blocked; winuser gives GetCursorPos /
 # GetAsyncKeyState / PeekMessage.
 [target.'cfg(target_os = "windows")'.dependencies]
-winapi = { version = "0.3", features = ["winuser", "windef"] }
+winapi = { version = "0.3", features = ["winuser", "windef", "wingdi"] }
+accesskit = "=0.17.0"
+accesskit_windows = "=0.24.0"
 
 [dev-dependencies]
 tempfile = "3"

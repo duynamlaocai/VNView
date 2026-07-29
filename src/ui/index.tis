@@ -59,7 +59,7 @@ class ConnectStatus: Reactor.Component {
             <div .connect-status #statusfooter>
                 <span class={"connect-status-icon connect-status" + (service_stopped ? 0 : connect_status)} />
                 {this.getConnectStatusStr()}
-                {service_stopped ? <span .link #start-service>{translate('Enable Incoming Connections')}</span> : ""}
+                {service_stopped ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
             </div>;
     }
 
@@ -354,8 +354,8 @@ class MyIdMenu: Reactor.Component {
 			
             msgbox("custom", translate('Choose Network'), "<div .form> \
             <div> \
-			<div #networkdefault .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkdefault' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
-			<div #networkcustom .custom-event title='Custom Network Settings' " + selectedcustomnetwork + " network='networkcustom' id='networkcustom' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("Custom Network Settings") + "</div></div><br></br> \
+			<div #networkdefault tabindex='0' .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkdefault' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
+			<div #networkcustom tabindex='0' .custom-event title='Custom Network Settings' " + selectedcustomnetwork + " network='networkcustom' id='networkcustom' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("Custom Network Settings") + "</div></div><br></br> \
 			<span style=\"margin-top: 5px; margin-bottom: 15px;\">" + translate("Enter your custom network settings URL:") + "</span><br></br><br></br> \
 			<input|text .outline-focus name='url' value='" + old_url + "' placeholder='" + translate('Custom network settings URL') + "' style=\"margin-bottom: 15px; max-width: 100%; font-size: 14px\" #customurl/></div> \
             </div> \
@@ -526,7 +526,7 @@ class App: Reactor.Component
                                             <svg .swap-glyph viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
                                         </div>
                                         <div .id-row>
-                                            {show_ip ? <div #idbox .idbox readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox readonly behavior="edit" style="color: #2D81D4;">{translate("Generating ...")}</div>)}
+                                            {show_ip ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox tabindex="0" readonly behavior="edit" style="color: #2D81D4;">{translate("Generating ...")}</div>)}
                                             {(show_ip || key_confirmed) ? <div #copy-id .copy-pill tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
                                             {key_confirmed && !isquicksupport && !show_ip ? <div #invite-pill .invite-pill tabindex="0" title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
                                         </div>
@@ -552,7 +552,7 @@ class App: Reactor.Component
 							<center><img .footer-featured src="" /></center>
                         </div>
                                                     
-                        <div #launch-update style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
+                        <div #launch-update tabindex="0" style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
                         {!is_osx && !is_can_screen_recording ? <CanScreenRecording /> : ""}
                         {!is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <TrustMe /> : ""}
                         {!service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
@@ -579,7 +579,7 @@ class App: Reactor.Component
                 <div .pw-modal-header>
                     <span .pw-modal-title>{translate('Password Settings')}</span>
                     <div style="width:*;" />
-                    <span .pw-modal-close>&#x2715;</span>
+                    <span .pw-modal-close tabindex="0" title={translate('Close')}>&#x2715;</span>
                 </div>
                 <div .pw-modal-body>
                     <div .pw-modal-section>
@@ -607,9 +607,9 @@ class App: Reactor.Component
                         <div .pw-length-row>
                             <span .pw-field-label>{translate('Length')}:</span>
                             <div .pw-length-group>
-                                <div .pw-length-btn #pw-len-6 class={pwLength == '6' ? 'selected' : ''}>6</div>
-                                <div .pw-length-btn #pw-len-8 class={pwLength == '8' ? 'selected' : ''}>8</div>
-                                <div .pw-length-btn #pw-len-10 class={pwLength == '10' ? 'selected' : ''}>10</div>
+                                <div .pw-length-btn tabindex="0" #pw-len-6 class={pwLength == '6' ? 'selected' : ''}>6</div>
+                                <div .pw-length-btn tabindex="0" #pw-len-8 class={pwLength == '8' ? 'selected' : ''}>8</div>
+                                <div .pw-length-btn tabindex="0" #pw-len-10 class={pwLength == '10' ? 'selected' : ''}>10</div>
                             </div>
                         </div>
                     </div>
@@ -673,8 +673,6 @@ class App: Reactor.Component
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
-        function toggleBg(enabled) { return "background:" + (enabled ? "#2C8CFF" : "#CBD5E1") + ";width:36px;height:20px;border-radius:10px;position:relative;cursor:pointer;display:inline-block;"; }
-        function knobStyle(enabled) { return "width:16px;height:16px;border-radius:50%;background:white;position:absolute;top:2px;left:" + (enabled ? "18px" : "2px") + ";box-shadow:0 1px 2px rgba(0,0,0,0.2);"; }
         var darkOn = handler.get_option("allow-darktheme") == "Y";
         var serviceOn = !service_stopped;
         var tfaOn = handler.has_valid_2fa();
@@ -696,36 +694,43 @@ class App: Reactor.Component
                 <div .settings-body>
                     <div .settings-section>
                         <div .section-label>{translate("Remote Access")}</div>
-                        <div .setting-row tabindex="0" id="toggle-enable-keyboard" title={translate("Keyboard/Mouse") + " - " + (isEnabled("enable-keyboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Keyboard/Mouse")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-keyboard"))}><div .toggle-knob style={knobStyle(isEnabled("enable-keyboard"))} /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-clipboard" title={translate("Clipboard") + " - " + (isEnabled("enable-clipboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Clipboard")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-clipboard"))}><div .toggle-knob style={knobStyle(isEnabled("enable-clipboard"))} /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-file-transfer"))}><div .toggle-knob style={knobStyle(isEnabled("enable-file-transfer"))} /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-restart"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-restart"))} /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-tunnel"))}><div .toggle-knob style={knobStyle(isEnabled("enable-tunnel"))} /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-terminal"))}><div .toggle-knob style={knobStyle(isEnabled("enable-terminal"))} /></div></div>
-                        {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-remote-printing"))}><div .toggle-knob style={knobStyle(isEnabled("enable-remote-printing"))} /></div></div> : ""}
-                        <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-wol"))}><div .toggle-knob style={knobStyle(isEnabled("enable-wol"))} /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-keyboard" title={translate("Keyboard/Mouse") + " - " + (isEnabled("enable-keyboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Keyboard/Mouse")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-keyboard"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-clipboard" title={translate("Clipboard") + " - " + (isEnabled("enable-clipboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Clipboard")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-clipboard"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-file-transfer"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-restart"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-tunnel"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-terminal"))}><div .toggle-knob /></div></div>
+                        {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-printing"))}><div .toggle-knob /></div></div> : ""}
+                        <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-wol"))}><div .toggle-knob /></div></div>
                     </div>
                     {handler.get_sound_inputs().length || is_win ? <div .settings-section>
                         <div .section-label>{translate("Audio Input")}</div>
-                        <div .setting-row tabindex="0" id="toggle-enable-audio" title={translate("Mute") + " - " + (handler.get_option("enable-audio") == "N" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Mute")}</span><div .toggle-switch style={toggleBg(handler.get_option("enable-audio") == "N")}><div .toggle-knob style={knobStyle(handler.get_option("enable-audio") == "N")} /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-audio" title={translate("Mute") + " - " + (handler.get_option("enable-audio") == "N" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Mute")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-audio") == "N")}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + (function() { var v = handler.get_option("audio-input"); if (!v) v = is_win ? "System Sound" : "Default"; return v; })()}><span .setting-name>{translate("Device")}</span><span .setting-value>{(function() { var v = handler.get_option("audio-input"); if (!v) v = is_win ? "System Sound" : "Default"; return v; })()}</span></div>
                     </div> : ""}
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
                         <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
-                        <div .setting-row tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div .toggle-switch style={toggleBg(isEnabled("direct-server"))}><div .toggle-knob style={knobStyle(isEnabled("direct-server"))} /></div></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div .toggle-switch style={toggleBg(isEnabled("enable-lan-discovery"))}><div .toggle-knob style={knobStyle(isEnabled("enable-lan-discovery"))} /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Security")}</div>
-                        <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div .toggle-switch style={toggleBg(serviceOn)}><div .toggle-knob style={knobStyle(serviceOn)} /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
-                        {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div .toggle-switch style={toggleBg(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob style={knobStyle(handler.get_option("enable-easy-access") == "Y")} /></div></div> : ""}
+                        {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div> : ""}
+                    </div>
+                    <div .settings-section>
+                        <div .section-label>{translate("Recording")}</div>
+                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-open-recordings" title={translate("Open Recordings Folder")}><span .setting-name>{translate("Open Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Appearance")}</div>
-                        <div .setting-row tabindex="0" id="toggle-allow-darktheme" title={translate("Dark Theme") + " - " + (darkOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Dark Theme")}</span><div .toggle-switch style={toggleBg(darkOn)}><div .toggle-knob style={knobStyle(darkOn)} /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-allow-darktheme" title={translate("Dark Theme") + " - " + (darkOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Dark Theme")}</span><div class={"toggle-switch " + toggleClass(darkOn)}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-language" title={translate("Language") + " - " + curLangName}><span .setting-name>{translate("Language")}</span><span .setting-value>{curLangName}</span></div>
                     </div>
                     <div .settings-section>
@@ -953,7 +958,7 @@ class UpdateMe: Reactor.Component {
         return <div .install-me>
             <div>{translate('Status')}</div>
             <div>There is a newer version of {handler.get_app_name()} ({handler.get_new_version()}) available.</div>
-            <div #install-me.link>{translate('Click to ' + update_or_download)}</div>
+            <div #install-me.link tabindex="0">{translate('Click to ' + update_or_download)}</div>
             <div #download-percent style="display:hidden; padding-top: 1em;" />
         </div>;
     }
@@ -977,7 +982,7 @@ class TrustMe: Reactor.Component {
         return <div .trust-me #trust-me-box style="margin-top: -4px;">
             <div style="margin-top: 10px;">{translate('Permissions')}</div>
             <div style="text-align: center">{translate('config_acc')}</div>
-            <div #trust-me .link>{translate('Configure')}</div>
+            <div #trust-me .link tabindex="0">{translate('Configure')}</div>
         </div>;
     }
 
@@ -992,8 +997,8 @@ class CanScreenRecording: Reactor.Component {
         return <div .trust-me #screen-recording-box style="margin-top: -4px;">
             <div>{translate('Permissions')}</div>
             <div>{translate('config_screen')}</div>
-            <div #screen-recording .link>{translate('Configure')}</div>
-            <div #help-me style="display:none" .link>{translate('Help')}</div>
+            <div #screen-recording .link tabindex="0">{translate('Configure')}</div>
+            <div #help-me style="display:none" .link tabindex="0">{translate('Help')}</div>
         </div>;
     }
 
@@ -1012,7 +1017,7 @@ class InstallDaemon: Reactor.Component {
         return <div .install-me>
             <span />
             <div>{translate('install_daemon_tip')}</div>
-            <div #install-me.link>{translate('Install')}</div>
+            <div #install-me.link tabindex="0">{translate('Install')}</div>
         </div>;
     }
 
@@ -1026,7 +1031,7 @@ class FixWayland: Reactor.Component {
         return <div .trust-me style="margin-top: -4px;">
             <div style="margin-top: 10px; padding-top: 5px;">{translate('Change Display')}</div>
             <div>{translate('Login screen using Wayland is not supported.')}</div>
-            <div #fix-wayland .link>{translate('Disable Wayland')}</div>
+            <div #fix-wayland .link tabindex="0">{translate('Disable Wayland')}</div>
             <div style="text-align: center">({translate('Reboot required')})</div>
         </div>;
     }
@@ -1042,7 +1047,7 @@ class ModifyDefaultLogin: Reactor.Component {
         return <div .trust-me>
             <div style="margin-top: 10px; padding-top: 5px;">{translate('Change Display')}</div>
             <div>{translate('Current Wayland display server is not supported.')}</div>
-            <div #modify-default-login .link>{translate('Disable Wayland')}</div>
+            <div #modify-default-login .link tabindex="0">{translate('Disable Wayland')}</div>
             <div style="text-align: center">({translate('Reboot required')})</div>
         </div>;
     }
@@ -1097,7 +1102,7 @@ class PasswordEyeArea : Reactor.Component {
         }
         var value = password_cache[0] || handler.temporary_password() || "";
         return
-            <div #passwordbox .passwordbox readonly title={translate('Password (Click to Copy)')}>{value}</div>;
+            <div #passwordbox .passwordbox tabindex="0" readonly title={translate('Password (Click to Copy)')}>{value}</div>;
     }
 
     event click $(#passwordbox) (_, me) {
@@ -1172,11 +1177,11 @@ class PasswordArea: Reactor.Component {
 				<div .pw-label>{translate('Password')}</div>
 				<div .pw-value-row>
 					<PasswordEyeArea />
-					{key_confirmed ? <div #edit-pill .pw-pill title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
+					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
 					<div style="width:*;" />
 					<div .pw-toggle-inline>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
+						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked />
 						    <span .toggle-slider />
 						</label>
@@ -1189,11 +1194,11 @@ class PasswordArea: Reactor.Component {
 				<div .pw-label>{translate('Password')}</div>
 				<div .pw-value-row>
 					<PasswordEyeArea />
-					{key_confirmed ? <div #edit-pill .pw-pill title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
+					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
 					<div style="width:*;" />
 					<div .pw-toggle-inline>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
+						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" />
 						    <span .toggle-slider />
 						</label>
@@ -1429,6 +1434,8 @@ function handleSettingsToggle(id) {
             closeSettingsPanel();
             self.timer(100ms, showEasyAccessInfo);
         }
+    } else if (optionId.indexOf("allow-") == 0) {
+        handler.set_option(optionId, handler.get_option(optionId) == "Y" ? "" : "Y");
     } else if (optionId.indexOf("enable-") == 0) {
         handler.set_option(optionId, handler.get_option(optionId) == "N" ? "" : "N");
     }
@@ -1473,6 +1480,11 @@ function handleSettingsAction(id) {
     } else if (actionId == "enable-lan-discovery") {
         handler.set_option("enable-lan-discovery", handler.get_option("enable-lan-discovery") == "N" ? "" : "N");
         showSettingsPanel();
+    } else if (actionId == "open-recordings") {
+        handler.open_url(handler.video_save_directory(false));
+    } else if (actionId == "recording-retention") {
+        showRecordingRetentionPicker();
+        return;
     } else if (actionId == "audio-input") {
         showAudioInputPicker();
         return;
@@ -1529,7 +1541,7 @@ function showDashboardLinkDialog() {
             "<div style='line-height: 1.8em'>" +
             "<div>" + translate("Status") + ": <b>" + translate("Linked") + "</b></div>" +
             "<div style='font-family:monospace; font-size:0.85em; color:#666; word-break:break-all; line-height:1.4em; margin-bottom:0.5em;'>" + dashId + "</div>" +
-            "<div .unlink-pill .custom-event action='unlink'>" +
+            "<div tabindex='0' .unlink-pill .custom-event action='unlink'>" +
                 "<svg viewBox='0 0 24 24'><path fill='currentColor' d='M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.97 2.63-2.29 2.99l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16zM2 4.27l3.11 3.11C3.29 8.12 2 9.91 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.59 1.21-2.9 2.76-3.07L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4.01 1.41-1.41L3.41 2.86 2 4.27z'/></svg>" +
                 translate("Unlink") +
             "</div>" +
@@ -1594,7 +1606,7 @@ function showLanguagePicker() {
     var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
     for (var lang in langs) {
         var selected = (lang[0] == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div .custom-event lang-id='" + lang[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + lang[1] + "</div>";
+        html += "<div tabindex='0' .custom-event lang-id='" + lang[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + lang[1] + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook", translate("Language"), html, "", function(el) {
@@ -1602,6 +1614,24 @@ function showLanguagePicker() {
             var v = el.attributes["lang-id"];
             if (v == "default") v = "";
             handler.set_local_option("lang", v);
+            closeMsgbox();
+            app.update();
+        }
+    }, 300);
+}
+
+function showRecordingRetentionPicker() {
+    var choices = [["0", translate("Never")], ["7", "7 " + translate("days")], ["30", "30 " + translate("days")], ["90", "90 " + translate("days")], ["365", "365 " + translate("days")]];
+    var cur = handler.get_option("recording-retention-days") || "0";
+    var html = "<div .form>";
+    for (var c in choices) {
+        var selected = (c[0] == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
+        html += "<div tabindex='0' .custom-event retention-id='" + c[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + c[1] + "</div>";
+    }
+    html += "</div>";
+    msgbox("custom-nocancel-nook", translate("Delete Recordings After"), html, "", function(el) {
+        if (el && el.attributes && el.attributes["retention-id"]) {
+            handler.set_option("recording-retention-days", el.attributes["retention-id"]);
             closeMsgbox();
             app.update();
         }
@@ -1617,7 +1647,7 @@ function showAudioInputPicker() {
     var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
     for (var name in inputs) {
         var selected = (name == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + translate(name) + "</div>";
+        html += "<div tabindex='0' .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + translate(name) + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook", translate("Audio Input"), html, "", function(el) {

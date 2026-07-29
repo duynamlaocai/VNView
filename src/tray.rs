@@ -1,7 +1,7 @@
 use crate::client::translate;
 use crate::ipc::Data;
 use hbb_common::tokio;
-use hbb_common::{allow_err, log};
+use hbb_common::log;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,9 @@ pub fn start_tray() {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     crate::server::check_zombie();
     
-    allow_err!(make_tray());
+    if let Err(e) = make_tray() {
+        log::error!("Failed to start the tray icon: {}", e);
+    }
 }
 
 #[allow(unused_assignments)]
@@ -337,3 +339,13 @@ fn load_icon_from_asset() -> Option<image::DynamicImage> {
     None
 }
 */
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tray_icon_decodes() {
+        let ico = include_bytes!("../res/tray-icon.ico");
+        image::load_from_memory(ico)
+            .expect("tray-icon.ico must decode; the tray silently vanishes if it cannot");
+    }
+}

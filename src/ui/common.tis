@@ -241,7 +241,7 @@ class ChatBox: Reactor.Component {
         </htmlarea>
         <div .send>
             <input|text .outline-focus />
-            <span>{svg_send}</span>
+            <span tabindex="0" title={translate('Send')}>{svg_send}</span>
         </div>
       </div>;
   }
@@ -620,3 +620,18 @@ function closePopupMenu() {
 self.on("click", "menu.context.osx-popup-active li", function() {
     self.timer(1ms, closePopupMenu);
 });
+
+function isDarkTheme() {
+    return (self.attributes["class"] || "").indexOf("darktheme") >= 0;
+}
+
+function applyDarkTheme(force) {
+    var on = false;
+    if (force != undefined) on = force;
+    else {
+        try { on = handler.get_app_option("allow-darktheme") == "Y"; }
+        catch (e) { try { on = handler.get_option("allow-darktheme") == "Y"; } catch (e2) {} }
+    }
+    self.attributes.toggleClass("darktheme", on);
+    try { view.nativeTheme(on); } catch (e) {}
+}
