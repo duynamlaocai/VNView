@@ -4926,6 +4926,12 @@ pub fn focused_input(engine: &Engine) -> Option<NodeKey> {
         })
 }
 
+pub fn focused_input_is_password(engine: &Engine) -> bool {
+    focused_input(engine)
+        .and_then(|k| engine.doc.arena.get(k))
+        .map_or(false, |n| n.attr("type") == Some("password"))
+}
+
 // --- Caret-aware text editing (single caret + anchor selection, char indices).
 
 fn byte_of_char(s: &str, ci: usize) -> usize {
@@ -5004,6 +5010,122 @@ pub fn insert_text(engine: &EngineRef, text: &str) -> bool {
         return true;
     }
     false
+}
+
+thread_local! {
+    static IME_FORCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_ime_force(on: bool) {
+    IME_FORCE.with(|c| c.set(on));
+}
+
+pub fn ime_force() -> bool {
+    IME_FORCE.with(|c| c.get())
+}
+
+pub fn set_preedit(engine: &EngineRef, text: &str, cursor_byte: Option<usize>) -> bool {
+    let caret = match cursor_byte {
+        Some(b) if b <= text.len() && text.is_char_boundary(b) => text[..b].chars().count(),
+        _ => text.chars().count(),
+    };
+    let key = { focused_input(&engine.borrow()) };
+    let mut changed = clear_preedit_except(engine, key);
+    let Some(key) = key else { return changed };
+    let mut e = engine.borrow_mut();
+    if let Some(node) = e.doc.arena.get_mut(key) {
+        if node.preedit != text || node.preedit_caret != caret {
+            node.preedit = text.to_string();
+            node.preedit_caret = caret;
+            changed = true;
+        }
+    }
+    if changed {
+        super::dom::bump_layout_epoch();
+    }
+    changed
+}
+
+pub fn clear_preedit(engine: &EngineRef) -> bool {
+    clear_preedit_except(engine, None)
+}
+
+fn clear_preedit_except(engine: &EngineRef, keep: Option<NodeKey>) -> bool {
+    let stale: Vec<NodeKey> = {
+        let e = engine.borrow();
+        e.doc
+            .descendants(e.doc.root)
+            .into_iter()
+            .filter(|k| Some(*k) != keep)
+            .filter(|k| e.doc.arena.get(*k).map_or(false, |n| !n.preedit.is_empty()))
+            .collect()
+    };
+    if stale.is_empty() {
+        return false;
+    }
+    let mut e = engine.borrow_mut();
+    for k in stale {
+        if let Some(node) = e.doc.arena.get_mut(k) {
+            node.preedit.clear();
+            node.preedit_caret = 0;
+        }
+    }
+    super::dom::bump_layout_epoch();
+    true
+}
+
+pub fn caret_device_rect() -> Option<(f64, f64, f64, f64)> {
+    super::paint::CARET_DEVICE_RECT.lock().ok().and_then(|r| *r)
+}
+
+pub fn commit_ime_text(
+    interp: &mut crate::script::interp::Interp,
+    engine: &EngineRef,
+    text: &str,
+    mods: (bool, bool, bool, bool),
+) -> bool {
+    clear_preedit(engine);
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    if clean.is_empty() {
+        return false;
+    }
+    let mut consumed = false;
+    for ch in clean.chars() {
+        if dispatch_on_key(interp, engine, 0x2003, ch as i64, mods) {
+            consumed = true;
+        }
+    }
+    drain_events(interp, engine);
+    if consumed {
+        return true;
+    }
+    let focus_target = {
+        let e = engine.borrow();
+        focused_element(&e).unwrap_or(e.doc.root)
+    };
+    for ch in clean.chars() {
+        let extra = vec![
+            ("keyCode".to_string(), SV::Int(ch as i64)),
+            ("altKey".to_string(), SV::Bool(false)),
+            ("ctrlKey".to_string(), SV::Bool(false)),
+            ("shiftKey".to_string(), SV::Bool(false)),
+            ("commandKey".to_string(), SV::Bool(false)),
+            ("metaKey".to_string(), SV::Bool(false)),
+        ];
+        if dispatch_dom_event_with(interp, engine, "keypress", focus_target, &extra)
+            .unwrap_or(false)
+        {
+            consumed = true;
+        }
+    }
+    if !consumed && insert_text(engine, &clean) {
+        let focused = { focused_input(&engine.borrow()) };
+        if let Some(fk) = focused {
+            dispatch_dom_event(interp, engine, "change", fk).ok();
+        }
+    }
+    drain_events(interp, engine);
+    true
 }
 
 pub fn backspace(engine: &EngineRef) -> bool {

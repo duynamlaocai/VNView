@@ -900,11 +900,13 @@ function handler.onMouse(evt)
         entered = true;
         //stdout.println("enter");
         handler.enter(handler.get_keyboard_mode());
+        handler.set_ime_allowed(keyboard_enabled && handler.is_wayland_no_grab());
         return keyboard_enabled;
       case Event.MOUSE_LEAVE:
         entered = false;
         //stdout.println("leave");
         handler.leave(handler.get_keyboard_mode());
+        handler.set_ime_allowed(false);
 		stopAutoPan();
         if (is_left_down && handler.peer_platform() == "Android") {
             is_left_down = false;

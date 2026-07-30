@@ -411,12 +411,20 @@ pub fn input_display_text(
     style: Option<&Computed>,
 ) -> (String, [f32; 4]) {
     let value = node.attr("value").unwrap_or("");
-    if !value.is_empty() {
-        let shown = if node.attr("type") == Some("password") {
+    if !value.is_empty() || !node.preedit.is_empty() {
+        let mut shown = if node.attr("type") == Some("password") {
             "\u{2022}".repeat(value.chars().count())
         } else {
             value.to_string()
         };
+        if !node.preedit.is_empty() {
+            let at = shown
+                .char_indices()
+                .nth(node.caret.min(shown.chars().count()))
+                .map(|(b, _)| b)
+                .unwrap_or(shown.len());
+            shown.insert_str(at, &node.preedit);
+        }
         let c = style
             .map(|s| [s.color.r, s.color.g, s.color.b, s.color.a])
             .unwrap_or([0.1, 0.15, 0.2, 1.0]);

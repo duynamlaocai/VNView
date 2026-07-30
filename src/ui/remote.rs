@@ -781,6 +781,7 @@ impl sciter::EventHandler for RemoteSession {
         fn get_icon_path(i32, String);
         fn get_char(String, i32);
         fn is_wayland_no_grab();
+        fn set_ime_allowed(bool);
         fn send_key_to_remote(i32, String, i32, bool, bool, bool, bool);
         fn get_size();
         fn get_port_forwards();
@@ -1089,6 +1090,10 @@ impl RemoteSession {
         { return !crate::platform::linux::is_x11(); }
         #[cfg(not(target_os = "linux"))]
         { return !crate::keyboard::grab_has_captured(); }
+    }
+
+    fn set_ime_allowed(&self, allowed: bool) {
+        sciter::engine::host::set_ime_force(allowed);
     }
 
     fn send_key_to_remote(

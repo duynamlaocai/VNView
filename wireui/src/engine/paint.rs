@@ -54,6 +54,9 @@ pub fn paint_document_overlaid(
     now_ms: f64,
     overlays: &HashMap<NodeKey, Vec<super::host::DrawCmd>>,
 ) -> Scene {
+    if let Ok(mut slot) = CARET_DEVICE_RECT.lock() {
+        *slot = None;
+    }
     let mut scene = Scene::new();
     let ctx = PaintCtx { video_sinks, pseudo, now_ms, overlays };
     // Positioned subtrees with a z-index are deferred out of the normal flow
@@ -84,6 +87,9 @@ pub fn paint_document_overlaid(
 // an idle focused input stops forcing periodic full repaints; the window loop
 // owns the timing and flips this before painting.
 pub static CARET_SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub static CARET_DEVICE_RECT: std::sync::Mutex<Option<(f64, f64, f64, f64)>> =
+    std::sync::Mutex::new(None);
 
 struct PaintCtx<'a> {
     video_sinks: &'a HashMap<NodeKey, crate::video::FrameSink>,
@@ -484,7 +490,8 @@ fn paint_node(
                 || (node.tag == "select" && node.attr("editable").is_some()))
         {
             let (display, _) = super::layout::input_display_text(node, Some(&style));
-            let has_value = node.attr("value").map_or(false, |v| !v.is_empty());
+            let has_value =
+                node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
             let x_of = |ci: usize| -> f64 {
                 if !has_value {
                     return 0.0;
@@ -501,7 +508,26 @@ fn paint_node(
                 }
             };
             let n_chars = display.chars().count();
-            let caret_ci = node.caret.min(n_chars);
+            let preedit_chars = node.preedit.chars().count();
+            let caret_ci = if preedit_chars > 0 {
+                (node.caret + node.preedit_caret.min(preedit_chars)).min(n_chars)
+            } else {
+                node.caret.min(n_chars)
+            };
+            if preedit_chars > 0 {
+                let (x0, x1) = (
+                    x_of(node.caret.min(n_chars)),
+                    x_of((node.caret + preedit_chars).min(n_chars)),
+                );
+                let right = device_rect.x1 - 2.0 * s;
+                let lx0 = (device_rect.x0 + pad_left + x0).min(right);
+                let lx1 = (device_rect.x0 + pad_left + x1).min(right);
+                if lx1 > lx0 {
+                    let cy = device_rect.center().y + style.font_size as f64 * 0.6 * s;
+                    let line = Rect::new(lx0, cy, lx1, cy + (1.0 * s).max(1.0));
+                    scene.fill(Fill::NonZero, Affine::IDENTITY, to_color(style.color), None, &line);
+                }
+            }
             if let Some(anchor) = node.sel_anchor {
                 let a = anchor.min(n_chars);
                 if a != caret_ci {
@@ -524,15 +550,18 @@ fn paint_node(
                     );
                 }
             }
+            let cx = (device_rect.x0 + pad_left + x_of(caret_ci))
+                .min(device_rect.x1 - 2.0 * s);
+            let ch = style.font_size as f64 * 1.2 * s;
+            let cy = device_rect.center().y;
+            let cw = (1.0 * s).max(1.0);
+            let caret = Rect::new(cx, cy - ch / 2.0, cx + cw, cy + ch / 2.0);
+            if let Ok(mut slot) = CARET_DEVICE_RECT.lock() {
+                *slot = Some((caret.x0, caret.y0, caret.x1, caret.y1));
+            }
             let blink_on = CARET_SOLID.load(std::sync::atomic::Ordering::Relaxed)
                 || (ctx.now_ms / 530.0) as i64 % 2 == 0;
             if blink_on {
-                let cx = (device_rect.x0 + pad_left + x_of(caret_ci))
-                    .min(device_rect.x1 - 2.0 * s);
-                let ch = style.font_size as f64 * 1.2 * s;
-                let cy = device_rect.center().y;
-                let cw = (1.0 * s).max(1.0);
-                let caret = Rect::new(cx, cy - ch / 2.0, cx + cw, cy + ch / 2.0);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, to_color(style.color), None, &caret);
             }
         }

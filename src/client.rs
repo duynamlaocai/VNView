@@ -1355,7 +1355,7 @@ impl AudioHandler {
         log::info!("Remote input format: {:?}", format0);
         #[allow(unused_mut)]
         let mut config: StreamConfig = config.into();
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             // this makes ios audio output not work
             config.buffer_size = cpal::BufferSize::Fixed(64);

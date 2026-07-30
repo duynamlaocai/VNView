@@ -70,6 +70,8 @@ pub struct Node {
     // indices stay valid across the mask). Selection = caret..sel_anchor.
     pub caret: usize,
     pub sel_anchor: Option<usize>,
+    pub preedit: String,
+    pub preedit_caret: usize,
 }
 
 impl Node {
@@ -87,6 +89,8 @@ impl Node {
             scroll_left: 0.0,
             caret: 0,
             sel_anchor: None,
+            preedit: String::new(),
+            preedit_caret: 0,
         }
     }
 
@@ -104,6 +108,8 @@ impl Node {
             scroll_left: 0.0,
             caret: 0,
             sel_anchor: None,
+            preedit: String::new(),
+            preedit_caret: 0,
         }
     }
 

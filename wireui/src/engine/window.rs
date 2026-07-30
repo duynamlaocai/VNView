@@ -2309,6 +2309,10 @@ pub fn run_window_source(
     let mut last_edit_click: Option<(Instant, NodeKey)> = None;
     let mut last_window_state: i64 = 1;
     let mut pending_statechange: u8 = 0;
+    let mut ime_on = false;
+    let mut ime_area: Option<(f64, f64, f64, f64)> = None;
+    let mut ime_pw = false;
+    let mut main_caret_rect: Option<(f64, f64, f64, f64)> = None;
     #[cfg(not(windows))]
     let mut os_cursor_hidden = false;
     #[cfg(windows)]
@@ -2643,6 +2647,7 @@ pub fn run_window_source(
                         host::pump_timers(&mut interp, &req.engine, 5.0).ok();
                         repaint_win(&mut cgpu, &req.engine, &mut cts, cscale);
                         w.set_visible(true);
+                        w.set_ime_allowed(true);
                         w.focus_window();
                         w.request_redraw();
                         host::set_current_engine(&engine);
@@ -2740,6 +2745,17 @@ pub fn run_window_source(
                                 }
                                 WindowEvent::RedrawRequested => {
                                     repaint_win(&mut cw.gpu, &cw.engine, &mut cw.text_system, cw.scale);
+                                    if cw.window.has_focus() {
+                                        if let Some(r) = host::caret_device_rect() {
+                                            cw.window.set_ime_cursor_area(
+                                                winit::dpi::PhysicalPosition::new(r.0, r.1),
+                                                winit::dpi::PhysicalSize::new(
+                                                    (r.2 - r.0).max(1.0),
+                                                    (r.3 - r.1).max(1.0),
+                                                ),
+                                            );
+                                        }
+                                    }
                                 }
                                 WindowEvent::CursorMoved { position, .. } => {
                                     cw.cursor = (
@@ -2807,6 +2823,28 @@ pub fn run_window_source(
                                         if dirty {
                                             cw.window.request_redraw();
                                         }
+                                    }
+                                }
+                                WindowEvent::Ime(ime) => {
+                                    use winit::event::Ime;
+                                    let dirty = match ime {
+                                        Ime::Enabled | Ime::Disabled => {
+                                            host::clear_preedit(&cw.engine)
+                                        }
+                                        Ime::Preedit(text, cursor) => host::set_preedit(
+                                            &cw.engine,
+                                            &text,
+                                            cursor.map(|(s, _)| s),
+                                        ),
+                                        Ime::Commit(text) => {
+                                            host::clear_preedit(&cw.engine);
+                                            let clean: String =
+                                                text.chars().filter(|c| !c.is_control()).collect();
+                                            host::insert_text(&cw.engine, &clean)
+                                        }
+                                    };
+                                    if dirty {
+                                        cw.window.request_redraw();
                                     }
                                 }
                                 _ => {}
@@ -3534,6 +3572,25 @@ pub fn run_window_source(
                         key_mods = (s.alt_key(), s.control_key(), s.shift_key(), s.super_key());
                         host::set_key_mods(key_mods);
                     }
+                    WindowEvent::Ime(ime) => {
+                        use winit::event::Ime;
+                        match ime {
+                            Ime::Enabled | Ime::Disabled => {
+                                if host::clear_preedit(&engine) {
+                                    window.request_redraw();
+                                }
+                            }
+                            Ime::Preedit(text, cursor) => {
+                                if host::set_preedit(&engine, &text, cursor.map(|(s, _)| s)) {
+                                    window.request_redraw();
+                                }
+                            }
+                            Ime::Commit(text) => {
+                                host::commit_ime_text(&mut interp, &engine, &text, key_mods);
+                                window.request_redraw();
+                            }
+                        }
+                    }
                     WindowEvent::KeyboardInput { event: kev, .. } => {
                         {
                             let etype = if kev.state == ElementState::Pressed { 0x2001 } else { 0x2002 };
@@ -3792,6 +3849,9 @@ pub fn run_window_source(
                             &mut layout_cache.borrow_mut(),
                             scale,
                         );
+                        if let Some(r) = host::caret_device_rect() {
+                            main_caret_rect = Some(r);
+                        }
                         if pending_statechange > 0 {
                             let is = window.inner_size();
                             let matched = {
@@ -3854,6 +3914,42 @@ pub fn run_window_source(
                     }
                 }
                 Event::AboutToWait => {
+                    let want_ime =
+                        host::ime_force() || { host::focused_input(&engine.borrow()).is_some() };
+                    if want_ime != ime_on {
+                        ime_on = want_ime;
+                        window.set_ime_allowed(want_ime);
+                        if !want_ime {
+                            ime_area = None;
+                            main_caret_rect = None;
+                            if host::clear_preedit(&engine) {
+                                window.request_redraw();
+                            }
+                        }
+                    }
+                    let want_pw = want_ime && host::focused_input_is_password(&engine.borrow());
+                    if want_pw != ime_pw {
+                        ime_pw = want_pw;
+                        window.set_ime_purpose(if want_pw {
+                            winit::window::ImePurpose::Password
+                        } else {
+                            winit::window::ImePurpose::Normal
+                        });
+                    }
+                    if want_ime && window.has_focus() {
+                        if let Some(r) = main_caret_rect {
+                            if ime_area != Some(r) {
+                                ime_area = Some(r);
+                                window.set_ime_cursor_area(
+                                    winit::dpi::PhysicalPosition::new(r.0, r.1),
+                                    winit::dpi::PhysicalSize::new(
+                                        (r.2 - r.0).max(1.0),
+                                        (r.3 - r.1).max(1.0),
+                                    ),
+                                );
+                            }
+                        }
+                    }
                     if uncloak_pending {
                         uncloak_pending = false;
                         gpu.borrow().flush();
