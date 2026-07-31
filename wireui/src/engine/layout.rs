@@ -45,10 +45,8 @@ impl TextSystem {
         Self::new_with(true)
     }
 
-    // system_fonts=false skips the OS font-collection scan. On Windows 7/8 that
-    // scan goes through fontique's DirectWrite backend, which uses IDWriteFactory2
-    // (Windows 8.1+) and access-violates on Win7; we register our own embedded
-    // fonts, so the scan is optional.
+    // system_fonts=false skips the OS font-collection scan, leaving only the
+    // embedded @font-face fonts: Latin-only, so any other script shapes blank.
     pub fn new_with(system_fonts: bool) -> TextSystem {
         let collection = parley::fontique::Collection::new(parley::fontique::CollectionOptions {
             system_fonts,
@@ -92,9 +90,8 @@ impl TextSystem {
         }
         out.push("system-ui".to_string());
         // Final fallback: the embedded @font-face families (their resolved OS
-        // names). On Win7/8 the system-font scan is off, so "system-ui" and any
-        // unregistered family resolve to nothing; without this, such text shapes
-        // blank. Tried last, so modern-Windows system fonts still win.
+        // names), so text still shapes if "system-ui" and every named family
+        // resolve to nothing. Tried last, so real system fonts still win.
         for name in self.aliases.values() {
             if !out.iter().any(|f| f.trim_matches('\'') == name) {
                 if name.contains(' ') {

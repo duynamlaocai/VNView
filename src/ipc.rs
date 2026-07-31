@@ -61,6 +61,12 @@ pub enum FS {
         dir: String,
         include_hidden: bool,
     },
+    SearchDir {
+        id: i32,
+        dir: String,
+        pattern: String,
+        include_hidden: bool,
+    },
     RemoveDir {
         path: String,
         id: i32,
@@ -241,6 +247,7 @@ pub enum Data {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     MouseMoveTime(i64),
     Authorize,
+    SessionIssue(String),
     Close,
     CloseWithReason(String),
     CloseIncoming {

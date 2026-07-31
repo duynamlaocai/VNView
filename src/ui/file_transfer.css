@@ -78,7 +78,7 @@ table th:nth-child(1)  {
 }
 
 table th:nth-child(2)  {
-    width: *;
+    width: 2*;
 }
 
 table th:nth-child(3)  {
@@ -177,6 +177,51 @@ div.toolbar .spacer {
   width: *;
 }
 
+div.file-filter {
+  width: *;
+  min-width: 60px;
+  margin: 0 6px;
+  position: relative;
+  border: color(border) solid 1px;
+  border-radius: 4px;
+  background: color(bg);
+}
+
+div.file-filter input {
+  width: *;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: color(text);
+  padding-left: 24px;
+  padding-right: 22px;
+  font-size: 0.95em;
+  overflow: hidden;
+}
+
+div.file-filter span {
+  position: absolute;
+  top: 0;
+  padding: 5px;
+  color: color(border);
+}
+
+div.file-filter svg {
+  size: 13px;
+}
+
+div.file-filter span.search-icon {
+  left: 2px;
+}
+
+div.file-filter span.clear-input {
+  right: 2px;
+}
+
+div.file-filter span.clear-input:hover {
+  color: color(text);
+}
+
 div.toolbar > div.button {
   padding: 5px 8px;
   opacity: 0.55;
@@ -191,6 +236,11 @@ div.toolbar > div.button:active {
 div.toolbar > div.button:hover {
   opacity: 1;
   background-color: color(gray-bg);
+}
+
+div.toolbar > div.show-hidden.active {
+  opacity: 1;
+  color: color(button);
 }
 
 div.toolbar > div.send {
@@ -240,6 +290,27 @@ div.navbar {
 select.select-dir {
   width: *;
   padding: 0 4px;
+  background: color(bg);
+  color: color(text);
+}
+
+html.darktheme select.select-dir popup {
+  background: #1E293B;
+  border: 1px solid #334155;
+}
+
+html.darktheme select.select-dir option {
+  color: #E2E8F0;
+  background: #1E293B;
+}
+
+html.darktheme select.select-dir option:hover {
+  background: #334155;
+}
+
+html.darktheme select.select-dir option:current {
+  background: #2563EB;
+  color: #FFFFFF;
 }
 
 /* -- Title (Local / Remote Computer) -------------- */

@@ -51,6 +51,16 @@ pub fn set_options(options: RuntimeOptions) -> std::result::Result<(), ()> {
     Ok(())
 }
 
+static STATE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_state_dir(dir: std::path::PathBuf) {
+    let _ = STATE_DIR.set(dir);
+}
+
+pub fn state_dir() -> std::path::PathBuf {
+    STATE_DIR.get().cloned().unwrap_or_else(std::env::temp_dir)
+}
+
 pub fn version() -> String {
     "wireui 0.0.1".to_owned()
 }

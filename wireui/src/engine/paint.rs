@@ -10,6 +10,9 @@ fn to_color(c: Rgba) -> Color {
     Color::rgba(c.r as f64, c.g as f64, c.b as f64, c.a as f64)
 }
 
+const SCROLLBAR_TRACK_ALPHA: f64 = 0.10;
+const SCROLLBAR_THUMB_ALPHA: f64 = 0.45;
+
 pub fn paint_document(
     doc: &Document,
     styles: &HashMap<NodeKey, Computed>,
@@ -669,6 +672,39 @@ fn paint_node(
 
     if let Some(cmds) = ctx.overlays.get(&key) {
         paint_draw_cmds(scene, cmds, device_rect.x0, device_rect.y0, s);
+    }
+
+    if style.scroll_y {
+        if let Some(bar) =
+            super::host::scrollbar_geometry(doc, &layout.rects, key, rect, node.scroll_top)
+        {
+            let device = |r: (f32, f32, f32, f32)| {
+                Rect::new(
+                    r.0 as f64 * s,
+                    r.1 as f64 * s,
+                    (r.0 + r.2) as f64 * s,
+                    (r.1 + r.3) as f64 * s,
+                )
+            };
+            let shade = |a: f64| {
+                Color::rgba(style.color.r as f64, style.color.g as f64, style.color.b as f64, a)
+            };
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                shade(SCROLLBAR_TRACK_ALPHA),
+                None,
+                &device(bar.track),
+            );
+            let thumb = device(bar.thumb);
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                shade(SCROLLBAR_THUMB_ALPHA),
+                None,
+                &RoundedRect::from_rect(thumb, thumb.width().min(thumb.height()) / 2.0),
+            );
+        }
     }
 
     if scroll_clip {

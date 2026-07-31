@@ -219,7 +219,7 @@ class MsgboxComponent: Reactor.Component {
         };
         self.timer(3ms, msgboxTimerFunc);
         return (<div><div style="position: absolute; size:*; background:black; opacity:0.5;" />
-        <div style="size: *; position: absolute; padding: 8px;">
+        <div #msgbox-overlay style="size: *; position: absolute; padding: 8px;">
             <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + (this.width) + "px; max-width:100%; min-height:" + (this.height) + "px; max-height:100%"}>
             <div .caption style={"background: linear-gradient(135deg, #4a4f57, #2f3338)"}>
                 {translate(this.title)}
@@ -248,7 +248,20 @@ class MsgboxComponent: Reactor.Component {
     event click $(.custom-event) (_, me) {
         if (this.callback) this.callback(me);
     }
-    
+
+    function isDismissible() {
+        return this.type.indexOf("dismissible") >= 0;
+    }
+
+    event click $(#msgbox-overlay) (evt, me) {
+        if (this.isDismissible() && evt.target === me) this.dismiss();
+    }
+
+    function dismiss() {
+        if (this.$(button#cancel)) this.cancel();
+        else this.close();
+    }
+
     function submit() {
         if (this.$(button#submit)) {
             this.$(button#submit).sendEvent("click");
@@ -354,7 +367,8 @@ class MsgboxComponent: Reactor.Component {
                 this.submit();
             }
             if (evt.keyCode == Event.VK_ESCAPE) {
-                this.cancel();
+                if (this.isDismissible()) this.dismiss();
+                else this.cancel();
             }
         }
     }

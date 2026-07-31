@@ -1481,6 +1481,25 @@ impl<T: InvokeUiSession> Remote<T> {
                         Some(file_response::Union::EmptyDirs(res)) => {
                             self.handler.update_empty_dirs(res);
                         }
+                        Some(file_response::Union::Search(res)) => {
+                            #[cfg(windows)]
+                            let entries = res.entries.to_vec();
+                            #[cfg(not(windows))]
+                            let mut entries = res.entries.to_vec();
+                            #[cfg(not(windows))]
+                            {
+                                if self.handler.peer_platform() == "Windows" {
+                                    fs::transform_windows_path(&mut entries);
+                                }
+                            }
+                            self.handler.update_search_results(
+                                res.id,
+                                &entries,
+                                res.path,
+                                false,
+                                res.truncated,
+                            );
+                        }
                         Some(file_response::Union::Dir(fd)) => {
                             #[cfg(windows)]
                             let entries = fd.entries.to_vec();
@@ -2427,6 +2446,10 @@ impl<T: InvokeUiSession> Remote<T> {
         }
         self.last_record_state = start;
         log::info!("record screen start: {start}");
+        if !start && self.handler.lc.read().unwrap().record_codec_pinned {
+            self.handler.lc.write().unwrap().record_codec_pinned = false;
+            self.handler.update_supported_decodings();
+        }
         // update local
         for (_, v) in self.video_threads.iter_mut() {
             v.video_sender.send(MediaData::RecordScreen(start)).ok();

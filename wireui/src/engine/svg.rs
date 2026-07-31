@@ -211,9 +211,21 @@ fn parse_svg_transform(text: &str) -> Affine {
                 let ty = args.get(1).copied().unwrap_or(0.0);
                 out *= Affine::translate((tx, ty));
             }
+            "matrix" => {
+                if args.len() == 6 {
+                    out *= Affine::new([args[0], args[1], args[2], args[3], args[4], args[5]]);
+                }
+            }
             "rotate" => {
                 let deg = args.first().copied().unwrap_or(0.0);
-                out *= Affine::rotate(deg.to_radians());
+                match (args.get(1), args.get(2)) {
+                    (Some(&cx), Some(&cy)) => {
+                        out *= Affine::translate((cx, cy))
+                            * Affine::rotate(deg.to_radians())
+                            * Affine::translate((-cx, -cy));
+                    }
+                    _ => out *= Affine::rotate(deg.to_radians()),
+                }
             }
             _ => {}
         }

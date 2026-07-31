@@ -997,11 +997,13 @@ fn macos_gpu_needs_cpu_backend() -> bool {
     false
 }
 
-// Whether it is safe to enumerate the OS font collection. fontique's DirectWrite
-// backend needs IDWriteFactory2 (Windows 8.1+); on Win7/8 the scan AVs. Reuses
-// the same pre-10 detection as the render backend.
+// Whether to enumerate the OS font collection. The scan is the only source of
+// glyphs outside the embedded Latin @font-face, so without it every CJK, Thai,
+// Arabic, Hebrew and Devanagari run shapes blank. It used to be off below
+// Windows 10 because fontique's DirectWrite backend unwrapped the Windows
+// 8.1-only IDWriteFactory2; that is optional now, so Win7/8 scan too.
 fn os_system_fonts_ok() -> bool {
-    !os_needs_cpu_backend()
+    std::env::var("WIREUI_NO_SYSTEM_FONTS").map_or(true, |v| v != "1")
 }
 
 // The primary monitor's workarea (screen minus taskbar) in physical px.
@@ -1760,15 +1762,106 @@ fn raw_mouse(
     }
 }
 
+fn numpad_vk(code: winit::keyboard::KeyCode) -> Option<i64> {
+    use winit::keyboard::KeyCode as C;
+    Some(match code {
+        C::Numpad0 => 0x60,
+        C::Numpad1 => 0x61,
+        C::Numpad2 => 0x62,
+        C::Numpad3 => 0x63,
+        C::Numpad4 => 0x64,
+        C::Numpad5 => 0x65,
+        C::Numpad6 => 0x66,
+        C::Numpad7 => 0x67,
+        C::Numpad8 => 0x68,
+        C::Numpad9 => 0x69,
+        C::NumpadMultiply => 0x6A,
+        C::NumpadAdd => 0x6B,
+        C::NumpadSubtract => 0x6D,
+        C::NumpadDecimal => 0x6E,
+        C::NumpadDivide => 0x6F,
+        C::NumpadComma => 0xC2,
+        _ => return None,
+    })
+}
+
+fn positional_vk(code: winit::keyboard::KeyCode) -> Option<i64> {
+    use winit::keyboard::KeyCode as C;
+    Some(match code {
+        C::KeyA => 0x41,
+        C::KeyB => 0x42,
+        C::KeyC => 0x43,
+        C::KeyD => 0x44,
+        C::KeyE => 0x45,
+        C::KeyF => 0x46,
+        C::KeyG => 0x47,
+        C::KeyH => 0x48,
+        C::KeyI => 0x49,
+        C::KeyJ => 0x4A,
+        C::KeyK => 0x4B,
+        C::KeyL => 0x4C,
+        C::KeyM => 0x4D,
+        C::KeyN => 0x4E,
+        C::KeyO => 0x4F,
+        C::KeyP => 0x50,
+        C::KeyQ => 0x51,
+        C::KeyR => 0x52,
+        C::KeyS => 0x53,
+        C::KeyT => 0x54,
+        C::KeyU => 0x55,
+        C::KeyV => 0x56,
+        C::KeyW => 0x57,
+        C::KeyX => 0x58,
+        C::KeyY => 0x59,
+        C::KeyZ => 0x5A,
+        C::Digit0 => 0x30,
+        C::Digit1 => 0x31,
+        C::Digit2 => 0x32,
+        C::Digit3 => 0x33,
+        C::Digit4 => 0x34,
+        C::Digit5 => 0x35,
+        C::Digit6 => 0x36,
+        C::Digit7 => 0x37,
+        C::Digit8 => 0x38,
+        C::Digit9 => 0x39,
+        C::Semicolon => 0xBA,
+        C::Equal => 0xBB,
+        C::Comma => 0xBC,
+        C::Minus => 0xBD,
+        C::Period => 0xBE,
+        C::Slash => 0xBF,
+        C::Backquote => 0xC0,
+        C::IntlRo => 0xC1,
+        C::BracketLeft => 0xDB,
+        C::Backslash | C::IntlYen => 0xDC,
+        C::BracketRight => 0xDD,
+        C::Quote => 0xDE,
+        C::IntlBackslash => 0xE2,
+        _ => return None,
+    })
+}
+
+fn vk_keycode(kev: &winit::event::KeyEvent) -> i64 {
+    let physical = match kev.physical_key {
+        winit::keyboard::PhysicalKey::Code(c) => Some(c),
+        _ => None,
+    };
+    vk_keycode_of(&kev.logical_key, physical)
+}
+
 // Sciter keyCode: VK codes (letters = uppercase ASCII).
-fn vk_keycode(key: &Key) -> i64 {
+pub fn vk_keycode_of(key: &Key, physical: Option<winit::keyboard::KeyCode>) -> i64 {
     use winit::keyboard::NamedKey as N;
     match key {
-        Key::Character(s) => s
-            .chars()
-            .next()
-            .map(|c| c.to_ascii_uppercase() as i64)
-            .unwrap_or(0),
+        Key::Character(s) => {
+            if let Some(vk) = physical.and_then(numpad_vk) {
+                return vk;
+            }
+            match s.chars().next() {
+                Some(c) if c.is_ascii_alphanumeric() => c.to_ascii_uppercase() as i64,
+                _ => physical.and_then(positional_vk).unwrap_or(0),
+            }
+        }
         Key::Named(n) => match n {
             N::Shift => 16,
             N::Control => 17,
@@ -1800,10 +1893,21 @@ fn vk_keycode(key: &Key) -> i64 {
             N::F10 => 121,
             N::F11 => 122,
             N::F12 => 123,
-            _ => 0,
+            N::PrintScreen => 44,
+            N::Pause => 19,
+            _ => physical.and_then(control_vk).unwrap_or(0),
         },
-        _ => 0,
+        _ => physical.and_then(control_vk).unwrap_or(0),
     }
+}
+
+fn control_vk(code: winit::keyboard::KeyCode) -> Option<i64> {
+    use winit::keyboard::KeyCode as C;
+    Some(match code {
+        C::PrintScreen => 44,
+        C::Pause => 19,
+        _ => return None,
+    })
 }
 
 fn set_hover_chain(engine: &EngineRef, hovered: Option<NodeKey>) -> bool {
@@ -1923,11 +2027,7 @@ pub fn boot_crumb(msg: &str) {
 // died, so we permanently block the GPU (use the softbuffer CPU backend) for
 // this machine. One relaunch after a crash and the app is stable on CPU.
 fn sentinel_dir() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-        .map(|h| h.join(".hoptodesk"))
-        .unwrap_or_else(std::env::temp_dir)
+    crate::state_dir()
 }
 fn gpu_attempt_marker() -> std::path::PathBuf {
     sentinel_dir().join("wireui-gpu-attempt")
@@ -1937,8 +2037,6 @@ fn gpu_blocked_marker() -> std::path::PathBuf {
 }
 
 fn gpu_is_blocked() -> bool {
-    let dir = sentinel_dir();
-    let _ = std::fs::create_dir_all(&dir);
     if gpu_blocked_marker().exists() {
         return true;
     }
@@ -2318,6 +2416,7 @@ pub fn run_window_source(
     #[cfg(windows)]
     let mut native_cursor = NativeCursor::default();
     let mut col_drag: Option<host::ColumnDrag> = None;
+    let mut scrollbar_drag: Option<host::ScrollDrag> = None;
     // OS file drag-and-drop (Explorer -> the file-transfer pane). winit fires
     // one HoveredFile/DroppedFile per file with no batch boundary and no
     // position, so accumulate paths and flush a single drop in AboutToWait,
@@ -2896,6 +2995,12 @@ pub fn run_window_source(
                             window.request_redraw();
                             return;
                         }
+                        if let Some(d) = &scrollbar_drag {
+                            if host::scrollbar_drag_to(&engine, d, cursor.1) {
+                                window.request_redraw();
+                            }
+                            return;
+                        }
                         if engine.borrow().edit_menu.is_some() {
                             let hit = { let e = engine.borrow(); hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cursor.0, cursor.1) };
                             if host::edit_menu_hover(&engine, hit) {
@@ -3192,6 +3297,13 @@ pub fn run_window_source(
                                 }
                             }
                         }
+                        if let Some(d) = host::scrollbar_hit(&engine, cursor.0, cursor.1) {
+                            host::scrollbar_drag_to(&engine, &d, cursor.1);
+                            scrollbar_drag = Some(d);
+                            buttons_down |= 1;
+                            window.request_redraw();
+                            return;
+                        }
                         // Column-resizer: a press on a header divider starts the
                         // drag and owns the whole gesture (no DOM press, and no
                         // sort-click on release).
@@ -3371,7 +3483,7 @@ pub fn run_window_source(
                             host::finish_text_drag(&engine, k);
                             window.request_redraw();
                         }
-                        if col_drag.take().is_some() {
+                        if col_drag.take().is_some() || scrollbar_drag.take().is_some() {
                             buttons_down &= !1;
                             return;
                         }
@@ -3594,7 +3706,7 @@ pub fn run_window_source(
                     WindowEvent::KeyboardInput { event: kev, .. } => {
                         {
                             let etype = if kev.state == ElementState::Pressed { 0x2001 } else { 0x2002 };
-                            let code = vk_keycode(&kev.logical_key);
+                            let code = vk_keycode(&kev);
                             let mut consumed = code != 0
                                 && host::dispatch_on_key(&mut interp, &engine, etype, code, key_mods);
                             // Deliver KEY_CHAR after KEY_DOWN so self.onKey can
@@ -3627,7 +3739,7 @@ pub fn run_window_source(
                             use crate::script::interp::SV;
                             let focus_target = {
                                 let e = engine.borrow();
-                                host::focused_element(&e).unwrap_or(e.doc.root)
+                                host::key_event_target(&e)
                             };
                             let key_extra = |kc: i64| -> Vec<(String, SV)> {
                                 vec![
@@ -3639,7 +3751,7 @@ pub fn run_window_source(
                                     ("metaKey".into(), SV::Bool(key_mods.3)),
                                 ]
                             };
-                            let code = vk_keycode(&kev.logical_key);
+                            let code = vk_keycode(&kev);
                             if kev.state == ElementState::Pressed {
                                 let mut consumed = false;
                                 if code != 0 {
@@ -3717,9 +3829,33 @@ pub fn run_window_source(
                             let down = matches!(kev.logical_key, Key::Named(NamedKey::ArrowDown));
                             if let Some(row) = host::grid_arrow_target(&engine, down) {
                                 host::dispatch_dom_event(&mut interp, &engine, "click", row).ok();
+                                host::scroll_into_view(&engine, row);
                                 host::drain_events(&mut interp, &engine);
                                 window.request_redraw();
                                 return;
+                            }
+                        }
+                        if kev.state == ElementState::Pressed
+                            && !is_shortcut_chord(
+                                key_mods.0,
+                                key_mods.1,
+                                key_mods.3,
+                                cfg!(target_os = "macos"),
+                            )
+                        {
+                            let typed = kev
+                                .text
+                                .as_ref()
+                                .and_then(|t| t.chars().find(|c| !c.is_control()));
+                            if let Some(ch) = typed {
+                                if let Some(row) = host::grid_typeahead_target(&engine, ch) {
+                                    host::dispatch_dom_event(&mut interp, &engine, "click", row)
+                                        .ok();
+                                    host::scroll_into_view(&engine, row);
+                                    host::drain_events(&mut interp, &engine);
+                                    window.request_redraw();
+                                    return;
+                                }
                             }
                         }
                         if kev.state == ElementState::Pressed {

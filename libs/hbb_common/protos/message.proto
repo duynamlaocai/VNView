@@ -418,6 +418,20 @@ message FileRename {
   string new_name = 3;
 }
 
+message SearchDir {
+  int32 id = 1;
+  string path = 2;
+  string pattern = 3;
+  bool include_hidden = 4;
+}
+
+message SearchDirResponse {
+  int32 id = 1;
+  string path = 2;
+  repeated FileEntry entries = 3;
+  bool truncated = 4;
+}
+
 message FileAction {
   oneof union {
     ReadDir read_dir = 1;
@@ -431,6 +445,7 @@ message FileAction {
     FileTransferSendConfirmRequest send_confirm = 9;
     FileRename rename = 10;
     ReadEmptyDirs read_empty_dirs = 11;
+    SearchDir search_dir = 12;
   }
 }
 
@@ -444,6 +459,7 @@ message FileResponse {
     FileTransferDone done = 4;
     FileTransferDigest digest = 5;
     ReadEmptyDirsResponse empty_dirs = 6;
+    SearchDirResponse search = 7;
   }
 }
 

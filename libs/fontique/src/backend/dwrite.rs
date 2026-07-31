@@ -22,7 +22,7 @@ use windows::{
 
 use super::{
     FallbackKey, FamilyId, FamilyInfo, FamilyNameMap, FontInfo, GenericFamily, GenericFamilyMap,
-    SourcePathMap,
+    Script, SourcePathMap,
 };
 
 const DEFAULT_GENERIC_FAMILIES: &[(GenericFamily, &[&str])] = &[
@@ -37,27 +37,70 @@ const DEFAULT_GENERIC_FAMILIES: &[(GenericFamily, &[&str])] = &[
     (GenericFamily::FangSong, &["FangSong"]),
 ];
 
+// Script fallback for systems without IDWriteFontFallback (Windows 7/8 -- the
+// interface arrived with IDWriteFactory2 in 8.1). Locale is checked first,
+// since every CJK locale shares the Hani script but wants a different face.
+const LOCALE_FALLBACKS: &[(&str, &[&str])] = &[
+    ("ja", &["Meiryo", "MS Gothic", "MS PGothic"]),
+    ("ko", &["Malgun Gothic", "Gulim", "Batang"]),
+    ("zh-TW", &["Microsoft JhengHei", "PMingLiU", "MingLiU"]),
+    ("zh-HK", &["Microsoft JhengHei", "PMingLiU", "MingLiU"]),
+    ("zh-MO", &["Microsoft JhengHei", "PMingLiU", "MingLiU"]),
+    ("zh-CN", &["Microsoft YaHei", "SimSun", "SimHei"]),
+    ("zh-SG", &["Microsoft YaHei", "SimSun", "SimHei"]),
+];
+
+const SCRIPT_FALLBACKS: &[(&[u8; 4], &[&str])] = &[
+    (b"Hani", &["Microsoft YaHei", "SimSun", "Microsoft JhengHei"]),
+    (b"Hang", &["Malgun Gothic", "Gulim", "Batang"]),
+    (b"Hira", &["Meiryo", "MS Gothic", "MS PGothic"]),
+    (b"Kana", &["Meiryo", "MS Gothic", "MS PGothic"]),
+    (b"Thai", &["Leelawadee", "Tahoma"]),
+    (b"Arab", &["Segoe UI", "Tahoma", "Arial"]),
+    (b"Hebr", &["Segoe UI", "Tahoma", "Arial"]),
+    (b"Deva", &["Nirmala UI", "Mangal"]),
+    (b"Cyrl", &["Segoe UI", "Tahoma", "Arial"]),
+    (b"Grek", &["Segoe UI", "Tahoma", "Arial"]),
+];
+
+fn preferred_families(script: Script, locale: Option<&str>) -> &'static [&'static str] {
+    if let Some(locale) = locale {
+        if let Some((_, families)) = LOCALE_FALLBACKS.iter().find(|(l, _)| *l == locale) {
+            return families;
+        }
+    }
+    SCRIPT_FALLBACKS
+        .iter()
+        .find(|(s, _)| *s == &script.0)
+        .map_or(&[], |(_, families)| *families)
+}
+
 /// Raw access to the collection of local system fonts.
 pub struct SystemFonts {
     pub name_map: Arc<FamilyNameMap>,
     pub generic_families: Arc<GenericFamilyMap>,
     source_cache: SourcePathMap,
     family_map: HashMap<FamilyId, Option<FamilyInfo>>,
-    dwrite_fonts: DWriteSystemFonts,
+    dwrite_fonts: Option<DWriteSystemFonts>,
 }
 
 impl SystemFonts {
     pub fn new() -> Self {
-        let dwrite_fonts = DWriteSystemFonts::new(false).unwrap();
+        // A failure here leaves an empty collection rather than taking the
+        // process down: text then falls back to whatever fonts the caller
+        // registers itself.
+        let dwrite_fonts = DWriteSystemFonts::new(false);
         let mut name_map = FamilyNameMap::default();
-        for family in dwrite_fonts.families() {
-            if let Some(names) = family.names() {
-                let [first_name, other_names @ ..] = names.as_slice() else {
-                    continue;
-                };
-                let id = name_map.get_or_insert(first_name).id();
-                for other_name in other_names {
-                    name_map.add_alias(id, other_name);
+        if let Some(fonts) = &dwrite_fonts {
+            for family in fonts.families() {
+                if let Some(names) = family.names() {
+                    let [first_name, other_names @ ..] = names.as_slice() else {
+                        continue;
+                    };
+                    let id = name_map.get_or_insert(first_name).id();
+                    for other_name in other_names {
+                        name_map.add_alias(id, other_name);
+                    }
                 }
             }
         }
@@ -88,7 +131,11 @@ impl SystemFonts {
         }
         let name = self.name_map.get_by_id(id)?;
         let mut fonts: smallvec::SmallVec<[FontInfo; 4]> = Default::default();
-        if let Some(family) = self.dwrite_fonts.family_by_name(name.name()) {
+        if let Some(family) = self
+            .dwrite_fonts
+            .as_ref()
+            .and_then(|dwrite| dwrite.family_by_name(name.name()))
+        {
             for font in family.fonts() {
                 if let Some(font) = FontInfo::from_dwrite(&font, &mut self.source_cache) {
                     if !fonts
@@ -115,7 +162,18 @@ impl SystemFonts {
         let key = key.into();
         let text = key.script().sample()?;
         let locale = key.locale();
-        let family_name = self.dwrite_fonts.family_name_for_text(text, locale)?;
+        let dwrite = self.dwrite_fonts.as_mut()?;
+        let family_name = match dwrite.family_name_for_text(text, locale) {
+            Some(name) => name,
+            None => {
+                let ch = text.chars().next()?;
+                preferred_families(key.script(), locale)
+                    .iter()
+                    .find(|name| dwrite.family_covers(name, ch))
+                    .map(|name| (*name).to_string())
+                    .or_else(|| dwrite.first_family_covering(ch))?
+            }
+        };
         self.name_map.get(&family_name).map(|name| name.id())
     }
 }
@@ -131,7 +189,7 @@ impl FontInfo {
 
 struct DWriteSystemFonts {
     collection: IDWriteFontCollection,
-    fallback: IDWriteFontFallback,
+    fallback: Option<IDWriteFontFallback>,
     map_buf: Vec<u16>,
 }
 
@@ -144,8 +202,13 @@ impl DWriteSystemFonts {
                 .GetSystemFontCollection(&mut collection, update)
                 .ok()?;
             let collection = collection?;
-            let factory2: IDWriteFactory2 = factory.cast().ok()?;
-            let fallback = factory2.GetSystemFontFallback().ok()?;
+            // IDWriteFactory2, and with it the system font fallback, is Windows
+            // 8.1 and up. Windows 7/8 keep the collection and resolve script
+            // fallback through family_covers/first_family_covering instead.
+            let fallback = factory
+                .cast::<IDWriteFactory2>()
+                .ok()
+                .and_then(|factory2| factory2.GetSystemFontFallback().ok());
             Some(Self {
                 collection,
                 fallback,
@@ -174,7 +237,23 @@ impl DWriteSystemFonts {
                 .FindFamilyName(PCWSTR::from_raw(name_buf.as_ptr()), &mut index, &mut exists)
                 .ok()?;
         }
+        // Without this an unknown name reports index 0 and silently resolves to
+        // whichever family happens to be enumerated first.
+        if !exists.as_bool() {
+            return None;
+        }
         self.get(index as _)
+    }
+
+    fn family_covers(&self, name: &str, ch: char) -> bool {
+        self.family_by_name(name)
+            .map_or(false, |family| family.covers(ch))
+    }
+
+    fn first_family_covering(&self, ch: char) -> Option<String> {
+        self.families()
+            .find(|family| family.covers(ch))
+            .and_then(|family| family.names()?.into_iter().next())
     }
 
     fn families(&self) -> impl Iterator<Item = DWriteFontFamily> {
@@ -186,6 +265,7 @@ impl DWriteSystemFonts {
     }
 
     fn family_name_for_text(&mut self, text: &str, locale: Option<&str>) -> Option<String> {
+        let fallback = self.fallback.clone()?;
         self.map_buf.clear();
         self.map_buf.extend(text.encode_utf16());
         let text_len = self.map_buf.len();
@@ -200,8 +280,7 @@ impl DWriteSystemFonts {
             while cur_offset < text_len {
                 let mut mapped_len = 0;
                 let mut mapped_font = None;
-                if self
-                    .fallback
+                if fallback
                     .MapCharacters(
                         &source,
                         cur_offset as u32,
@@ -259,6 +338,19 @@ impl DWriteFontFamily {
             }
         }
         Some(names)
+    }
+
+    fn covers(&self, ch: char) -> bool {
+        unsafe {
+            self.0
+                .GetFirstMatchingFont(
+                    DWRITE_FONT_WEIGHT_REGULAR,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                )
+                .and_then(|font| font.HasCharacter(ch as u32))
+                .map_or(false, |has| has.as_bool())
+        }
     }
 
     fn fonts(&self) -> impl Iterator<Item = DWriteFont> {

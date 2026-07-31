@@ -40,6 +40,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,6 +75,9 @@ class MainService : Service() {
             Log.d(logTag,"Turn on Screen")
             wakeLock.acquire(5000)
         } else {
+            if (ZebraInput.onPointerInput(mask, x, y)) {
+                return
+            }
             when (kind) {
                 0 -> { // touch
                     InputService.ctx?.onTouchInput(mask, x, y)
@@ -90,6 +94,9 @@ class MainService : Service() {
     @Keep
     @RequiresApi(Build.VERSION_CODES.N)
     fun rustKeyEventInput(input: ByteArray) {
+        if (ZebraInput.onKeyEvent(input)) {
+            return
+        }
         InputService.ctx?.onKeyEvent(input)
     }
         
@@ -232,6 +239,7 @@ class MainService : Service() {
     }
 
     companion object {
+        val mediaProjectionRequestInFlight = AtomicBoolean(false)
         private var _isReady = false // media permission ready status
         @Volatile
         private var _isStart = false // screen capture start status
@@ -277,6 +285,8 @@ class MainService : Service() {
         }
         updateScreenInfo(resources.configuration.orientation)
         initNotification()
+
+        ZebraInput.connect(applicationContext)
 
         clearPasswordIfRestoredToNewDevice(applicationContext)
         // keep the config dir same with flutter
@@ -394,6 +404,10 @@ class MainService : Service() {
     }
 
     private fun requestMediaProjection() {
+        if (!mediaProjectionRequestInFlight.compareAndSet(false, true)) {
+            Log.d(logTag, "requestMediaProjection already in flight, ignoring")
+            return
+        }
         try {
             val intent = Intent(this, PermissionRequestTransparentActivity::class.java).apply {
                 action = ACT_REQUEST_MEDIA_PROJECTION
@@ -401,6 +415,7 @@ class MainService : Service() {
             }
             startActivity(intent)
         } catch (e: Exception) {
+            mediaProjectionRequestInFlight.set(false)
             Log.e(logTag, "requestMediaProjection failed: $e")
         }
     }
@@ -568,7 +583,7 @@ class MainService : Service() {
         Handler(Looper.getMainLooper()).post {
             MainActivity.flutterMethodChannel?.invokeMethod(
                 "on_state_changed",
-                mapOf("name" to "input", "value" to InputService.isOpen.toString())
+                mapOf("name" to "input", "value" to isRemoteInputAvailable.toString())
             )
         }
         return isReady

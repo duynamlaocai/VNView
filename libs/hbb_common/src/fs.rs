@@ -320,6 +320,61 @@ pub fn get_recursive_files(path: &str, include_hidden: bool) -> ResultType<Vec<F
     read_dir_recursive(&get_path(path), &get_path(""), include_hidden)
 }
 
+pub const SEARCH_MAX_RESULTS: usize = 500;
+pub const SEARCH_MAX_DEPTH: usize = 32;
+pub const SEARCH_BUDGET_SECS: u64 = 15;
+
+pub fn search_dir_recursive(
+    path: &str,
+    pattern: &str,
+    include_hidden: bool,
+) -> ResultType<(Vec<FileEntry>, bool)> {
+    let needle = pattern.to_lowercase();
+    if needle.is_empty() {
+        bail!("Empty pattern");
+    }
+    let root = get_path(path);
+    if !root.is_dir() {
+        bail!("Not a directory");
+    }
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(SEARCH_BUDGET_SECS);
+    let mut results = Vec::new();
+    let mut truncated = false;
+    let mut queue: std::collections::VecDeque<(PathBuf, PathBuf, usize)> = Default::default();
+    queue.push_back((root, get_path(""), 0));
+    let mut visited_dirs = 0usize;
+    'outer: while let Some((dir, prefix, depth)) = queue.pop_front() {
+        if std::time::Instant::now() >= deadline {
+            truncated = true;
+            break;
+        }
+        visited_dirs += 1;
+        if visited_dirs % 64 == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let fd = match read_dir(&dir, include_hidden) {
+            Ok(fd) => fd,
+            Err(_) => continue,
+        };
+        for entry in fd.entries.iter() {
+            if entry.name.to_lowercase().contains(&needle) {
+                let mut hit = entry.clone();
+                hit.name = get_string(&prefix.join(&entry.name));
+                results.push(hit);
+                if results.len() >= SEARCH_MAX_RESULTS {
+                    truncated = true;
+                    break 'outer;
+                }
+            }
+            if entry.entry_type.enum_value() == Ok(FileType::Dir) && depth < SEARCH_MAX_DEPTH {
+                queue.push_back((dir.join(&entry.name), prefix.join(&entry.name), depth + 1));
+            }
+        }
+    }
+    Ok((results, truncated))
+}
+
 fn read_empty_dirs_recursive(
     path: &Path,
     prefix: &Path,
@@ -1589,4 +1644,70 @@ pub fn serialize_transfer_job(job: &TransferJob, done: bool, cancel: bool, error
     value["cancel"] = json!(cancel);
     value["error"] = json!(error);
     serde_json::to_string(&value).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("htd-search-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("alpha").join("beta")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn matches_recursively_with_relative_paths_case_insensitive() {
+        let root = temp_root("basic");
+        std::fs::write(root.join("notes.txt"), b"x").unwrap();
+        std::fs::write(root.join("alpha").join("invoice-may.pdf"), b"x").unwrap();
+        std::fs::write(root.join("alpha").join("beta").join("MAY-report.txt"), b"x").unwrap();
+        let (mut hits, truncated) =
+            search_dir_recursive(root.to_str().unwrap(), "may", false).unwrap();
+        hits.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<String> = hits.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(
+            names,
+            vec![
+                get_string(&Path::new("alpha").join("beta").join("MAY-report.txt")),
+                get_string(&Path::new("alpha").join("invoice-may.pdf")),
+            ]
+        );
+        assert!(!truncated);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn result_cap_truncates() {
+        let root = temp_root("cap");
+        for i in 0..(SEARCH_MAX_RESULTS + 50) {
+            std::fs::write(root.join(format!("match-{}.txt", i)), b"x").unwrap();
+        }
+        let (hits, truncated) =
+            search_dir_recursive(root.to_str().unwrap(), "match", false).unwrap();
+        assert_eq!(hits.len(), SEARCH_MAX_RESULTS);
+        assert!(truncated);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_directories_are_not_followed() {
+        let root = temp_root("link");
+        std::fs::write(root.join("alpha").join("hit-may.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(&root, root.join("alpha").join("beta").join("cycle")).unwrap();
+        let (hits, truncated) =
+            search_dir_recursive(root.to_str().unwrap(), "may", false).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(!truncated);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_pattern_is_an_error() {
+        let root = temp_root("empty");
+        assert!(search_dir_recursive(root.to_str().unwrap(), "", false).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

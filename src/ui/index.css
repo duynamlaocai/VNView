@@ -1941,3 +1941,16 @@ html.darktheme .setting-value {
 html.darktheme #settings-panel .toggle-switch.toggle-off {
     background: #475569;
 }
+
+.lang-flag {
+    width: 16px;
+    height: 16px;
+    margin-right: 8px;
+    vertical-align: middle;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 50%;
+}
+
+html.darktheme .lang-flag {
+    border-color: rgba(255, 255, 255, 0.2);
+}

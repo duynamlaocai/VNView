@@ -153,10 +153,14 @@ class Body: Reactor.Component
 							{auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
 						</div>
 		                :
+		                <div .buttons-block>
+		                {!auth && show_accept_btn && handler.get_option("session-issue-prompt") == "Y" ?
+		                    <div .session-issue><input|text #session-issue novalue={translate('session_issue_placeholder')} /></div> : ""}
 		                <div .buttons>
 		                    {!auth && show_accept_btn ? <button #accept .control .button>{translate('Accept')}</button> : "" }
 		                    {!auth ? <button #dismiss .control .outline>{translate('Dismiss')}</button> : "" }
 		                     {auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
+		                </div>
 		                </div>
 		            }
                 {c.is_file_transfer || c.port_forward ? "" : <div .chaticon tabindex="0" title={translate('Chat')}>{svg_chat}</div>}
@@ -249,9 +253,15 @@ class Body: Reactor.Component
         });
     }
 
+    function stashIssue(cid) {
+        var ib = self.select("input#session-issue");
+        if (ib && ib.value) handler.set_session_issue(cid, (ib.value + "").substr(0, 500));
+    }
+
     event click $(button#accept) {
         var { cid, connection } = this;
         connection.authorized = true;
+        this.stashIssue(cid);
         body.update();
         handler.authorize(cid);
         self.timer(30ms, function() {
@@ -261,9 +271,11 @@ class Body: Reactor.Component
 
     event click $(button#elevate_accept) {
         var { cid, connection } = this;
+        var me = this;
         checkClickTime(function() {
             connection.authorized = true;
             show_elevation = false;
+            me.stashIssue(cid);
             body.update();
             handler.elevate_portable(cid);
             handler.authorize(cid);

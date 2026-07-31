@@ -267,6 +267,13 @@ pub fn authorize(id: i32) {
 }
 
 #[inline]
+pub fn set_session_issue(id: i32, text: String) {
+    if let Some(client) = CLIENTS.read().unwrap().get(&id) {
+        allow_err!(client.tx.send(Data::SessionIssue(text)));
+    };
+}
+
+#[inline]
 pub fn close(id: i32) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::Close));
@@ -886,6 +893,14 @@ async fn handle_fs(
         } => {
             read_dir(&dir, include_hidden, tx).await;
         }
+        ipc::FS::SearchDir {
+            id,
+            dir,
+            pattern,
+            include_hidden,
+        } => {
+            search_dir(id, &dir, &pattern, include_hidden, tx).await;
+        }
         ipc::FS::RemoveDir {
             path,
             id,
@@ -1104,6 +1119,33 @@ async fn read_dir(dir: &str, include_hidden: bool, tx: &UnboundedSender<Data>) {
         let mut msg_out = Message::new();
         let mut file_response = FileResponse::new();
         file_response.set_dir(fd);
+        msg_out.set_file_response(file_response);
+        send_raw(msg_out, tx);
+    }
+}
+
+async fn search_dir(
+    id: i32,
+    dir: &str,
+    pattern: &str,
+    include_hidden: bool,
+    tx: &UnboundedSender<Data>,
+) {
+    let path = dir.to_owned();
+    let path_clone = dir.to_owned();
+    let pattern = pattern.to_owned();
+    if let Ok(Ok((entries, truncated))) =
+        spawn_blocking(move || fs::search_dir_recursive(&path, &pattern, include_hidden)).await
+    {
+        let mut msg_out = Message::new();
+        let mut file_response = FileResponse::new();
+        file_response.set_search(SearchDirResponse {
+            id,
+            path: path_clone,
+            entries,
+            truncated,
+            ..Default::default()
+        });
         msg_out.set_file_response(file_response);
         send_raw(msg_out, tx);
     }

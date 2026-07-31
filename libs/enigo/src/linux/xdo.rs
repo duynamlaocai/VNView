@@ -260,7 +260,7 @@ fn keysequence<'a>(key: Key) -> Cow<'a, str> {
         Key::Select => "Select",
         Key::Print => "Print",
         Key::Execute => "Execute",
-        Key::Snapshot => "3270_PrintScreen",
+        Key::Snapshot => "Print",
         Key::Insert => "Insert",
         Key::Help => "Help",
         Key::Sleep => "",

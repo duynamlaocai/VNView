@@ -1757,6 +1757,7 @@ pub struct LoginConfigHandler {
     pub enable_trusted_devices: bool,
     pub record_state: bool,
     pub record_permission: bool,
+    pub record_codec_pinned: bool,
 }
 
 impl Deref for LoginConfigHandler {
@@ -2737,6 +2738,21 @@ impl LoginConfigHandler {
             self.adapter_luid,
             &self.mark_unsupported,
         );
+        Self::decodings_message(decoding)
+    }
+
+    pub fn vp9_pinned_decodings(&self) -> Message {
+        let mut decoding = scrap::codec::Decoder::supported_decodings(
+            Some(&self.id),
+            use_texture_render(),
+            self.adapter_luid,
+            &self.mark_unsupported,
+        );
+        decoding.prefer = supported_decoding::PreferCodec::VP9.into();
+        Self::decodings_message(decoding)
+    }
+
+    fn decodings_message(decoding: SupportedDecoding) -> Message {
         let mut misc = Misc::new();
         misc.set_option(OptionMessage {
             supported_decoding: hbb_common::protobuf::MessageField::some(decoding),
@@ -2818,6 +2834,8 @@ pub fn start_video_thread<F, T>(
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
         let mut skip_beginning = 0;
+        let mut record_pin_sent_at: Option<std::time::Instant> = None;
+        let mut record_warn_fired = false;
         loop {
             if let Ok(data) = video_receiver.recv() {
                 match data {
@@ -2845,6 +2863,37 @@ pub fn start_video_thread<F, T>(
                         let display = vf.display as usize;
                         let start = std::time::Instant::now();
                         let format = CodecFormat::from(&vf);
+                        let record_armed = {
+                            let lc = session.lc.read().unwrap();
+                            lc.record_state && lc.record_permission
+                        };
+                        if record_armed
+                            && !is_view_camera
+                            && !matches!(format, CodecFormat::VP8 | CodecFormat::VP9)
+                        {
+                            if record_pin_sent_at.is_none() {
+                                session.lc.write().unwrap().record_codec_pinned = true;
+                                let msg = session.lc.read().unwrap().vp9_pinned_decodings();
+                                session.send(Data::Message(msg));
+                                log::info!(
+                                    "recording armed on {format:?}, requesting VP9 for this session"
+                                );
+                                record_pin_sent_at = Some(std::time::Instant::now());
+                            } else if !record_warn_fired
+                                && record_pin_sent_at
+                                    .map(|t| t.elapsed() > std::time::Duration::from_secs(5))
+                                    .unwrap_or(false)
+                            {
+                                log::warn!(
+                                    "peer kept sending {format:?} while recording is armed, recording is unavailable"
+                                );
+                                session.update_record_failed();
+                                record_warn_fired = true;
+                            }
+                        } else {
+                            record_pin_sent_at = None;
+                            record_warn_fired = false;
+                        }
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
                             let record_state = session.lc.read().unwrap().record_state;
@@ -2919,9 +2968,15 @@ pub fn start_video_thread<F, T>(
                             }
                         }
                         if should_update_supported {
-                            session.send(Data::Message(
-                                session.lc.read().unwrap().update_supported_decodings(),
-                            ));
+                            let msg = {
+                                let lc = session.lc.read().unwrap();
+                                if lc.record_codec_pinned {
+                                    lc.vp9_pinned_decodings()
+                                } else {
+                                    lc.update_supported_decodings()
+                                }
+                            };
+                            session.send(Data::Message(msg));
                         }
                     }
                     MediaData::Reset => {

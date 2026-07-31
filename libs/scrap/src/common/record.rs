@@ -74,7 +74,7 @@ pub trait RecorderApi {
     fn new(ctx: RecorderContext, ctx2: RecorderContext2) -> ResultType<Self>
     where
         Self: Sized;
-    fn write_video(&mut self, frame: &EncodedVideoFrame) -> bool;
+    fn write_video(&mut self, frame: &EncodedVideoFrame, pts: i64) -> bool;
 }
 
 #[derive(Debug)]
@@ -90,7 +90,8 @@ pub struct Recorder {
     ctx: RecorderContext,
     ctx2: Option<RecorderContext2>,
     pts: Option<i64>,
-    check_failed: bool,
+    pts_offset: i64,
+    failed_format: Option<CodecFormat>,
 }
 
 impl Deref for Recorder {
@@ -114,7 +115,8 @@ impl Recorder {
             ctx,
             ctx2: None,
             pts: None,
-            check_failed: false,
+            pts_offset: 0,
+            failed_format: None,
         })
     }
 
@@ -156,6 +158,7 @@ impl Recorder {
                 _ => bail!("unsupported codec type"),
             };
             self.pts = None;
+            self.pts_offset = 0;
             self.send_state(RecordState::NewFile(ctx2.filename.clone()));
         }
         Ok(())
@@ -175,50 +178,51 @@ impl Recorder {
         w: usize,
         h: usize,
     ) -> ResultType<()> {
-        if self.check_failed {
-            bail!("check failed");
-        }
         let format = CodecFormat::from(frame);
         if format == CodecFormat::Unknown {
             bail!("unsupported frame type");
         }
+        if self.failed_format == Some(format) {
+            bail!("check failed");
+        }
+        self.failed_format = None;
         let res = self.check(w, h, format);
         if res.is_err() {
-            self.check_failed = true;
+            self.failed_format = Some(format);
             log::error!("check failed: {:?}", res);
             res?;
         }
         match frame {
             video_frame::Union::Vp8s(vp8s) => {
                 for f in vp8s.frames.iter() {
-                    self.check_pts(f.pts, f.key, w, h, format)?;
-                    self.as_mut().map(|x| x.write_video(f));
+                    let pts = self.check_pts(f.pts, f.key)?;
+                    self.as_mut().map(|x| x.write_video(f, pts));
                 }
             }
             video_frame::Union::Vp9s(vp9s) => {
                 for f in vp9s.frames.iter() {
-                    self.check_pts(f.pts, f.key, w, h, format)?;
-                    self.as_mut().map(|x| x.write_video(f));
+                    let pts = self.check_pts(f.pts, f.key)?;
+                    self.as_mut().map(|x| x.write_video(f, pts));
                 }
             }
             video_frame::Union::Av1s(av1s) => {
                 for f in av1s.frames.iter() {
-                    self.check_pts(f.pts, f.key, w, h, format)?;
-                    self.as_mut().map(|x| x.write_video(f));
+                    let pts = self.check_pts(f.pts, f.key)?;
+                    self.as_mut().map(|x| x.write_video(f, pts));
                 }
             }
             #[cfg(feature = "nativecodec")]
             video_frame::Union::H264s(h264s) => {
                 for f in h264s.frames.iter() {
-                    self.check_pts(f.pts, f.key, w, h, format)?;
-                    self.as_mut().map(|x| x.write_video(f));
+                    let pts = self.check_pts(f.pts, f.key)?;
+                    self.as_mut().map(|x| x.write_video(f, pts));
                 }
             }
             #[cfg(feature = "nativecodec")]
             video_frame::Union::H265s(h265s) => {
                 for f in h265s.frames.iter() {
-                    self.check_pts(f.pts, f.key, w, h, format)?;
-                    self.as_mut().map(|x| x.write_video(f));
+                    let pts = self.check_pts(f.pts, f.key)?;
+                    self.as_mut().map(|x| x.write_video(f, pts));
                 }
             }
             _ => bail!("unsupported frame type"),
@@ -227,33 +231,21 @@ impl Recorder {
         Ok(())
     }
 
-    fn check_pts(
-        &mut self,
-        pts: i64,
-        key: bool,
-        w: usize,
-        h: usize,
-        format: CodecFormat,
-    ) -> ResultType<()> {
+    fn check_pts(&mut self, raw_pts: i64, key: bool) -> ResultType<i64> {
         // https://stackoverflow.com/questions/76379101/how-to-create-one-playable-webm-file-from-two-different-video-tracks-with-same-c
         if self.pts.is_none() && !key {
             bail!("first frame is not key frame");
         }
-        let old_pts = self.pts;
-        self.pts = Some(pts);
-        if old_pts.clone().unwrap_or_default() > pts {
-            log::info!("pts {:?} -> {}, change record filename", old_pts, pts);
-            self.inner = None;
-            self.ctx2 = None;
-            let res = self.check(w, h, format);
-            if res.is_err() {
-                self.check_failed = true;
-                log::error!("check failed: {:?}", res);
-                res?;
+        let mut pts = raw_pts + self.pts_offset;
+        if let Some(last) = self.pts {
+            if pts <= last {
+                self.pts_offset = last + 1 - raw_pts;
+                pts = last + 1;
+                log::info!("pts went backwards ({raw_pts} after {last}), remapped to keep one file");
             }
-            self.pts = Some(pts);
         }
-        Ok(())
+        self.pts = Some(pts);
+        Ok(pts)
     }
 
     fn send_state(&self, state: RecordState) {
@@ -317,14 +309,14 @@ impl RecorderApi for WebmRecorder {
         })
     }
 
-    fn write_video(&mut self, frame: &EncodedVideoFrame) -> bool {
+    fn write_video(&mut self, frame: &EncodedVideoFrame, pts: i64) -> bool {
         if frame.key {
             self.key = true;
         }
         if self.key {
             let ok = self
                 .vt
-                .add_frame(&frame.data, frame.pts as u64 * 1_000_000, frame.key);
+                .add_frame(&frame.data, pts as u64 * 1_000_000, frame.key);
             if ok {
                 self.written = true;
             }
@@ -387,5 +379,111 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
             }
         }
         Err(e) => log::warn!("failed to open recording outbox: {}", e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbb_common::message_proto::EncodedVideoFrames;
+
+    fn recorder(dir: &std::path::Path) -> Recorder {
+        Recorder::new(RecorderContext {
+            server: false,
+            id: "100000001".to_owned(),
+            dir: dir.to_string_lossy().to_string(),
+            display_idx: 0,
+            camera: false,
+            tx: None,
+        })
+        .unwrap()
+    }
+
+    fn vp9(pts: i64, key: bool) -> video_frame::Union {
+        video_frame::Union::Vp9s(EncodedVideoFrames {
+            frames: vec![EncodedVideoFrame {
+                data: vec![0u8; 16].into(),
+                key,
+                pts,
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    fn webm_count(dir: &std::path::Path) -> usize {
+        std::fs::read_dir(dir)
+            .map(|d| d.filter_map(|e| e.ok()).count())
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_pts_regression_stays_in_one_file_with_monotonic_pts() {
+        let dir = std::env::temp_dir().join(format!("htd-record-pts-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let mut r = recorder(&dir);
+
+        r.write_frame(&vp9(100, true), 1920, 1080).unwrap();
+        r.write_frame(&vp9(845, false), 1920, 1080).unwrap();
+        let name_before = r.ctx2.as_ref().unwrap().filename.clone();
+
+        r.write_frame(&vp9(395, false), 1920, 1080).unwrap();
+        assert_eq!(r.pts, Some(846));
+        assert_eq!(
+            r.ctx2.as_ref().unwrap().filename,
+            name_before,
+            "a pts regression must not rotate to a new file"
+        );
+        assert_eq!(webm_count(&dir), 1);
+
+        r.write_frame(&vp9(428, false), 1920, 1080).unwrap();
+        assert_eq!(r.pts, Some(879));
+
+        drop(r);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn av1(pts: i64, key: bool) -> video_frame::Union {
+        video_frame::Union::Av1s(EncodedVideoFrames {
+            frames: vec![EncodedVideoFrame {
+                data: vec![0u8; 16].into(),
+                key,
+                pts,
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn an_unsupported_codec_no_longer_latches_the_recorder_forever() {
+        let dir = std::env::temp_dir().join(format!("htd-record-latch-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let mut r = recorder(&dir);
+
+        assert!(r.write_frame(&av1(100, true), 1920, 1080).is_err());
+        assert!(
+            r.write_frame(&av1(133, true), 1920, 1080).is_err(),
+            "repeated frames of the failed format stay rejected"
+        );
+
+        r.write_frame(&vp9(200, true), 1920, 1080)
+            .expect("a recordable format after a failed one must start recording");
+        assert_eq!(webm_count(&dir), 1);
+
+        drop(r);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_first_frame_must_still_be_a_key_frame() {
+        let dir = std::env::temp_dir().join(format!("htd-record-key-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let mut r = recorder(&dir);
+        assert!(r.write_frame(&vp9(100, false), 1920, 1080).is_err());
+        drop(r);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

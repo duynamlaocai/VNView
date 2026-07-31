@@ -88,6 +88,7 @@
         <activity
             android:name=".PermissionRequestTransparentActivity"
             android:excludeFromRecents="true"
+            android:launchMode="singleTop"
             android:theme="@style/Transparent" />
 
         <service
@@ -142,6 +143,7 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.zebra.eventinjectionservice" />
     </queries>
 
 </manifest>

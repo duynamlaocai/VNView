@@ -226,7 +226,7 @@ mod test {
 
         println!("test str");
         let data = "Hello World";
-        let encrypted = encrypt_str_or_original(data, version);
+        let encrypted = encrypt_str_or_original(data, version, 128);
         let (decrypted, succ, store) = decrypt_str_or_original(&encrypted, version);
         println!("data: {data}");
         println!("encrypted: {encrypted}");
@@ -238,11 +238,11 @@ mod test {
         let (_, _, store) = decrypt_str_or_original(&encrypted, "99");
         assert!(store);
         assert!(!decrypt_str_or_original(&decrypted, version).1);
-        assert_eq!(encrypt_str_or_original(&encrypted, version), encrypted);
+        assert_eq!(encrypt_str_or_original(&encrypted, version, 128), encrypted);
 
         println!("test vec");
         let data: Vec<u8> = vec![1, 2, 3, 4, 5, 6];
-        let encrypted = encrypt_vec_or_original(&data, version);
+        let encrypted = encrypt_vec_or_original(&data, version, 128);
         let (decrypted, succ, store) = decrypt_vec_or_original(&encrypted, version);
         println!("data: {data:?}");
         println!("encrypted: {encrypted:?}");
@@ -254,7 +254,7 @@ mod test {
         let (_, _, store) = decrypt_vec_or_original(&encrypted, "99");
         assert!(store);
         assert!(!decrypt_vec_or_original(&decrypted, version).1);
-        assert_eq!(encrypt_vec_or_original(&encrypted, version), encrypted);
+        assert_eq!(encrypt_vec_or_original(&encrypted, version, 128), encrypted);
 
         println!("test original");
         let data = version.to_string() + "Hello World";

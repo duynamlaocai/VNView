@@ -68,6 +68,20 @@ pub trait FileManager: Interface {
         self.send(Data::Message(msg_out));
     }
 
+    fn search_remote_dir(&self, id: i32, path: String, pattern: String, include_hidden: bool) {
+        let mut msg_out = Message::new();
+        let mut file_action = FileAction::new();
+        file_action.set_search_dir(SearchDir {
+            id,
+            path,
+            pattern,
+            include_hidden,
+            ..Default::default()
+        });
+        msg_out.set_file_action(file_action);
+        self.send(Data::Message(msg_out));
+    }
+
     fn read_remote_dir(&self, path: String, include_hidden: bool) {
         let mut msg_out = Message::new();
         let mut file_action = FileAction::new();

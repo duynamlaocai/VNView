@@ -256,6 +256,24 @@ pub fn set_local_option(key: String, value: String) {
     LocalConfig::set_option(key, value);
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub async fn migrate_auto_record_outgoing() {
+    let key = hbb_common::config::keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING;
+    if get_option(key) != "Y" {
+        return;
+    }
+    if LocalConfig::get_option(key).is_empty() {
+        LocalConfig::set_option(key.to_owned(), "Y".to_owned());
+        log::info!("moved {key} from the app config to the local config");
+    }
+    let options = {
+        let mut options = OPTIONS.lock().unwrap();
+        options.remove(key);
+        options.clone()
+    };
+    ipc::set_options_async(options).await.ok();
+}
+
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 #[inline]
 pub fn get_local_flutter_option(key: String) -> String {
@@ -856,6 +874,14 @@ pub fn get_lan_peers() -> Vec<HashMap<&'static str, String>> {
                 ("username", peer.username.clone()),
                 ("hostname", peer.hostname.clone()),
                 ("platform", peer.platform.clone()),
+                (
+                    "alias",
+                    PeerConfig::load(&peer.id)
+                        .options
+                        .get("alias")
+                        .cloned()
+                        .unwrap_or_default(),
+                ),
             ])
         })
         .collect()
@@ -933,6 +959,39 @@ pub fn get_async_job_status() -> String {
 #[inline]
 pub fn get_langs() -> String {
     crate::lang::LANGS.to_string()
+}
+
+fn latest_recording_mtime(dir: &str) -> Option<std::time::SystemTime> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .filter_map(|m| m.modified().ok())
+        .max()
+}
+
+pub fn choose_recordings_dir(root_dir: &str, user_dir: &str) -> String {
+    match (
+        latest_recording_mtime(root_dir),
+        latest_recording_mtime(user_dir),
+    ) {
+        (Some(r), Some(u)) if r > u => root_dir.to_owned(),
+        (Some(_), None) => root_dir.to_owned(),
+        _ => user_dir.to_owned(),
+    }
+}
+
+pub fn recordings_directory() -> String {
+    let user_dir = video_save_directory(false);
+    #[cfg(windows)]
+    {
+        let root_dir = video_save_directory(true);
+        if !root_dir.is_empty() {
+            return choose_recordings_dir(&root_dir, &user_dir);
+        }
+    }
+    user_dir
 }
 
 #[inline]
@@ -1244,6 +1303,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             Ok(Some(ipc::Data::Options(Some(v)))) => {
                                 *OPTIONS.lock().unwrap() = v;
                                 *OPTION_SYNCED.lock().unwrap() = true;
+                                migrate_auto_record_outgoing().await;
 
                                 #[cfg(target_os = "windows")]
                                 {
@@ -1696,5 +1756,68 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
                 return Err(anyhow!("Timed out waiting for response"));
         }
         }
+    }
+}
+
+#[cfg(test)]
+mod recordings_dir_tests {
+    use super::choose_recordings_dir;
+    use std::io::Write;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = std::env::temp_dir().join(format!("htd-rec-{}-{}-{}", tag, std::process::id(), n));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn touch(dir: &std::path::Path, name: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        let mut f = std::fs::File::create(dir.join(name)).unwrap();
+        f.write_all(b"x").unwrap();
+        f.sync_all().unwrap();
+    }
+
+    #[test]
+    fn prefers_the_root_dir_when_only_it_holds_recordings() {
+        let t = scratch("only-root");
+        let (root, user) = (t.join("root"), t.join("user"));
+        std::fs::create_dir_all(&user).unwrap();
+        touch(&root, "a.mp4");
+        assert_eq!(
+            choose_recordings_dir(root.to_str().unwrap(), user.to_str().unwrap()),
+            root.to_str().unwrap()
+        );
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn keeps_the_user_dir_when_it_holds_the_newer_recording() {
+        let t = scratch("newer-user");
+        let (root, user) = (t.join("root"), t.join("user"));
+        touch(&root, "old.mp4");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        touch(&user, "new.mp4");
+        assert_eq!(
+            choose_recordings_dir(root.to_str().unwrap(), user.to_str().unwrap()),
+            user.to_str().unwrap()
+        );
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn falls_back_to_the_user_dir_when_nothing_is_recorded() {
+        let t = scratch("empty");
+        let (root, user) = (t.join("root"), t.join("user"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        assert_eq!(
+            choose_recordings_dir(root.to_str().unwrap(), user.to_str().unwrap()),
+            user.to_str().unwrap()
+        );
+        std::fs::remove_dir_all(&t).ok();
     }
 }

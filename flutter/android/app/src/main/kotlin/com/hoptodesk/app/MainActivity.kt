@@ -79,7 +79,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        val inputPer = InputService.isOpen
+        val inputPer = isRemoteInputAvailable
         activity.runOnUiThread {
             flutterMethodChannel?.invokeMethod(
                 "on_state_changed",
@@ -226,7 +226,7 @@ class MainActivity : FlutterActivity() {
                 "check_service" -> {
                     Companion.flutterMethodChannel?.invokeMethod(
                         "on_state_changed",
-                        mapOf("name" to "input", "value" to InputService.isOpen.toString())
+                        mapOf("name" to "input", "value" to isRemoteInputAvailable.toString())
                     )
                     Companion.flutterMethodChannel?.invokeMethod(
                         "on_state_changed",
@@ -241,7 +241,7 @@ class MainActivity : FlutterActivity() {
                     InputService.ctx = null
                     Companion.flutterMethodChannel?.invokeMethod(
                         "on_state_changed",
-                        mapOf("name" to "input", "value" to InputService.isOpen.toString())
+                        mapOf("name" to "input", "value" to isRemoteInputAvailable.toString())
                     )
                     result.success(true)
                 }

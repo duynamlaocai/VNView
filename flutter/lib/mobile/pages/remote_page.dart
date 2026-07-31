@@ -23,6 +23,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
+import 'soft_keyboard_edit.dart';
 
 final initText = '1' * 1024;
 
@@ -270,13 +271,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // clipboard
       oldValue = '';
     }
-    if (newValue.length == oldValue.length) {
-      // ?
-    } else if (newValue.length < oldValue.length) {
-      final char = 'VK_BACK';
-      inputModel.inputKey(char);
-    } else {
-      final content = newValue.substring(oldValue.length);
+    final edit = computeSoftKeyboardEdit(oldValue, newValue);
+    final backspaces = edit.backspaces > kMaxSoftKeyboardBackspaces
+        ? kMaxSoftKeyboardBackspaces
+        : edit.backspaces;
+    for (var i = 0; i < backspaces; i++) {
+      inputModel.inputKey('VK_BACK');
+    }
+    final content = edit.inserted;
+    if (content.isNotEmpty) {
       if (content.length > 1) {
         if (oldValue != '' &&
             content.length == 2 &&

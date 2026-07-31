@@ -345,7 +345,7 @@ class SessionList: Reactor.Component {
                     <li #rdp>RDP<EditRdpPort /></li>
                     <li #wol>{translate('WOL')}</li>
                     <div .separator />
-                    {this.type != "lan" && <li #rename>{translate('Rename')}</li>}
+                    <li #rename>{translate('Rename')}</li>
                     {this.type != "fav" && <li #remove>{translate('Remove')}</li>}
 					<li #copy-peer-id>{translate('Copy ID')}</li>
                     {is_win && <li #shortcut>{translate('Create Desktop Shortcut')}</li>}

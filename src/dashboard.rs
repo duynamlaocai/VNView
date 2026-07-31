@@ -19,8 +19,13 @@ const LINK_POLL_INTERVAL_SECS: u64 = 30;
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
-static SESSION_META: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
+static SESSION_META: Mutex<(String, String, String)> =
+    Mutex::new((String::new(), String::new(), String::new()));
 static TICKET_REPLY_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+lazy_static::lazy_static! {
+    static ref SESSION_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::new();
+}
 
 pub fn is_linked() -> bool {
     !Config::get_option("dashboard_user_id").is_empty()
@@ -787,28 +792,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     log::info!("Dashboard unlinked, closing WebSocket");
                     break;
                 }
+                report_session_transition(&mut sender, &device_id, &mut was_in_session).await?;
                 let current_in_session = IN_SESSION.load(Ordering::Relaxed);
-
-                if current_in_session && !was_in_session {
-                    let (stype, rip) = SESSION_META.lock().unwrap().clone();
-                    let session_start = serde_json::json!({
-                        "device_id": device_id,
-                        "session_type": if stype.is_empty() { "screen".to_string() } else { stype },
-                        "remote_ip": rip,
-                        "timestamp": chrono::Utc::now().timestamp() as u64
-                    });
-                    send_socketio_event(&mut sender, "remote_session_start", &session_start).await?;
-                } else if !current_in_session && was_in_session {
-                    let (stype, rip) = SESSION_META.lock().unwrap().clone();
-                    let session_end = serde_json::json!({
-                        "device_id": device_id,
-                        "session_type": if stype.is_empty() { "screen".to_string() } else { stype },
-                        "remote_ip": rip,
-                        "timestamp": chrono::Utc::now().timestamp() as u64
-                    });
-                    send_socketio_event(&mut sender, "remote_session_end", &session_end).await?;
-                }
-                was_in_session = current_in_session;
 
                 let wol_now = !crate::ui_interface::get_option("wol-enabled").is_empty();
                 let (cpu_pct, mem_pct, disk_pct) = collect_device_metrics(&mut metrics_sys);
@@ -835,6 +820,9 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
             }
             Some((mcp_event, mcp_data)) = mcp_rx.recv() => {
                 send_socketio_event(&mut sender, &mcp_event, &mcp_data).await?;
+            }
+            _ = SESSION_NOTIFY.notified() => {
+                report_session_transition(&mut sender, &device_id, &mut was_in_session).await?;
             }
         }
     }
@@ -925,6 +913,39 @@ where
         Ok(Err(e)) => Err(e.into()),
         Err(_) => hbb_common::bail!("WS send timed out after {}s", WS_SEND_TIMEOUT_SECS),
     }
+}
+
+async fn report_session_transition<S>(
+    sender: &mut S,
+    device_id: &str,
+    was_in_session: &mut bool,
+) -> ResultType<()>
+where
+    S: futures::Sink<tokio_tungstenite::tungstenite::Message, Error = tokio_tungstenite::tungstenite::Error>
+        + Unpin,
+{
+    let current_in_session = IN_SESSION.load(Ordering::Relaxed);
+    if current_in_session == *was_in_session {
+        return Ok(());
+    }
+    let (stype, rip, issue) = SESSION_META.lock().unwrap().clone();
+    let mut payload = serde_json::json!({
+        "device_id": device_id,
+        "session_type": if stype.is_empty() { "screen".to_string() } else { stype },
+        "remote_ip": rip,
+        "timestamp": chrono::Utc::now().timestamp() as u64
+    });
+    if current_in_session && !issue.is_empty() {
+        payload["issue"] = serde_json::json!(issue);
+    }
+    let event = if current_in_session {
+        "remote_session_start"
+    } else {
+        "remote_session_end"
+    };
+    send_socketio_event(sender, event, &payload).await?;
+    *was_in_session = current_in_session;
+    Ok(())
 }
 
 async fn send_socketio_event<S>(
@@ -1059,11 +1080,16 @@ fn get_timezone() -> String {
     format!("UTC{}", offset)
 }
 
-pub fn set_in_session(active: bool, session_type: &str, remote_ip: &str) {
+pub fn set_in_session(active: bool, session_type: &str, remote_ip: &str, issue: &str) {
     if active {
-        *SESSION_META.lock().unwrap() = (session_type.to_string(), remote_ip.to_string());
+        *SESSION_META.lock().unwrap() = (
+            session_type.to_string(),
+            remote_ip.to_string(),
+            issue.chars().take(500).collect(),
+        );
     }
     IN_SESSION.store(active, Ordering::Relaxed);
+    SESSION_NOTIFY.notify_one();
 }
 
 pub fn submit_ticket(

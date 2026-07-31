@@ -380,3 +380,22 @@ div.tab-arrows span:active {
     opacity: 1;
     background-color: color(border);
 }
+
+div.session-issue {
+    margin: 4px 0 6px 0;
+}
+
+div.session-issue input {
+    width: *;
+    height: 26px;
+    padding: 0 8px;
+    border: color(border) solid 1px;
+    border-radius: 4px;
+    background: color(bg);
+    color: color(text);
+    font-size: 0.95em;
+}
+
+div.session-issue input:empty {
+    color: color(placeholder);
+}

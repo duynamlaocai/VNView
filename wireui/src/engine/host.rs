@@ -1562,47 +1562,7 @@ impl NativeObj for ElementNative {
             // Scroll the nearest scrollable ancestor so this element is visible
             // (grid keyboard navigation).
             "scrollToView" => {
-                let e_ref = self.engine.clone();
-                let styles = cached_computed_styles(&e_ref);
-                let mut e = e_ref.borrow_mut();
-                let row = match e.last_rects.get(&self.key).copied() {
-                    Some(r) => r,
-                    None => return Some(Ok(SV::Undefined)),
-                };
-                let mut cur = e.doc.arena.get(self.key).and_then(|n| n.parent);
-                while let Some(k) = cur {
-                    if styles.get(&k).map_or(false, |s| s.scroll_y) {
-                        let (_, cy, _, ch) =
-                            e.last_rects.get(&k).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
-                        let content_bottom = e
-                            .doc
-                            .descendants(k)
-                            .into_iter()
-                            .filter_map(|d| e.last_rects.get(&d))
-                            .map(|r| r.1 + r.3)
-                            .fold(cy, f32::max);
-                        let max_scroll = (content_bottom - (cy + ch)).max(0.0);
-                        if let Some(node) = e.doc.arena.get_mut(k) {
-                            let cur_scroll = node.scroll_target.clamp(0.0, max_scroll);
-                            let view_top = cy + cur_scroll;
-                            let view_bottom = view_top + ch;
-                            let new_scroll = if row.1 < view_top {
-                                row.1 - cy
-                            } else if row.1 + row.3 > view_bottom {
-                                row.1 + row.3 - ch - cy
-                            } else {
-                                cur_scroll
-                            }
-                            .clamp(0.0, max_scroll);
-                            if new_scroll != cur_scroll {
-                                node.scroll_target = new_scroll;
-                                node.scroll_top = new_scroll;
-                            }
-                        }
-                        break;
-                    }
-                    cur = e.doc.arena.get(k).and_then(|n| n.parent);
-                }
+                scroll_into_view(&self.engine, self.key);
                 Some(Ok(SV::Undefined))
             }
             "clear" => {
@@ -2957,6 +2917,105 @@ pub fn set_key_mods(m: (bool, bool, bool, bool)) {
     SELECT_KEY_MODS.with(|c| c.set(m));
 }
 
+const TYPE_AHEAD_MS: f64 = 1000.0;
+
+struct TypeAhead {
+    prefix: String,
+    last_ms: f64,
+}
+
+thread_local! {
+    static TYPE_AHEAD: std::cell::RefCell<TypeAhead> =
+        std::cell::RefCell::new(TypeAhead { prefix: String::new(), last_ms: 0.0 });
+}
+
+fn monotonic_ms() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+pub fn selected_grid(e: &Engine) -> Option<NodeKey> {
+    let cursor = SELECT_CURSOR.with(|c| c.get())?;
+    let mut table = None;
+    let mut cur = Some(cursor);
+    while let Some(k) = cur {
+        let n = e.doc.arena.get(k)?;
+        if n.tag == "table" && table.is_none() {
+            table = Some(k);
+        }
+        if k == e.doc.root {
+            return table;
+        }
+        cur = n.parent;
+    }
+    None
+}
+
+pub fn key_event_target(e: &Engine) -> NodeKey {
+    focused_element(e)
+        .or_else(|| selected_grid(e))
+        .unwrap_or(e.doc.root)
+}
+
+pub fn grid_typeahead_target(engine: &EngineRef, ch: char) -> Option<NodeKey> {
+    grid_typeahead_target_at(engine, ch, monotonic_ms())
+}
+
+pub fn grid_typeahead_target_at(engine: &EngineRef, ch: char, now_ms: f64) -> Option<NodeKey> {
+    let ch = ch.to_lowercase().next()?;
+    if ch.is_control() {
+        return None;
+    }
+    let e = engine.try_borrow().ok()?;
+    if let Some(f) = focused_element(&e) {
+        if e.doc.arena.get(f).map_or(false, is_text_editable) {
+            return None;
+        }
+    }
+    let cursor = SELECT_CURSOR.with(|c| c.get())?;
+    let tbody = e.doc.arena.get(cursor).and_then(|n| n.parent)?;
+    let rows: Vec<NodeKey> = match e.doc.arena.get(tbody) {
+        Some(n) if n.tag == "tbody" => n
+            .children
+            .iter()
+            .copied()
+            .filter(|&r| e.doc.arena.get(r).map_or(false, |x| x.tag == "tr"))
+            .collect(),
+        _ => return None,
+    };
+    if rows.is_empty() {
+        return None;
+    }
+    let (prefix, cycle) = TYPE_AHEAD.with(|t| {
+        let mut t = t.borrow_mut();
+        let restart = t.prefix.is_empty() || now_ms - t.last_ms > TYPE_AHEAD_MS;
+        t.last_ms = now_ms;
+        let repeat = t.prefix.chars().count() == 1 && t.prefix.starts_with(ch);
+        if restart {
+            t.prefix = ch.to_string();
+        } else if !repeat {
+            t.prefix.push(ch);
+        }
+        (t.prefix.clone(), !restart && t.prefix.chars().count() == 1)
+    });
+    if prefix == " " {
+        return None;
+    }
+    let at = rows.iter().position(|&r| r == cursor).unwrap_or(0);
+    let start = if cycle { at + 1 } else { at };
+    for n in 0..rows.len() {
+        let row = rows[(start + n) % rows.len()];
+        let name = row_name(&e.doc, row).trim().to_lowercase();
+        if name.is_empty() || name == ".." {
+            continue;
+        }
+        if name.starts_with(&prefix) {
+            return Some(row);
+        }
+    }
+    None
+}
+
 thread_local! {
     // The main window's (outer_x, outer_y, inner_w, inner_h) in logical px, for
     // view.box(#screen) so self.closing() can persist the window geometry.
@@ -3019,9 +3078,8 @@ pub fn grid_sort_column(doc: &Document, table: NodeKey) -> Option<NodeKey> {
         .find(|&th| doc.arena.get(th).map_or(false, |n| n.attr("sort").is_some()))
 }
 
-fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, f64, String) {
-    let cells: Vec<NodeKey> = doc
-        .arena
+fn row_cells(doc: &Document, row: NodeKey) -> Vec<NodeKey> {
+    doc.arena
         .get(row)
         .map(|n| {
             n.children
@@ -3030,11 +3088,19 @@ fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, f64, String)
                 .filter(|&c| doc.arena.get(c).map_or(false, |x| x.tag == "td"))
                 .collect()
         })
-        .unwrap_or_default();
-    let name = cells
+        .unwrap_or_default()
+}
+
+fn row_name(doc: &Document, row: NodeKey) -> String {
+    row_cells(doc, row)
         .get(1)
         .map(|&c| doc.collect_text(c))
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, f64, String) {
+    let cells = row_cells(doc, row);
+    let name = row_name(doc, row);
     let is_parent = name.trim() == "..";
     let cell = match cells.get(col) {
         Some(&c) => c,
@@ -5670,6 +5736,48 @@ pub fn scroll_at(
     false
 }
 
+pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) {
+    let styles = cached_computed_styles(engine);
+    let mut e = engine.borrow_mut();
+    let row = match e.last_rects.get(&key).copied() {
+        Some(r) => r,
+        None => return,
+    };
+    let mut cur = e.doc.arena.get(key).and_then(|n| n.parent);
+    while let Some(k) = cur {
+        if styles.get(&k).map_or(false, |s| s.scroll_y) {
+            let (_, cy, _, ch) = e.last_rects.get(&k).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
+            let content_bottom = e
+                .doc
+                .descendants(k)
+                .into_iter()
+                .filter_map(|d| e.last_rects.get(&d))
+                .map(|r| r.1 + r.3)
+                .fold(cy, f32::max);
+            let max_scroll = (content_bottom - (cy + ch)).max(0.0);
+            if let Some(node) = e.doc.arena.get_mut(k) {
+                let cur_scroll = node.scroll_target.clamp(0.0, max_scroll);
+                let view_top = cy + cur_scroll;
+                let view_bottom = view_top + ch;
+                let new_scroll = if row.1 < view_top {
+                    row.1 - cy
+                } else if row.1 + row.3 > view_bottom {
+                    row.1 + row.3 - ch - cy
+                } else {
+                    cur_scroll
+                }
+                .clamp(0.0, max_scroll);
+                if new_scroll != cur_scroll {
+                    node.scroll_target = new_scroll;
+                    node.scroll_top = new_scroll;
+                }
+            }
+            break;
+        }
+        cur = e.doc.arena.get(k).and_then(|n| n.parent);
+    }
+}
+
 /// Ease every scroll container's scroll_top toward its scroll_target. Returns true
 /// while any is still in motion (the event loop keeps ticking + repainting).
 pub fn animate_scroll(engine: &EngineRef) -> bool {
@@ -6088,6 +6196,129 @@ pub(crate) fn max_scroll_of(
         .map(|r| r.1 + r.3)
         .fold(cy, f32::max);
     (content_bottom - (cy + ch).min(viewport_h)).max(0.0)
+}
+
+pub const SCROLLBAR_W: f32 = 10.0;
+const SCROLLBAR_THUMB_INSET: f32 = 2.0;
+const SCROLLBAR_MIN_THUMB: f32 = 24.0;
+const SCROLLBAR_MIN_OVERFLOW: f32 = 2.0;
+
+pub struct ScrollbarGeom {
+    pub track: (f32, f32, f32, f32),
+    pub thumb: (f32, f32, f32, f32),
+    pub max_scroll: f32,
+}
+
+pub fn scrollbar_geometry(
+    doc: &Document,
+    rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
+    key: NodeKey,
+    box_rect: (f32, f32, f32, f32),
+    scroll_top: f32,
+) -> Option<ScrollbarGeom> {
+    let (_, ly, _, lh) = rects.get(&key).copied()?;
+    if lh <= 0.0 || box_rect.2 <= SCROLLBAR_W || box_rect.3 <= 0.0 {
+        return None;
+    }
+    let content_bottom = doc
+        .descendants(key)
+        .into_iter()
+        .filter_map(|d| rects.get(&d))
+        .map(|r| r.1 + r.3)
+        .fold(ly, f32::max);
+    let content_h = content_bottom - ly;
+    let max_scroll = (content_h - lh).max(0.0);
+    if max_scroll <= SCROLLBAR_MIN_OVERFLOW {
+        return None;
+    }
+    let track = (
+        box_rect.0 + box_rect.2 - SCROLLBAR_W,
+        box_rect.1,
+        SCROLLBAR_W,
+        box_rect.3,
+    );
+    let thumb_h = (track.3 * lh / content_h).clamp(SCROLLBAR_MIN_THUMB.min(track.3), track.3);
+    let pos = (scroll_top.clamp(0.0, max_scroll) / max_scroll) * (track.3 - thumb_h);
+    Some(ScrollbarGeom {
+        track,
+        thumb: (
+            track.0 + SCROLLBAR_THUMB_INSET,
+            track.1 + pos,
+            SCROLLBAR_W - SCROLLBAR_THUMB_INSET * 2.0,
+            thumb_h,
+        ),
+        max_scroll,
+    })
+}
+
+pub struct ScrollDrag {
+    pub key: NodeKey,
+    pub grab: f32,
+    pub track_y: f32,
+    pub track_h: f32,
+    pub thumb_h: f32,
+    pub max_scroll: f32,
+}
+
+pub fn scrollbar_hit(engine: &EngineRef, x: f32, y: f32) -> Option<ScrollDrag> {
+    let styles = cached_computed_styles(engine);
+    let e = engine.borrow();
+    let order: Vec<NodeKey> = if e.screen_order.is_empty() {
+        e.doc.descendants(e.doc.root)
+    } else {
+        e.screen_order.clone()
+    };
+    let mut topmost: Option<NodeKey> = None;
+    for key in order {
+        if e.doc.arena.get(key).map_or(true, |n| n.is_text()) {
+            continue;
+        }
+        if let Some(&(rx, ry, rw, rh)) = e.screen_rects.get(&key) {
+            if x >= rx && x < rx + rw && y >= ry && y < ry + rh {
+                topmost = Some(key);
+            }
+        }
+    }
+    let mut cur = topmost;
+    while let Some(key) = cur {
+        if styles.get(&key).map_or(false, |s| s.scroll_y) {
+            if let Some(&box_rect) = e.screen_rects.get(&key) {
+                let scroll_top = e.doc.arena.get(key).map_or(0.0, |n| n.scroll_top);
+                if let Some(g) =
+                    scrollbar_geometry(&e.doc, &e.last_rects, key, box_rect, scroll_top)
+                {
+                    let (tx, ty, tw, th) = g.track;
+                    if x >= tx && x < tx + tw && y >= ty && y < ty + th {
+                        let on_thumb = y >= g.thumb.1 && y < g.thumb.1 + g.thumb.3;
+                        return Some(ScrollDrag {
+                            key,
+                            grab: if on_thumb { y - g.thumb.1 } else { g.thumb.3 / 2.0 },
+                            track_y: ty,
+                            track_h: th,
+                            thumb_h: g.thumb.3,
+                            max_scroll: g.max_scroll,
+                        });
+                    }
+                }
+            }
+        }
+        cur = e.doc.arena.get(key).and_then(|n| n.parent);
+    }
+    None
+}
+
+pub fn scrollbar_drag_to(engine: &EngineRef, d: &ScrollDrag, y: f32) -> bool {
+    let span = (d.track_h - d.thumb_h).max(1.0);
+    let target = ((y - d.grab - d.track_y) / span).clamp(0.0, 1.0) * d.max_scroll;
+    let mut e = engine.borrow_mut();
+    match e.doc.arena.get_mut(d.key) {
+        Some(n) if n.scroll_top != target || n.scroll_target != target => {
+            n.scroll_top = target;
+            n.scroll_target = target;
+            true
+        }
+        _ => false,
+    }
 }
 
 pub fn update_layout_rects(

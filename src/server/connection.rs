@@ -286,6 +286,7 @@ pub struct Connection {
     last_supported_encoding: Option<SupportedEncoding>,
     services_subed: bool,
     delayed_read_dir: Option<(String, bool)>,
+    session_issue: String,
     #[cfg(target_os = "macos")]
     retina: Retina,
     follow_remote_cursor: bool,
@@ -459,6 +460,7 @@ impl Connection {
             last_supported_encoding: None,
             services_subed: false,
             delayed_read_dir: None,
+            session_issue: String::new(),
             #[cfg(target_os = "macos")]
             retina: Retina::default(),
             pending_invite_password_to_connect_to_inviter: None,
@@ -545,6 +547,9 @@ impl Connection {
 
                 Some(data) = rx_from_cm.recv() => {
                     match data {
+                        ipc::Data::SessionIssue(v) => {
+                            conn.session_issue = v;
+                        }
                         ipc::Data::Authorize => {
                             conn.require_2fa.take();
                             conn.insecure_accepted = true;
@@ -1419,7 +1424,7 @@ impl Connection {
         if auth_conn_type == AuthConnType::Remote || auth_conn_type == AuthConnType::FileTransfer {
             let stype = if auth_conn_type == AuthConnType::FileTransfer { "file_transfer" } else { "screen" };
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            crate::dashboard::set_in_session(true, stype, &self.ip);
+            crate::dashboard::set_in_session(true, stype, &self.ip, &self.session_issue);
         }
         self.session_last_recv_time = SESSIONS
             .lock()
@@ -2163,13 +2168,33 @@ impl Connection {
     fn update_codec_on_login(&self) {
         use scrap::codec::{Encoder, EncodingUpdate::*};
         if let Some(o) = self.lr.clone().option.as_ref() {
-            if let Some(q) = o.supported_decoding.clone().take() {
+            if let Some(mut q) = o.supported_decoding.clone().take() {
+                Self::clamp_decoding_for_auto_record(&mut q);
                 Encoder::update(Update(self.inner.id(), q));
             } else {
                 Encoder::update(NewOnlyVP9(self.inner.id()));
             }
         } else {
             Encoder::update(NewOnlyVP9(self.inner.id()));
+        }
+    }
+
+    fn clamp_decoding_for_auto_record(q: &mut hbb_common::message_proto::SupportedDecoding) {
+        use hbb_common::message_proto::supported_decoding::PreferCodec;
+        if !config::option2bool(
+            "allow-auto-record-incoming",
+            &Config::get_option("allow-auto-record-incoming"),
+        ) {
+            return;
+        }
+        q.ability_h264 = 0;
+        q.ability_h265 = 0;
+        q.ability_av1 = 0;
+        if matches!(
+            q.prefer.enum_value_or_default(),
+            PreferCodec::H264 | PreferCodec::H265
+        ) {
+            q.prefer = PreferCodec::Auto.into();
         }
     }
 
@@ -2866,6 +2891,9 @@ impl Connection {
                             }
                             Some(file_action::Union::ReadDir(rd)) => {
                                 self.read_dir(&rd.path, rd.include_hidden);
+                            }
+                            Some(file_action::Union::SearchDir(s)) => {
+                                self.search_dir(s.id, &s.path, &s.pattern, s.include_hidden);
                             }
                             Some(file_action::Union::AllFiles(f)) => {
                                 match fs::get_recursive_files(&f.path, f.include_hidden) {
@@ -3847,7 +3875,8 @@ impl Connection {
                 .unwrap()
                 .user_custom_fps(self.inner.id(), o.custom_fps as _);
         }
-        if let Some(q) = o.supported_decoding.clone().take() {
+        if let Some(mut q) = o.supported_decoding.clone().take() {
+            Self::clamp_decoding_for_auto_record(&mut q);
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
@@ -4341,6 +4370,15 @@ impl Connection {
         let dir = dir.to_string();
         self.send_fs(ipc::FS::ReadDir {
             dir,
+            include_hidden,
+        });
+    }
+
+    fn search_dir(&mut self, id: i32, dir: &str, pattern: &str, include_hidden: bool) {
+        self.send_fs(ipc::FS::SearchDir {
+            id,
+            dir: dir.to_string(),
+            pattern: pattern.to_string(),
             include_hidden,
         });
     }
@@ -5269,6 +5307,18 @@ mod raii {
                     .on_connection_close(self.0);
             }
             AUTHED_CONNS.lock().unwrap().retain(|c| c.0 != self.0);
+            if self.1 == AuthConnType::Remote || self.1 == AuthConnType::FileTransfer {
+                let session_conns = AUTHED_CONNS
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|c| c.1 == AuthConnType::Remote || c.1 == AuthConnType::FileTransfer)
+                    .count();
+                if session_conns == 0 {
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    crate::dashboard::set_in_session(false, "", "", "");
+                }
+            }
             let remote_count = AUTHED_CONNS
                 .lock()
                 .unwrap()

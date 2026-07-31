@@ -28,6 +28,9 @@ import java.util.*
 
 
 // intent action, extra
+val isRemoteInputAvailable: Boolean
+    get() = InputService.isOpen || ZebraInput.isAvailable
+
 const val ACT_REQUEST_MEDIA_PROJECTION = "REQUEST_MEDIA_PROJECTION"
 const val ACT_INIT_MEDIA_PROJECTION_AND_SERVICE = "INIT_MEDIA_PROJECTION_AND_SERVICE"
 const val ACT_LOGIN_REQ_NOTIFY = "LOGIN_REQ_NOTIFY"

@@ -842,12 +842,39 @@ pub fn install_globals(interp: &mut Interp) {
         ("VK_F10", 0x79),
         ("VK_F11", 0x7A),
         ("VK_F12", 0x7B),
+        ("VK_SNAPSHOT", 0x2C),
+        ("VK_PAUSE", 0x13),
         // Full VK_ letter/digit set so remote.tis's vk_keymap (built by
         // iterating Event) names every key the client's KEY_MAP expects
         // (VK_A..VK_Z, VK_0..VK_9 -- Windows VK codes, matching vk_keycode()).
         ("VK_SHIFT", 16),
         ("VK_CONTROL", 17),
         ("VK_MENU", 18),
+        ("VK_SEMICOLON", 0xBA),
+        ("VK_PLUS", 0xBB),
+        ("VK_COMMA", 0xBC),
+        ("VK_MINUS", 0xBD),
+        ("VK_PERIOD", 0xBE),
+        ("VK_SLASH", 0xBF),
+        ("VK_LBRACKET", 0xDB),
+        ("VK_BACKSLASH", 0xDC),
+        ("VK_RBRACKET", 0xDD),
+        ("VK_QUOTE", 0xDE),
+        ("VK_NUMPAD0", 0x60),
+        ("VK_NUMPAD1", 0x61),
+        ("VK_NUMPAD2", 0x62),
+        ("VK_NUMPAD3", 0x63),
+        ("VK_NUMPAD4", 0x64),
+        ("VK_NUMPAD5", 0x65),
+        ("VK_NUMPAD6", 0x66),
+        ("VK_NUMPAD7", 0x67),
+        ("VK_NUMPAD8", 0x68),
+        ("VK_NUMPAD9", 0x69),
+        ("VK_MULTIPLY", 0x6A),
+        ("VK_ADD", 0x6B),
+        ("VK_SUBTRACT", 0x6D),
+        ("VK_DECIMAL", 0x6E),
+        ("VK_DIVIDE", 0x6F),
         ("VK_A", 65),
         ("VK_B", 66),
         ("VK_C", 67),
@@ -950,7 +977,7 @@ fn make_date_class() -> SV {
                 let s = chrono::Local
                     .timestamp_millis_opt(ms)
                     .single()
-                    .map(|dt| dt.format("%-m/%-d/%Y %-I:%M %p").to_string())
+                    .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 Ok(SV::Str(s.into()))
             }),

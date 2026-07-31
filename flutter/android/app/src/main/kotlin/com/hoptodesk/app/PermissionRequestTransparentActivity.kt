@@ -28,6 +28,7 @@ class PermissionRequestTransparentActivity: Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_REQUEST_MEDIA_PROJECTION) {
+            MainService.mediaProjectionRequestInFlight.set(false)
             if (resultCode == RESULT_OK && data != null) {
                 launchService(data)
             } else {

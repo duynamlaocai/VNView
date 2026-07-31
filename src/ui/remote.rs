@@ -386,6 +386,21 @@ impl InvokeUiSession for RemoteUiHandler {
         self.call("updateFolderFiles", &make_args!(m));
     }
 
+    fn update_search_results(
+        &self,
+        id: i32,
+        entries: &Vec<FileEntry>,
+        path: String,
+        is_local: bool,
+        truncated: bool,
+    ) {
+        let mut m = make_fd(id, entries, false);
+        m.set_item("path", path);
+        m.set_item("is_local", is_local);
+        m.set_item("truncated", truncated);
+        self.call("updateSearchResults", &make_args!(m));
+    }
+
     fn update_transfer_list(&self) {
         self.call("updateTransferList", &make_args!());
     }
@@ -572,6 +587,10 @@ impl InvokeUiSession for RemoteUiHandler {
         self.call("updateRecordStatus", &make_args!(start));
     }
 
+    fn update_record_failed(&self) {
+        self.call("updateRecordFailed", &make_args!(true));
+    }
+
     fn handle_screenshot_resp(&self, _sid: String, msg: String) {
         self.call("screenshot", &make_args!(msg));
     }
@@ -644,6 +663,18 @@ impl RemoteSession {
     fn view_terminal_scrollback(&self, terminal_id: i32, offset: i32) -> Value {
         let n = if offset < 0 { 0 } else { offset as usize };
         self.session.ui_handler.get_scrollback_view(terminal_id, n)
+    }
+
+    fn search_dir(&self, id: i32, path: String, pattern: String, include_hidden: bool) {
+        let session = self.session.clone();
+        std::thread::spawn(move || {
+            let (entries, truncated) =
+                hbb_common::fs::search_dir_recursive(&path, &pattern, include_hidden)
+                    .unwrap_or((Vec::new(), false));
+            session
+                .ui_handler
+                .update_search_results(id, &entries, path, true, truncated);
+        });
     }
 }
 
@@ -765,6 +796,8 @@ impl sciter::EventHandler for RemoteSession {
         fn remove_file(i32, String, i32, bool);
         fn rename_file(i32, String, String, bool);
         fn read_remote_dir(String, bool);
+        fn search_dir(i32, String, String, bool);
+        fn search_remote_dir(i32, String, String, bool);
         fn send_chat(String);
         fn switch_display(i32);
         fn switch_display_set(Value);
@@ -1491,6 +1524,10 @@ fn is_key_char_typed(key: &Key) -> bool {
                 | ControlKey::Numpad8
                 | ControlKey::Numpad9
                 | ControlKey::Decimal
+                | ControlKey::Divide
+                | ControlKey::Multiply
+                | ControlKey::Subtract
+                | ControlKey::Add
         ),
         _ => false,
     }

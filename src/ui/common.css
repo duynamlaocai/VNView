@@ -252,11 +252,11 @@ header caption {
   }
   button.window#minimize div {
     height: 3px;
-    border-bottom: black solid 1px;
+    border-bottom: color(text) solid 1px;
     width: 12px;
   }
   button.window#maximize div {
-    border: black solid 1px;
+    border: color(text) solid 1px;
   }
   button.window#close:hover {
     background: #F82600;
@@ -273,6 +273,15 @@ header caption {
     size: 12px;
     background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMAQMAAABsu86kAAAABlBMVEUAAAAAAAClZ7nPAAAAAXRSTlMAQObYZgAAAB1JREFUCNdjsP/AoCDA8P8CQ0MABipgaHBg+H8AAMfSC36WAZteAAAAAElFTkSuQmCC');
 }
+  html.darktheme button.window:hover {
+    background: #334155;
+  }
+  html.darktheme button.window#close div {
+    background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMBAMAAACkW0HUAAAAD1BMVEUAAAD///////////////+PQt5oAAAABXRSTlMAO+hBqp3RzLsAAAAuSURBVAjXY3BkAAIRBiEDBgZGZRACMkEYxAJyQRwgV5EBSsEEoUqgGqDaoYYBALKmBEEnAGy8AAAAAElFTkSuQmCC');
+  }
+  html.darktheme button.window#maximize.restore div {
+    background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMAQMAAABsu86kAAAABlBMVEX///////9VfPVsAAAAAXRSTlMAQObYZgAAAB1JREFUCNdjsP/AoCDA8P8CQ0MABipgaHBg+H8AAMfSC36WAZteAAAAAElFTkSuQmCC');
+  }
 }
 
 div.chatbox {

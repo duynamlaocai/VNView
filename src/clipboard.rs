@@ -274,16 +274,21 @@ pub fn check_clipboard_cm() -> ResultType<MultiClipboards> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn update_clipboard_(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) {
+fn update_clipboard_(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) -> bool {
     let to_update_data = proto::from_multi_clipbards(multi_clipboards);
     if to_update_data.is_empty() {
-        return;
+        return false;
     }
-    do_update_clipboard_(to_update_data, side);
+    do_update_clipboard_(to_update_data, side)
 }
 
 #[cfg(not(target_os = "android"))]
-fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardSide) {
+pub fn set_clipboard_now(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) -> bool {
+    update_clipboard_(multi_clipboards, side)
+}
+
+#[cfg(not(target_os = "android"))]
+fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardSide) -> bool {
     let mut ctx = CLIPBOARD_CTX.lock().unwrap();
     if ctx.is_none() {
         match ClipboardContext::new() {
@@ -292,7 +297,7 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
             }
             Err(e) => {
                 log::error!("Failed to create clipboard context: {}", e);
-                return;
+                return false;
             }
         }
     }
@@ -302,11 +307,13 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
             side.get_owner_data(),
         )));
         if let Err(e) = ctx.set(&to_update_data) {
-            log::debug!("Failed to set clipboard: {}", e);
-        } else {
-            log::debug!("{} updated on {}", CLIPBOARD_NAME, side);
+            log::error!("Failed to set clipboard: {}", e);
+            return false;
         }
+        log::debug!("{} updated on {}", CLIPBOARD_NAME, side);
+        return true;
     }
+    false
 }
 
 #[cfg(not(target_os = "android"))]

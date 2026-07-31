@@ -248,7 +248,7 @@ class MyIdMenu: Reactor.Component {
         } else {
             var new2fa = handler.generate2fa();
             var src = handler.generate_2fa_img_src(new2fa);
-            msgbox("custom-2fa-setting", translate('enter-2fa-setup'),
+            msgbox("custom-2fa-setting-dismissible", translate('enter-2fa-setup'),
                 <div .form>
                     <div>{translate('enable-2fa-desc')}</div>
                     <center><img title='QR' style='height:160px; width:160px' src={src} /></center>
@@ -276,7 +276,7 @@ class MyIdMenu: Reactor.Component {
     
     function showAbout() {
         var name = handler.get_app_name();
-            msgbox("custom-nocancel-nook-hasclose", translate('About') + " " + name, "<div style='line-height: 2em'> \
+            msgbox("custom-nocancel-nook-hasclose-dismissible", translate('About') + " " + name, "<div style='line-height: 2em'> \
                 <div>Version: " + handler.get_version() + " \
             </div>
 			<div style='font-size: 13px; color: #000; text-decoration: none;'>
@@ -352,7 +352,7 @@ class MyIdMenu: Reactor.Component {
 			let selectedcustomnetwork;
 			if (old_url) {selectedhopnetwork = ".uncheckednetwork"; selectedcustomnetwork = ".checkednetwork";} else {selectedhopnetwork = ".checkednetwork"; selectedcustomnetwork = ".uncheckednetwork";}
 			
-            msgbox("custom", translate('Choose Network'), "<div .form> \
+            msgbox("custom-dismissible", translate('Choose Network'), "<div .form> \
             <div> \
 			<div #networkdefault tabindex='0' .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkdefault' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
 			<div #networkcustom tabindex='0' .custom-event title='Custom Network Settings' " + selectedcustomnetwork + " network='networkcustom' id='networkcustom' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("Custom Network Settings") + "</div></div><br></br> \
@@ -425,7 +425,7 @@ class MyIdMenu: Reactor.Component {
             var old_username = socks5[1] || "";
             var old_password = socks5[2] || "";
             var old_proxy_type = socks5[3] || "auto";
-            msgbox("custom-server", translate("Proxy Settings"), <div .form .set-password>
+            msgbox("custom-server-dismissible", translate("Proxy Settings"), <div .form .set-password>
             <div><span>{translate("Hostname")}:</span><input|text name='proxy' value={old_proxy} /></div>
             <div><span>{translate("Username")}:</span><input|text name='username' value={old_username} /></div>
             <div><span>{translate("Password")}:</span><PasswordComponent value={old_password} /></div>
@@ -724,7 +724,7 @@ class App: Reactor.Component
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
                         <div .setting-row tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_local_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_local_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-open-recordings" title={translate("Open Recordings Folder")}><span .setting-name>{translate("Open Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
                     </div>
@@ -748,8 +748,7 @@ class App: Reactor.Component
     }
 
 	event click $(.idbox) {
-		var el = $(#idbox);
-		handler.copy_text(el.value);
+		this.copyIdToClipboard();
 	}
 
 	event click $(#id-mode-toggle) {
@@ -764,6 +763,32 @@ class App: Reactor.Component
 			handler.set_option("show-local-ip", newVal);
 			app.update();
 		}
+	}
+
+	function copyIdToClipboard() {
+		var el = $(#idbox);
+		if (!el) return;
+		var text = ((el.text || el.value || "") + "").replace(/\s/g, "");
+		if (!text) return;
+		if (handler.copy_text(text)) this.showCopied();
+		else this.showCopyFailed();
+	}
+
+	function showCopyFailed() {
+		var pill = $(#copy-id);
+		if (!pill) return;
+		if (!pill.attributes.hasClass("copied")) {
+			this.copy_pill_html = pill.html;
+			pill.attributes.addClass("copied");
+		}
+		pill.html = translate('Copy failed');
+		var me = this;
+		self.timer(2000ms, function() {
+			var p = $(#copy-id);
+			if (!p || !p.attributes.hasClass("copied")) return;
+			p.html = me.copy_pill_html;
+			p.attributes.removeClass("copied");
+		});
 	}
 
 	function showCopied() {
@@ -784,16 +809,12 @@ class App: Reactor.Component
 	}
 
 	event click $(#copy-id) {
-		var el = $(#idbox);
-		handler.copy_text(el.value);
-		this.showCopied();
+		this.copyIdToClipboard();
 	}
 
 	event keypress $(#copy-id) (evt) {
 		if (isEnterKey(evt) || evt.keyCode == Event.VK_SPACE) {
-			var el = $(#idbox);
-			handler.copy_text(el.value);
-			this.showCopied();
+			this.copyIdToClipboard();
 		}
 	}
 
@@ -1434,6 +1455,8 @@ function handleSettingsToggle(id) {
             closeSettingsPanel();
             self.timer(100ms, showEasyAccessInfo);
         }
+    } else if (optionId == "allow-auto-record-outgoing") {
+        handler.set_local_option(optionId, handler.get_local_option(optionId) == "Y" ? "" : "Y");
     } else if (optionId.indexOf("allow-") == 0) {
         handler.set_option(optionId, handler.get_option(optionId) == "Y" ? "" : "Y");
     } else if (optionId.indexOf("enable-") == 0) {
@@ -1443,7 +1466,7 @@ function handleSettingsToggle(id) {
 }
 
 function showEasyAccessInfo() {
-    msgbox("nocancel", translate("Easy Access"),
+    msgbox("nocancel-dismissible", translate("Easy Access"),
         <div .form>
             <div style="margin-bottom:10px;">{translate("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.")}</div>
             <div>{translate("To finish setup, also enable Easy Access for this device in your dashboard.")}</div>
@@ -1451,14 +1474,14 @@ function showEasyAccessInfo() {
 }
 
 function showWolInstructions() {
-    msgbox("nocancel", translate("Wake On LAN"),
+    msgbox("nocancel-dismissible", translate("Wake On LAN"),
         <div .form>
             <div style="margin-bottom:10px;">{translate("Wake On LAN lets you power on this device remotely from another HopToDesk client or the dashboard.")}</div>
             <div style="margin-bottom:6px;font-weight:bold;">{translate("Requirements:")}</div>
-            <div style="margin-bottom:4px;padding-left:8px;">&#x2022; {translate("This device must be connected via Ethernet (not WiFi)")}</div>
-            <div style="margin-bottom:4px;padding-left:8px;">&#x2022; {translate("WoL must be enabled in the device's BIOS/UEFI settings")}</div>
-            <div style="margin-bottom:4px;padding-left:8px;">&#x2022; {translate("The network adapter must have WoL enabled in OS settings")}</div>
-            <div style="margin-bottom:10px;padding-left:8px;">&#x2022; {translate("Another HopToDesk device on the same network must be online to relay the wake signal")}</div>
+            <div style="margin-bottom:4px;padding-left:8px;">{"\u2022\u00a0" + translate("This device must be connected via Ethernet (not WiFi).")}</div>
+            <div style="margin-bottom:4px;padding-left:8px;">{"\u2022\u00a0" + translate("WoL must be enabled in the device's BIOS/UEFI settings.")}</div>
+            <div style="margin-bottom:4px;padding-left:8px;">{"\u2022\u00a0" + translate("The network adapter must have WoL enabled in OS settings.")}</div>
+            <div style="margin-bottom:10px;padding-left:8px;">{"\u2022\u00a0" + translate("Another HopToDesk device on the same network must be online to relay the wake signal.")}</div>
             <div style="color:#6C757D;font-size:0.9em;">{translate("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled.")}</div>
         </div>,
         "", function() {}, 280);
@@ -1481,7 +1504,7 @@ function handleSettingsAction(id) {
         handler.set_option("enable-lan-discovery", handler.get_option("enable-lan-discovery") == "N" ? "" : "N");
         showSettingsPanel();
     } else if (actionId == "open-recordings") {
-        handler.open_url(handler.video_save_directory(false));
+        handler.open_url(handler.recordings_directory());
     } else if (actionId == "recording-retention") {
         showRecordingRetentionPicker();
         return;
@@ -1507,7 +1530,7 @@ function validateIdentityKey(key) {
 
 function showIdentityKeyDialog() {
     var hasKey = handler.get_option("avatar-mint-secret") != "";
-    msgbox("custom-identity-key", translate("Identity Key"),
+    msgbox("custom-identity-key-dismissible", translate("Identity Key"),
         "<div .form>" +
         "<div style='margin-bottom:0.5em;'>" + translate("Paste the identity key from your dashboard team page to show your verified photo when you connect.") + "</div>" +
         (hasKey ? "<div style='color:#28A745; font-size:0.85em; margin-bottom:0.5em;'>" + translate("An identity key is currently set. Leave empty and save to remove it.") + "</div>" : "") +
@@ -1537,7 +1560,7 @@ function showDashboardLinkDialog() {
     var isLinked = handler.get_option("dashboard_user_id") != "";
     if (isLinked) {
         var dashId = handler.get_option("dashboard_user_id");
-        msgbox("custom-nocancel-nook-hasclose", translate("Dashboard"),
+        msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Dashboard"),
             "<div style='line-height: 1.8em'>" +
             "<div>" + translate("Status") + ": <b>" + translate("Linked") + "</b></div>" +
             "<div style='font-family:monospace; font-size:0.85em; color:#666; word-break:break-all; line-height:1.4em; margin-bottom:0.5em;'>" + dashId + "</div>" +
@@ -1549,14 +1572,14 @@ function showDashboardLinkDialog() {
             null,
             function(me) {
                 if (me && me.attributes && me.attributes["action"] == "unlink") {
-                    msgbox("custom-hasno-hasyes-nocancel-nook", translate("Dashboard"),
+                    msgbox("custom-hasno-hasyes-nocancel-nook-dismissible", translate("Dashboard"),
                         translate("Are you sure you want to unlink this device from the dashboard?"),
                         null,
                         function(res) {
                             if (res) {
                                 handler.set_option("dashboard_user_id", "");
                                 handler.set_option("invite_code", "");
-                                msgbox("custom-nocancel-nook-hasclose", translate("Dashboard"),
+                                msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Dashboard"),
                                     translate("Device has been unlinked from the dashboard."),
                                     null, function() { showSettingsPanel(); });
                             }
@@ -1564,7 +1587,7 @@ function showDashboardLinkDialog() {
                 }
             }, 220, 500, false, "size: *; margin: 0;");
     } else {
-        msgbox("custom-dashboard-link", translate("Dashboard"),
+        msgbox("custom-dashboard-link-dismissible", translate("Dashboard"),
             "<div .form>" +
             "<div style='margin-bottom:0.5em;'>" + translate("Enter your invite code to link this device to a dashboard.") + "</div>" +
             "<div style='color:#888; font-size:0.85em; margin-bottom:0.5em;'>" + translate("You can find this code in your dashboard invite link.") + "</div>" +
@@ -1605,11 +1628,12 @@ function showLanguagePicker() {
     var cur = handler.get_local_option("lang") || "default";
     var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
     for (var lang in langs) {
-        var selected = (lang[0] == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div tabindex='0' .custom-event lang-id='" + lang[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + lang[1] + "</div>";
+        var selected = (lang[0] == cur) ? "font-weight:bold; color: #2C8CFF;" : "";
+        var flag = LANG_FLAGS[lang[0]] || "";
+        html += "<div tabindex='0' .custom-event lang-id='" + lang[0] + "' style='padding: 6px 10px; cursor:pointer;" + selected + "'>" + flag + "<span>" + lang[1] + "</span></div>";
     }
     html += "</div>";
-    msgbox("custom-nocancel-nook", translate("Language"), html, "", function(el) {
+    msgbox("custom-nocancel-nook-dismissible", translate("Language"), html, "", function(el) {
         if (el && el.attributes && el.attributes["lang-id"]) {
             var v = el.attributes["lang-id"];
             if (v == "default") v = "";
@@ -1629,7 +1653,7 @@ function showRecordingRetentionPicker() {
         html += "<div tabindex='0' .custom-event retention-id='" + c[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + c[1] + "</div>";
     }
     html += "</div>";
-    msgbox("custom-nocancel-nook", translate("Delete Recordings After"), html, "", function(el) {
+    msgbox("custom-nocancel-nook-dismissible", translate("Delete Recordings After"), html, "", function(el) {
         if (el && el.attributes && el.attributes["retention-id"]) {
             handler.set_option("recording-retention-days", el.attributes["retention-id"]);
             closeMsgbox();
@@ -1650,7 +1674,7 @@ function showAudioInputPicker() {
         html += "<div tabindex='0' .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + translate(name) + "</div>";
     }
     html += "</div>";
-    msgbox("custom-nocancel-nook", translate("Audio Input"), html, "", function(el) {
+    msgbox("custom-nocancel-nook-dismissible", translate("Audio Input"), html, "", function(el) {
         if (el && el.attributes && el.attributes["audio-id"]) {
             var v = el.attributes["audio-id"];
             if (v == curDefault) v = "";

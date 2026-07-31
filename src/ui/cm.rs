@@ -238,6 +238,10 @@ impl CmConnectionManager {
         crate::ui_cm_interface::authorize(id);
     }
 
+    fn set_session_issue(&self, id: i32, text: String) {
+        crate::ui_cm_interface::set_session_issue(id, text);
+    }
+
     fn send_msg(&self, id: i32, text: String) {
         crate::ui_cm_interface::send_chat(id, text);
     }
@@ -318,6 +322,7 @@ impl sciter::EventHandler for CmConnectionManager {
         fn remove_disconnected_connection(i32);
         fn quit();
         fn authorize(i32);
+        fn set_session_issue(i32, String);
         fn switch_permission(i32, String, bool);
         fn send_msg(i32, String);
         fn can_elevate();

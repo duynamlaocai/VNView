@@ -1907,7 +1907,17 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     #[cfg(feature = "flutter")]
     fn is_multi_ui_session(&self) -> bool;
     fn update_record_status(&self, start: bool);
+    fn update_record_failed(&self) {}
     fn update_empty_dirs(&self, _res: ReadEmptyDirsResponse) {}
+    fn update_search_results(
+        &self,
+        _id: i32,
+        _entries: &Vec<FileEntry>,
+        _path: String,
+        _is_local: bool,
+        _truncated: bool,
+    ) {
+    }
     fn handle_screenshot_resp(&self, sid: String, msg: String);
     fn printer_request(&self, _id: i32, _path: String) {}
     fn handle_terminal_response(&self, _resp: TerminalResponse) {}

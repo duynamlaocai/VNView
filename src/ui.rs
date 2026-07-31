@@ -1,5 +1,5 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::clipboard::{update_clipboard, ClipboardSide};
+use crate::clipboard::{set_clipboard_now, ClipboardSide};
 use hbb_common::message_proto::{Clipboard, ClipboardFormat};
 
 use std::{
@@ -562,7 +562,7 @@ impl UI {
 	}
 
 	
-	fn copy_text(&self, text: String) {
+	fn copy_text(&self, text: String) -> bool {
 		copy_text(&text)
 	}
 
@@ -959,6 +959,10 @@ impl UI {
         video_save_directory(root)
     }
 
+    fn recordings_directory(&self) -> String {
+        recordings_directory()
+    }
+
     fn handle_relay_id(&self, id: String) -> String {
         handle_relay_id(&id).to_owned()
     }
@@ -1204,6 +1208,7 @@ impl sciter::EventHandler for UI {
         fn has_vram();
         fn get_langs();
         fn video_save_directory(bool);
+        fn recordings_directory();
         fn handle_relay_id(String);
         fn get_login_device_info();
         fn support_remove_wallpaper();
@@ -1284,14 +1289,14 @@ async fn get_version_(refresh_api: bool) -> String {
 	}
 }
 
-fn copy_text(text: &str) {
+fn copy_text(text: &str) -> bool {
     let text_clip = Clipboard {
         compress: false,
         content: text.to_owned().into_bytes().into(),
         format: ClipboardFormat::Text.into(),
         ..Default::default()
     };
-    update_clipboard(vec![text_clip], ClipboardSide::Client);
+    set_clipboard_now(vec![text_clip], ClipboardSide::Client)
 }
 
 pub fn set_version_sync() {
