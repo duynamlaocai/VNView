@@ -21,7 +21,9 @@ pub struct EventBinding {
 pub struct Engine {
     pub doc: Document,
     pub sheets: Vec<Stylesheet>,
-    pub timers: Vec<(f64, SV)>,
+    // (due ms, callback, interval ms). A callback that returns true is re-armed
+    // at its interval, which is how the UI expresses a repeating timer.
+    pub timers: Vec<(f64, SV, f64)>,
     pub now_ms: f64,
     pub scale: f32,
     pub base_dirs: Vec<PathBuf>,
@@ -90,6 +92,9 @@ pub struct Engine {
     pub mouse_capture: Option<NodeKey>,
     // element.refresh()/update() from script; window loop polls and redraws.
     pub repaint_requested: bool,
+    // (layout epoch, answer) for has_active_progress, which the window loop asks
+    // once per iteration and which otherwise walks the whole document.
+    progress_scan: std::cell::Cell<(u64, bool)>,
 }
 
 #[derive(Clone, Copy)]
@@ -142,6 +147,7 @@ impl Engine {
             content_overlays: HashMap::new(),
             mouse_capture: None,
             repaint_requested: false,
+            progress_scan: std::cell::Cell::new((0, false)),
         }))
     }
 
@@ -417,17 +423,22 @@ pub fn element_title(engine: &Engine, hit: Option<NodeKey>) -> Option<(NodeKey, 
 /// True when the document has a visible indeterminate `<progress>` (no `value`),
 /// which needs a continuously-animated sweep (the "Connecting..." bar).
 pub fn has_active_progress(engine: &Engine) -> bool {
-    let root = engine.doc.root;
-    engine.doc.descendants(root).into_iter().any(|k| {
-        engine.doc.arena.get(k).map_or(false, |n| {
-            n.tag == "progress"
-                && n.attr("value").is_none()
-                && !n
-                    .inline_style
-                    .iter()
-                    .any(|(p, v)| p == "display" && v.trim() == "none")
-        })
-    })
+    let epoch = super::dom::layout_epoch();
+    let cached = engine.progress_scan.get();
+    if cached.0 == epoch {
+        return cached.1;
+    }
+    let found = engine.doc.find_first(engine.doc.root, |n| {
+        n.tag == "progress"
+            && n.attr("value").is_none()
+            && !n
+                .inline_style
+                .iter()
+                .any(|(p, v)| p == "display" && v.trim() == "none")
+    });
+    let answer = found.is_some();
+    engine.progress_scan.set((epoch, answer));
+    answer
 }
 
 struct AttrsNative {
@@ -1093,7 +1104,9 @@ impl NativeObj for ElementNative {
                 let v = to_display(&value);
                 let mut engine = self.engine.borrow_mut();
                 if let Some(node) = engine.doc.arena.get_mut(self.key) {
-                    node.set_attr("value", &v);
+                    if node.attr("value").unwrap_or("") != v {
+                        node.set_attr("value", &v);
+                    }
                 }
                 true
             }
@@ -1545,18 +1558,25 @@ impl NativeObj for ElementNative {
                         std::cmp::Ordering::Equal
                     }
                 });
+                let sorted: Vec<NodeKey> = items.iter().map(|(k, _)| *k).collect();
+                let reordered = sorted != rows;
                 {
                     let mut e = self.engine.borrow_mut();
                     // Whitespace text children of a table body aren't rendered;
                     // remove them rather than leaking arena nodes.
+                    let had_text = !dropped.is_empty();
                     for t in dropped {
                         e.doc.arena.remove(t);
                     }
-                    if let Some(node) = e.doc.arena.get_mut(self.key) {
-                        node.children = items.iter().map(|(k, _)| *k).collect();
+                    if reordered || had_text {
+                        if let Some(node) = e.doc.arena.get_mut(self.key) {
+                            node.children = sorted;
+                        }
                     }
                 }
-                super::dom::bump_layout_epoch();
+                if reordered {
+                    super::dom::bump_layout_epoch();
+                }
                 Some(Ok(SV::Undefined))
             }
             // Scroll the nearest scrollable ancestor so this element is visible
@@ -1869,11 +1889,11 @@ pub fn install_window_bindings(
 
     let hook_engine = engine.clone();
     interp.include_hook = Some(std::rc::Rc::new(move |interp: &mut Interp, spec: &str| {
-        if spec == "sciter:reactor.tis" {
+        if spec == "wireui:reactor.tis" {
             install_reactor(interp, &hook_engine);
             return Some(Ok(()));
         }
-        if spec.starts_with("sciter:") {
+        if spec.starts_with("wireui:") {
             return Some(Ok(()));
         }
         let content = hook_engine.borrow().resolve_file(spec);
@@ -4981,15 +5001,7 @@ pub fn is_text_editable(n: &crate::engine::dom::Node) -> bool {
 pub fn focused_input(engine: &Engine) -> Option<NodeKey> {
     engine
         .doc
-        .descendants(engine.doc.root)
-        .into_iter()
-        .find(|k| {
-            engine
-                .doc
-                .arena
-                .get(*k)
-                .map_or(false, |n| is_text_editable(n) && n.states.focus)
-        })
+        .find_first(engine.doc.root, |n| is_text_editable(n) && n.states.focus)
 }
 
 pub fn focused_input_is_password(engine: &Engine) -> bool {
@@ -5333,6 +5345,63 @@ pub enum CaretClick {
     Place { extend: bool },
     Drag,
     Word,
+}
+
+pub fn input_scroll_x(
+    engine: &EngineRef,
+    ts: &mut crate::engine::layout::TextSystem,
+    key: NodeKey,
+    box_w: f32,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
+) -> f32 {
+    let e = engine.borrow();
+    let node = match e.doc.arena.get(key) {
+        Some(n) => n,
+        None => return 0.0,
+    };
+    if node.tag == "textarea" || !node.states.focus {
+        return 0.0;
+    }
+    let style = styles.get(&key).cloned().unwrap_or_default();
+    let (display, _) = crate::engine::layout::input_display_text(node, Some(&style));
+    let has_value =
+        node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
+    if !has_value {
+        return 0.0;
+    }
+    let pad_left = input_pad_left(Some(&style));
+    let right_reserve = if node.tag == "select" {
+        crate::engine::layout::SELECT_CHEVRON_WIDTH as f32
+    } else {
+        6.0
+    };
+    let avail_w = (box_w - pad_left - right_reserve).max(8.0);
+    let n_chars = display.chars().count();
+    let preedit_chars = node.preedit.chars().count();
+    let caret_ci = if preedit_chars > 0 {
+        (node.caret + node.preedit_caret.min(preedit_chars)).min(n_chars)
+    } else {
+        node.caret.min(n_chars)
+    };
+    let layout = ts.build_layout(
+        &display,
+        style.font_size,
+        style.font_weight,
+        &style.font_family,
+        [0.0; 4],
+        None,
+        parley::layout::Alignment::Start,
+        1.0,
+        style.line_height,
+        style.letter_spacing,
+        true,
+    );
+    let byte = display
+        .char_indices()
+        .nth(caret_ci)
+        .map(|(b, _)| b)
+        .unwrap_or(display.len());
+    (boundary_x(&layout, &display, byte) - (avail_w - 2.0)).max(0.0)
 }
 
 // Map a click at (x, y) (px, relative to the text origin) to a caret position
@@ -5685,7 +5754,7 @@ pub fn scroll_at(
     // the amount the WINDOW cuts off, not just its own box overflow. The home
     // page's .main-content is exactly this: content-sized to 1000+px in a
     // 600px window -- the wheel must scroll it or nothing on the page scrolls.
-    let max_scroll_of = |e: &Engine, k: NodeKey| -> f32 { max_scroll_of(e, &layout, k) };
+    let max_scroll_of = |e: &Engine, k: NodeKey| -> f32 { max_scroll_of(e, styles, &layout, k) };
     let apply = |e: &mut Engine, k: NodeKey, max_scroll: f32| -> bool {
         if let Some(node) = e.doc.arena.get_mut(k) {
             // Accumulate into a target; animate_scroll eases scroll_top toward
@@ -5747,13 +5816,7 @@ pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) {
     while let Some(k) = cur {
         if styles.get(&k).map_or(false, |s| s.scroll_y) {
             let (_, cy, _, ch) = e.last_rects.get(&k).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
-            let content_bottom = e
-                .doc
-                .descendants(k)
-                .into_iter()
-                .filter_map(|d| e.last_rects.get(&d))
-                .map(|r| r.1 + r.3)
-                .fold(cy, f32::max);
+            let content_bottom = scroll_content_bottom(&e.doc, &styles, &e.last_rects, k, cy);
             let max_scroll = (content_bottom - (cy + ch)).max(0.0);
             if let Some(node) = e.doc.arena.get_mut(k) {
                 let cur_scroll = node.scroll_target.clamp(0.0, max_scroll);
@@ -5782,19 +5845,20 @@ pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) {
 /// while any is still in motion (the event loop keeps ticking + repainting).
 pub fn animate_scroll(engine: &EngineRef) -> bool {
     let mut e = engine.borrow_mut();
-    let keys: Vec<NodeKey> = e.doc.descendants(e.doc.root);
     let mut moving = false;
-    for k in keys {
-        if let Some(node) = e.doc.arena.get_mut(k) {
-            let diff = node.scroll_target - node.scroll_top;
-            if diff.abs() < 0.5 {
-                if node.scroll_top != node.scroll_target {
-                    node.scroll_top = node.scroll_target;
-                }
-            } else {
-                node.scroll_top += diff * scroll_ease();
-                moving = true;
+    // Flat pass over the arena rather than a tree walk: the window loop calls
+    // this every iteration, and building a key list for a document the size of
+    // a file-transfer listing cost more than the easing itself. Detached nodes
+    // are reached too; their offsets converge and are then left alone.
+    for node in e.doc.arena.values_mut() {
+        let diff = node.scroll_target - node.scroll_top;
+        if diff.abs() < 0.5 {
+            if node.scroll_top != node.scroll_target {
+                node.scroll_top = node.scroll_target;
             }
+        } else {
+            node.scroll_top += diff * scroll_ease();
+            moving = true;
         }
     }
     moving
@@ -5848,10 +5912,10 @@ fn timer_fn_eq(a: &SV, b: &SV) -> bool {
 // and would trigger spurious reconnects.
 pub fn schedule_timer(engine: &EngineRef, due: f64, f: SV) {
     let mut e = engine.borrow_mut();
-    e.timers.retain(|(_, existing)| !timer_fn_eq(existing, &f));
+    e.timers.retain(|(_, existing, _)| !timer_fn_eq(existing, &f));
     if due > 0.0 {
         let now = e.now_ms;
-        e.timers.push((now + due, f));
+        e.timers.push((now + due, f, due));
     }
 }
 
@@ -5862,24 +5926,37 @@ pub fn pump_timers(interp: &mut Interp, engine: &EngineRef, until_ms: f64) -> SR
             e.timers
                 .iter()
                 .enumerate()
-                .filter(|(_, (due, _))| *due <= until_ms)
+                .filter(|(_, (due, _, _))| *due <= until_ms)
                 .min_by(|a, b| a.1 .0.partial_cmp(&b.1 .0).unwrap())
-                .map(|(i, (due, _))| (i, *due))
+                .map(|(i, (due, _, _))| (i, *due))
         };
         let (idx, due) = match next {
             Some(v) => v,
             None => break,
         };
-        let f = {
+        let (f, interval) = {
             let mut e = engine.borrow_mut();
             e.now_ms = due;
-            e.timers.remove(idx).1
+            let t = e.timers.remove(idx);
+            (t.1, t.2)
         };
         if matches!(f, SV::Function(_) | SV::NativeFn(_)) {
             // A throwing timer must not abort the rest of the batch - the
             // remaining timers are already dequeued and would be lost.
-            if let Err(err) = interp.call_value(&f, &SV::Undefined, &[]) {
-                eprintln!("timer error: {}", err.0);
+            match interp.call_value(&f, &SV::Undefined, &[]) {
+                Err(err) => eprintln!("timer error: {}", err.0),
+                // Returning true means "call me again", the repeating-timer
+                // contract the UI is written against (auto-pan, the printer
+                // poll, the session clocks). Re-arm from the end of this pump
+                // rather than from `due`, so a loop that stalled does not fire
+                // a burst of catch-up ticks.
+                Ok(SV::Bool(true)) if interval > 0.0 => {
+                    let mut e = engine.borrow_mut();
+                    if !e.timers.iter().any(|(_, g, _)| timer_fn_eq(g, &f)) {
+                        e.timers.push((until_ms + interval, f, interval));
+                    }
+                }
+                Ok(_) => {}
             }
         }
     }
@@ -5895,7 +5972,7 @@ pub fn pump_timers(interp: &mut Interp, engine: &EngineRef, until_ms: f64) -> SR
         let mut extra: Vec<SV> = Vec::new();
         for eng in live_engines(engine) {
             let e = eng.borrow();
-            extra.extend(e.timers.iter().map(|(_, f)| f.clone()));
+            extra.extend(e.timers.iter().map(|(_, f, _)| f.clone()));
             extra.extend(
                 e.events
                     .iter()
@@ -6046,10 +6123,16 @@ fn load_page_into(
         attach_behaviors(&engine);
         bind_video(&engine);
     }
-    for script in &page.scripts {
+    let script_count = page.scripts.len();
+    for (i, script) in page.scripts.iter().enumerate() {
+        crate::engine::window::boot_crumb(&format!(
+            "load_page: script {}/{}",
+            i + 1,
+            script_count
+        ));
         interp
             .run_source(script)
-            .map_err(|e| format!("script: {}", e.0))?;
+            .map_err(|e| format!("script {}/{}: {}", i + 1, script_count, e.0))?;
     }
     let ready = {
         let self_obj = interp.self_object.clone();
@@ -6065,10 +6148,12 @@ fn load_page_into(
     };
     drain_events(&mut interp, &engine);
     if let Some(f) = ready {
+        crate::engine::window::boot_crumb("load_page: self.ready");
         let this = interp.self_object.clone();
-        interp
-            .call_value(&f, &this, &[])
-            .map_err(|e| format!("self.ready: {}", e.0))?;
+        if let Err(e) = interp.call_value(&f, &this, &[]) {
+            crate::engine::window::boot_crumb(&format!("self.ready error: {}", e.0));
+            eprintln!("wireui: self.ready error: {}", e.0);
+        }
     }
     drain_events(&mut interp, &engine);
     let body = {
@@ -6177,8 +6262,32 @@ pub fn open_child_window(
 // pin the toolbar to the left edge.
 // How far a scroll container can travel. The box itself may be content-sized
 // past the window, so the travel is measured against what the WINDOW shows.
+pub(crate) fn scroll_content_bottom(
+    doc: &Document,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
+    rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
+    key: NodeKey,
+    top: f32,
+) -> f32 {
+    let mut bottom = top;
+    let mut stack = vec![key];
+    while let Some(k) = stack.pop() {
+        if let Some(r) = rects.get(&k) {
+            bottom = bottom.max(r.1 + r.3);
+        }
+        if k != key && styles.get(&k).map_or(false, |s| s.scroll_y) {
+            continue;
+        }
+        if let Some(n) = doc.arena.get(k) {
+            stack.extend(n.children.iter().copied());
+        }
+    }
+    bottom
+}
+
 pub(crate) fn max_scroll_of(
     e: &Engine,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
     rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
     k: NodeKey,
 ) -> f32 {
@@ -6188,13 +6297,7 @@ pub(crate) fn max_scroll_of(
         .filter(|h| *h > 0.0)
         .unwrap_or(f32::MAX);
     let (_, cy, _, ch) = *rects.get(&k).unwrap_or(&(0.0, 0.0, 0.0, 0.0));
-    let content_bottom = e
-        .doc
-        .descendants(k)
-        .into_iter()
-        .filter_map(|d| rects.get(&d))
-        .map(|r| r.1 + r.3)
-        .fold(cy, f32::max);
+    let content_bottom = scroll_content_bottom(&e.doc, styles, rects, k, cy);
     (content_bottom - (cy + ch).min(viewport_h)).max(0.0)
 }
 
@@ -6211,6 +6314,7 @@ pub struct ScrollbarGeom {
 
 pub fn scrollbar_geometry(
     doc: &Document,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
     rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
     key: NodeKey,
     box_rect: (f32, f32, f32, f32),
@@ -6220,12 +6324,7 @@ pub fn scrollbar_geometry(
     if lh <= 0.0 || box_rect.2 <= SCROLLBAR_W || box_rect.3 <= 0.0 {
         return None;
     }
-    let content_bottom = doc
-        .descendants(key)
-        .into_iter()
-        .filter_map(|d| rects.get(&d))
-        .map(|r| r.1 + r.3)
-        .fold(ly, f32::max);
+    let content_bottom = scroll_content_bottom(doc, styles, rects, key, ly);
     let content_h = content_bottom - ly;
     let max_scroll = (content_h - lh).max(0.0);
     if max_scroll <= SCROLLBAR_MIN_OVERFLOW {
@@ -6285,7 +6384,7 @@ pub fn scrollbar_hit(engine: &EngineRef, x: f32, y: f32) -> Option<ScrollDrag> {
             if let Some(&box_rect) = e.screen_rects.get(&key) {
                 let scroll_top = e.doc.arena.get(key).map_or(0.0, |n| n.scroll_top);
                 if let Some(g) =
-                    scrollbar_geometry(&e.doc, &e.last_rects, key, box_rect, scroll_top)
+                    scrollbar_geometry(&e.doc, &styles, &e.last_rects, key, box_rect, scroll_top)
                 {
                     let (tx, ty, tw, th) = g.track;
                     if x >= tx && x < tx + tw && y >= ty && y < ty + th {
@@ -6325,6 +6424,7 @@ pub fn update_layout_rects(
     engine: &EngineRef,
     fresh: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
 ) {
+    let styles = cached_computed_styles(engine);
     let mut e = engine.borrow_mut();
     let mut merged = std::mem::take(&mut e.last_rects);
     merged.retain(|k, _| e.doc.arena.get(*k).is_some());
@@ -6343,7 +6443,7 @@ pub fn update_layout_rects(
         .filter(|k| e.doc.arena.get(*k).map_or(false, |n| n.scroll_top > 0.0))
         .collect();
     for k in scrolled {
-        let max_scroll = max_scroll_of(&e, &e.last_rects, k);
+        let max_scroll = max_scroll_of(&e, &styles, &e.last_rects, k);
         if let Some(n) = e.doc.arena.get_mut(k) {
             if n.scroll_top > max_scroll {
                 n.scroll_top = max_scroll;

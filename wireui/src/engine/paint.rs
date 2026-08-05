@@ -470,6 +470,42 @@ fn paint_node(
             6.0
         };
         let avail_w = ((device_rect.width() - pad_left - right_reserve * s) / s).max(8.0) as f32;
+        let focused_edit = node.states.focus
+            && (node.tag == "input"
+                || (node.tag == "select" && node.attr("editable").is_some()));
+        let mut scroll_x = 0.0f64;
+        if focused_edit {
+            if let Some(run) = layout.text_layouts.get(&key) {
+                let (display, _) = super::layout::input_display_text(node, Some(&style));
+                let has_value =
+                    node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
+                if has_value {
+                    let n_chars = display.chars().count();
+                    let preedit_chars = node.preedit.chars().count();
+                    let caret_ci = if preedit_chars > 0 {
+                        (node.caret + node.preedit_caret.min(preedit_chars)).min(n_chars)
+                    } else {
+                        node.caret.min(n_chars)
+                    };
+                    let byte = display
+                        .char_indices()
+                        .nth(caret_ci)
+                        .map(|(b, _)| b)
+                        .unwrap_or(display.len());
+                    let caret_x = super::host::boundary_x(&run.layout, &display, byte) as f64;
+                    scroll_x = (caret_x - (avail_w as f64 - 2.0)).max(0.0);
+                }
+            }
+        }
+        if focused_edit {
+            let clip = Rect::new(
+                device_rect.x0 + (pad_left - 1.0 * s).max(0.0),
+                device_rect.y0,
+                device_rect.x1 - right_reserve * s,
+                device_rect.y1,
+            );
+            scene.push_layer(peniko::Mix::Normal, 1.0, Affine::IDENTITY, &clip);
+        }
         let mut text_w = 0.0;
         if let Some(run) = layout.text_layouts.get(&key) {
             let text_h = run.layout.height() as f64 * s;
@@ -477,10 +513,10 @@ fn paint_node(
             draw_text(
                 scene,
                 run,
-                (device_rect.x0 + pad_left, ty.max(device_rect.y0)),
+                (device_rect.x0 + pad_left - scroll_x * s, ty.max(device_rect.y0)),
                 s,
                 style.underline,
-                Some(avail_w),
+                if focused_edit { None } else { Some(avail_w) },
                 Some([style.color.r, style.color.g, style.color.b, style.color.a]),
             );
             text_w = (run.layout.width() as f64 * s).min(avail_w as f64 * s);
@@ -488,10 +524,7 @@ fn paint_node(
         // Caret at its character position + selection highlight for a focused
         // input (or editable select -- the file-transfer path box); falls back
         // to the text end when there is no run.
-        if node.states.focus
-            && (node.tag == "input"
-                || (node.tag == "select" && node.attr("editable").is_some()))
-        {
+        if focused_edit {
             let (display, _) = super::layout::input_display_text(node, Some(&style));
             let has_value =
                 node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
@@ -505,7 +538,7 @@ fn paint_node(
                         .nth(ci)
                         .map(|(b, _)| b)
                         .unwrap_or(display.len());
-                    (super::host::boundary_x(&run.layout, &display, byte) as f64) * s
+                    (super::host::boundary_x(&run.layout, &display, byte) as f64 - scroll_x) * s
                 } else {
                     text_w
                 }
@@ -567,6 +600,7 @@ fn paint_node(
             if blink_on {
                 scene.fill(Fill::NonZero, Affine::IDENTITY, to_color(style.color), None, &caret);
             }
+            scene.pop_layer();
         }
         if node.tag == "select" {
             // Down chevron at the right edge.
@@ -588,6 +622,7 @@ fn paint_node(
     } else if let Some(run) = layout.text_layouts.get(&key) {
         // text-overflow:ellipsis (the @ELLIPSIS mixin) truncates a nowrap line that
         // overflows the content box and paints a trailing ellipsis.
+        let mut text_x = rect.0;
         let clip = if style.text_ellipsis {
             let px = |l: super::style::Length| match l {
                 super::style::Length::Px(v) => v,
@@ -597,24 +632,27 @@ fn paint_node(
             // never truncate it. The element holding it is what clips, so measure
             // the room from that box's content edge.
             let own_right = rect.0 + rect.2 - px(style.padding[1]);
-            let box_right = doc
-                .arena
-                .get(key)
-                .and_then(|n| n.parent)
-                .and_then(|p| {
-                    let pr = layout.rects.get(&p)?;
-                    let pad_r = styles.get(&p).map_or(0.0, |ps| px(ps.padding[1]));
-                    Some(pr.0 + pr.2 - pad_r)
-                })
-                .unwrap_or(own_right);
-            Some((box_right.min(own_right) - rect.0).max(0.0))
+            let parent_box = doc.arena.get(key).and_then(|n| n.parent).and_then(|p| {
+                let pr = layout.rects.get(&p)?;
+                let ps = styles.get(&p);
+                let pad_l = ps.map_or(0.0, |ps| px(ps.padding[3]));
+                let pad_r = ps.map_or(0.0, |ps| px(ps.padding[1]));
+                Some((pr.0 + pad_l, pr.0 + pr.2 - pad_r))
+            });
+            let box_right = parent_box.map(|(_, r)| r).unwrap_or(own_right);
+            if let Some((box_left, _)) = parent_box {
+                if text_x < box_left - 0.5 {
+                    text_x = box_left;
+                }
+            }
+            Some((box_right.min(own_right) - text_x).max(0.0))
         } else {
             None
         };
         draw_text(
             scene,
             run,
-            (rect.0 as f64 * s, rect.1 as f64 * s),
+            (text_x as f64 * s, rect.1 as f64 * s),
             s,
             style.underline,
             clip,
@@ -676,7 +714,7 @@ fn paint_node(
 
     if style.scroll_y {
         if let Some(bar) =
-            super::host::scrollbar_geometry(doc, &layout.rects, key, rect, node.scroll_top)
+            super::host::scrollbar_geometry(doc, styles, &layout.rects, key, rect, node.scroll_top)
         {
             let device = |r: (f32, f32, f32, f32)| {
                 Rect::new(

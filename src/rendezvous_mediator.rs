@@ -375,6 +375,13 @@ impl RendezvousMediator {
                         } else if let Ok(connect_request) =
 							serde_json::from_str::<rendezvous_messages::ConnectRequest>(&msg){
                             last_data_received = chrono::Utc::now();
+                            if connect_request.endpoint != Config::get_id() {
+                                log::debug!(
+                                    "Ignoring connect request addressed to {}",
+                                    connect_request.endpoint
+                                );
+                                continue;
+                            }
                             let listener =
                                 hbb_common::tcp::new_listener(SocketAddr::new(local_ip, 0), true)
                                 .await?;

@@ -5,7 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use sciter::{
+use wireui::{
     dom::{
         event::{EventReason, BEHAVIOR_EVENTS, EVENT_GROUPS, PHASE_MASK},
         Element, HELEMENT,
@@ -37,6 +37,12 @@ struct MultiLayout {
 lazy_static::lazy_static! {
     static ref VIDEO: Arc<Mutex<Option<Video>>> = Default::default();
     static ref MULTI_LAYOUT: Arc<Mutex<Option<MultiLayout>>> = Default::default();
+}
+
+pub static LAUNCH_DISPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+pub fn set_launch_display(display: i32) {
+    LAUNCH_DISPLAY.store(display, Ordering::SeqCst);
 }
 
 lazy_static::lazy_static! {
@@ -466,16 +472,16 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn set_peer_info(&self, pi: &PeerInfo) {
-        let mut pi_sciter = Value::map();
-        pi_sciter.set_item("username", pi.username.clone());
-        pi_sciter.set_item("hostname", pi.hostname.clone());
-        pi_sciter.set_item("platform", pi.platform.clone());
-        pi_sciter.set_item("sas_enabled", pi.sas_enabled);
-        pi_sciter.set_item("displays", Self::make_displays_array(&pi.displays));
-        pi_sciter.set_item("current_display", pi.current_display);
-        pi_sciter.set_item("version", pi.version.clone());
-        pi_sciter.set_item("dashboard_linked", pi.dashboard_linked);
-        self.call("updatePi", &make_args!(pi_sciter));
+        let mut pi_value = Value::map();
+        pi_value.set_item("username", pi.username.clone());
+        pi_value.set_item("hostname", pi.hostname.clone());
+        pi_value.set_item("platform", pi.platform.clone());
+        pi_value.set_item("sas_enabled", pi.sas_enabled);
+        pi_value.set_item("displays", Self::make_displays_array(&pi.displays));
+        pi_value.set_item("current_display", pi.current_display);
+        pi_value.set_item("version", pi.version.clone());
+        pi_value.set_item("dashboard_linked", pi.dashboard_linked);
+        self.call("updatePi", &make_args!(pi_value));
     }
 
     fn set_displays(&self, displays: &Vec<DisplayInfo>) {
@@ -678,7 +684,7 @@ impl RemoteSession {
     }
 }
 
-impl sciter::EventHandler for RemoteSession {
+impl wireui::EventHandler for RemoteSession {
     fn get_subscription(&mut self) -> Option<EVENT_GROUPS> {
         Some(EVENT_GROUPS::HANDLE_BEHAVIOR_EVENT)
     }
@@ -731,7 +737,7 @@ impl sciter::EventHandler for RemoteSession {
             BEHAVIOR_EVENTS::VIDEO_STARTED => {
                 log::debug!("[video] {:?}", code);
                 let source = Element::from(source);
-                use sciter::dom::ELEMENT_AREAS;
+                use wireui::dom::ELEMENT_AREAS;
                 let flags = ELEMENT_AREAS::CONTENT_BOX as u32 | ELEMENT_AREAS::SELF_RELATIVE as u32;
                 let rc = source.get_location(flags).unwrap_or_default();
                 log::debug!(
@@ -748,7 +754,7 @@ impl sciter::EventHandler for RemoteSession {
         return true;
     }
 
-    sciter::dispatch_script_call! {
+    wireui::dispatch_script_call! {
         //fn get_audit_server();
         fn send_note(String);
         fn is_xfce();
@@ -802,6 +808,8 @@ impl sciter::EventHandler for RemoteSession {
         fn switch_display(i32);
         fn switch_display_set(Value);
         fn set_multi_layout(i32, i32, Value);
+        fn get_launch_display();
+        fn open_display_window(i32);
         fn remove_dir_all(i32, String, bool, bool);
         fn confirm_delete_files(i32, i32);
         fn set_no_confirm(i32);
@@ -953,6 +961,9 @@ impl RemoteSession {
             if let Some(v) = displays.get(i).to_int() {
                 idxs.push(v);
             }
+        }
+        if idxs.len() <= 1 {
+            *MULTI_LAYOUT.lock().unwrap() = None;
         }
         self.session.capture_displays(vec![], vec![], idxs);
     }
@@ -1126,7 +1137,7 @@ impl RemoteSession {
     }
 
     fn set_ime_allowed(&self, allowed: bool) {
-        sciter::engine::host::set_ime_force(allowed);
+        wireui::engine::host::set_ime_force(allowed);
     }
 
     fn send_key_to_remote(
@@ -1140,6 +1151,7 @@ impl RemoteSession {
         command: bool,
     ) {
         let hotkey_held = alt || ctrl || command;
+
         let mut key_event = KeyEvent::new();
         if down_or_up == 2 {
             if code <= 0x20 || code == 0x7F || hotkey_held {
@@ -1156,6 +1168,15 @@ impl RemoteSession {
                     None => return,
                 },
             };
+            #[cfg(target_os = "windows")]
+            if self.get_keyboard_mode() == "map"
+                && (hotkey_held || !is_key_char_typed(&key))
+                && code != 0x2C
+                && code != 0x13
+                && self.send_key_positional(down_or_up, code)
+            {
+                return;
+            }
             if down_or_up == 0 {
                 if !hotkey_held && is_key_char_typed(&key) {
                     return;
@@ -1181,6 +1202,39 @@ impl RemoteSession {
             key_event.modifiers.push(ControlKey::Meta.into());
         }
         crate::keyboard::send_key_event(&key_event);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn send_key_positional(&self, down_or_up: i32, code: i32) -> bool {
+        if code <= 0 || down_or_up > 1 {
+            return false;
+        }
+        let platform_code = code as u32;
+        let position_code = rdev::vk_to_scancode(platform_code);
+        if position_code == 0 {
+            return false;
+        }
+        let key = rdev::get_win_key(platform_code, position_code as _);
+        let event = rdev::Event {
+            time: std::time::SystemTime::now(),
+            unicode: None,
+            platform_code,
+            position_code: position_code as _,
+            event_type: if down_or_up == 0 {
+                rdev::EventType::KeyPress(key)
+            } else {
+                rdev::EventType::KeyRelease(key)
+            },
+            usb_hid: 0,
+            extra_data: 0,
+        };
+        crate::keyboard::client::process_event_with_session(
+            &self.get_keyboard_mode(),
+            &event,
+            None,
+            self,
+        );
+        true
     }
 
     fn get_key_event(&self, down_or_up: i32, name: &str, code: i32) -> Option<KeyEvent> {
@@ -1307,6 +1361,25 @@ impl RemoteSession {
         let args = vec!["--file-transfer", &id, &self.password];
         if let Err(err) = crate::run_me(args) {
             log::error!("Failed to spawn file transfer: {}", err);
+        }
+    }
+
+    fn get_launch_display(&self) -> i32 {
+        LAUNCH_DISPLAY.swap(-1, Ordering::SeqCst)
+    }
+
+    fn open_display_window(&self, display: i32) {
+        let id = self.get_id();
+        let display = display.to_string();
+        let mut args = vec!["--connect", &id];
+        if !self.password.is_empty() {
+            args.push("--password");
+            args.push(&self.password);
+        }
+        args.push("--display");
+        args.push(&display);
+        if let Err(err) = crate::run_me(args) {
+            log::error!("Failed to spawn display window: {}", err);
         }
     }
 

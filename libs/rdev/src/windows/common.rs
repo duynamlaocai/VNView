@@ -133,10 +133,16 @@ pub unsafe fn convert(param: WPARAM, lpdata: LPARAM) -> (Option<EventType>, u16)
 }
 
 pub fn vk_to_scancode(vk: u32) -> u32 {
-    unsafe {
+    let scan = unsafe {
         let current_window_thread_id = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
         let layout = GetKeyboardLayout(current_window_thread_id);
         MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, layout)
+    };
+    let extended_nav_vk = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x6F);
+    if scan != 0 && scan < 0xE000 && extended_nav_vk {
+        0xE000 | scan
+    } else {
+        scan
     }
 }
 

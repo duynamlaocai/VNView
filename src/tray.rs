@@ -27,7 +27,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     use hbb_common::anyhow::Context;
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
     use tray_icon::{
-        menu::{Menu, MenuEvent, MenuItem},
+        menu::{IsMenuItem, Menu, MenuEvent, MenuItem},
         TrayIcon, TrayIconBuilder, TrayIconEvent as TrayEvent,
     };
     let icon;
@@ -67,11 +67,14 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         None
     };
+    let mut menu_items: Vec<&dyn IsMenuItem> = vec![&open_i];
     if let Some(ref ti) = ticket_i {
-        tray_menu.append_items(&[&open_i, ti, &quit_i]).ok();
-    } else {
-        tray_menu.append_items(&[&open_i, &quit_i]).ok();
+        menu_items.push(ti);
     }
+    if !hbb_common::config::is_close_protected() {
+        menu_items.push(&quit_i);
+    }
+    tray_menu.append_items(&menu_items).ok();
     let tooltip = |count: usize| {
         if count == 0 {
             format!(

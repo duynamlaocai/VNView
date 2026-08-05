@@ -1,4 +1,4 @@
-include "sciter:reactor.tis";
+include "wireui:reactor.tis";
 
 var handler = $(#handler) || view;
 try { view.windowIcon = self.url(handler.get_icon()); } catch(e) {}
@@ -615,6 +615,17 @@ function closePopupMenu() {
         } catch(e) {}
     }
     _overflowOverrides = [];
+}
+
+function popupMenuOpen() {
+    if (!_activePopup) return false;
+    var el = _activePopup;
+    while (el) {
+        if (el.tag == "body") return true;
+        el = el.parent;
+    }
+    closePopupMenu();
+    return false;
 }
 
 self.on("click", "menu.context.osx-popup-active li", function() {

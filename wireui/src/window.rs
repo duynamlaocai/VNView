@@ -72,7 +72,7 @@ impl Window {
         )));
     }
 
-    pub fn sciter_handler<Callback: HostHandler + Sized>(&mut self, handler: Callback) {
+    pub fn set_host_handler<Callback: HostHandler + Sized>(&mut self, handler: Callback) {
         let _ = handler;
     }
 
@@ -152,12 +152,20 @@ impl Window {
                 crate::engine::window::PageSource::Archive { archive, page }
             }
             (Some(page), None) => {
+                crate::engine::window::boot_crumb(&format!(
+                    "FATAL: this://app/{} requested but no archive registered",
+                    page
+                ));
                 eprintln!("wireui: this://app/{} requested but no archive registered", page);
                 return;
             }
             _ => match self.resolve_page() {
                 Some((page, base)) => crate::engine::window::PageSource::Path { page, base },
                 None => {
+                    crate::engine::window::boot_crumb(&format!(
+                        "FATAL: no loadable page ({:?})",
+                        self.page_uri
+                    ));
                     eprintln!(
                         "wireui: no loadable page ({:?}); nothing to run",
                         self.page_uri
@@ -175,6 +183,7 @@ impl Window {
             self.handler,
             self.behaviors,
         ) {
+            crate::engine::window::boot_crumb(&format!("FATAL: {}", e));
             eprintln!("wireui window error: {}", e);
         }
     }

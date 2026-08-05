@@ -202,12 +202,15 @@ div.file-filter input {
 div.file-filter span {
   position: absolute;
   top: 0;
-  padding: 5px;
+  bottom: 0;
+  padding: 0 5px;
+  flow: vertical;
   color: color(border);
 }
 
 div.file-filter svg {
   size: 13px;
+  margin: * 0;
 }
 
 div.file-filter span.search-icon {

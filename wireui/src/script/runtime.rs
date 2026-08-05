@@ -681,7 +681,7 @@ pub fn install_globals(interp: &mut Interp) {
     );
 
     g.define(
-        "Sciter",
+        "Wireui",
         new_object(vec![(
             "launch".into(),
             native_fn("launch", |_i, _t, a| {
@@ -850,6 +850,9 @@ pub fn install_globals(interp: &mut Interp) {
         ("VK_SHIFT", 16),
         ("VK_CONTROL", 17),
         ("VK_MENU", 18),
+        ("VK_RMENU", 165),
+        ("VK_LWIN", 91),
+        ("VK_APPS", 93),
         ("VK_SEMICOLON", 0xBA),
         ("VK_PLUS", 0xBB),
         ("VK_COMMA", 0xBC),

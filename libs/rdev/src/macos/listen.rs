@@ -19,7 +19,7 @@ unsafe extern "C" fn raw_callback(
     if let Ok(mut state) = KEYBOARD_STATE.lock() {
         if let Some(keyboard) = state.as_mut() {
             if let Some(event) = convert(_type, &cg_event, keyboard) {
-                if let Some(callback) = &mut GLOBAL_CALLBACK {
+                if let Some(callback) = (*(&raw mut GLOBAL_CALLBACK)).as_mut() {
                     callback(event);
                 }
             }

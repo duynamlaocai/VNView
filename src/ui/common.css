@@ -177,7 +177,7 @@ svg {
 
 header {
   border-bottom: color(border) solid 1px;
-  height: 28px;
+  height: 32px;
   flow: horizontal;
   overflow-x: hidden;
   position: relative;
@@ -190,17 +190,12 @@ header {
 }
 
 header div.window-icon {
-  size: 28px;
+  size: 32px;
 }
 
 @media platform != "OSX" {
 header {
   background: color(bg);
-  height: 40px;
-}
-
-header div.window-icon {
-  size: 40px;
 }
 }
 
@@ -524,8 +519,10 @@ div#msgbox div.password {
 div#msgbox div.password svg {
   position: absolute;
   right: 0.25em;
-  top: 0.25em;
-  padding: 0.5em;
+  top: 0;
+  bottom: 0;
+  margin: * 0;
+  padding: 0 0.5em;
   color: color(text);
 }
 
@@ -564,8 +561,26 @@ div#msgbox div.set-password div > input:focus {
   background: white;
 }
 
+html.darktheme div#msgbox div.set-password div > input {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
+}
+
+html.darktheme div#msgbox div.set-password div > input:focus {
+  border-color: #0D6EFD;
+  background: #0F172A;
+}
+
 div#msgbox div.set-password input {
   font-size: 1em;
+}
+
+div#msgbox div.set-password div > input.tall,
+div#msgbox div.set-password input.tall {
+  font-size: 1.5em;
+  padding: 0 0.5em;
+  border-radius: 15px;
 }
 
 div#msgbox select {
@@ -616,6 +631,8 @@ menu.context.osx-popup-active {
     border-radius: 6px;
     padding: 4px 0;
     min-width: 180px;
+    max-height: 96vh;
+    overflow-y: scroll-indicator;
 }
 menu.context.osx-popup-active li {
     padding: 4px 24px 4px 24px;

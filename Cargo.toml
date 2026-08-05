@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.14"
+version = "1.46.20"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -83,7 +83,7 @@ native-tls = { version = "=0.2.11", features = ["alpn"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mac_address = "1.1"
-sciter = { path = "wireui", package = "wireui" }
+wireui = { path = "wireui" }
 sys-locale = "0.3"
 enigo = { path = "libs/enigo", features = [ "with_serde" ] }
 clipboard = { path = "libs/clipboard" }

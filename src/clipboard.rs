@@ -454,8 +454,17 @@ impl ClipboardContext {
 
     fn set(&mut self, data: &[ClipboardData]) -> ResultType<()> {
         let _lock = ARBOARD_MTX.lock().unwrap();
-        self.inner.set_formats(data)?;
-        Ok(())
+        for i in 0..CLIPBOARD_GET_MAX_RETRY {
+            match self.inner.set_formats(data) {
+                Ok(()) => return Ok(()),
+                Err(arboard::Error::ClipboardOccupied) => {
+                    log::debug!("Failed to set clipboard, clipboard is occupied, retrying... {}", i + 1);
+                    std::thread::sleep(CLIPBOARD_GET_RETRY_INTERVAL_DUR);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        bail!("Failed to set clipboard, clipboard is occupied, {CLIPBOARD_GET_MAX_RETRY} retries failed");
     }
 
     #[cfg(all(feature = "unix-file-copy-paste", target_os = "macos"))]

@@ -36,20 +36,36 @@ const OS_LOWER_ANDROID: &str = "android";
 static KEYBOARD_HOOKED: AtomicBool = AtomicBool::new(false);
 
 #[allow(dead_code)]
-static GRAB_LAST_CAPTURE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static GRAB_EVER_CAPTURED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 #[allow(dead_code)]
-fn epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+static SESSION_WANTS_KEYS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[allow(dead_code)]
+static FOREGROUND_IS_OURS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+// Polled every 100ms: how many polls ago the foreground was last ours.
+#[allow(dead_code)]
+static FOREGROUND_OURS_POLLS_AGO: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(u64::MAX);
+
+#[allow(dead_code)]
+static POINTER_OVER_OURS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[allow(dead_code)]
+static HOOK_PRESSES_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[allow(dead_code)]
+static HOOK_PRESSES_SWALLOWED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[allow(dead_code)]
+static HOOK_LAST_SCAN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[allow(dead_code)]
 pub fn grab_has_captured() -> bool {
-    let last = GRAB_LAST_CAPTURE_MS.load(std::sync::atomic::Ordering::SeqCst);
-    last != 0 && epoch_ms().saturating_sub(last) <= 3000
+    GRAB_EVER_CAPTURED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 #[cfg(feature = "flutter")]
@@ -99,6 +115,10 @@ pub mod client {
         match state {
             GrabState::Ready => {}
             GrabState::Run => {
+                log::info!("grab: arming (mode={})", keyboard_mode);
+                #[cfg(target_os = "windows")]
+                crate::platform::windows::remember_session_window();
+                SESSION_WANTS_KEYS.store(true, Ordering::SeqCst);
                 #[cfg(windows)]
                 update_grab_get_key_name(keyboard_mode);
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -108,6 +128,14 @@ pub mod client {
                 rdev::enable_grab();
             }
             GrabState::Wait => {
+                #[cfg(target_os = "windows")]
+                if crate::platform::windows::is_foreground_window_ours()
+                    || crate::platform::windows::is_pointer_over_our_window()
+                {
+                    log::info!("grab: ignoring release, foreground or pointer is still ours");
+                    return;
+                }
+                log::info!("grab: disarming (mode={})", keyboard_mode);
                 #[cfg(windows)]
                 rdev::set_get_key_unicode(false);
 
@@ -304,8 +332,71 @@ pub fn start_grab_loop() {
     std::env::set_var("KEYBOARD_ONLY", "y");
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     std::thread::spawn(move || {
+        let mut last = (0u64, 0u64);
+        let mut ticks_since_log = 0;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            #[cfg(target_os = "windows")]
+            {
+                let ours = crate::platform::windows::is_foreground_window_ours();
+                FOREGROUND_IS_OURS.store(ours, Ordering::Relaxed);
+                if ours {
+                    FOREGROUND_OURS_POLLS_AGO.store(0, Ordering::Relaxed);
+                } else {
+                    let prev = FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed);
+                    FOREGROUND_OURS_POLLS_AGO.store(prev.saturating_add(1), Ordering::Relaxed);
+                }
+                POINTER_OVER_OURS.store(
+                    crate::platform::windows::is_pointer_over_our_window(),
+                    Ordering::Relaxed,
+                );
+            }
+            let seen = HOOK_PRESSES_SEEN.load(Ordering::Relaxed);
+            let swallowed = HOOK_PRESSES_SWALLOWED.load(Ordering::Relaxed);
+            ticks_since_log += 1;
+            if (seen, swallowed) != last || ticks_since_log >= 30 {
+                last = (seen, swallowed);
+                ticks_since_log = 0;
+                let fg = FOREGROUND_IS_OURS.load(Ordering::Relaxed);
+                #[cfg(target_os = "windows")]
+                let (fg_hwnd, fg_pid, fg_now, fg_title) =
+                    crate::platform::windows::foreground_window_info();
+                #[cfg(not(target_os = "windows"))]
+                let (fg_hwnd, fg_pid, fg_now, fg_title) = (0usize, 0u32, false, String::new());
+                #[cfg(target_os = "windows")]
+                let our_pid = unsafe { winapi::um::processthreadsapi::GetCurrentProcessId() };
+                #[cfg(not(target_os = "windows"))]
+                let our_pid = 0u32;
+                log::info!(
+                    "grab: hook stats presses_seen={} swallowed={} last_scan={:#x} armed={} foreground_ours={} fg_hwnd={:#x} fg_pid={} our_pid={} fg_now={} polls_ago={} pointer_ours={} fg_title={:?}",
+                    seen,
+                    swallowed,
+                    HOOK_LAST_SCAN.load(Ordering::Relaxed),
+                    KEYBOARD_HOOKED.load(Ordering::SeqCst),
+                    fg,
+                    fg_hwnd,
+                    fg_pid,
+                    our_pid,
+                    fg_now,
+                    FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed),
+                    POINTER_OVER_OURS.load(Ordering::Relaxed),
+                    fg_title
+                );
+            }
+        }
+    });
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    std::thread::spawn(move || {
+        // Anything slow in the hook callback risks LowLevelHooksTimeout, after
+        // which Windows skips events and can drop the hook. Forward the event
+        // to a worker and return immediately.
+        let (tx, rx) = std::sync::mpsc::channel::<Event>();
+        std::thread::spawn(move || {
+            while let Ok(event) = rx.recv() {
+                client::process_event(&get_keyboard_mode(), &event, None);
+            }
+        });
         let try_handle_keyboard = move |event: Event, key: Key, is_press: bool| -> Option<Event> {
-            GRAB_LAST_CAPTURE_MS.store(epoch_ms(), Ordering::SeqCst);
             // fix #2211：CAPS LOCK don't work
             if key == Key::CapsLock || key == Key::NumLock {
                 return Some(event);
@@ -313,10 +404,29 @@ pub fn start_grab_loop() {
 
             let _scan_code = event.position_code;
             let _code = event.platform_code as KeyCode;
-            let res = if KEYBOARD_HOOKED.load(Ordering::SeqCst)
-                && !client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
-            {
-                client::process_event(&get_keyboard_mode(), &event, None);
+
+            // Foreground ownership is polled by the stats thread; reading it
+            // here is a plain atomic load rather than a Win32 call per event.
+            // The session window's focus flaps several times a second, and keys
+            // landing in a gap leak to the local machine. Keep capturing for a
+            // short grace period after the foreground was last ours.
+            #[cfg(target_os = "windows")]
+            let want_keys = SESSION_WANTS_KEYS.load(Ordering::Relaxed)
+                && (POINTER_OVER_OURS.load(Ordering::Relaxed)
+                    || FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed) <= 5);
+            #[cfg(not(target_os = "windows"))]
+            let want_keys = KEYBOARD_HOOKED.load(Ordering::Relaxed);
+
+            if is_press {
+                HOOK_PRESSES_SEEN.fetch_add(1, Ordering::Relaxed);
+                HOOK_LAST_SCAN.store(_scan_code as u64, Ordering::Relaxed);
+            }
+            let res = if want_keys && !client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed) {
+                if is_press {
+                    HOOK_PRESSES_SWALLOWED.fetch_add(1, Ordering::Relaxed);
+                }
+                GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
+                let _ = tx.send(event.clone());
                 if is_press {
                     None
                 } else {
@@ -366,9 +476,11 @@ pub fn start_grab_loop() {
         rdev::set_is_main_thread(false);
         #[cfg(target_os = "windows")]
         rdev::set_event_popup(false);
+        log::info!("grab: installing low-level keyboard hook");
         if let Err(error) = rdev::grab(func) {
             log::error!("rdev Error: {:?}", error)
         }
+        log::info!("grab: hook loop returned");
     });
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]

@@ -1009,6 +1009,7 @@ fn get_recorder(
             dir: crate::ui_interface::video_save_directory(root),
             display_idx,
             camera,
+            label: crate::common::hostname(),
             tx,
         })
         .map_or(Default::default(), |r| Arc::new(Mutex::new(Some(r))))

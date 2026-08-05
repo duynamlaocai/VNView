@@ -207,10 +207,13 @@ fn take_event_loop() -> Result<EventLoop<()>, String> {
     {
         install_delegate_mux();
         if let Some(el) = PREMADE_LOOP.with(|p| p.borrow_mut().take()) {
+            el.listen_device_events(winit::event_loop::DeviceEvents::Never);
             return Ok(el);
         }
     }
-    EventLoop::new().map_err(|e| format!("event loop: {}", e))
+    let el = EventLoop::new().map_err(|e| format!("event loop: {}", e))?;
+    el.listen_device_events(winit::event_loop::DeviceEvents::Never);
+    Ok(el)
 }
 
 // A secondary (child) window opened via view.window — the chat window. Its own
@@ -559,6 +562,21 @@ type SharedLayoutCache =
 // The main-window frame painter. A plain fn (not a closure) so the modal drag
 // loop registered as a host hook can repaint through shared Rc state while the
 // winit handler is blocked inside view.doEvent(#untilMouseUp).
+fn clamp_view_size(
+    w: f64,
+    h: f64,
+    monitor: Option<winit::monitor::MonitorHandle>,
+) -> (f64, f64) {
+    let Some(m) = monitor else { return (w, h) };
+    let sf = m.scale_factor();
+    let max_w = m.size().width as f64 / sf;
+    let max_h = m.size().height as f64 / sf;
+    if max_w < 1.0 || max_h < 1.0 {
+        return (w, h);
+    }
+    (w.min(max_w), h.min(max_h))
+}
+
 fn repaint_main(
     gpu: &mut Gpu,
     engine: &EngineRef,
@@ -1239,8 +1257,14 @@ impl Gpu {
         }
         match &mut self.backend {
             GpuBackend::Wgpu { core, surface, config } => {
+                let max = core.device.limits().max_texture_dimension_2d;
+                let (w, h) = (w.min(max), h.min(max));
+                if config.width == w && config.height == h {
+                    return;
+                }
                 config.width = w;
                 config.height = h;
+                log::debug!("surface configure {}x{}", w, h);
                 surface.configure(&core.device, config);
             }
             GpuBackend::Cpu(c) => {
@@ -1866,6 +1890,9 @@ pub fn vk_keycode_of(key: &Key, physical: Option<winit::keyboard::KeyCode>) -> i
             N::Shift => 16,
             N::Control => 17,
             N::Alt => 18,
+            N::AltGraph => 165,
+            N::Super | N::Meta => 91,
+            N::ContextMenu => 93,
             N::Enter => 13,
             N::Escape => 27,
             N::Tab => 9,
@@ -2251,6 +2278,7 @@ pub fn run_window_source(
             host::set_workarea_rect((wx / sf, wy / sf, ww / sf, wh / sf));
         }
     }
+    boot_crumb("run_window_source: loading page");
     let LoadedPage {
         engine,
         mut interp,
@@ -2325,10 +2353,16 @@ pub fn run_window_source(
     // centerize) becomes the CREATION geometry, so the window appears directly
     // at its final place instead of jumping after the first frame.
     let initial_move = host::take_view_move();
+    let creation_monitor = event_loop
+        .primary_monitor()
+        .or_else(|| event_loop.available_monitors().next());
     let mut builder = WindowBuilder::new()
         .with_title(title)
         .with_inner_size(match initial_move {
-            Some((_, _, w, h)) if w > 0.0 && h > 0.0 => winit::dpi::LogicalSize::new(w, h),
+            Some((_, _, w, h)) if w > 0.0 && h > 0.0 => {
+                let (w, h) = clamp_view_size(w, h, creation_monitor);
+                winit::dpi::LogicalSize::new(w, h)
+            }
             _ => winit::dpi::LogicalSize::new(size.0 as f64, size.1 as f64),
         })
         .with_window_icon(load_app_icon())
@@ -2774,6 +2808,11 @@ pub fn run_window_source(
             // view.move(x,y,w,h) resizes/positions the window (the CM window sizes
             // itself to its content this way).
             if let Some((x, y, w, h)) = host::take_view_move() {
+                let (w, h) = clamp_view_size(
+                    w,
+                    h,
+                    window.current_monitor().or_else(|| window.primary_monitor()),
+                );
                 window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
                 let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
                 gpu.borrow_mut().resize(
@@ -2893,34 +2932,131 @@ pub fn run_window_source(
                                     }
                                     cw.window.request_redraw();
                                 }
+                                WindowEvent::ModifiersChanged(m) => {
+                                    let s = m.state();
+                                    key_mods = (s.alt_key(), s.control_key(), s.shift_key(), s.super_key());
+                                    host::set_key_mods(key_mods);
+                                }
                                 WindowEvent::KeyboardInput { event: kev, .. } => {
                                     if kev.state == ElementState::Pressed {
-                                        let mut dirty = false;
-                                        match &kev.logical_key {
-                                            Key::Named(NamedKey::Backspace) => {
-                                                dirty = host::backspace(&cw.engine);
-                                            }
-                                            Key::Named(NamedKey::Space) => {
-                                                dirty = host::type_char(&cw.engine, ' ');
-                                            }
-                                            Key::Named(NamedKey::Enter) => {
-                                                let fk = { host::focused_input(&cw.engine.borrow()) };
-                                                if let Some(k) = fk {
-                                                    host::dispatch_dom_event(&mut interp, &cw.engine, "keydown", k).ok();
+                                        use crate::script::interp::SV;
+                                        let focus_target = {
+                                            let e = cw.engine.borrow();
+                                            host::key_event_target(&e)
+                                        };
+                                        let key_extra = |kc: i64| -> Vec<(String, SV)> {
+                                            vec![
+                                                ("keyCode".into(), SV::Int(kc)),
+                                                ("altKey".into(), SV::Bool(key_mods.0)),
+                                                ("ctrlKey".into(), SV::Bool(key_mods.1)),
+                                                ("shiftKey".into(), SV::Bool(key_mods.2)),
+                                                ("commandKey".into(), SV::Bool(key_mods.3)),
+                                                ("metaKey".into(), SV::Bool(key_mods.3)),
+                                            ]
+                                        };
+                                        let code = vk_keycode(&kev);
+                                        let mut consumed = false;
+                                        if code != 0 {
+                                            consumed = host::dispatch_dom_event_with(
+                                                &mut interp, &cw.engine, "keydown", focus_target, &key_extra(code),
+                                            )
+                                            .unwrap_or(false);
+                                        }
+                                        if consumed {
+                                            host::drain_events(&mut interp, &cw.engine);
+                                            cw.window.request_redraw();
+                                        } else {
+                                            let mut dirty = false;
+                                            let shift = key_mods.2;
+                                            let shortcut = is_shortcut_chord(
+                                                key_mods.0,
+                                                key_mods.1,
+                                                key_mods.3,
+                                                cfg!(target_os = "macos"),
+                                            );
+                                            match &kev.logical_key {
+                                                Key::Named(NamedKey::Backspace) => {
+                                                    dirty = host::backspace(&cw.engine);
                                                 }
-                                            }
-                                            _ => {
-                                                if let Some(txt) = &kev.text {
-                                                    for ch in txt.chars() {
-                                                        if host::type_char(&cw.engine, ch) {
-                                                            dirty = true;
+                                                Key::Named(NamedKey::Delete) => {
+                                                    dirty = host::delete_forward(&cw.engine);
+                                                }
+                                                Key::Named(NamedKey::ArrowLeft) => {
+                                                    if host::move_caret(&cw.engine, -1, false, false, shift) {
+                                                        cw.window.request_redraw();
+                                                    }
+                                                }
+                                                Key::Named(NamedKey::ArrowRight) => {
+                                                    if host::move_caret(&cw.engine, 1, false, false, shift) {
+                                                        cw.window.request_redraw();
+                                                    }
+                                                }
+                                                Key::Named(NamedKey::Home) => {
+                                                    if host::move_caret(&cw.engine, 0, true, false, shift) {
+                                                        cw.window.request_redraw();
+                                                    }
+                                                }
+                                                Key::Named(NamedKey::End) => {
+                                                    if host::move_caret(&cw.engine, 0, false, true, shift) {
+                                                        cw.window.request_redraw();
+                                                    }
+                                                }
+                                                Key::Named(NamedKey::Space) => {
+                                                    dirty = host::type_char(&cw.engine, ' ');
+                                                }
+                                                Key::Named(NamedKey::Enter) => {}
+                                                Key::Character(s) if shortcut && s.eq_ignore_ascii_case("a") => {
+                                                    if host::select_all(&cw.engine) {
+                                                        cw.window.request_redraw();
+                                                    }
+                                                }
+                                                Key::Character(s) if shortcut && s.eq_ignore_ascii_case("c") => {
+                                                    let sel = { let e = cw.engine.borrow(); host::selected_text(&e) };
+                                                    if let Some(text) = sel {
+                                                        let _ = arboard::Clipboard::new()
+                                                            .and_then(|mut c| c.set_text(text));
+                                                    }
+                                                }
+                                                Key::Character(s) if shortcut && s.eq_ignore_ascii_case("x") => {
+                                                    let sel = { let e = cw.engine.borrow(); host::selected_text(&e) };
+                                                    if let Some(text) = sel {
+                                                        let _ = arboard::Clipboard::new()
+                                                            .and_then(|mut c| c.set_text(text));
+                                                        dirty = host::delete_forward(&cw.engine);
+                                                    }
+                                                }
+                                                Key::Character(s) if shortcut && s.eq_ignore_ascii_case("v") => {
+                                                    if let Ok(text) =
+                                                        arboard::Clipboard::new().and_then(|mut c| c.get_text())
+                                                    {
+                                                        let clean: String = text
+                                                            .chars()
+                                                            .filter(|c| !c.is_control())
+                                                            .collect();
+                                                        if !clean.is_empty() {
+                                                            dirty = host::insert_text(&cw.engine, &clean);
+                                                        }
+                                                    }
+                                                }
+                                                _ if shortcut => {}
+                                                _ => {
+                                                    if let Some(txt) = &kev.text {
+                                                        for ch in txt.chars() {
+                                                            if host::type_char(&cw.engine, ch) {
+                                                                dirty = true;
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                        }
-                                        if dirty {
-                                            cw.window.request_redraw();
+                                            if dirty {
+                                                let focused = { let e = cw.engine.borrow(); host::focused_input(&e) };
+                                                if let Some(fk) = focused {
+                                                    host::dispatch_dom_event(&mut interp, &cw.engine, "change", fk).ok();
+                                                    host::drain_events(&mut interp, &cw.engine);
+                                                }
+                                                cw.window.request_redraw();
+                                            }
                                         }
                                     }
                                 }
@@ -3022,11 +3158,22 @@ pub fn run_window_source(
                                     } else {
                                         (2.0, None)
                                     };
+                                    let scroll = if is_ta {
+                                        0.0
+                                    } else {
+                                        host::input_scroll_x(
+                                            &engine,
+                                            &mut text_system.borrow_mut(),
+                                            t,
+                                            r.2,
+                                            &styles,
+                                        )
+                                    };
                                     host::caret_click(
                                         &engine,
                                         &mut text_system.borrow_mut(),
                                         t,
-                                        cursor.0 - r.0 - pad,
+                                        cursor.0 - r.0 - pad + scroll,
                                         y,
                                         wrap,
                                         host::CaretClick::Drag,
@@ -3445,11 +3592,22 @@ pub fn run_window_source(
                                         } else {
                                             host::CaretClick::Place { extend: key_mods.2 }
                                         };
+                                        let scroll = if is_ta {
+                                            0.0
+                                        } else {
+                                            host::input_scroll_x(
+                                                &engine,
+                                                &mut text_system.borrow_mut(),
+                                                t,
+                                                r.2,
+                                                &styles,
+                                            )
+                                        };
                                         host::caret_click(
                                             &engine,
                                             &mut text_system.borrow_mut(),
                                             t,
-                                            cursor.0 - r.0 - pad,
+                                            cursor.0 - r.0 - pad + scroll,
                                             y,
                                             wrap,
                                             mode,
@@ -4050,8 +4208,8 @@ pub fn run_window_source(
                     }
                 }
                 Event::AboutToWait => {
-                    let want_ime =
-                        host::ime_force() || { host::focused_input(&engine.borrow()).is_some() };
+                    let focused_edit = host::focused_input(&engine.borrow());
+                    let want_ime = host::ime_force() || focused_edit.is_some();
                     if want_ime != ime_on {
                         ime_on = want_ime;
                         window.set_ime_allowed(want_ime);
@@ -4063,7 +4221,15 @@ pub fn run_window_source(
                             }
                         }
                     }
-                    let want_pw = want_ime && host::focused_input_is_password(&engine.borrow());
+                    let want_pw = want_ime
+                        && focused_edit.map_or(false, |k| {
+                            engine
+                                .borrow()
+                                .doc
+                                .arena
+                                .get(k)
+                                .map_or(false, |n| n.attr("type") == Some("password"))
+                        });
                     if want_pw != ime_pw {
                         ime_pw = want_pw;
                         window.set_ime_purpose(if want_pw {
@@ -4166,7 +4332,7 @@ pub fn run_window_source(
                         host::set_current_engine(&cw.engine);
                         cw.engine.borrow_mut().now_ms = now;
                         let child_due =
-                            cw.engine.borrow().timers.iter().any(|(t, _)| *t <= now);
+                            cw.engine.borrow().timers.iter().any(|(t, _, _)| *t <= now);
                         if child_due {
                             host::pump_timers(&mut interp, &cw.engine, now).ok();
                         }
@@ -4181,7 +4347,7 @@ pub fn run_window_source(
                     }
                     let due = {
                         let e = engine.borrow();
-                        e.timers.iter().any(|(t, _)| *t <= now)
+                        e.timers.iter().any(|(t, _, _)| *t <= now)
                     };
                     if due {
                         let epoch_before = super::dom::layout_epoch();
@@ -4268,7 +4434,7 @@ pub fn run_window_source(
                         }
                         let next = {
                             let e = engine.borrow();
-                            e.timers.iter().map(|(t, _)| *t).fold(f64::INFINITY, f64::min)
+                            e.timers.iter().map(|(t, _, _)| *t).fold(f64::INFINITY, f64::min)
                         };
                         if next.is_finite() {
                             wake_ms = wake_ms.min((next - now).max(0.0));

@@ -78,6 +78,38 @@ impl SystemFonts {
         let key = key.into();
         let sample = key.script().sample()?;
         self.fallback_for_text(sample, key.locale(), false)
+            .or_else(|| self.static_fallback(key.locale()))
+    }
+
+    fn static_fallback(&self, locale: Option<&str>) -> Option<FamilyId> {
+        let traditional_first: &[&str] = &[
+            "Heiti TC",
+            "Heiti SC",
+            "Songti TC",
+            "Songti SC",
+            "Arial Unicode MS",
+        ];
+        let simplified_first: &[&str] = &[
+            "Heiti SC",
+            "Heiti TC",
+            "Songti SC",
+            "Songti TC",
+            "Arial Unicode MS",
+        ];
+        let candidates = match locale {
+            Some(l)
+                if l.starts_with("zh-TW")
+                    || l.starts_with("zh-HK")
+                    || l.starts_with("zh-MO")
+                    || l.contains("Hant") =>
+            {
+                traditional_first
+            }
+            _ => simplified_first,
+        };
+        candidates
+            .iter()
+            .find_map(|name| self.name_map.get(name).map(|n| n.id()))
     }
 }
 

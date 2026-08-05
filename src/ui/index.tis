@@ -253,7 +253,7 @@ class MyIdMenu: Reactor.Component {
                     <div>{translate('enable-2fa-desc')}</div>
                     <center><img title='QR' style='height:160px; width:160px' src={src} /></center>
 					<div>{translate('enable-2fa-desc-verify')}</div>
-                    <center><div .code><input name='code' type='text' maxlength='6' style='width:150px; font-family: \"Courier New\"' .outline-focus /></div></center>
+                    <center><div .code style='margin-bottom: 1em;'><input name='code' type='text' maxlength='6' style='width:150px; font-family: \"Courier New\"' .outline-focus /></div></center>
 					<div #wrongalert style='float:left; display:none; margin-right: 10px'>{svg_alert}</div><div #wrongcode style='font-size: 11px; font-weight: 300; display:none; '>{translate('wrong-2fa-code')}</div>
                 </div>
                 , "", function(res=null) {
@@ -357,7 +357,7 @@ class MyIdMenu: Reactor.Component {
 			<div #networkdefault tabindex='0' .custom-event title='HopToDesk Network' " + selectedhopnetwork + " network='networkdefault' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("HopToDesk Network (Default)") + "</div></div><br></br> \
 			<div #networkcustom tabindex='0' .custom-event title='Custom Network Settings' " + selectedcustomnetwork + " network='networkcustom' id='networkcustom' style=\"height: 30px; display:block;\"><div style=\"padding-top: 1px; margin-top: 5px; margin-left: 35px; display: block;\">" + translate("Custom Network Settings") + "</div></div><br></br> \
 			<span style=\"margin-top: 5px; margin-bottom: 15px;\">" + translate("Enter your custom network settings URL:") + "</span><br></br><br></br> \
-			<input|text .outline-focus name='url' value='" + old_url + "' placeholder='" + translate('Custom network settings URL') + "' style=\"margin-bottom: 15px; max-width: 100%; font-size: 14px\" #customurl/></div> \
+			<input|text .outline-focus name='url' value='" + old_url + "' placeholder='" + translate('Custom network settings URL') + "' style=\"margin-bottom: 15px; max-width: 100%\" #customurl/></div> \
             </div> \
 			", "", function(el) {
 				if (el) {
@@ -426,7 +426,7 @@ class MyIdMenu: Reactor.Component {
             var old_password = socks5[2] || "";
             var old_proxy_type = socks5[3] || "auto";
             msgbox("custom-server-dismissible", translate("Proxy Settings"), <div .form .set-password>
-            <div><span>{translate("Hostname")}:</span><input|text name='proxy' value={old_proxy} /></div>
+            <div><span>{translate("Hostname")}:</span><input|text name='proxy' value={old_proxy} .outline-focus /></div>
             <div><span>{translate("Username")}:</span><input|text name='username' value={old_username} /></div>
             <div><span>{translate("Password")}:</span><PasswordComponent value={old_password} /></div>
             <div><span>{translate("Type")}:</span><select name='proxy_type'>
@@ -469,8 +469,8 @@ class EditDirectAccessPort: Reactor.Component {
 
 function editDirectAccessPort() {
     var p0 = handler.get_option('direct-access-port');
-    var port = p0 ? <input|text name='port' value={p0} /> :
-                    <input|text name='port' novalue={21118} />;
+    var port = p0 ? <input|text name='port' value={p0} .tall /> :
+                    <input|text name='port' novalue={21118} .tall />;
     msgbox("custom-direct-access-port", translate('Direct IP Access'), <div .form .set-password>
             <div><span style="width: 60px; ">{translate('Port')}:</span>{port}</div>
         </div>, "", function(res=null) {
@@ -561,8 +561,12 @@ class App: Reactor.Component
                         {!system_error && handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe /> : ""}
                         {!system_error && handler.current_is_wayland() ? <EmptyMe /> : ""}
                         {is_linux && !system_error && !handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe />: ""}
-
                     </div>
+                    {!settingsPanelOpen ? <div .page-footer>
+                        <span>{handler.get_app_name() + " " + handler.get_version()}</span>
+                        <div style="width:*;" />
+                        <span #open-dashboard .link tabindex="0">{translate('Dashboard')}</span>
+                    </div> : ""}
                 {settingsPanelOpen ? this.renderSettingsPanel() : ""}
                 {passwordSettingsOpen ? this.renderPasswordSettings() : ""}
             </div>;
@@ -717,7 +721,7 @@ class App: Reactor.Component
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Security")}</div>
-                        <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div>
+                        {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
                         {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div> : ""}
                     </div>
@@ -726,6 +730,7 @@ class App: Reactor.Component
                         <div .setting-row tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
                         <div .setting-row tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_local_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_local_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-open-recordings" title={translate("Open Recordings Folder")}><span .setting-name>{translate("Open Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-recordings-folder" title={translate("Recordings Folder") + " - " + handler.recordings_directory()}><span .setting-name>{translate("Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
                     </div>
                     <div .settings-section>
@@ -739,8 +744,10 @@ class App: Reactor.Component
                             ? <div .setting-row .setting-action tabindex="0" id="action-dashboard-link" title={translate("Dashboard") + " - " + translate("Linked")}><span .setting-name>{translate("Linked")}</span><span .setting-value .dashboard-id>{handler.get_option("dashboard_user_id").substr(0, 10) + ".."}</span></div>
                             : <div .setting-row .setting-action tabindex="0" id="action-dashboard-link" title={translate("Enter Invite Code")}><span .setting-name>{translate("Enter Invite Code")}</span><span .setting-arrow>&#x203A;</span></div>
                         }
+                        <div .setting-row .setting-action tabindex="0" id="action-display-name" title={translate("Display Name") + " - " + (handler.get_local_option("display-name") || translate("Not set"))}><span .setting-name>{translate("Display Name")}</span><span .setting-value>{handler.get_local_option("display-name") || translate("Not set")}</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-identity-key" title={translate("Identity Key") + " - " + (handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Identity Key")}</span><span .setting-value>{handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off")}</span></div>
                     </div>
+                    <div .setting-row .setting-action tabindex="0" id="action-check-updates" title={translate("Check for Updates")} style="padding:8px 16px;"><span .setting-name>{translate("Check for Updates")}</span><span .setting-arrow>&#x203A;</span></div>
                     <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()} style="padding:8px 16px;"><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
                 </div>
             </div>
@@ -879,7 +886,7 @@ class App: Reactor.Component
         msgbox("custom-invite", translate("Invite A Device"),
             "<div .form>" +
             "<div>" + translate("Input an ID to send a connection invitation for this device:") + "</div>" +
-            "<input|text(remote_invite_id) style='width:*; margin-top:0.5em; margin-bottom:1em;' spellcheck='false' maxlength='10' placeholder='" + translate("Device ID to invite") + "' />" +
+            "<input|text(remote_invite_id) .outline-focus style='width:*; margin-top:0.5em; margin-bottom:1em;' spellcheck='false' maxlength='10' placeholder='" + translate("Device ID to invite") + "' />" +
             "<div class='buttons' style='text-align:right; margin-top:1em;'>" +
             "</div>" +
             "</div>",
@@ -926,6 +933,10 @@ class App: Reactor.Component
 
     event click $(#launch-update) {
         handler.open_url("https://www.hoptodesk.com");
+    }
+
+    event click $(#open-dashboard) {
+        handler.open_url(handler.get_dashboard_url());
     }
 }
 
@@ -1344,10 +1355,6 @@ function self.ready() {
 	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();	
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
-		if (sw <= 800) {
-			var el = $(#installtip);
-			el.style.set{display: "none"};
-		}
 		if (r[2] >= sw && r[3] >= sh) {
 			if (!isquicksupport) {
 				self.timer(1ms, function() { view.windowState = View.WINDOW_MAXIMIZED; });
@@ -1384,12 +1391,6 @@ function self.ready() {
             }
         });
     }
-
-	var (sxm, sym, swm, shm) = view.screenBox(#workarea, #rectw);
-	if (swm <= 800) {
-		var el = $(#installtip);
-		el.style.set{display: "none"};
-	}
 }
 
 function showGen2FA() {
@@ -1505,6 +1506,19 @@ function handleSettingsAction(id) {
         showSettingsPanel();
     } else if (actionId == "open-recordings") {
         handler.open_url(handler.recordings_directory());
+    } else if (actionId == "recordings-folder") {
+        var folder = view.selectFolder(translate("Recordings Folder"), handler.recordings_directory());
+        if (folder) {
+            handler.set_local_option("video-save-directory", folder);
+            showSettingsPanel();
+        }
+    } else if (actionId == "check-updates") {
+        handler.set_version_sync();
+        if (handler.requires_update()) {
+            myIdMenu.showUpdatePopup();
+        } else {
+            msgbox("nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
+        }
     } else if (actionId == "recording-retention") {
         showRecordingRetentionPicker();
         return;
@@ -1515,6 +1529,8 @@ function handleSettingsAction(id) {
         showDashboardLinkDialog();
     } else if (actionId == "identity-key") {
         showIdentityKeyDialog();
+    } else if (actionId == "display-name") {
+        showDisplayNameDialog();
     }
 }
 
@@ -1526,6 +1542,21 @@ function validateIdentityKey(key) {
         if (!isHex) return false;
     }
     return true;
+}
+
+function showDisplayNameDialog() {
+    var current = handler.get_local_option("display-name");
+    msgbox("custom-display-name-dismissible", translate("Display Name"),
+        "<div .form>" +
+        "<div style='margin-bottom:0.5em;'>" + translate("The name shown to the remote device when you connect. Leave empty to use your computer login name.") + "</div>" +
+        "<input|text(display_name) style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='64' placeholder='" + translate("Display Name") + "' value='" + current.replace(/'/g, "&#39;") + "' />" +
+        "</div>", "", function(res) {
+            if (!res) return;
+            if (typeof res.display_name !== 'undefined') {
+                handler.set_local_option("display-name", (res.display_name || "").trim());
+                showSettingsPanel();
+            }
+        }, 420);
 }
 
 function showIdentityKeyDialog() {
@@ -1591,7 +1622,7 @@ function showDashboardLinkDialog() {
             "<div .form>" +
             "<div style='margin-bottom:0.5em;'>" + translate("Enter your invite code to link this device to a dashboard.") + "</div>" +
             "<div style='color:#888; font-size:0.85em; margin-bottom:0.5em;'>" + translate("You can find this code in your dashboard invite link.") + "</div>" +
-            "<input|text(invite_code) style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='16' placeholder='" + translate("16-character invite code") + "' />" +
+            "<input|text(invite_code) .outline-focus style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='16' placeholder='" + translate("16-character invite code") + "' />" +
             "</div>",
             null,
             function(res) {
@@ -1780,8 +1811,13 @@ function checkConnectStatus() {
     //handler.check_mouse_time(); // trigger connection status updater
 
     self.timer(1s, function() {
+        if (popupMenuOpen()) {
+            handler.check_mouse_time();
+            checkConnectStatus();
+            return;
+        }
         var tmp = !!handler.get_option("stop-service");
-		
+
         if (tmp != service_stopped) {
             service_stopped = tmp;
             app.update();

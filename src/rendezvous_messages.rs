@@ -7,7 +7,7 @@ const PROTOCOL: &str = "one-to-one";
 #[derive(Serialize, Deserialize)]
 pub struct ConnectRequest<'a> {
     protocol: &'a str,
-    endpoint: &'a str,
+    pub endpoint: &'a str,
     pub sender_id: &'a str,
 }
 

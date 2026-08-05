@@ -288,6 +288,23 @@ impl Document {
         out
     }
 
+    /// First node in `descendants` order matching `pred`, without materialising
+    /// the key list. The window loop asks this per iteration (focused input,
+    /// animated progress bar), where a Vec of every node was the dominant cost
+    /// on a large document such as a file-transfer listing.
+    pub fn find_first(&self, from: NodeKey, mut pred: impl FnMut(&Node) -> bool) -> Option<NodeKey> {
+        let mut stack = vec![from];
+        while let Some(key) = stack.pop() {
+            if let Some(node) = self.arena.get(key) {
+                if pred(node) {
+                    return Some(key);
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+        }
+        None
+    }
+
     pub fn select_first(&self, selector: &str, scope: NodeKey) -> Option<NodeKey> {
         let sel = super::css::parse_selector_list(selector);
         self.descendants(scope)

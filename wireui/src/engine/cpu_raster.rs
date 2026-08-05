@@ -22,8 +22,6 @@ pub fn rasterize(list: &DisplayList, width: u32, height: u32) -> Pixmap {
         w,
         h,
         frames: Vec::new(),
-        clips: Vec::new(),
-        groups: Vec::new(),
     };
     st.run(list, Affine::IDENTITY, &mut pm);
     let ms = t0.elapsed().as_millis();
@@ -33,22 +31,23 @@ pub fn rasterize(list: &DisplayList, width: u32, height: u32) -> Pixmap {
     pm
 }
 
-enum FrameKind {
-    Clip,
-    Group,
+enum Frame {
+    Layer(Layer),
+    Noop,
 }
 
-struct Group {
+struct Layer {
     target: Pixmap,
+    mask: Option<Mask>,
     alpha: f32,
+    ox: i32,
+    oy: i32,
 }
 
 struct Raster {
     w: u32,
     h: u32,
-    frames: Vec<FrameKind>,
-    clips: Vec<Mask>,
-    groups: Vec<Group>,
+    frames: Vec<Frame>,
 }
 
 pub(crate) fn ts_transform(a: Affine) -> Transform {
@@ -161,9 +160,9 @@ impl Raster {
                         anti_alias: true,
                         ..Default::default()
                     };
-                    let t = ts_transform(ctm * *transform);
-                    let (mut target, mask) = split(&mut self.groups, &self.clips, root);
-                    target.fill_path(path, &paint, ts_rule(*rule), t, mask);
+                    let (mut target, ox, oy) = split(&mut self.frames, root);
+                    let t = shifted(ox, oy, ctm * *transform);
+                    target.fill_path(path, &paint, ts_rule(*rule), t, None);
                 }
                 Cmd::Stroke {
                     stroke,
@@ -180,64 +179,37 @@ impl Raster {
                         anti_alias: true,
                         ..Default::default()
                     };
-                    let t = ts_transform(ctm * *transform);
-                    let (mut target, mask) = split(&mut self.groups, &self.clips, root);
-                    target.stroke_path(path, &paint, &ts_stroke(stroke), t, mask);
+                    let (mut target, ox, oy) = split(&mut self.frames, root);
+                    let t = shifted(ox, oy, ctm * *transform);
+                    target.stroke_path(path, &paint, &ts_stroke(stroke), t, None);
                 }
                 Cmd::PushLayer {
                     alpha,
                     transform,
                     clip,
                 } => {
-                    let t = ts_transform(ctm * *transform);
-                    let mask = match (clip, self.clips.last()) {
-                        (Some(path), Some(cur)) => {
-                            let mut m = cur.clone();
-                            m.intersect_path(path, FillRule::Winding, true, t);
-                            m
-                        }
-                        (Some(path), None) => {
-                            let mut m = Mask::new(self.w, self.h).expect("mask");
-                            m.fill_path(path, FillRule::Winding, true, t);
-                            m
-                        }
-                        // Degenerate clip shape: everything inside is clipped out.
-                        (None, _) => Mask::new(self.w, self.h).expect("mask"),
-                    };
-                    self.clips.push(mask);
-                    if *alpha < 1.0 {
-                        self.groups.push(Group {
-                            target: Pixmap::new(self.w, self.h).expect("layer"),
-                            alpha: *alpha,
-                        });
-                        self.frames.push(FrameKind::Group);
-                    } else {
-                        self.frames.push(FrameKind::Clip);
-                    }
+                    self.push_layer(*alpha, ctm * *transform, clip.as_ref());
                 }
                 Cmd::PopLayer => match self.frames.pop() {
-                    Some(FrameKind::Clip) => {
-                        self.clips.pop();
-                    }
-                    Some(FrameKind::Group) => {
-                        self.clips.pop();
-                        if let Some(g) = self.groups.pop() {
-                            let paint = PixmapPaint {
-                                opacity: g.alpha,
-                                ..Default::default()
-                            };
-                            let (mut target, _) = split(&mut self.groups, &self.clips, root);
-                            target.draw_pixmap(
-                                0,
-                                0,
-                                g.target.as_ref(),
-                                &paint,
-                                Transform::identity(),
-                                None,
-                            );
+                    Some(Frame::Layer(mut l)) => {
+                        if let Some(m) = &l.mask {
+                            l.target.apply_mask(m);
                         }
+                        let paint = PixmapPaint {
+                            opacity: l.alpha,
+                            ..Default::default()
+                        };
+                        let (mut target, pox, poy) = split(&mut self.frames, root);
+                        target.draw_pixmap(
+                            l.ox - pox,
+                            l.oy - poy,
+                            l.target.as_ref(),
+                            &paint,
+                            Transform::identity(),
+                            None,
+                        );
                     }
-                    None => {}
+                    _ => {}
                 },
                 Cmd::Image {
                     data,
@@ -270,6 +242,81 @@ impl Raster {
                 }
             }
         }
+    }
+
+    fn push_layer(&mut self, alpha: f32, t: Affine, clip: Option<&tiny_skia::Path>) {
+        let (px0, py0, pw, ph) = self.surface_bounds();
+        let path = match clip {
+            Some(p) => p,
+            None => {
+                self.frames.push(dead_layer(alpha));
+                return;
+            }
+        };
+        let b = path.bounds();
+        let dev = t.transform_rect_bbox(kurbo::Rect::new(
+            b.left() as f64,
+            b.top() as f64,
+            b.right() as f64,
+            b.bottom() as f64,
+        ));
+        let sharp = axis_aligned(t) && rect_path(path) && near_integer(&dev);
+        let (x0, y0, x1, y1) = if sharp {
+            (
+                dev.x0.round() as i64,
+                dev.y0.round() as i64,
+                dev.x1.round() as i64,
+                dev.y1.round() as i64,
+            )
+        } else {
+            (
+                dev.x0.floor() as i64,
+                dev.y0.floor() as i64,
+                dev.x1.ceil() as i64,
+                dev.y1.ceil() as i64,
+            )
+        };
+        let x0 = x0.max(px0 as i64);
+        let y0 = y0.max(py0 as i64);
+        let x1 = x1.min(px0 as i64 + pw as i64);
+        let y1 = y1.min(py0 as i64 + ph as i64);
+        if x1 <= x0 || y1 <= y0 {
+            self.frames.push(dead_layer(alpha));
+            return;
+        }
+        let (bw, bh) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        if sharp && alpha >= 1.0 && x0 == px0 as i64 && y0 == py0 as i64 && bw == pw && bh == ph {
+            self.frames.push(Frame::Noop);
+            return;
+        }
+        let mask = if sharp {
+            None
+        } else {
+            let mut m = Mask::new(bw, bh).expect("mask");
+            m.fill_path(
+                path,
+                FillRule::Winding,
+                true,
+                shifted(x0 as i32, y0 as i32, t),
+            );
+            Some(m)
+        };
+        self.frames.push(Frame::Layer(Layer {
+            target: Pixmap::new(bw, bh).expect("layer"),
+            mask,
+            alpha,
+            ox: x0 as i32,
+            oy: y0 as i32,
+        }));
+    }
+
+    fn surface_bounds(&self) -> (i32, i32, u32, u32) {
+        for f in self.frames.iter().rev() {
+            if let Frame::Layer(l) = f {
+                return (l.ox, l.oy, l.target.width(), l.target.height());
+            }
+        }
+        (0, 0, self.w, self.h)
     }
 
     fn draw_image(&mut self, root: &mut Pixmap, data: &Blob<u8>, w: u32, h: u32, t: Affine) {
@@ -312,8 +359,8 @@ impl Raster {
             quality: tiny_skia::FilterQuality::Bilinear,
             ..Default::default()
         };
-        let (mut target, mask) = split(&mut self.groups, &self.clips, root);
-        target.draw_pixmap(0, 0, src, &paint, ts_transform(t), mask);
+        let (mut target, ox, oy) = split(&mut self.frames, root);
+        target.draw_pixmap(0, 0, src, &paint, shifted(ox, oy, t), None);
     }
 
     // Box-shadow: rasterize the rounded rect into a small scratch pixmap and
@@ -338,8 +385,8 @@ impl Raster {
                 anti_alias: true,
                 ..Default::default()
             };
-            let (mut target, mask) = split(&mut self.groups, &self.clips, root);
-            target.fill_path(&path, &paint, FillRule::Winding, ts_transform(t), mask);
+            let (mut target, ox, oy) = split(&mut self.frames, root);
+            target.fill_path(&path, &paint, FillRule::Winding, shifted(ox, oy, t), None);
             return;
         }
         let scale = (t.as_coeffs()[0].abs() + t.as_coeffs()[3].abs()) / 2.0;
@@ -368,14 +415,14 @@ impl Raster {
         tmp.as_mut()
             .fill_path(&path, &paint, FillRule::Winding, ts_transform(local), None);
         box_blur_3(tmp.data_mut(), tw as usize, th as usize, sigma);
-        let (mut target, mask) = split(&mut self.groups, &self.clips, root);
+        let (mut target, ox, oy) = split(&mut self.frames, root);
         target.draw_pixmap(
-            x0,
-            y0,
+            x0 - ox,
+            y0 - oy,
             tmp.as_ref(),
             &PixmapPaint::default(),
             Transform::identity(),
-            mask,
+            None,
         );
     }
 }
@@ -497,8 +544,8 @@ impl Raster {
             for g in glyphs {
                 if let Some(path) = glyph_path(font, g.id, font_size) {
                     let t = dev * Affine::translate((g.x as f64, g.y as f64));
-                    let (mut target, mask) = split(&mut self.groups, &self.clips, root);
-                    target.fill_path(&path, &paint, FillRule::Winding, ts_transform(t), mask);
+                    let (mut target, ox, oy) = split(&mut self.frames, root);
+                    target.fill_path(&path, &paint, FillRule::Winding, shifted(ox, oy, t), None);
                 }
             }
             return;
@@ -537,13 +584,12 @@ impl Raster {
                     .entry(key)
                     .or_insert_with(|| build_glyph_mask(font, g.id, ppem, bin));
                 if let Some(gm) = gm {
-                    let (mut target, mask) = split(&mut self.groups, &self.clips, root);
+                    let (mut target, ox, oy) = split(&mut self.frames, root);
                     composite_mask(
                         &mut target,
-                        mask,
                         gm,
-                        ix + gm.left as i64,
-                        iy + gm.top as i64,
+                        ix + gm.left as i64 - ox as i64,
+                        iy + gm.top as i64 - oy as i64,
                         pr,
                         pg,
                         pb,
@@ -558,7 +604,6 @@ impl Raster {
 #[allow(clippy::too_many_arguments)]
 fn composite_mask(
     target: &mut tiny_skia::PixmapMut,
-    clip: Option<&Mask>,
     gm: &GlyphMask,
     ox: i64,
     oy: i64,
@@ -580,17 +625,11 @@ fn composite_mask(
             if dx < 0 || dx >= tw {
                 continue;
             }
-            let mut cov = gm.alpha[(my as u32 * gm.w + mx as u32) as usize] as u32;
+            let cov = gm.alpha[(my as u32 * gm.w + mx as u32) as usize] as u32;
             if cov == 0 {
                 continue;
             }
             let di = (dy * tw + dx) as usize;
-            if let Some(clip) = clip {
-                cov = (cov * clip.data()[di] as u32 + 127) / 255;
-                if cov == 0 {
-                    continue;
-                }
-            }
             let ea = (ca * cov + 127) / 255;
             let d = pixels[di];
             let inv = 255 - ea;
@@ -608,15 +647,85 @@ fn composite_mask(
 }
 
 fn split<'a>(
-    groups: &'a mut Vec<Group>,
-    clips: &'a [Mask],
+    frames: &'a mut [Frame],
     root: &'a mut Pixmap,
-) -> (tiny_skia::PixmapMut<'a>, Option<&'a Mask>) {
-    let target = match groups.last_mut() {
-        Some(g) => g.target.as_mut(),
-        None => root.as_mut(),
-    };
-    (target, clips.last())
+) -> (tiny_skia::PixmapMut<'a>, i32, i32) {
+    for f in frames.iter_mut().rev() {
+        if let Frame::Layer(l) = f {
+            let (ox, oy) = (l.ox, l.oy);
+            return (l.target.as_mut(), ox, oy);
+        }
+    }
+    (root.as_mut(), 0, 0)
+}
+
+fn shifted(ox: i32, oy: i32, t: Affine) -> Transform {
+    ts_transform(Affine::translate((-(ox as f64), -(oy as f64))) * t)
+}
+
+fn dead_layer(alpha: f32) -> Frame {
+    Frame::Layer(Layer {
+        target: Pixmap::new(1, 1).expect("layer"),
+        mask: Some(Mask::new(1, 1).expect("mask")),
+        alpha,
+        ox: 0,
+        oy: 0,
+    })
+}
+
+fn axis_aligned(t: Affine) -> bool {
+    let c = t.as_coeffs();
+    c[1].abs() < 1e-6 && c[2].abs() < 1e-6
+}
+
+fn near_integer(r: &kurbo::Rect) -> bool {
+    [r.x0, r.y0, r.x1, r.y1]
+        .iter()
+        .all(|v| (v - v.round()).abs() < 1e-3)
+}
+
+fn rect_path(path: &tiny_skia::Path) -> bool {
+    let mut pts = [(0.0f32, 0.0f32); 5];
+    let mut n = 0;
+    for seg in path.segments() {
+        match seg {
+            tiny_skia::PathSegment::MoveTo(p) => {
+                if n != 0 {
+                    return false;
+                }
+                pts[0] = (p.x, p.y);
+                n = 1;
+            }
+            tiny_skia::PathSegment::LineTo(p) => {
+                if n == 0 || n >= 5 {
+                    return false;
+                }
+                pts[n] = (p.x, p.y);
+                n += 1;
+            }
+            tiny_skia::PathSegment::Close => {}
+            _ => return false,
+        }
+    }
+    if n == 5 {
+        if (pts[4].0 - pts[0].0).abs() > 1e-4 || (pts[4].1 - pts[0].1).abs() > 1e-4 {
+            return false;
+        }
+        n = 4;
+    }
+    if n != 4 {
+        return false;
+    }
+    for i in 0..4 {
+        let a = pts[i];
+        let b = pts[(i + 1) % 4];
+        let same_x = (a.0 - b.0).abs() < 1e-4;
+        let same_y = (a.1 - b.1).abs() < 1e-4;
+        if same_x == same_y {
+            return false;
+        }
+    }
+    true
 }
 
 // Three box blurs approximate a Gaussian (Kovesi). Operates on premultiplied

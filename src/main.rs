@@ -192,13 +192,17 @@ fn search_dir_for_invite_deb(dir: &std::path::Path) -> Option<String> {
 	let entries = std::fs::read_dir(dir).ok()?;
 	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
 	let prefix = "hoptodeskpro-";
-	let suffix = ".deb";
+	// Every package format an invite can hand out on these platforms.
+	let suffixes = [".deb", ".rpm", ".appimage", ".pkg", ".tar.zst"];
 	for entry in entries.flatten() {
 		let name = entry.file_name().to_string_lossy().to_string();
 		let lower = name.to_lowercase();
-		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
+		if !lower.starts_with(prefix) {
 			continue;
 		}
+		let Some(suffix) = suffixes.iter().find(|s| lower.ends_with(*s)) else {
+			continue;
+		};
 		let stem = &name[prefix.len()..name.len() - suffix.len()];
 		if let Some(code) = validate_invite_code(stem) {
 			if let Ok(meta) = entry.metadata() {
@@ -208,7 +212,7 @@ fn search_dir_for_invite_deb(dir: &std::path::Path) -> Option<String> {
 			}
 		}
 	}
-	// Use the most recently modified .deb
+	// Use the most recently modified package
 	candidates.sort_by(|a, b| b.0.cmp(&a.0));
 	candidates.into_iter().next().map(|(_, code)| code)
 }

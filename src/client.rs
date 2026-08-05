@@ -501,8 +501,13 @@ async fn _connect_both(
         let mut peer_nat_type = NatType::UNKNOWN_NAT;
         let mut peer_lan_ipv4 = None;
         let my_nat_type = crate::get_nat_type(100).await;
+        let saved_peer_pk = PeerConfig::load(peer).public_key;
+        let mut pk_mismatch_reply: Option<(Vec<u8>, SocketAddr, SocketAddr, Option<SocketAddr>, NatType)> =
+            None;
+        let mut pk_mismatch_at: Option<std::time::Instant> = None;
+        const PK_MISMATCH_GRACE_MS: u64 = 2_000;
         let mut ws_dead = false;
-        for _i in 1..=3 {
+        'punch: for _i in 1..=3 {
             if ws_dead {
                 conn_attempt += 1;
                 log::info!("#{} WebSocket dead, reconnecting to signal server...", _i);
@@ -534,40 +539,91 @@ async fn _connect_both(
                 continue;
             }
             use hbb_common::protobuf::Enum;
-            match timeout(3_000, receiver.next()).await {
-                Ok(Some(r)) => {
-                    let msg = r?;
-                    if let WsMessage::Text(m) = msg {
-                        if let Ok(listening) =
-                            serde_json::from_str::<rendezvous_messages::Listening>(&m)
-                        {
-                            if let Ok(raw_pk) = crate::decode64(listening.pk) {
-                                id_pk = raw_pk;
-                                peer_addr = listening.addr;
-                                peer_public_addr = listening.public_addr;
-                                peer_lan_ipv4 = listening.lan_ipv4;
-                                peer_nat_type =
-                                    NatType::from_i32(listening.nat_type).unwrap_or(peer_nat_type);
-                                break;
-                            } else {
-                                log::warn!("#{} failed to decode peer pk", _i);
-                            }
-                        } else {
-                            log::warn!("#{} signal response not a Listening msg", _i);
-                        }
-                    } else {
-                        log::warn!("#{} signal response not text: {:?}", _i, msg);
-                        ws_dead = true;
-                    }
+            let attempt_start = std::time::Instant::now();
+            loop {
+                let attempt_left = 3_000u64.saturating_sub(attempt_start.elapsed().as_millis() as u64);
+                let grace_left = pk_mismatch_at.map(|t| {
+                    PK_MISMATCH_GRACE_MS.saturating_sub(t.elapsed().as_millis() as u64)
+                });
+                if grace_left == Some(0) {
+                    log::info!("no Listening matched the saved peer key within the grace window");
+                    break 'punch;
                 }
-                Ok(None) => {
-                    log::info!("#{} signal server connection closed, will reconnect", _i);
-                    ws_dead = true;
-                }
-                Err(_) => {
+                if attempt_left == 0 {
                     log::info!("#{} punch attempt timed out, rotating signal node...", _i);
                     ws_dead = true;
+                    break;
                 }
+                let remaining = grace_left.map_or(attempt_left, |g| g.min(attempt_left));
+                match timeout(remaining, receiver.next()).await {
+                    Ok(Some(r)) => {
+                        let msg = r?;
+                        if let WsMessage::Text(m) = msg {
+                            if let Ok(listening) =
+                                serde_json::from_str::<rendezvous_messages::Listening>(&m)
+                            {
+                                if let Ok(raw_pk) = crate::decode64(listening.pk) {
+                                    if !saved_peer_pk.is_empty() && saved_peer_pk != raw_pk {
+                                        log::warn!(
+                                            "#{} Listening pk mismatch with saved key for this peer, holding reply claiming {}",
+                                            _i,
+                                            hbb_common::truncate_ip(listening.addr.ip())
+                                        );
+                                        if pk_mismatch_reply.is_none() {
+                                            pk_mismatch_reply = Some((
+                                                raw_pk,
+                                                listening.addr,
+                                                listening.public_addr,
+                                                listening.lan_ipv4,
+                                                NatType::from_i32(listening.nat_type)
+                                                    .unwrap_or(peer_nat_type),
+                                            ));
+                                            pk_mismatch_at = Some(std::time::Instant::now());
+                                        }
+                                        continue;
+                                    }
+                                    id_pk = raw_pk;
+                                    peer_addr = listening.addr;
+                                    peer_public_addr = listening.public_addr;
+                                    peer_lan_ipv4 = listening.lan_ipv4;
+                                    peer_nat_type = NatType::from_i32(listening.nat_type)
+                                        .unwrap_or(peer_nat_type);
+                                    break 'punch;
+                                } else {
+                                    log::warn!("#{} failed to decode peer pk", _i);
+                                    break;
+                                }
+                            } else {
+                                log::warn!("#{} signal response not a Listening msg", _i);
+                                break;
+                            }
+                        } else {
+                            log::warn!("#{} signal response not text: {:?}", _i, msg);
+                            ws_dead = true;
+                            break;
+                        }
+                    }
+                    Ok(None) => {
+                        log::info!("#{} signal server connection closed, will reconnect", _i);
+                        ws_dead = true;
+                        break;
+                    }
+                    Err(_) => {
+                        log::info!("#{} punch attempt timed out, rotating signal node...", _i);
+                        ws_dead = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if id_pk.is_empty() {
+            if let Some((raw_pk, addr, public_addr, lan_ipv4, nat_type)) = pk_mismatch_reply {
+                log::warn!("No Listening reply matched the saved peer key, using the mismatched one");
+                id_pk = raw_pk;
+                peer_addr = addr;
+                peer_public_addr = public_addr;
+                peer_lan_ipv4 = lan_ipv4;
+                peer_nat_type = nat_type;
             }
         }
         if peer_addr.port() == 0 && !id_pk.is_empty() {
@@ -868,6 +924,11 @@ async fn _connect_both(
                         conn.set_key(key);
                         security_numbers = hbb_common::password_security::compute_security_code(&out_sk_b, &their_pk_b,);
                         log::info!("Connection is secured: {}", conn.is_secured());
+                        let mut peer_config = PeerConfig::load(peer_id);
+                        if peer_config.public_key != sign_pk.0.to_vec() {
+                            peer_config.public_key = sign_pk.0.to_vec();
+                            peer_config.store(peer_id);
+                        }
                     } else {
                         log::error!("Handshake failed: sign failure");
                         conn.send(&Message::new()).await?;
@@ -1646,7 +1707,7 @@ impl VideoHandler {
     }
 
     /// Start or stop screen record.
-    pub fn record_screen(&mut self, start: bool, id: String, display_idx: usize, camera: bool) {
+    pub fn record_screen(&mut self, start: bool, id: String, label: String, display_idx: usize, camera: bool) {
         self.record = false;
         if start {
             self.recorder = Recorder::new(RecorderContext {
@@ -1655,6 +1716,7 @@ impl VideoHandler {
                 dir: crate::ui_interface::video_save_directory(false),
                 display_idx,
                 camera,
+                label,
                 tx: None,
             })
             .map_or(Default::default(), |r| Arc::new(Mutex::new(Some(r))));
@@ -1923,6 +1985,10 @@ impl LoginConfigHandler {
     ///
     /// * `config` - [`PeerConfig`] to save.
     pub fn save_config(&mut self, config: PeerConfig) {
+        let mut config = config;
+        if config.public_key.is_empty() {
+            config.public_key = PeerConfig::load(&self.id).public_key;
+        }
         config.store(&self.id);
         self.config = config;
     }
@@ -2178,6 +2244,9 @@ impl LoginConfigHandler {
                 self.config.options.remove(&name);
             } else {
                 self.config.options.insert(name, "Y".to_owned());
+            }
+            if self.config.public_key.is_empty() {
+                self.config.public_key = PeerConfig::load(&self.id).public_key;
             }
             self.config.store(&self.id);
             return None;
@@ -2641,7 +2710,12 @@ impl LoginConfigHandler {
 
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let mut tokenex = "".to_string();
+        // A branded build can bake (and thus force) the name; otherwise the user's
+        // own setting wins, so the Windows login name is never leaked by default.
         let mut display_name = get_builtin_option(config::keys::OPTION_DISPLAY_NAME);
+        if display_name.is_empty() {
+            display_name = LocalConfig::get_option(config::keys::OPTION_DISPLAY_NAME);
+        }
         if display_name.is_empty() {
             display_name =
                 serde_json::from_str::<serde_json::Value>(&LocalConfig::get_option("user_info"))
@@ -2896,11 +2970,18 @@ pub fn start_video_thread<F, T>(
                         }
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
-                            let record_state = session.lc.read().unwrap().record_state;
-                            let record_permission = session.lc.read().unwrap().record_permission;
-                            let id = session.lc.read().unwrap().id.clone();
+                            let (record_state, record_permission, id, label) = {
+                                let lc = session.lc.read().unwrap();
+                                let alias = lc.get_option("alias");
+                                let label = if alias.is_empty() {
+                                    lc.config.info.hostname.clone()
+                                } else {
+                                    alias
+                                };
+                                (lc.record_state, lc.record_permission, lc.id.clone(), label)
+                            };
                             if record_state && record_permission {
-                                handler.record_screen(true, id, display, is_view_camera);
+                                handler.record_screen(true, id, label, display, is_view_camera);
                             }
                             video_handler = Some(handler);
                         }
@@ -2985,9 +3066,18 @@ pub fn start_video_thread<F, T>(
                         }
                     }
                     MediaData::RecordScreen(start) => {
-                        let id = session.lc.read().unwrap().id.clone();
+                        let (id, label) = {
+                            let lc = session.lc.read().unwrap();
+                            let alias = lc.get_option("alias");
+                            let label = if alias.is_empty() {
+                                lc.config.info.hostname.clone()
+                            } else {
+                                alias
+                            };
+                            (lc.id.clone(), label)
+                        };
                         if let Some(handler) = video_handler.as_mut() {
-                            handler.record_screen(start, id, display, is_view_camera);
+                            handler.record_screen(start, id, label, display, is_view_camera);
                         }
                     }
                     _ => {}
@@ -3060,7 +3150,7 @@ fn fps_calculate(
 }
 /*
 fn get_hwcodec_config() {
-    // for sciter and unilink
+    // for wireui and unilink
     #[cfg(feature = "nativecodec")]
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
@@ -3850,6 +3940,9 @@ lazy_static::lazy_static! {
         ("VK_SHIFT", Key::ControlKey(ControlKey::Shift)),
         ("VK_CONTROL", Key::ControlKey(ControlKey::Control)),
         ("VK_MENU", Key::ControlKey(ControlKey::Alt)),
+        ("VK_RMENU", Key::ControlKey(ControlKey::RAlt)),
+        ("VK_LWIN", Key::ControlKey(ControlKey::Meta)),
+        ("VK_APPS", Key::ControlKey(ControlKey::Apps)),
         ("VK_PAUSE", Key::ControlKey(ControlKey::Pause)),
         ("VK_CAPITAL", Key::ControlKey(ControlKey::CapsLock)),
         ("VK_KANA", Key::ControlKey(ControlKey::Kana)),

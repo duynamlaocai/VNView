@@ -7,9 +7,10 @@ description = "pure-Rust UI engine"
 license = "MIT"
 
 [lib]
-name = "sciter"
+name = "wireui"
 
 [dependencies]
+log = "0.4"
 regress = "0.10"
 slotmap = "1.0"
 taffy = "0.5"

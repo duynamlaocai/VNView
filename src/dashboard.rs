@@ -81,6 +81,13 @@ fn dashboard_api_base() -> String {
     if v.is_empty() { DASHBOARD_API_URL.to_string() } else { v }
 }
 
+pub fn web_base_url() -> String {
+    dashboard_api_base()
+        .trim_end_matches('/')
+        .trim_end_matches("/api")
+        .to_string()
+}
+
 fn apply_dashboard_endpoint(key: &str, field: &serde_json::Value, scheme: &str, path: &str) {
     let desired = match (field["host"].as_str(), field["port"].as_str()) {
         (Some(host), Some(port)) => format!("{}://{}:{}{}", scheme, host, port, path),

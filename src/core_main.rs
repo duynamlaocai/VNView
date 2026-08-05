@@ -29,7 +29,7 @@ macro_rules! my_println{
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
-    sciter::set_state_dir(Config::path(""));
+    wireui::set_state_dir(Config::path(""));
     #[cfg(target_os = "freebsd")]
     {
         if std::env::var("SSL_CERT_FILE").is_err() {

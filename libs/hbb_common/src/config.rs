@@ -1907,6 +1907,7 @@ impl UserDefaultConfig {
             keys::OPTION_CUSTOM_IMAGE_QUALITY => self.get_num_string(key, 50.0, 10.0, 0xFFF as f64),
             keys::OPTION_CUSTOM_FPS => self.get_num_string(key, 30.0, 5.0, 120.0),
             keys::OPTION_ENABLE_FILE_COPY_PASTE => self.get_string(key, "Y", vec!["", "N"]),
+            "show_remote_cursor" => self.get_string(key, "Y", vec!["", "N"]),
             keys::OPTION_EDGE_SCROLL_EDGE_THICKNESS => self.get_num_string(key, 100, 20, 150),
             keys::OPTION_TRACKPAD_SPEED => self.get_num_string(key, 100, 10, 1000),
             _ => self
@@ -2321,6 +2322,11 @@ fn is_some_hard_opton(name: &str) -> bool {
 #[inline]
 pub fn is_disable_tcp_listen() -> bool {
     is_some_hard_opton("disable-tcp-listen")
+}
+
+#[inline]
+pub fn is_close_protected() -> bool {
+    is_some_hard_opton("close-protection")
 }
 
 #[inline]

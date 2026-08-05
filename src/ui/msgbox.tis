@@ -9,6 +9,11 @@ function translate_text(text) {
     return text;
 }
 
+function isNarrowWindow() {
+    try { return $(body).box(#width, #border) < 480; } catch (e) {}
+    return false;
+}
+
 var msgboxTimerFunc = function() {}
 function closeMsgbox() {
     self.timer(0, msgboxTimerFunc);
@@ -218,13 +223,14 @@ class MsgboxComponent: Reactor.Component {
                 me.$(#content).content(content);
         };
         self.timer(3ms, msgboxTimerFunc);
+        var min_height = this.fittedHeight();
         return (<div><div style="position: absolute; size:*; background:black; opacity:0.5;" />
         <div #msgbox-overlay style="size: *; position: absolute; padding: 8px;">
-            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + (this.width) + "px; max-width:100%; min-height:" + (this.height) + "px; max-height:100%"}>
+            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + (this.width) + "px; max-width:100%; min-height:" + min_height + "px; max-height:100%"}>
             <div .caption style={"background: linear-gradient(135deg, #4a4f57, #2f3338)"}>
                 {translate(this.title)}
             </div>
-            <div style="padding: 1.5em 2em; size: *;">
+            <div style="padding: 1.5em 2em; size: *; min-height: 0;">
                 <div style="height: *; flow: horizontal; overflow-y: scroll-indicator; padding: 4px;">
                     {icon && <div style="height: *; margin: * 0; padding-right: 2em;" .msgbox-icon>{icon}</div>}
                     <div style={this.contentStyle || "size: *; margin: * 0;"} #content />
@@ -288,7 +294,7 @@ class MsgboxComponent: Reactor.Component {
     
     event click $(button#jumplink) {
         if (this.link.indexOf("http") == 0) {
-            Sciter.launch(this.link);
+            Wireui.launch(this.link);
         }
     }
     
@@ -439,6 +445,14 @@ class MsgboxComponent: Reactor.Component {
         return values;
     }
     
+    function fittedHeight() {
+        var available = 0;
+        try { available = $(body).box(#height, #border) - 16; } catch (e) {}
+        if (available <= 0) return this.height;
+        if (isNarrowWindow()) return available;
+        return this.height > available ? available : this.height;
+    }
+
     function set_outline_focus() {
         var me = this;
         self.timer(30ms, function() {

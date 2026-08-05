@@ -352,11 +352,11 @@ pub fn install_test_host(interp: &mut Interp) -> Rc<CallLog> {
 
     let hook_log = log.clone();
     interp.include_hook = Some(std::rc::Rc::new(move |interp: &mut Interp, spec: &str| {
-        if spec == "sciter:reactor.tis" {
+        if spec == "wireui:reactor.tis" {
             install_reactor(interp, &hook_log);
             return Some(Ok(()));
         }
-        if let Some(rest) = spec.strip_prefix("sciter:") {
+        if let Some(rest) = spec.strip_prefix("wireui:") {
             let _ = rest;
             return Some(Ok(()));
         }

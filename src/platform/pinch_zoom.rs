@@ -1,4 +1,4 @@
-use sciter::dom::Element;
+use wireui::dom::Element;
 use std::sync::Mutex;
 
 lazy_static::lazy_static! {
@@ -19,14 +19,14 @@ pub fn dispatch_zoom_delta(factor: f64) {
     }
     let element_opt = ACTIVE_ELEMENT.lock().unwrap().clone();
     if let Some(e) = element_opt {
-        let _ = e.call_method("applyZoomDelta", &sciter::make_args!(factor));
+        let _ = e.call_method("applyZoomDelta", &wireui::make_args!(factor));
     }
 }
 
 pub fn dispatch_zoom_toggle() {
     let element_opt = ACTIVE_ELEMENT.lock().unwrap().clone();
     if let Some(e) = element_opt {
-        let _ = e.call_method("toggleZoom", &sciter::make_args!());
+        let _ = e.call_method("toggleZoom", &wireui::make_args!());
     }
 }
 

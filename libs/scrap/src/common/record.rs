@@ -25,6 +25,7 @@ pub struct RecorderContext {
     pub dir: String,
     pub display_idx: usize,
     pub camera: bool,
+    pub label: String,
     pub tx: Option<Sender<RecordState>>,
 }
 
@@ -41,9 +42,20 @@ impl RecorderContext2 {
         if !PathBuf::from(&ctx.dir).exists() {
             std::fs::create_dir_all(&ctx.dir)?;
         }
+        let label: String = ctx
+            .label
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+            .take(32)
+            .collect();
         let file = if ctx.server { "incoming" } else { "outgoing" }.to_string()
             + "_"
             + &ctx.id.clone()
+            + &(if label.is_empty() {
+                String::new()
+            } else {
+                format!("_{label}")
+            })
             + &chrono::Local::now().format("_%Y%m%d%H%M%S%3f_").to_string()
             + &format!(
                 "{}{}_",
@@ -358,13 +370,14 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
         .unwrap_or_default();
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let line = format!(
-        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"session_end\":\"{}\"}}\n",
+        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"session_end\":\"{}\"}}\n",
         if ctx.server { "incoming" } else { "outgoing" },
         json_escape(&file_name),
         json_escape(&ctx2.filename),
         size,
         duration_secs,
         json_escape(&ctx.id),
+        json_escape(&ctx.label),
         chrono::Local::now().to_rfc3339(),
     );
     match OpenOptions::new()

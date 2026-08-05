@@ -1,6 +1,6 @@
 use crate::ui_cm_interface::{start_ipc, ConnectionManager, InvokeUiCM};
 use hbb_common::allow_err;
-use sciter::{make_args, Element, Value, HELEMENT};
+use wireui::{make_args, Element, Value, HELEMENT};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 #[cfg(target_os = "windows")]
@@ -308,12 +308,12 @@ impl CmConnectionManager {
     }
 }
 
-impl sciter::EventHandler for CmConnectionManager {
+impl wireui::EventHandler for CmConnectionManager {
     fn attached(&mut self, root: HELEMENT) {
         *self.ui_handler.element.lock().unwrap() = Some(Element::from(root));
     }
 
-    sciter::dispatch_script_call! {
+    wireui::dispatch_script_call! {
         fn t(String);
         fn check_click_time(i32);
         fn get_click_time();

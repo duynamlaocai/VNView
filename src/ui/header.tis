@@ -101,6 +101,20 @@ var privacyon = handler.get_toggle_option("privacy-mode") || false;
 var portable_service_running = false;
 
 	
+function cycleValue(order, cur) {
+    return order[(order.indexOf(cur) + 1) % order.length];
+}
+
+function cursorSizeLabel() {
+    var labels = { "cursor-size-1": "Default cursor size", "cursor-size-1-5": "Larger cursor (1.5x)", "cursor-size-2": "Largest cursor (2x)" };
+    return labels[handler.get_option("cursor-size") || "cursor-size-1"] || "Default cursor size";
+}
+
+function scrollSpeedLabel() {
+    var labels = { "scroll-speed-1": "Default scroll speed", "scroll-speed-2": "Slower scrolling", "scroll-speed-4": "Slowest scrolling" };
+    return labels[handler.get_option("scroll-speed") || "scroll-speed-1"] || "Default scroll speed";
+}
+
 class Header: Reactor.Component {
     this var conn_note = "";
     
@@ -130,7 +144,7 @@ class Header: Reactor.Component {
             }
         }
         var title = get_id();
-        if (pi.hostname) title += "(" + pi.username + "@" + pi.hostname + ")";
+        if (pi.hostname) title += " (" + pi.username + "@" + pi.hostname + ")";
         if ((pi.displays || []).length == 0) {
             return <div .ellipsis style="size:*;text-align:center;margin:* 0;">{title}</div>;
         }
@@ -175,8 +189,8 @@ class Header: Reactor.Component {
         const is_translate_mode_supported = handler.is_keyboard_mode_supported("translate");
         return <menu.context #keyboard-options>
                 <li #auto>{translate('Auto')}</li>
-                { is_map_mode_supported && <li #map>{translate('Same layout')}</li> }
-                { is_translate_mode_supported && <li #translate>{translate('Different layout')}</li> }
+                { is_map_mode_supported && <li #map>{translate('Remote layout')}</li> }
+                { is_translate_mode_supported && <li #translate>{translate('My layout')}</li> }
             </menu>;
     }
 
@@ -201,12 +215,16 @@ class Header: Reactor.Component {
                 <li #zoom-in type="zoom" title={translate("Zoom In")}>{translate("Zoom In")}</li>
                 <li #zoom-out type="zoom" title={translate("Zoom Out")}>{translate("Zoom Out")}</li>
                 <li #zoom-reset type="zoom" title={translate("Reset Zoom")}>{translate("Reset Zoom")}</li>
+                {(pi.displays || []).length > 1 ? <div>
+                <div .separator />
+                <li #open-monitor-windows title={translate("Each monitor in its own window")}>{translate('Each monitor in its own window')}</li>
+                </div> : ""}
                 {!cursor_embedded ? <div>
                 <div .separator />
-                <li #cursor-size-1 type="cursor-size" title={translate("Default cursor size")}>{translate('Default cursor size')}</li>
-                <li #cursor-size-1-5 type="cursor-size" title={translate("Larger cursor (1.5x)")}>{translate('Larger cursor (1.5x)')}</li>
-                <li #cursor-size-2 type="cursor-size" title={translate("Largest cursor (2x)")}>{translate('Largest cursor (2x)')}</li>
+                <li #cursor-size-cycle type="cursor-size-cycle" title={translate(cursorSizeLabel())}>{translate(cursorSizeLabel())}</li>
                 </div> : ""}
+                <div .separator />
+                <li #scroll-speed-cycle type="scroll-speed-cycle" title={translate(scrollSpeedLabel())}>{translate(scrollSpeedLabel())}</li>
                 <div .separator />
                 <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
                 <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
@@ -507,6 +525,8 @@ class Header: Reactor.Component {
     event click $(menu#display-options li) (_, me) {
         if (me.id == "custom") {
             handle_custom_image_quality();
+        } else if (me.id == "open-monitor-windows") {
+            openMonitorWindows();
         } else if (me.id == "privacy-mode") {
             togglePrivacyMode(me.id);
         } else if (me.id == "show-quality-monitor") {
@@ -530,9 +550,18 @@ class Header: Reactor.Component {
             } else if (type == "codec-preference") {
                 handler.set_option("codec-preference", me.id);
                 handler.change_prefer_codec();
-            } else if (type == "cursor-size") {
-                handler.set_option("cursor-size", me.id);
+            } else if (type == "cursor-size-cycle") {
+                var cur = handler.get_option("cursor-size") || "cursor-size-1";
+                handler.set_option("cursor-size", cycleValue(["cursor-size-1", "cursor-size-1-5", "cursor-size-2"], cur));
                 refreshCursor();
+                me.text = translate(cursorSizeLabel());
+                me.attributes["title"] = translate(cursorSizeLabel());
+            } else if (type == "scroll-speed-cycle") {
+                var cur = handler.get_option("scroll-speed") || "scroll-speed-1";
+                handler.set_option("scroll-speed", cycleValue(["scroll-speed-1", "scroll-speed-2", "scroll-speed-4"], cur));
+                refreshScrollSpeed();
+                me.text = translate(scrollSpeedLabel());
+                me.attributes["title"] = translate(scrollSpeedLabel());
             }
             toggleMenuState();
         }
@@ -606,9 +635,6 @@ function toggleMenuState() {
     var c = handler.get_option("codec-preference");
     if (!c) c = "auto";
     values.push(c);
-    var cs = handler.get_option("cursor-size");
-    if (!cs) cs = "cursor-size-1";
-    values.push(cs);
     for (var el in $$(menu#display-options li)) {
         var want = values.indexOf(el.id) >= 0;
         if (el.attributes.hasClass("selected") != want)
@@ -648,16 +674,6 @@ header.update = function() {
     updateWindowToolbarPosition();
 };
 
-if (!(is_file_transfer || is_port_forward || is_terminal)) {
-    $(header).style.set {
-        height: "32px",
-    };
-    if (!is_osx) {
-        $(div.window-icon).style.set {
-            size: "32px",
-        };
-    }
-}
 
 
 function checkMcpCommands() {
@@ -911,6 +927,21 @@ handler.updatePi = function(v) {
     header.update();
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
+    }
+    var launch_display = handler.get_launch_display();
+    if (launch_display >= 0 && pi.displays && launch_display < pi.displays.length && pi.current_display != launch_display) {
+        enterSingleDisplay(launch_display);
+    }
+}
+
+function openMonitorWindows() {
+    if (!pi.displays || pi.displays.length < 2) return;
+    var keep = pi.current_display >= 0 ? pi.current_display : 0;
+    if (pi.current_display == -1) {
+        enterSingleDisplay(keep);
+    }
+    for (var i = 0; i < pi.displays.length; i++) {
+        if (i != keep) handler.open_display_window(i);
     }
 }
 

@@ -66,7 +66,7 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     height: *;
     flow: vertical;
     overflow: scroll-indicator;
-    padding: 12px 16px;
+    padding: 12px 16px 28px 16px;
     border-spacing: 10px;
 }
 
@@ -1393,18 +1393,17 @@ div.remote-session:hover, div.remote-session-list:hover {
 div.remote-session .platform {
     width: *;
     height: 100px;
-    padding: *;
     position: relative;
 }
 
 div.remote-session .platform .username{
     left: 0;
+    right: 0;
     color: #eee;
     position: absolute;
-    bottom: 36px;
+    bottom: 26px;
     font-size: 0.8em;
 	font-weight: 600;
-    width: 100%;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1414,11 +1413,11 @@ div.remote-session .platform .username{
 
 div.remote-session .mac_address {
     left: 0;
+    right: 0;
     color: #eee;
     position: absolute;
-    bottom: 42px;
+    bottom: 32px;
     font-size: 0.75em;
-    width: 100%;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1429,6 +1428,7 @@ div.remote-session .mac_address {
 div.remote-session .platform svg {
     width: 36px;
     height: 36px;
+    margin: 14px * 0 *;
     background: none;
 }
 
@@ -1953,4 +1953,25 @@ html.darktheme #settings-panel .toggle-switch.toggle-off {
 
 html.darktheme .lang-flag {
     border-color: rgba(255, 255, 255, 0.2);
+}
+
+div.page-footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flow: horizontal;
+    padding: 4px 12px 5px 12px;
+    font-size: 0.7em;
+    color: #94A3B8;
+    background: #F0F4F8;
+}
+
+html.darktheme div.page-footer {
+    background: #0F172A;
+}
+
+div.page-footer span.link {
+    color: #2D81D4;
+    cursor: pointer;
 }

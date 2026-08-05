@@ -644,9 +644,12 @@ fn build_node(
             },
         };
     } else {
+        let auto_m = |l: Length| matches!(l, Length::Star(_) | Length::Auto);
+        let h_margin_auto = auto_m(style.margin[1]) || auto_m(style.margin[3]);
+        let v_margin_auto = auto_m(style.margin[0]) || auto_m(style.margin[2]);
         ts.size = Size {
-            width: to_dimension(style.width, parent_row, true, &mut ts),
-            height: to_dimension(style.height, parent_row, false, &mut ts),
+            width: to_dimension(style.width, parent_row, true, h_margin_auto, &mut ts),
+            height: to_dimension(style.height, parent_row, false, v_margin_auto, &mut ts),
         };
     }
     // Sciter (like CSS default) is content-box: an explicit width/height is the
@@ -736,6 +739,13 @@ fn build_node(
     // window instead of scrolling inside a fixed pane.
     if (style.scroll_y || is_body) && matches!(style.min_height, Length::Auto) {
         ts.min_size.height = Dimension::Length(0.0);
+    }
+    if !is_absolute
+        && parent_row
+        && matches!(style.width, Length::Star(_))
+        && matches!(style.min_width, Length::Auto)
+    {
+        ts.min_size.width = Dimension::Length(0.0);
     }
     ts.max_size = Size {
         width: to_dimension_simple(style.max_width),
@@ -834,6 +844,7 @@ fn build_node(
     for (id, is_fixed) in pending {
         let caught = if is_fixed { is_root } else { cb_for_absolute };
         if caught {
+            shrink_inset_span_to_padding_box(tree, id, &style.border_width);
             child_ids.push(id);
         } else {
             bubble.push((id, is_fixed));
@@ -870,7 +881,67 @@ fn build_node(
     Some((id, bubble))
 }
 
-fn to_dimension(l: Length, parent_row: bool, is_width: bool, ts: &mut Style) -> Dimension {
+fn shrink_inset_span_to_padding_box(
+    tree: &mut TaffyTree<NodeCtx>,
+    id: taffy::NodeId,
+    border_width: &[f32; 4],
+) {
+    let vertical = border_width[0] + border_width[2];
+    let horizontal = border_width[1] + border_width[3];
+    if vertical <= 0.0 && horizontal <= 0.0 {
+        return;
+    }
+    let mut style = match tree.style(id) {
+        Ok(s) => s.clone(),
+        Err(_) => return,
+    };
+    let px = |lpa: LengthPercentageAuto| match lpa {
+        LengthPercentageAuto::Length(v) => Some(v),
+        _ => None,
+    };
+    let mut changed = false;
+    if vertical > 0.0
+        && matches!(style.size.height, Dimension::Auto)
+        && px(style.inset.top).is_some()
+    {
+        if let Some(bottom) = px(style.inset.bottom) {
+            style.inset.bottom = LengthPercentageAuto::Length(bottom + vertical);
+            if matches!(style.margin.top, LengthPercentageAuto::Auto) {
+                style.margin.top = LengthPercentageAuto::Length(0.0);
+            }
+            if matches!(style.margin.bottom, LengthPercentageAuto::Auto) {
+                style.margin.bottom = LengthPercentageAuto::Length(0.0);
+            }
+            changed = true;
+        }
+    }
+    if horizontal > 0.0
+        && matches!(style.size.width, Dimension::Auto)
+        && px(style.inset.left).is_some()
+    {
+        if let Some(right) = px(style.inset.right) {
+            style.inset.right = LengthPercentageAuto::Length(right + horizontal);
+            if matches!(style.margin.left, LengthPercentageAuto::Auto) {
+                style.margin.left = LengthPercentageAuto::Length(0.0);
+            }
+            if matches!(style.margin.right, LengthPercentageAuto::Auto) {
+                style.margin.right = LengthPercentageAuto::Length(0.0);
+            }
+            changed = true;
+        }
+    }
+    if changed {
+        let _ = tree.set_style(id, style);
+    }
+}
+
+fn to_dimension(
+    l: Length,
+    parent_row: bool,
+    is_width: bool,
+    cross_margin_auto: bool,
+    ts: &mut Style,
+) -> Dimension {
     match l {
         Length::Auto => Dimension::Auto,
         Length::Px(v) => Dimension::Length(v),
@@ -882,8 +953,11 @@ fn to_dimension(l: Length, parent_row: bool, is_width: bool, ts: &mut Style) -> 
                 ts.flex_shrink = 1.0;
                 ts.flex_basis = Dimension::Length(0.0);
                 Dimension::Auto
-            } else {
+            } else if cross_margin_auto {
                 Dimension::Percent(1.0)
+            } else {
+                ts.align_self = Some(AlignItems::Stretch);
+                Dimension::Auto
             }
         }
     }

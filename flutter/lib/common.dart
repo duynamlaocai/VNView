@@ -2230,6 +2230,49 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
       });
     }
     return null;
+  } else if (uri.authority == "invite") {
+    // Zero-touch enrollment for mobile, where there is no downloaded package
+    // filename for the client to read the invite code from.
+    if (isAndroid || isIOS) {
+      final code = uri.path.startsWith("/") ? uri.path.substring(1) : uri.path;
+      if (code.isNotEmpty) {
+        Timer(Duration(seconds: 1), () async {
+          final context = Get.context;
+          if (context == null) return;
+          final linked =
+              (await bind.mainGetOption(key: "dashboard_user_id")).isNotEmpty;
+          if (linked) {
+            showToast(translate('This device is already linked to a dashboard.'));
+            return;
+          }
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(translate('Link to dashboard')),
+              content: Text(translate(
+                  'Add this device to the dashboard that sent you the invitation?')),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(translate('Cancel')),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(translate('OK')),
+                ),
+              ],
+            ),
+          );
+          if (confirmed == true) {
+            await bind.mainSetOption(key: "invite_code", value: code);
+            gFFI.invokeMethod("start_dashboard_service");
+            AndroidPermissionManager.request(kRequestIgnoreBatteryOptimizations);
+            showToast(translate('Successful'));
+          }
+        });
+      }
+    }
+    return null;
   } else if (uri.authority == "password") {
     if (isAndroid || isIOS) {
       final password = uri.path.substring("/".length);

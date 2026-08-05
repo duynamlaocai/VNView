@@ -2523,8 +2523,8 @@ fn add_submenu_info(item: &mut Value, id: &str) {
         "keyboard" => {
             item["submenu"] = json!([
                 {"id": "auto", "label": "Auto (default)"},
-                {"id": "map", "label": "Same layout"},
-                {"id": "translate", "label": "Different layout"}
+                {"id": "map", "label": "Remote layout"},
+                {"id": "translate", "label": "My layout"}
             ]);
             item["tip"] = json!("Use click_toolbar_button with button_id 'menu:item' format, e.g. 'keyboard:auto'");
         }

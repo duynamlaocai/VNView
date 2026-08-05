@@ -1349,7 +1349,7 @@ extern "C" {
 }
 
 pub fn quit_gui() {
-    sciter::engine::host::request_quit();
+    wireui::engine::host::request_quit();
     unsafe { gtk_main_quit() };
 }
 

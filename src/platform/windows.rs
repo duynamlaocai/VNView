@@ -2333,6 +2333,88 @@ pub fn is_elevated(process_id: Option<DWORD>) -> ResultType<bool> {
     }
 }
 
+static SESSION_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn remember_session_window() {
+    use std::sync::atomic::Ordering;
+    if SESSION_WINDOW.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return;
+        }
+        let mut process_id: DWORD = 0;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        if process_id != 0 && process_id == GetCurrentProcessId() {
+            SESSION_WINDOW.store(root_owner(hwnd) as usize, Ordering::Relaxed);
+        }
+    }
+}
+
+unsafe fn root_owner(hwnd: HWND) -> HWND {
+    let root = GetAncestor(hwnd, GA_ROOTOWNER);
+    if root.is_null() {
+        hwnd
+    } else {
+        root
+    }
+}
+
+unsafe fn is_session_window(hwnd: HWND, process_id: DWORD) -> bool {
+    if process_id == 0 || process_id != GetCurrentProcessId() {
+        return false;
+    }
+    let session = SESSION_WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+    session == 0 || root_owner(hwnd) as usize == session
+}
+
+pub fn is_foreground_window_ours() -> bool {
+    foreground_window_owner().2
+}
+
+pub fn foreground_window_owner() -> (usize, u32, bool) {
+    let (hwnd, pid, ours, _) = foreground_window_info();
+    (hwnd, pid, ours)
+}
+
+pub fn foreground_window_info() -> (usize, u32, bool, String) {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return (0, 0, false, String::new());
+        }
+        let mut process_id: DWORD = 0;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        let ours = is_session_window(hwnd, process_id);
+        let mut buf = [0u16; 128];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        let title = if n > 0 {
+            String::from_utf16_lossy(&buf[..n as usize])
+        } else {
+            String::new()
+        };
+        (hwnd as usize, process_id, ours, title)
+    }
+}
+
+pub fn is_pointer_over_our_window() -> bool {
+    let pos = match get_cursor_pos() {
+        Some(pos) => pos,
+        None => return false,
+    };
+    unsafe {
+        let hwnd = WindowFromPoint(POINT { x: pos.0, y: pos.1 });
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut process_id: DWORD = 0;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        is_session_window(hwnd, process_id)
+    }
+}
+
 pub fn is_foreground_window_elevated() -> ResultType<bool> {
     unsafe {
         let mut process_id: DWORD = 0;

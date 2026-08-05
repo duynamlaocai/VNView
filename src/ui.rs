@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 //use tokio::time::{Duration};
-use sciter::Value;
+use wireui::Value;
 #[cfg(windows)]
 use hbb_common::rand;
 use hbb_common::sodiumoxide::base64;
@@ -66,21 +66,21 @@ pub fn start(args: &mut [String]) {
 	#[cfg(target_os = "macos")]
     crate::platform::delegate::show_dock();
     #[cfg(windows)]
-    allow_err!(sciter::set_options(sciter::RuntimeOptions::GfxLayer(
-        sciter::GFX_LAYER::WARP
+    allow_err!(wireui::set_options(wireui::RuntimeOptions::GfxLayer(
+        wireui::GFX_LAYER::WARP
     )));
-    use sciter::SCRIPT_RUNTIME_FEATURES::*;
-    allow_err!(sciter::set_options(sciter::RuntimeOptions::ScriptFeatures(
+    use wireui::SCRIPT_RUNTIME_FEATURES::*;
+    allow_err!(wireui::set_options(wireui::RuntimeOptions::ScriptFeatures(
         ALLOW_FILE_IO as u8 | ALLOW_SOCKET_IO as u8 | ALLOW_EVAL as u8 | ALLOW_SYSINFO as u8
     )));
-    let mut frame = sciter::WindowBuilder::main_window().create();
+    let mut frame = wireui::WindowBuilder::main_window().create();
     #[cfg(feature = "packui")]
     {
         let resources = include_bytes!("../target/resources.rc");
         frame.archive_handler(resources).expect("Invalid archive");
     }
     #[cfg(windows)]
-    allow_err!(sciter::set_options(sciter::RuntimeOptions::UxTheming(true)));
+    allow_err!(wireui::set_options(wireui::RuntimeOptions::UxTheming(true)));
     frame.set_title(&crate::get_app_name());
     #[cfg(target_os = "macos")]
     crate::platform::delegate::make_menubar(frame.get_host(), args.is_empty());
@@ -119,14 +119,14 @@ pub fn start(args: &mut [String]) {
         std::thread::spawn(move || check_zombie());
         set_version();
         frame.event_handler(UI {});
-        frame.sciter_handler(UIHostHandler {});
+        frame.set_host_handler(UIHostHandler {});
         page = "index.html";
         // Start pulse audio local server.
         #[cfg(target_os = "linux")]
         std::thread::spawn(crate::ipc::start_pa);
     } else if args[0] == "--remoteupdate" {
 		frame.event_handler(UI {});
-        frame.sciter_handler(UIHostHandler {});
+        frame.set_host_handler(UIHostHandler {});
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return;
         } else if get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version")) {
@@ -137,7 +137,7 @@ pub fn start(args: &mut [String]) {
 		std::process::exit(0);
     } else if args[0] == "--install" {
 		frame.event_handler(UI {});
-        frame.sciter_handler(UIHostHandler {});
+        frame.set_host_handler(UIHostHandler {});
         page = "install.html";
     } else if args[0] == "--cm" {
         frame.register_behavior("connection-manager", move || {
@@ -153,7 +153,7 @@ pub fn start(args: &mut [String]) {
         page = "cm.html";
     } else if args[0] == "--ticket" {
         frame.event_handler(UI {});
-        frame.sciter_handler(UIHostHandler {});
+        frame.set_host_handler(UIHostHandler {});
         page = "ticket.html";
     } else if args[0] == "--invite" && args.len() >= 3 {
         let peer_id_to_invite = args[1].clone();
@@ -221,6 +221,12 @@ pub fn start(args: &mut [String]) {
                 } else if arg == "--tokenex" {
                     if let Some(t) = iter.next() {
                         tokenexp = t.clone();
+                    }
+                } else if arg == "--display" {
+                    if let Some(d) = iter.next() {
+                        if let Ok(n) = d.parse::<i32>() {
+                            crate::ui::remote::set_launch_display(n);
+                        }
                     }
                 } else if !id_found && !arg.starts_with("--") {
                     id = arg.clone();
@@ -543,6 +549,9 @@ impl UI {
 		if env!("CARGO_PKG_NAME") != ["hop", "todesk"].concat() {
 			return false;
 		}
+		if crate::get_app_name() != ["Hop", "To", "Desk"].concat() {
+			return false;
+		}
         // Check if running from the Microsoft Store
         if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
             return false; // Return false if running from the Microsoft Store
@@ -559,6 +568,14 @@ impl UI {
 
 	fn is_incoming_only(&self) -> bool {
 		hbb_common::config::is_incoming_only()
+	}
+
+	fn is_close_protected(&self) -> bool {
+		hbb_common::config::is_close_protected()
+	}
+
+	fn get_dashboard_url(&self) -> String {
+		crate::dashboard::web_base_url()
 	}
 
 	
@@ -1122,8 +1139,8 @@ impl UI {
     }
 }
 
-impl sciter::EventHandler for UI {
-    sciter::dispatch_script_call! {
+impl wireui::EventHandler for UI {
+    wireui::dispatch_script_call! {
         fn t(String);
         //fn get_api_server();
         fn is_xfce();
@@ -1220,6 +1237,8 @@ impl sciter::EventHandler for UI {
         fn requires_update();
         fn running_qs();
         fn is_incoming_only();
+        fn is_close_protected();
+        fn get_dashboard_url();
 		fn set_version_sync();
 		fn copy_text(String);
         fn get_config_option(String);
@@ -1241,7 +1260,7 @@ impl sciter::EventHandler for UI {
     }
 }
 
-impl sciter::host::HostHandler for UIHostHandler {
+impl wireui::host::HostHandler for UIHostHandler {
     fn on_graphics_critical_failure(&mut self) {
         log::error!("Critical rendering error: e.g. DirectX gfx driver error. Most probably bad gfx drivers.");
     }

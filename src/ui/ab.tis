@@ -664,7 +664,7 @@ function discover() {
             if (tries == 0) return;
             update();
             var p = (app || {}).multipleSessions;
-            if (p) {
+            if (p && !popupMenuOpen()) {
                 p.update();
             }
         });

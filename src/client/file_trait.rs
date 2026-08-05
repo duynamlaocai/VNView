@@ -39,9 +39,9 @@ pub trait FileManager: Interface {
         feature = "cli",
         feature = "flutter"
     )))]
-    fn read_dir(&self, path: String, include_hidden: bool) -> sciter::Value {
+    fn read_dir(&self, path: String, include_hidden: bool) -> wireui::Value {
         match fs::read_dir(&fs::get_path(&path), include_hidden) {
-            Err(_) => sciter::Value::null(),
+            Err(_) => wireui::Value::null(),
             Ok(fd) => {
                 use crate::ui::remote::make_fd;
                 let mut m = make_fd(0, &fd.entries.to_vec(), false);

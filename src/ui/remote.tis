@@ -56,6 +56,7 @@ var auto_pan_max_speed = 24;
 var auto_pan_max_accel = 4.0;
 var auto_pan_accel_ramp_ms = 1500;
 var auto_pan_timer = null;
+var auto_pan_generation = 0;
 var auto_pan_dx = 0;
 var auto_pan_dy = 0;
 var auto_pan_start_time = 0;
@@ -151,8 +152,13 @@ function startAutoPan(dir_x, dir_y, prox_x, prox_y) {
 
     auto_pan_start_time = getTime();
 
+    auto_pan_generation += 1;
+    var generation = auto_pan_generation;
+
     auto_pan_timer = self.timer(16ms, function() {
         if (!auto_pan_enabled) { stopAutoPan(); return false; }
+        if (generation != auto_pan_generation) return false;
+        if (auto_pan_dx == 0 && auto_pan_dy == 0) return false;
 
         var elapsed = getTime() - auto_pan_start_time;
         var time_ratio = elapsed / auto_pan_accel_ramp_ms;
@@ -370,15 +376,16 @@ for (var (k, v) in Event) {
 
 var entered = false;
 var snapshot_down_seen = false;
+var window_focused = true;
 
 view << event windowblur {
+    window_focused = false;
     handler.leave(handler.get_keyboard_mode());
 }
 
 view << event windowfocus {
-    if (entered) {
-        handler.enter(handler.get_keyboard_mode());
-    }
+    window_focused = true;
+    handler.enter(handler.get_keyboard_mode());
 }
 if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     self.onKey = function(evt) {
@@ -474,6 +481,16 @@ function resetWheel() {
 }
 
 var INERTIA_ACCELERATION = 30;
+
+var scroll_speed_factor = 1.0;
+
+function refreshScrollSpeed() {
+    var v = handler.get_option("scroll-speed");
+    if (v == "scroll-speed-2") scroll_speed_factor = 0.5;
+    else if (v == "scroll-speed-4") scroll_speed_factor = 0.25;
+    else scroll_speed_factor = 1.0;
+}
+refreshScrollSpeed();
 
 function accWheel(v, is_x) {
     if (wheeling) return;
@@ -874,6 +891,10 @@ function handler.onMouse(evt)
                 dx *= 40;
                 dy *= 40;
             }
+            if (scroll_speed_factor != 1.0) {
+                dx *= scroll_speed_factor;
+                dy *= scroll_speed_factor;
+            }
             acc_wheel_delta_x += dx;
             acc_wheel_delta_y += dy;
             wheel_delta_x = acc_wheel_delta_x.toInteger();
@@ -927,13 +948,17 @@ function handler.onMouse(evt)
       case Event.MOUSE_ENTER:
         entered = true;
         //stdout.println("enter");
-        handler.enter(handler.get_keyboard_mode());
+        if (window_focused) {
+            handler.enter(handler.get_keyboard_mode());
+        }
         handler.set_ime_allowed(keyboard_enabled && handler.is_wayland_no_grab());
         return keyboard_enabled;
       case Event.MOUSE_LEAVE:
         entered = false;
         //stdout.println("leave");
-        handler.leave(handler.get_keyboard_mode());
+        if (!window_focused) {
+            handler.leave(handler.get_keyboard_mode());
+        }
         handler.set_ime_allowed(false);
 		stopAutoPan();
         if (is_left_down && handler.peer_platform() == "Android") {
@@ -1098,7 +1123,12 @@ function self.ready() {
     if (is_file_transfer || is_port_forward || is_terminal) {
         var r = handler.get_size();
         if (isReasonableSize(r) && r[2] > 0) {
-            view.move(r[0], r[1], r[2], r[3]);
+            var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+            if (r[2] > sw || r[3] > sh) {
+                centerize(r[2], r[3]);
+            } else {
+                view.move(r[0], r[1], r[2], r[3]);
+            }
         } else {
             centerize(w, h);
         }

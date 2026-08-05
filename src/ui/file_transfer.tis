@@ -477,7 +477,9 @@ class FolderView : Reactor.Component {
       var me = this;
       var value = this.filter;
       self.timer(1ms, function() {
-        if (me.filter_input && me.filter_input !== view.focus) me.filter_input.value = value;
+        if (!me.filter_input || me.filter_input === view.focus) return;
+        if (me.filter_input.value == value) return;
+        me.filter_input.value = value;
       });
       return <div .file-filter>
         <span .search-icon>{svg_search}</span>
@@ -889,8 +891,7 @@ class FolderView : Reactor.Component {
         remote_home_dir = data.fd.path;
       }
       this.update(data);
-      var me = this;
-      self.timer(1ms, function() { me.get_updated(); });
+      this.get_updated();
     }
 
     function renderRow(entry) {

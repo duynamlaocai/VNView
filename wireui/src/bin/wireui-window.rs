@@ -26,7 +26,7 @@ fn main() -> ExitCode {
         }
     }
     let page = match page { Some(p) => p, None => { eprintln!("usage: wireui-window --page <file.html> [--base dir] [--size WxH] [--eval code]"); return ExitCode::from(2); } };
-    match sciter::engine::window::run_window(&page, base, &platform, size, &title, eval.as_deref()) {
+    match wireui::engine::window::run_window(&page, base, &platform, size, &title, eval.as_deref()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => { eprintln!("window error: {}", e); ExitCode::FAILURE }
     }

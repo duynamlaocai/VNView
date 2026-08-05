@@ -57,8 +57,8 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            match sciter::engine::archive::Archive::parse(&bytes) {
-                Ok(a) => sciter::engine::host::load_page_archive(
+            match wireui::engine::archive::Archive::parse(&bytes) {
+                Ok(a) => wireui::engine::host::load_page_archive(
                     a,
                     &page.to_string_lossy(),
                     &platform,
@@ -70,7 +70,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        None => sciter::engine::host::load_page(&page, base, &platform),
+        None => wireui::engine::host::load_page(&page, base, &platform),
     };
     let loaded = match loaded {
         Ok(l) => l,
@@ -83,7 +83,7 @@ fn main() -> ExitCode {
     let engine = loaded.engine;
     engine.borrow_mut().scale = scale;
 
-    if let Err(e) = sciter::engine::host::pump_timers(&mut interp, &engine, 5.0) {
+    if let Err(e) = wireui::engine::host::pump_timers(&mut interp, &engine, 5.0) {
         eprintln!("initial timer pump failed: {}", e.0);
         return ExitCode::FAILURE;
     }
@@ -95,26 +95,26 @@ fn main() -> ExitCode {
         }
     }
 
-    if let Err(e) = sciter::engine::host::pump_timers(&mut interp, &engine, pump_ms) {
+    if let Err(e) = wireui::engine::host::pump_timers(&mut interp, &engine, pump_ms) {
         eprintln!("timer pump failed: {}", e.0);
         return ExitCode::FAILURE;
     }
-    sciter::engine::host::focus_first_input(&engine);
+    wireui::engine::host::focus_first_input(&engine);
     for line in interp.output.drain(..) {
         println!("[script] {}", line);
     }
 
     let e = engine.borrow();
-    let styles = sciter::engine::style::compute_styles(&e.doc, &e.sheets);
+    let styles = wireui::engine::style::compute_styles(&e.doc, &e.sheets);
     // WIREUI_NO_SYSTEM_FONTS=1 reproduces the Win7/8 path (embedded fonts only).
     let system_fonts = std::env::var("WIREUI_NO_SYSTEM_FONTS").map_or(true, |v| v != "1");
-    let mut text_system = sciter::engine::layout::TextSystem::new_with(system_fonts);
+    let mut text_system = wireui::engine::layout::TextSystem::new_with(system_fonts);
     for sheet in &e.sheets {
         for (family, data) in &sheet.font_faces {
             text_system.register_font(family, data.clone());
         }
     }
-    let layout = sciter::engine::layout::layout_document(
+    let layout = wireui::engine::layout::layout_document(
         &e.doc,
         &styles,
         &mut text_system,
@@ -123,10 +123,10 @@ fn main() -> ExitCode {
     );
     drop(e);
     engine.borrow_mut().last_rects = layout.rects.clone();
-    sciter::engine::host::record_fg_overlays(&mut interp, &engine);
+    wireui::engine::host::record_fg_overlays(&mut interp, &engine);
     let e = engine.borrow();
-    let pseudo = sciter::engine::style::compute_pseudo_boxes(&e.doc, &e.sheets, &styles);
-    let scene = sciter::engine::paint::paint_document_overlaid(
+    let pseudo = wireui::engine::style::compute_pseudo_boxes(&e.doc, &e.sheets, &styles);
+    let scene = wireui::engine::paint::paint_document_overlaid(
         &e.doc,
         &styles,
         &layout,
@@ -138,7 +138,7 @@ fn main() -> ExitCode {
     );
     let width = (size.0 as f32 * scale) as u32;
     let height = (size.1 as f32 * scale) as u32;
-    match sciter::engine::paint::render_to_png(&scene, width, height, &out) {
+    match wireui::engine::paint::render_to_png(&scene, width, height, &out) {
         Ok(()) => {
             println!(
                 "rendered {} nodes to {} ({}x{})",

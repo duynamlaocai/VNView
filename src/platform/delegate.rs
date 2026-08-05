@@ -14,7 +14,7 @@ use objc::{
     runtime::{Object, Sel, BOOL},
     sel, sel_impl,
 };
-use sciter::{make_args, Host};
+use wireui::{make_args, Host};
 
 use hbb_common::log;
 

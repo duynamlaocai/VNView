@@ -17,8 +17,8 @@ fn main() -> ExitCode {
     }
     let mut failed = 0usize;
     if run {
-        let mut interp = sciter::script::interp::Interp::new();
-        let _log = sciter::script::testhost::install_test_host(&mut interp);
+        let mut interp = wireui::script::interp::Interp::new();
+        let _log = wireui::script::testhost::install_test_host(&mut interp);
         for path in &args {
             match interp.run_file(std::path::Path::new(path)) {
                 Ok(()) => println!("{}: RUN OK", path),
@@ -46,7 +46,7 @@ fn main() -> ExitCode {
                 continue;
             }
         };
-        match sciter::script::parser::parse(&source) {
+        match wireui::script::parser::parse(&source) {
             Ok(stmts) => println!("{}: OK ({} top-level statements)", path, stmts.len()),
             Err(e) => {
                 eprintln!("{}: PARSE ERROR at {}", path, e);
