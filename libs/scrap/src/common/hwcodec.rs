@@ -650,20 +650,8 @@ pub fn start_check_process() {
                     }
                     allow_err!(child.kill());
                     std::thread::sleep(std::time::Duration::from_millis(30));
-                    match child.try_wait() {
-                        Ok(Some(status)) => {
-                            log::info!("Check hwcodec config, exit with: {status}")
-                        }
-                        Ok(None) => {
-                            log::info!(
-                                "Check hwcodec config, status not ready yet, let's really wait"
-                            );
-                            let res = child.wait();
-                            log::info!("Check hwcodec config, wait result: {res:?}");
-                        }
-                        Err(e) => {
-                            log::error!("Check hwcodec config, error attempting to wait: {e}")
-                        }
+                    if let Ok(None) = child.try_wait() {
+                        let _ = child.wait();
                     }
                 }
             }

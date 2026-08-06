@@ -921,6 +921,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Meghívókód kérése..."),
         ("The invite code is invalid or expired. Please try again later.", "A meghívókód érvénytelen vagy lejárt. Próbálja meg később."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "A távoli felhasználó elfogadta, de a regisztráció sikertelen volt. Lehet, hogy offline állapotban van vagy nem éri el az irányítópultot."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Az irányítópultja elérte az eszközkorlátot. Frissítse a csomagját további eszközök hozzáadásához."),
+        ("Upgrade", "Frissítés"),
         ("A previous request is still pending on the remote.", "A távoli eszközön még egy korábbi kérés vár feldolgozásra."),
         ("No response from the remote, request timed out.", "Nincs válasz a távoli eszközről, a kérés időtúllépést szenvedett."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Ez a távoli platform még nem támogatott az irányítópult regisztrációhoz."),

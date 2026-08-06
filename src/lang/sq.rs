@@ -914,6 +914,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Duke kërkuar kodin e ftesës..."),
         ("The invite code is invalid or expired. Please try again later.", "Kodi i ftesës është i pavlefshëm ose ka skaduar. Ju lutemi provoni përsëri më vonë."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "Përdoruesi i largët pranoi por regjistrimi dështoi. Ai mund të jetë jashtë linje ose i pamundur të arrijë panelin."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Paneli juaj ka arritur kufirin e pajisjeve. Përmirësoni planin tuaj për të shtuar më shumë pajisje."),
+        ("Upgrade", "Përmirëso"),
         ("A previous request is still pending on the remote.", "Një kërkesë e mëparshme është ende në pritje në pajisjen e largët."),
         ("No response from the remote, request timed out.", "Asnjë përgjigje nga pajisja e largët, kërkesa skadoi."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Kjo platformë e largët nuk mbështetet ende për regjistrimin në panel."),

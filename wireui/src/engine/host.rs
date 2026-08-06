@@ -74,6 +74,7 @@ pub struct Engine {
     // etc. into the key, so state flips invalidate without bumping the layout
     // epoch and an unchanged frame skips selector matching entirely.
     pub computed_cache: Option<((u64, u64), std::rc::Rc<HashMap<NodeKey, crate::engine::style::Computed>>)>,
+    pub computed_states: HashMap<NodeKey, u8>,
     // ::before/::after boxes memoized under the same key (second full selector
     // pass otherwise re-ran every paint).
     pub pseudo_cache: Option<((u64, u64), std::rc::Rc<HashMap<NodeKey, Vec<crate::engine::style::PseudoBox>>>)>,
@@ -141,6 +142,7 @@ impl Engine {
             view_handlers: Vec::new(),
             subscriptions: Vec::new(),
             computed_cache: None,
+            computed_states: HashMap::new(),
             pseudo_cache: None,
             hover_chain: Vec::new(),
             fg_overlays: Vec::new(),
@@ -1133,10 +1135,14 @@ impl NativeObj for ElementNative {
                     engine.doc.clear_children(self.key);
                 }
                 let v = argv.first().cloned().unwrap_or(SV::Undefined);
-                Some(
-                    build_vnode(interp, &self.engine, self.key, &v)
-                        .map(|_| SV::Undefined),
-                )
+                let queued = interp.pending_events.len();
+                let built = build_vnode(interp, &self.engine, self.key, &v);
+                if current_engine()
+                    .map_or(true, |cur| engine_id(&cur) != engine_id(&self.engine))
+                {
+                    claim_pending_events(interp, &self.engine, queued);
+                }
+                Some(built.map(|_| SV::Undefined))
             }
             // Grid prototype methods on a folder-view <table>. A "row" is an array
             // of the <tr>'s <td> cells; current rows are those the click marked.
@@ -1402,10 +1408,16 @@ impl NativeObj for ElementNative {
                     _ => 0.0,
                 };
                 let mut engine = self.engine.borrow_mut();
+                let mut moved = false;
                 if let Some(node) = engine.doc.arena.get_mut(self.key) {
-                    node.scroll_left = n(0).max(0.0);
-                    node.scroll_top = n(1).max(0.0);
+                    let (nx, ny) = (n(0).max(0.0), n(1).max(0.0));
+                    moved = node.scroll_left != nx || node.scroll_top != ny;
+                    node.scroll_left = nx;
+                    node.scroll_top = ny;
                     node.scroll_target = node.scroll_top;
+                }
+                if moved {
+                    engine.repaint_requested = true;
                 }
                 Some(Ok(SV::Undefined))
             }
@@ -3958,6 +3970,22 @@ pub fn drain_events(interp: &mut Interp, engine: &EngineRef) {
     }
 }
 
+fn claim_pending_events(interp: &mut Interp, engine: &EngineRef, from: usize) {
+    if interp.pending_events.len() <= from {
+        return;
+    }
+    let claimed: Vec<_> = interp.pending_events.drain(from..).collect();
+    let mut e = engine.borrow_mut();
+    for pe in claimed {
+        e.events.push(EventBinding {
+            name: pe.name,
+            selector: pe.selector,
+            func: pe.func,
+            scope: pe.this,
+        });
+    }
+}
+
 fn node_matches_selector(engine: &Engine, key: NodeKey, selector: &str) -> bool {
     let sels = super::css::parse_selector_list(selector);
     sels.iter()
@@ -4361,7 +4389,7 @@ pub fn dispatch_mouse_subscriptions(
 // open, and a fresh full compute per read made the peer-card menus take
 // seconds on populated home pages.
 // Wheel-feel knobs, overridable per machine for tuning without a rebuild:
-// WIREUI_SCROLL_STEP = px per wheel notch (default 60)
+// WIREUI_SCROLL_STEP = px per wheel notch (absolute; wins over the OS setting)
 // WIREUI_SCROLL_EASE = fraction of the remaining distance applied per frame,
 //   0.1..=1.0; 1.0 snaps instantly with no animation (default 0.5)
 pub fn scroll_step() -> f32 {
@@ -4371,8 +4399,37 @@ pub fn scroll_step() -> f32 {
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| (8.0..=400.0).contains(v))
-            .unwrap_or(60.0)
+            .unwrap_or_else(os_default_scroll_step)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn os_default_scroll_step() -> f32 {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(
+            action: u32,
+            param: u32,
+            pv: *mut std::ffi::c_void,
+            win_ini: u32,
+        ) -> i32;
+    }
+    const SPI_GETWHEELSCROLLLINES: u32 = 0x0068;
+    const WHEEL_PAGESCROLL: u32 = u32::MAX;
+    const PX_PER_WHEEL_LINE: f32 = 40.0;
+    let mut lines: u32 = 3;
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &mut lines as *mut u32 as *mut _, 0)
+    };
+    if ok == 0 || lines == WHEEL_PAGESCROLL {
+        return 3.0 * PX_PER_WHEEL_LINE;
+    }
+    lines.min(100) as f32 * PX_PER_WHEEL_LINE
+}
+
+#[cfg(not(target_os = "windows"))]
+fn os_default_scroll_step() -> f32 {
+    60.0
 }
 
 static SCROLL_EASE_DEFAULT: std::sync::atomic::AtomicU32 =
@@ -4398,25 +4455,31 @@ pub fn scroll_ease() -> f32 {
     })
 }
 
-fn states_fingerprint(doc: &super::dom::Document) -> u64 {
+fn stateful_nodes(doc: &super::dom::Document) -> (u64, HashMap<NodeKey, u8>) {
     use slotmap::Key;
     let mut h: u64 = 0xcbf29ce484222325;
+    let mut states = HashMap::new();
     for (key, node) in doc.arena.iter() {
         let s = &node.states;
-        let bits = (s.hover as u64)
-            | ((s.active as u64) << 1)
-            | ((s.focus as u64) << 2)
-            | ((s.checked as u64) << 3)
-            | ((s.disabled as u64) << 4)
-            | ((s.current as u64) << 5);
+        let bits = (s.hover as u8)
+            | ((s.active as u8) << 1)
+            | ((s.focus as u8) << 2)
+            | ((s.checked as u8) << 3)
+            | ((s.disabled as u8) << 4)
+            | ((s.current as u8) << 5);
         if bits != 0 {
             h ^= key.data().as_ffi();
             h = h.wrapping_mul(0x100000001b3);
-            h ^= bits;
+            h ^= bits as u64;
             h = h.wrapping_mul(0x100000001b3);
+            states.insert(key, bits);
         }
     }
-    h
+    (h, states)
+}
+
+fn states_fingerprint(doc: &super::dom::Document) -> u64 {
+    stateful_nodes(doc).0
 }
 
 fn style_cache_key(engine: &EngineRef) -> (u64, u64) {
@@ -4427,10 +4490,25 @@ fn style_cache_key(engine: &EngineRef) -> (u64, u64) {
 pub fn cached_computed_styles(
     engine: &EngineRef,
 ) -> std::rc::Rc<HashMap<NodeKey, crate::engine::style::Computed>> {
-    let key = style_cache_key(engine);
-    if let Some((k, m)) = engine.borrow().computed_cache.clone() {
-        if k == key {
-            return m;
+    let (fingerprint, states) = stateful_nodes(&engine.borrow().doc);
+    let key = (super::dom::layout_epoch(), fingerprint);
+    {
+        let e = engine.borrow();
+        if let Some((k, m)) = &e.computed_cache {
+            if *k == key {
+                return m.clone();
+            }
+        }
+    }
+    let previous = engine.borrow_mut().computed_cache.take();
+    if let Some((prev_key, prev)) = previous {
+        if prev_key.0 == key.0 {
+            if let Some(m) = restyle_state_change(engine, prev, &states) {
+                let mut e = engine.borrow_mut();
+                e.computed_cache = Some((key, m.clone()));
+                e.computed_states = states;
+                return m;
+            }
         }
     }
     let m = {
@@ -4438,7 +4516,69 @@ pub fn cached_computed_styles(
         std::rc::Rc::new(super::style::compute_styles(&e.doc, &e.sheets))
     };
     engine.borrow_mut().computed_cache = Some((key, m.clone()));
+    engine.borrow_mut().computed_states = states;
     m
+}
+
+const MAX_INCREMENTAL_RESTYLE_NODES: usize = 64;
+
+fn restyle_state_change(
+    engine: &EngineRef,
+    prev: std::rc::Rc<HashMap<NodeKey, crate::engine::style::Computed>>,
+    states: &HashMap<NodeKey, u8>,
+) -> Option<std::rc::Rc<HashMap<NodeKey, crate::engine::style::Computed>>> {
+    let e = engine.borrow();
+    let mut changed: Vec<NodeKey> = Vec::new();
+    for (k, bits) in states {
+        if e.computed_states.get(k) != Some(bits) {
+            changed.push(*k);
+        }
+    }
+    for k in e.computed_states.keys() {
+        if !states.contains_key(k) {
+            changed.push(*k);
+        }
+    }
+    if changed.is_empty() || changed.len() > MAX_INCREMENTAL_RESTYLE_NODES {
+        return None;
+    }
+    let mut roots: Vec<NodeKey> = Vec::new();
+    for k in changed {
+        if e.doc.arena.get(k).is_none() || !prev.contains_key(&k) {
+            return None;
+        }
+        roots.push(k);
+        if let Some(next) = next_sibling(&e.doc, k) {
+            roots.push(next);
+        }
+    }
+    roots.sort_unstable();
+    roots.dedup();
+    let covered: std::collections::HashSet<NodeKey> = roots.iter().copied().collect();
+    roots.retain(|k| {
+        let mut cur = e.doc.arena.get(*k).and_then(|n| n.parent);
+        while let Some(p) = cur {
+            if covered.contains(&p) {
+                return false;
+            }
+            cur = e.doc.arena.get(p).and_then(|n| n.parent);
+        }
+        true
+    });
+    let mut rc = prev;
+    let out = std::rc::Rc::make_mut(&mut rc);
+    for root in roots {
+        super::style::recompute_subtree(&e.doc, &e.sheets, root, out);
+    }
+    super::style::apply_table_columns_public(&e.doc, out);
+    Some(rc)
+}
+
+fn next_sibling(doc: &super::dom::Document, key: NodeKey) -> Option<NodeKey> {
+    let parent = doc.arena.get(key)?.parent?;
+    let siblings = &doc.arena.get(parent)?.children;
+    let idx = siblings.iter().position(|c| *c == key)?;
+    siblings.get(idx + 1).copied()
 }
 
 pub fn cached_pseudo_boxes(
@@ -5593,6 +5733,7 @@ pub fn compute_screen_geometry(
         z: i32,
         seq: usize,
         key: NodeKey,
+        offset_x: f32,
         offset_y: f32,
         clip: Option<(f32, f32, f32, f32)>,
     }
@@ -5602,6 +5743,7 @@ pub fn compute_screen_geometry(
         styles: &HashMap<NodeKey, crate::engine::style::Computed>,
         layout_rects: &HashMap<NodeKey, (f32, f32, f32, f32)>,
         key: NodeKey,
+        offset_x: f32,
         offset_y: f32,
         clip: Option<(f32, f32, f32, f32)>,
         out: &mut HashMap<NodeKey, (f32, f32, f32, f32)>,
@@ -5619,7 +5761,7 @@ pub fn compute_screen_geometry(
         }
         let mut screen = None;
         if let Some(&(x, y, w, h)) = layout_rects.get(&key) {
-            let sr = (x, y - offset_y, w, h);
+            let sr = (x - offset_x, y - offset_y, w, h);
             screen = match clip {
                 Some(c) => intersect(sr, c),
                 None => Some(sr),
@@ -5629,9 +5771,10 @@ pub fn compute_screen_geometry(
                 order.push(key);
             }
         }
-        let scroll_y = style.map_or(false, |s| s.scroll_y);
-        let child_offset = offset_y + if scroll_y { node.scroll_top } else { 0.0 };
-        let child_clip = if scroll_y {
+        let scroll_carrier = style.map_or(false, |s| s.scroll_y || s.overflow_hidden);
+        let child_offset = offset_y + if scroll_carrier { node.scroll_top } else { 0.0 };
+        let child_offset_x = offset_x + if scroll_carrier { node.scroll_left } else { 0.0 };
+        let child_clip = if style.map_or(false, |s| s.scroll_y) {
             match (screen, clip) {
                 (Some(s), _) => Some(s),
                 (None, c) => c,
@@ -5655,13 +5798,14 @@ pub fn compute_screen_geometry(
                     z,
                     seq: *seq,
                     key: child,
+                    offset_x: child_offset_x,
                     offset_y: child_offset,
                     clip: None,
                 });
             } else {
                 recurse(
-                    e, styles, layout_rects, child, child_offset, child_clip, out, order,
-                    deferred, seq,
+                    e, styles, layout_rects, child, child_offset_x, child_offset, child_clip,
+                    out, order, deferred, seq,
                 );
             }
         }
@@ -5674,6 +5818,7 @@ pub fn compute_screen_geometry(
         styles,
         layout_rects,
         e.doc.root,
+        0.0,
         0.0,
         None,
         &mut out,
@@ -5694,6 +5839,7 @@ pub fn compute_screen_geometry(
             styles,
             layout_rects,
             d.key,
+            d.offset_x,
             d.offset_y,
             d.clip,
             &mut out,
@@ -6285,6 +6431,45 @@ pub(crate) fn scroll_content_bottom(
     bottom
 }
 
+pub(crate) fn scroll_content_right(
+    doc: &Document,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
+    rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
+    key: NodeKey,
+    left: f32,
+) -> f32 {
+    let mut right = left;
+    let mut stack = vec![key];
+    while let Some(k) = stack.pop() {
+        if let Some(r) = rects.get(&k) {
+            right = right.max(r.0 + r.2);
+        }
+        if k != key && styles.get(&k).map_or(false, |s| s.scroll_y) {
+            continue;
+        }
+        if let Some(n) = doc.arena.get(k) {
+            stack.extend(n.children.iter().copied());
+        }
+    }
+    right
+}
+
+pub(crate) fn max_scroll_x_of(
+    e: &Engine,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
+    rects: &std::collections::HashMap<NodeKey, (f32, f32, f32, f32)>,
+    k: NodeKey,
+) -> f32 {
+    let viewport_w = rects
+        .get(&e.doc.root)
+        .map(|r| r.2)
+        .filter(|w| *w > 0.0)
+        .unwrap_or(f32::MAX);
+    let (cx, _, cw, _) = *rects.get(&k).unwrap_or(&(0.0, 0.0, 0.0, 0.0));
+    let content_right = scroll_content_right(&e.doc, styles, rects, k, cx);
+    (content_right - (cx + cw).min(viewport_w)).max(0.0)
+}
+
 pub(crate) fn max_scroll_of(
     e: &Engine,
     styles: &HashMap<NodeKey, crate::engine::style::Computed>,
@@ -6440,14 +6625,23 @@ pub fn update_layout_rects(
         .doc
         .descendants(e.doc.root)
         .into_iter()
-        .filter(|k| e.doc.arena.get(*k).map_or(false, |n| n.scroll_top > 0.0))
+        .filter(|k| {
+            e.doc
+                .arena
+                .get(*k)
+                .map_or(false, |n| n.scroll_top > 0.0 || n.scroll_left > 0.0)
+        })
         .collect();
     for k in scrolled {
         let max_scroll = max_scroll_of(&e, &styles, &e.last_rects, k);
+        let max_scroll_x = max_scroll_x_of(&e, &styles, &e.last_rects, k);
         if let Some(n) = e.doc.arena.get_mut(k) {
             if n.scroll_top > max_scroll {
                 n.scroll_top = max_scroll;
                 n.scroll_target = max_scroll;
+            }
+            if n.scroll_left > max_scroll_x {
+                n.scroll_left = max_scroll_x;
             }
         }
     }

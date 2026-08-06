@@ -328,7 +328,6 @@ impl RendezvousMediator {
                     }
                     if last_healthcheck_sent.is_none()
                         && now_utc - last_data_received > chrono::Duration::seconds(90) {
-                        log::info!("Sending healthcheck.");
                         match hbb_common::timeout(10_000, sender.send(WsMessage::Text(HEALTHCHECK.to_owned()))).await {
                             Ok(Ok(())) => {}
                             Ok(Err(error)) => {

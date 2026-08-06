@@ -194,7 +194,8 @@ pub fn core_main() -> Option<Vec<String>> {
         return None;
     }
     let mut log_name = "".to_owned();
-    if args.len() > 0 && args[0].starts_with("--") {
+    const NO_LOG_DIR_ARGS: &[&str] = &["--check-hwcodec-config", "--get-id", "--version"];
+    if args.len() > 0 && args[0].starts_with("--") && !NO_LOG_DIR_ARGS.contains(&args[0].as_str()) {
         let name = args[0].replace("--", "");
         if !name.is_empty() {
             log_name = name;

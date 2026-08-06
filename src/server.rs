@@ -235,21 +235,19 @@ fn process_client_public_key_message(pk_msg: PublicKey, our_sk_b: &box_::SecretK
 }
 
 async fn next_message_for_handshake(stream: &mut Stream) -> ResultType<Message> {
-    log::debug!("SERVER_TRACE: next_message_for_handshake - Waiting for message with timeout: {:?}", CONNECT_TIMEOUT);
     match timeout(CONNECT_TIMEOUT, stream.next()).await? {
         Some(Ok(bytes)) => {
             if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
-                log::debug!("SERVER_TRACE: next_message_for_handshake - Successfully parsed message.");
                 return Ok(msg_in);
             } else {
-                log::error!("SERVER_TRACE: next_message_for_handshake - Failed to parse bytes into Message.");
+                log::error!("handshake: failed to parse bytes into Message");
             }
         }
         Some(Err(e)) => {
-            log::error!("SERVER_TRACE: next_message_for_handshake - stream.next() error: {:?}", e);
+            log::error!("handshake: stream error: {:?}", e);
         }
         None => {
-            log::error!("SERVER_TRACE: next_message_for_handshake - stream.next() returned None (stream closed).");
+            log::error!("handshake: stream closed");
         }
     }
     

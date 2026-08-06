@@ -2371,31 +2371,14 @@ unsafe fn is_session_window(hwnd: HWND, process_id: DWORD) -> bool {
 }
 
 pub fn is_foreground_window_ours() -> bool {
-    foreground_window_owner().2
-}
-
-pub fn foreground_window_owner() -> (usize, u32, bool) {
-    let (hwnd, pid, ours, _) = foreground_window_info();
-    (hwnd, pid, ours)
-}
-
-pub fn foreground_window_info() -> (usize, u32, bool, String) {
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
-            return (0, 0, false, String::new());
+            return false;
         }
         let mut process_id: DWORD = 0;
         GetWindowThreadProcessId(hwnd, &mut process_id);
-        let ours = is_session_window(hwnd, process_id);
-        let mut buf = [0u16; 128];
-        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        let title = if n > 0 {
-            String::from_utf16_lossy(&buf[..n as usize])
-        } else {
-            String::new()
-        };
-        (hwnd as usize, process_id, ours, title)
+        is_session_window(hwnd, process_id)
     }
 }
 

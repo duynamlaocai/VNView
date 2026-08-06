@@ -34,10 +34,25 @@ struct NodeCtx {
     extra_width: f32,
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct MeasureKey {
+    text: String,
+    font_size: u32,
+    font_weight: u16,
+    families: String,
+    max_width: Option<u32>,
+    line_height: Option<u32>,
+    letter_spacing: u32,
+    nowrap: bool,
+}
+
+const MEASURE_CACHE_LIMIT: usize = 65536;
+
 pub struct TextSystem {
     pub font_cx: parley::FontContext,
     pub layout_cx: parley::LayoutContext<ColorBrush>,
     pub aliases: HashMap<String, String>,
+    measure_cache: HashMap<MeasureKey, (f32, f32)>,
 }
 
 impl TextSystem {
@@ -60,10 +75,12 @@ impl TextSystem {
             font_cx,
             layout_cx: parley::LayoutContext::new(),
             aliases: HashMap::new(),
+            measure_cache: HashMap::new(),
         }
     }
 
     pub fn register_font(&mut self, css_family: &str, data: Vec<u8>) {
+        self.measure_cache.clear();
         let registered = self.font_cx.collection.register_fonts(data);
         for (family_id, _) in registered {
             if let Some(name) = self.font_cx.collection.family_name(family_id) {
@@ -102,6 +119,52 @@ impl TextSystem {
             }
         }
         out.join(", ")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_text(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        font_weight: u16,
+        families: &[String],
+        max_width: Option<f32>,
+        line_height: Option<f32>,
+        letter_spacing: f32,
+        nowrap: bool,
+    ) -> (f32, f32) {
+        let key = MeasureKey {
+            text: text.to_string(),
+            font_size: font_size.to_bits(),
+            font_weight,
+            families: families.join(","),
+            max_width: max_width.map(f32::to_bits),
+            line_height: line_height.map(f32::to_bits),
+            letter_spacing: letter_spacing.to_bits(),
+            nowrap,
+        };
+        if let Some(hit) = self.measure_cache.get(&key) {
+            return *hit;
+        }
+        let layout = self.build_layout(
+            text,
+            font_size,
+            font_weight,
+            families,
+            [0.0, 0.0, 0.0, 1.0],
+            max_width,
+            parley::layout::Alignment::Start,
+            1.0,
+            line_height,
+            letter_spacing,
+            nowrap,
+        );
+        let size = (layout.full_width(), layout.height());
+        if self.measure_cache.len() >= MEASURE_CACHE_LIMIT {
+            self.measure_cache.clear();
+        }
+        self.measure_cache.insert(key, size);
+        size
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -227,15 +290,12 @@ pub fn layout_document(
                 AvailableSpace::MaxContent => None,
             });
             let mut ts = ts.borrow_mut();
-            let layout = ts.build_layout(
+            let measured = ts.measure_text(
                 &text,
                 ctx.font_size,
                 ctx.font_weight,
                 &ctx.font_family,
-                ctx.color,
                 max_width,
-                parley::layout::Alignment::Start,
-                1.0,
                 ctx.line_height,
                 ctx.letter_spacing,
                 ctx.nowrap,
@@ -243,19 +303,15 @@ pub fn layout_document(
             if std::env::var("WIREUI_MEASURE_DBG").is_ok() && text.starts_with("Open your") {
                 eprintln!(
                     "MEASURE known={:?} avail=({:?},{:?}) -> w={} h={}",
-                    known,
-                    available.width,
-                    available.height,
-                    layout.full_width(),
-                    layout.height()
+                    known, available.width, available.height, measured.0, measured.1
                 );
             }
             Size {
                 // full_width keeps trailing whitespace advance; width() trims it,
                 // which collapsed an inline span ending in &nbsp; so the following
                 // inline text butted right against it ("licensed underAGPL 3.0").
-                width: (layout.full_width() + ctx.extra_width).ceil(),
-                height: layout.height().ceil(),
+                width: (measured.0 + ctx.extra_width).ceil(),
+                height: measured.1.ceil(),
             }
         },
     )
@@ -266,7 +322,7 @@ pub fn layout_document(
         text_layouts: HashMap::new(),
     };
     let _ = &absolute_set;
-    collect_rects(&tree, root_taffy, (0.0, 0.0), &mut result.rects);
+    collect_rects(&tree, styles, root_taffy, (0.0, 0.0), &mut result.rects);
 
     for (dom_key, rect) in result.rects.clone() {
         let node = match doc.arena.get(dom_key) {
@@ -991,6 +1047,7 @@ fn to_lp(l: Length) -> LengthPercentage {
 
 fn collect_rects(
     tree: &TaffyTree<NodeCtx>,
+    styles: &HashMap<NodeKey, Computed>,
     id: taffy::NodeId,
     origin: (f32, f32),
     out: &mut HashMap<NodeKey, (f32, f32, f32, f32)>,
@@ -999,12 +1056,24 @@ fn collect_rects(
         Ok(l) => l,
         Err(_) => return,
     };
-    let abs = (origin.0 + layout.location.x, origin.1 + layout.location.y);
+    let (mut loc_x, mut loc_y) = (layout.location.x, layout.location.y);
+    if let Some(Some(ctx)) = tree.get_node_context(id).map(Some) {
+        let auto_m = |l: Length| matches!(l, Length::Star(_) | Length::Auto);
+        if let Some(style) = styles.get(&ctx.dom) {
+            if loc_x < 0.0 && (auto_m(style.margin[1]) || auto_m(style.margin[3])) {
+                loc_x = 0.0;
+            }
+            if loc_y < 0.0 && (auto_m(style.margin[0]) || auto_m(style.margin[2])) {
+                loc_y = 0.0;
+            }
+        }
+    }
+    let abs = (origin.0 + loc_x, origin.1 + loc_y);
     if let Some(Some(ctx)) = tree.get_node_context(id).map(Some) {
         out.insert(ctx.dom, (abs.0, abs.1, layout.size.width, layout.size.height));
     }
     let children = tree.children(id).unwrap_or_default();
     for child in children {
-        collect_rects(tree, child, abs, out);
+        collect_rects(tree, styles, child, abs, out);
     }
 }

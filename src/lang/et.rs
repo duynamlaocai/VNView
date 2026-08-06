@@ -916,6 +916,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Kutse koodi taotlemine..."),
         ("The invite code is invalid or expired. Please try again later.", "Kutse kood on kehtetu või aegunud. Palun proovige hiljem uuesti."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "Kaugkasutaja nõustus, kuid registreerimine ebaõnnestus. Ta võib olla võrgust väljas või armatuurlauale ligipääs puudub."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Teie töölaud on jõudnud seadmete piirini. Uuendage oma paketti, et lisada rohkem seadmeid."),
+        ("Upgrade", "Uuenda"),
         ("A previous request is still pending on the remote.", "Kaugseadmes on endiselt eelmine päring ootel."),
         ("No response from the remote, request timed out.", "Kaugseadmest pole vastust, päring aegus."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Seda kaugplatvormi ei toetata veel armatuurlaua registreerimiseks."),

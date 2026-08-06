@@ -1947,16 +1947,17 @@ impl<T: InvokeUiSession> Remote<T> {
                             "",
                         );
                     } else {
-                        let (msgtype, text) = match resp.reason.as_str() {
-                            "invalid_invite" => ("custom-error", "The invite code is invalid or expired. Please try again later."),
-                            "link_failed" => ("custom-error", "The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard."),
-                            "busy" => ("custom-info", "A previous request is still pending on the remote."),
-                            "timeout" => ("custom-info", "No response from the remote, request timed out."),
-                            "unsupported_platform" => ("custom-info", "This remote platform isn't supported for dashboard enrollment yet."),
-                            "already_linked" => ("custom-info", "This device is already linked to your dashboard."),
-                            _ => ("custom-info", "Request declined"),
+                        let (msgtype, text, link) = match resp.reason.as_str() {
+                            "invalid_invite" => ("custom-error", "The invite code is invalid or expired. Please try again later.", ""),
+                            "device_limit" => ("custom-error", "Your dashboard has reached its device limit. Upgrade your plan to add more devices.", crate::dashboard::UPGRADE_URL),
+                            "link_failed" => ("custom-error", "The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", ""),
+                            "busy" => ("custom-info", "A previous request is still pending on the remote.", ""),
+                            "timeout" => ("custom-info", "No response from the remote, request timed out.", ""),
+                            "unsupported_platform" => ("custom-info", "This remote platform isn't supported for dashboard enrollment yet.", ""),
+                            "already_linked" => ("custom-info", "This device is already linked to your dashboard.", ""),
+                            _ => ("custom-info", "Request declined", ""),
                         };
-                        self.handler.msgbox(msgtype, "Add to my Dashboard", text, "");
+                        self.handler.msgbox(msgtype, "Add to my Dashboard", text, link);
                     }
                 }
                     Some(misc::Union::SwitchBack(_)) => {

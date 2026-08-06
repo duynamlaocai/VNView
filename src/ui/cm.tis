@@ -174,11 +174,9 @@ class Body: Reactor.Component
     function sendMsg(text) {
         if (!text) return;
         var { cid, connection } = this;
-        checkClickTime(function() {
-            connection.msgs.push({ name: "me", text: text, time: getNowStr()});
-            handler.send_msg(cid, text);
-            body.update();
-        });
+        connection.msgs.push({ name: "me", text: text, time: getNowStr()});
+        handler.send_msg(cid, text);
+        body.update();
     }
 
     event click $(icon.keyboard) (e) {

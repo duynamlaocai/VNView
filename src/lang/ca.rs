@@ -916,6 +916,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Sol·licitant codi d'invitació..."),
         ("The invite code is invalid or expired. Please try again later.", "El codi d'invitació no és vàlid o ha caducat. Torna-ho a provar més tard."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "L'usuari remot ha acceptat però el registre ha fallat. Pot estar desconnectat o no poder accedir al tauler."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "El vostre tauler ha arribat al límit de dispositius. Milloreu el vostre pla per afegir més dispositius."),
+        ("Upgrade", "Millora"),
         ("A previous request is still pending on the remote.", "Encara hi ha una sol·licitud anterior pendent al dispositiu remot."),
         ("No response from the remote, request timed out.", "Sense resposta del dispositiu remot, la sol·licitud ha caducat."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Aquesta plataforma remota encara no és compatible amb el registre al tauler."),

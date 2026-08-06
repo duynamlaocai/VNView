@@ -921,6 +921,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "초대 코드를 요청하는 중..."),
         ("The invite code is invalid or expired. Please try again later.", "초대 코드가 유효하지 않거나 만료되었습니다. 나중에 다시 시도해 주세요."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "원격 사용자가 수락했지만 등록에 실패했습니다. 오프라인이거나 대시보드에 연결할 수 없을 수 있습니다."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "대시보드가 장치 한도에 도달했습니다. 장치를 더 추가하려면 요금제를 업그레이드하세요."),
+        ("Upgrade", "업그레이드"),
         ("A previous request is still pending on the remote.", "원격에 이전 요청이 아직 대기 중입니다."),
         ("No response from the remote, request timed out.", "원격에서 응답이 없습니다. 요청 시간이 초과되었습니다."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "이 원격 플랫폼은 아직 대시보드 등록을 지원하지 않습니다."),

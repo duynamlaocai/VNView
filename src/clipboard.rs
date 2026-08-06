@@ -310,7 +310,6 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
             log::error!("Failed to set clipboard: {}", e);
             return false;
         }
-        log::debug!("{} updated on {}", CLIPBOARD_NAME, side);
         return true;
     }
     false

@@ -1435,7 +1435,7 @@ impl Connection {
             json!({"peer": ((&self.lr.my_id, &self.lr.my_name)), "type": conn_type}),
         );
         #[allow(unused_mut)]
-        let mut username = crate::platform::get_active_username();
+        let mut username = crate::common::configured_display_name();
         let mut res = LoginResponse::new();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let dashboard_linked = !crate::dashboard::get_dashboard_user_id().is_empty();
@@ -3809,7 +3809,12 @@ impl Connection {
         hbb_common::config::Config::set_option("invite_code".to_owned(), code.clone());
         if let Err(e) = crate::dashboard::link_device().await {
             log::warn!("LinkDashboard: link_device failed: {}", e);
-            self.send_link_dashboard_response(false, "link_failed").await;
+            let reason = if crate::dashboard::is_device_limit_error(&e) {
+                "device_limit"
+            } else {
+                "link_failed"
+            };
+            self.send_link_dashboard_response(false, reason).await;
             return;
         }
         hbb_common::config::Config::set_option("invite_code".to_owned(), String::new());

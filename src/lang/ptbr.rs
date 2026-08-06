@@ -917,6 +917,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Solicitando código de convite..."),
         ("The invite code is invalid or expired. Please try again later.", "O código de convite é inválido ou expirou. Tente novamente mais tarde."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "O usuário remoto aceitou mas o registro falhou. Ele pode estar offline ou sem acesso ao painel."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Seu painel atingiu o limite de dispositivos. Faça upgrade do seu plano para adicionar mais dispositivos."),
+        ("Upgrade", "Fazer upgrade"),
         ("A previous request is still pending on the remote.", "Uma solicitação anterior ainda está pendente no dispositivo remoto."),
         ("No response from the remote, request timed out.", "Sem resposta do dispositivo remoto, a solicitação expirou."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Esta plataforma remota ainda não é compatível com o registro no painel."),

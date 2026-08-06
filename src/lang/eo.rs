@@ -914,6 +914,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Petante invitkodon..."),
         ("The invite code is invalid or expired. Please try again later.", "La invitkodo estas nevalida aŭ eksvalidiĝinta. Bonvolu reprovi poste."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "La fora uzanto akceptis sed la registrado malsukcesis. Eble li estas senkonekta aŭ ne povas atingi la panelon."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Via panelo atingis sian limon de aparatoj. Plibonigu vian planon por aldoni pliajn aparatojn."),
+        ("Upgrade", "Plibonigi"),
         ("A previous request is still pending on the remote.", "Antaŭa peto ankoraŭ atendas sur la fora aparato."),
         ("No response from the remote, request timed out.", "Neniu respondo de la fora aparato, la peto eksvalidiĝis."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Ĉi tiu fora platformo ankoraŭ ne estas subtenata por panel-registrado."),

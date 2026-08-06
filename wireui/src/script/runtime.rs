@@ -960,11 +960,20 @@ fn make_date_class() -> SV {
         m.insert(
             "this".into(),
             native_fn("this", |interp, this, argv| {
+                use chrono::{TimeZone, Timelike};
                 let ms = match argv.first() {
                     Some(v) => as_int(v),
                     None => now_millis(),
                 };
                 interp.member_set(this, "_ms", SV::Int(ms))?;
+                let (hour, minute, second) = chrono::Local
+                    .timestamp_millis_opt(ms)
+                    .single()
+                    .map(|dt| (dt.hour() as i64, dt.minute() as i64, dt.second() as i64))
+                    .unwrap_or((0, 0, 0));
+                interp.member_set(this, "hour", SV::Int(hour))?;
+                interp.member_set(this, "minute", SV::Int(minute))?;
+                interp.member_set(this, "second", SV::Int(second))?;
                 Ok(SV::Undefined)
             }),
         );
@@ -983,27 +992,6 @@ fn make_date_class() -> SV {
                     .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 Ok(SV::Str(s.into()))
-            }),
-        );
-        m.insert(
-            "hour".into(),
-            native_fn("hour", |interp, this, _| {
-                let ms = as_int(&interp.member_get(this, "_ms")?);
-                Ok(SV::Int(ms / 3_600_000 % 24))
-            }),
-        );
-        m.insert(
-            "minute".into(),
-            native_fn("minute", |interp, this, _| {
-                let ms = as_int(&interp.member_get(this, "_ms")?);
-                Ok(SV::Int(ms / 60_000 % 60))
-            }),
-        );
-        m.insert(
-            "second".into(),
-            native_fn("second", |interp, this, _| {
-                let ms = as_int(&interp.member_get(this, "_ms")?);
-                Ok(SV::Int(ms / 1000 % 60))
             }),
         );
     }

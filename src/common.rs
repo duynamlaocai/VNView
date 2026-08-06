@@ -1756,3 +1756,23 @@ pub fn get_builtin_option(key: &str) -> String {
         .cloned()
         .unwrap_or_default()
 }
+
+pub fn configured_display_name() -> String {
+    let mut name = get_builtin_option(config::keys::OPTION_DISPLAY_NAME);
+    if name.is_empty() {
+        name = config::LocalConfig::get_option(config::keys::OPTION_DISPLAY_NAME);
+    }
+    if name.is_empty() {
+        name = serde_json::from_str::<serde_json::Value>(&config::LocalConfig::get_option(
+            "user_info",
+        ))
+        .map(|x| {
+            x.get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .unwrap_or_default();
+    }
+    name
+}

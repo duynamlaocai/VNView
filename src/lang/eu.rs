@@ -916,6 +916,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Gonbidapen-kodea eskatzen..."),
         ("The invite code is invalid or expired. Please try again later.", "Gonbidapen-kodea baliogabea da edo iraungita dago. Saiatu berriro geroago."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "Urruneko erabiltzaileak onartu zuen baina izen-ematea huts egin zuen. Lineaz kanpo egon liteke edo ezin du panelera iritsi."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Zure aginte-panela gailu-mugara iritsi da. Hobetu zure plana gailu gehiago gehitzeko."),
+        ("Upgrade", "Hobetu"),
         ("A previous request is still pending on the remote.", "Urruneko gailuan oraindik aurreko eskaera bat dago zain."),
         ("No response from the remote, request timed out.", "Ez dago erantzunik urruneko gailutik, eskaerak denbora-muga gainditu du."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Urruneko plataforma honek oraindik ez du panelean izena ematea onartzen."),

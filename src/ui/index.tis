@@ -747,8 +747,8 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-display-name" title={translate("Display Name") + " - " + (handler.get_local_option("display-name") || translate("Not set"))}><span .setting-name>{translate("Display Name")}</span><span .setting-value>{handler.get_local_option("display-name") || translate("Not set")}</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-identity-key" title={translate("Identity Key") + " - " + (handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Identity Key")}</span><span .setting-value>{handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off")}</span></div>
                     </div>
-                    <div .setting-row .setting-action tabindex="0" id="action-check-updates" title={translate("Check for Updates")} style="padding:8px 16px;"><span .setting-name>{translate("Check for Updates")}</span><span .setting-arrow>&#x203A;</span></div>
-                    <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()} style="padding:8px 16px;"><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
+                    <div .setting-row .setting-action tabindex="0" id="action-check-updates" title={translate("Check for Updates")}><span .setting-name>{translate("Check for Updates")}</span><span .setting-arrow>&#x203A;</span></div>
+                    <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()}><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
                 </div>
             </div>
         </div>;
@@ -1467,7 +1467,7 @@ function handleSettingsToggle(id) {
 }
 
 function showEasyAccessInfo() {
-    msgbox("nocancel-dismissible", translate("Easy Access"),
+    msgbox("custom-nocancel-dismissible", translate("Easy Access"),
         <div .form>
             <div style="margin-bottom:10px;">{translate("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.")}</div>
             <div>{translate("To finish setup, also enable Easy Access for this device in your dashboard.")}</div>
@@ -1475,7 +1475,7 @@ function showEasyAccessInfo() {
 }
 
 function showWolInstructions() {
-    msgbox("nocancel-dismissible", translate("Wake On LAN"),
+    msgbox("custom-nocancel-dismissible", translate("Wake On LAN"),
         <div .form>
             <div style="margin-bottom:10px;">{translate("Wake On LAN lets you power on this device remotely from another HopToDesk client or the dashboard.")}</div>
             <div style="margin-bottom:6px;font-weight:bold;">{translate("Requirements:")}</div>
@@ -1505,7 +1505,7 @@ function handleSettingsAction(id) {
         handler.set_option("enable-lan-discovery", handler.get_option("enable-lan-discovery") == "N" ? "" : "N");
         showSettingsPanel();
     } else if (actionId == "open-recordings") {
-        handler.open_url(handler.recordings_directory());
+        handler.open_recordings_directory();
     } else if (actionId == "recordings-folder") {
         var folder = view.selectFolder(translate("Recordings Folder"), handler.recordings_directory());
         if (folder) {
@@ -1517,7 +1517,7 @@ function handleSettingsAction(id) {
         if (handler.requires_update()) {
             myIdMenu.showUpdatePopup();
         } else {
-            msgbox("nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
+            msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
         }
     } else if (actionId == "recording-retention") {
         showRecordingRetentionPicker();
@@ -1556,7 +1556,7 @@ function showDisplayNameDialog() {
                 handler.set_local_option("display-name", (res.display_name || "").trim());
                 showSettingsPanel();
             }
-        }, 420);
+        }, 220);
 }
 
 function showIdentityKeyDialog() {

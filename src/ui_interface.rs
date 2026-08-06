@@ -997,17 +997,6 @@ pub fn recordings_directory() -> String {
 #[inline]
 pub fn video_save_directory(root: bool) -> String {
     let appname = crate::get_app_name();
-    // ui process can show it correctly Once vidoe process created it.
-    let try_create = |path: &std::path::Path| {
-        if !path.exists() {
-            std::fs::create_dir_all(path).ok();
-        }
-        if path.exists() {
-            path.to_string_lossy().to_string()
-        } else {
-            "".to_string()
-        }
-    };
 
     if root {
         // Currently, only installed windows run as root
@@ -1031,21 +1020,12 @@ pub fn video_save_directory(root: bool) -> String {
     if let Ok(home) = config::APP_HOME_DIR.read() {
         let mut path = home.to_owned();
         path.push_str("/HopToDesk/ScreenRecord");
-        let dir = try_create(&std::path::Path::new(&path));
-        if !dir.is_empty() {
-            return dir;
-        }
+        return path;
     }
 
     if let Some(user) = directories_next::UserDirs::new() {
         if let Some(video_dir) = user.video_dir() {
-            let dir = try_create(&video_dir.join(&appname));
-            if !dir.is_empty() {
-                return dir;
-            }
-            if video_dir.exists() {
-                return video_dir.to_string_lossy().to_string();
-            }
+            return video_dir.join(&appname).to_string_lossy().to_string();
         }
         if let Some(desktop_dir) = user.desktop_dir() {
             if desktop_dir.exists() {
@@ -1066,31 +1046,12 @@ pub fn video_save_directory(root: bool) -> String {
         } else {
             "Videos"
         };
-        let video_dir = home.join(name);
-        let dir = try_create(&video_dir.join(&appname));
-        if !dir.is_empty() {
-            return dir;
-        }
-        if video_dir.exists() {
-            return video_dir.to_string_lossy().to_string();
-        }
-        let desktop_dir = home.join("Desktop");
-        if desktop_dir.exists() {
-            return desktop_dir.to_string_lossy().to_string();
-        }
-        if home.exists() {
-            return home.to_string_lossy().to_string();
-        }
+        return home.join(name).join(&appname).to_string_lossy().to_string();
     }
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            let dir = try_create(&parent.join("videos"));
-            if !dir.is_empty() {
-                return dir;
-            }
-            // basically exist
-            return parent.to_string_lossy().to_string();
+            return parent.join("videos").to_string_lossy().to_string();
         }
     }
     Default::default()

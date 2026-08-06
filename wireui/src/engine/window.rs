@@ -1066,38 +1066,214 @@ fn os_workarea_physical() -> Option<(f64, f64, f64, f64)> {
     None
 }
 
-impl Gpu {
-    fn new(window: Arc<Window>) -> Result<Gpu, String> {
-        let force_cpu = std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
-            || os_needs_cpu_backend()
-            || gpu_is_blocked()
-            || macos_gpu_needs_cpu_backend()
-            || !gpu_probe_passes();
-        boot_crumb(&format!("Gpu::new: force_cpu={}", force_cpu));
-        if !force_cpu {
+fn window_renderer_options(format: wgpu::TextureFormat) -> vello::RendererOptions {
+    vello::RendererOptions {
+        surface_format: Some(format),
+        use_cpu: false,
+        antialiasing_support: vello::AaSupport::area_only(),
+        num_init_threads: if cfg!(target_os = "macos") {
+            std::num::NonZeroUsize::new(1)
+        } else {
+            None
+        },
+    }
+}
+
+// vello's GPU renderer needs Vulkan/DX12/Metal compute on REAL hardware.
+// Every software path through wgpu is worse than our own CPU raster:
+// the GL software adapters (VM "SVGA3D; Mesa", llvmpipe) hang vello, and
+// DX12 WARP runs it but interaction-breaking slow (seconds per paint in a
+// VM). So the ladder is: real hardware GPU, else the softbuffer CPU
+// backend. adapter_is_suitable rejects every software/virtual adapter.
+fn adapter_is_suitable(a: &wgpu::Adapter) -> bool {
+    let info = a.get_info();
+    let name = info.name.to_lowercase();
+    !matches!(info.backend, wgpu::Backend::Gl)
+        && !matches!(info.device_type, wgpu::DeviceType::Cpu)
+        && !name.contains("llvmpipe")
+        && !name.contains("softpipe")
+        && !name.contains("svga3d")
+        && !name.contains("lavapipe")
+        && !name.contains("basic render")
+        && !name.contains("microsoft basic")
+}
+
+enum GpuPrewarm {
+    ForceCpu,
+    Ready {
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        renderer: vello::Renderer,
+        format: wgpu::TextureFormat,
+    },
+    Failed(String),
+}
+
+fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("wireui-gpu-prewarm".into())
+        .spawn(move || {
+            let force_cpu = std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
+                || os_needs_cpu_backend()
+                || gpu_is_blocked()
+                || macos_gpu_needs_cpu_backend()
+                || !gpu_probe_passes();
+            boot_crumb(&format!("gpu prewarm: force_cpu={}", force_cpu));
+            if force_cpu {
+                let _ = tx.send(GpuPrewarm::ForceCpu);
+                return;
+            }
             // Mark before touching the GPU; cleared after the first frame renders
             // (see run_window_source). A hard abort here leaves the mark, so the
             // NEXT launch blocks the GPU.
             gpu_mark_attempt();
-            boot_crumb("Gpu::new: trying wgpu (new_async)");
-            match pollster::block_on(Self::new_async(window.clone())) {
-                Ok(gpu) => {
-                    boot_crumb("Gpu::new: wgpu ok");
-                    super::paint_backend::set_backend_cpu(false);
-                    return Ok(gpu);
-                }
-                Err(e) => {
-                    boot_crumb(&format!("Gpu::new: wgpu failed ({}), cpu fallback", e));
-                    eprintln!("wireui: gpu init failed ({}), falling back to cpu rendering", e);
-                    gpu_mark_success();
+            let _ = tx.send(pollster::block_on(Gpu::prewarm_async()));
+        });
+    if spawned.is_err() {
+        boot_crumb("gpu prewarm: thread spawn failed");
+    }
+    rx
+}
+
+impl Gpu {
+    fn new(window: Arc<Window>, prewarm: std::sync::mpsc::Receiver<GpuPrewarm>) -> Result<Gpu, String> {
+        match prewarm.recv() {
+            Ok(GpuPrewarm::Ready { instance, adapter, device, queue, renderer, format }) => {
+                boot_crumb("Gpu::new: adopting prewarmed wgpu");
+                match Self::from_prewarm(window.clone(), instance, adapter, device, queue, renderer, format) {
+                    Ok(gpu) => {
+                        boot_crumb("Gpu::new: wgpu ok");
+                        super::paint_backend::set_backend_cpu(false);
+                        return Ok(gpu);
+                    }
+                    Err(e) => {
+                        boot_crumb(&format!("Gpu::new: prewarm adoption failed ({}), full retry", e));
+                        match pollster::block_on(Self::new_async(window.clone())) {
+                            Ok(gpu) => {
+                                boot_crumb("Gpu::new: wgpu ok");
+                                super::paint_backend::set_backend_cpu(false);
+                                return Ok(gpu);
+                            }
+                            Err(e) => {
+                                boot_crumb(&format!("Gpu::new: wgpu failed ({}), cpu fallback", e));
+                                eprintln!("wireui: gpu init failed ({}), falling back to cpu rendering", e);
+                                gpu_mark_success();
+                            }
+                        }
+                    }
                 }
             }
+            Ok(GpuPrewarm::Failed(e)) => {
+                boot_crumb(&format!("Gpu::new: wgpu failed ({}), cpu fallback", e));
+                eprintln!("wireui: gpu init failed ({}), falling back to cpu rendering", e);
+                gpu_mark_success();
+            }
+            Ok(GpuPrewarm::ForceCpu) | Err(_) => {}
         }
         boot_crumb("Gpu::new: creating cpu backend (softbuffer)");
         let gpu = Self::new_cpu(window)?;
         boot_crumb("Gpu::new: cpu backend ok");
         super::paint_backend::set_backend_cpu(true);
         Ok(gpu)
+    }
+
+    async fn prewarm_async() -> GpuPrewarm {
+        let instance = wgpu::Instance::default();
+        let adapter = match instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .filter(adapter_is_suitable)
+        {
+            Some(a) => a,
+            None => {
+                return GpuPrewarm::Failed(
+                    "no hardware gpu adapter; using cpu rendering".into(),
+                )
+            }
+        };
+        boot_crumb(&format!(
+            "gpu prewarm: using adapter {} ({:?})",
+            adapter.get_info().name,
+            adapter.get_info().backend
+        ));
+        let (device, queue) = match adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("wireui-window"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::default(),
+                    memory_hints: wgpu::MemoryHints::default(),
+                },
+                None,
+            )
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return GpuPrewarm::Failed(format!("device: {}", e)),
+        };
+        // Never let a wgpu error abort the process (the default handler panics).
+        device.on_uncaptured_error(Box::new(|e| {
+            eprintln!("wgpu error (non-fatal): {:?}", e);
+        }));
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        match vello::Renderer::new(&device, window_renderer_options(format)) {
+            Ok(renderer) => GpuPrewarm::Ready { instance, adapter, device, queue, renderer, format },
+            Err(e) => GpuPrewarm::Failed(format!("renderer: {}", e)),
+        }
+    }
+
+    fn from_prewarm(
+        window: Arc<Window>,
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        renderer: vello::Renderer,
+        prewarm_format: wgpu::TextureFormat,
+    ) -> Result<Gpu, String> {
+        let size = window.inner_size();
+        let surface = instance
+            .create_surface(window)
+            .map_err(|e| format!("surface: {}", e))?;
+        if !adapter.is_surface_supported(&surface) {
+            return Err("prewarmed adapter cannot present to the window surface".into());
+        }
+        let caps = surface.get_capabilities(&adapter);
+        if caps.formats.is_empty() {
+            return Err("prewarmed adapter reports no surface formats".into());
+        }
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let renderer = if format == prewarm_format {
+            renderer
+        } else {
+            vello::Renderer::new(&device, window_renderer_options(format))
+                .map_err(|e| format!("renderer: {}", e))?
+        };
+        let config = surface_config(format, &caps, size);
+        surface.configure(&device, &config);
+        let core = std::rc::Rc::new(GpuCore {
+            instance,
+            adapter,
+            device,
+            queue,
+            renderer: std::cell::RefCell::new(renderer),
+            format,
+        });
+        Ok(Gpu {
+            backend: GpuBackend::Wgpu { core, surface, config },
+        })
     }
 
     fn new_cpu(window: Arc<Window>) -> Result<Gpu, String> {
@@ -1129,24 +1305,6 @@ impl Gpu {
         let surface = instance
             .create_surface(window)
             .map_err(|e| format!("surface: {}", e))?;
-        // vello's GPU renderer needs Vulkan/DX12/Metal compute on REAL hardware.
-        // Every software path through wgpu is worse than our own CPU raster:
-        // the GL software adapters (VM "SVGA3D; Mesa", llvmpipe) hang vello, and
-        // DX12 WARP runs it but interaction-breaking slow (seconds per paint in a
-        // VM). So the ladder is: real hardware GPU, else the softbuffer CPU
-        // backend. is_suitable rejects every software/virtual adapter.
-        fn is_suitable(a: &wgpu::Adapter) -> bool {
-            let info = a.get_info();
-            let name = info.name.to_lowercase();
-            !matches!(info.backend, wgpu::Backend::Gl)
-                && !matches!(info.device_type, wgpu::DeviceType::Cpu)
-                && !name.contains("llvmpipe")
-                && !name.contains("softpipe")
-                && !name.contains("svga3d")
-                && !name.contains("lavapipe")
-                && !name.contains("basic render")
-                && !name.contains("microsoft basic")
-        }
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1154,7 +1312,7 @@ impl Gpu {
                 force_fallback_adapter: false,
             })
             .await
-            .filter(is_suitable)
+            .filter(adapter_is_suitable)
             .ok_or("no hardware gpu adapter; using cpu rendering")?;
         boot_crumb(&format!(
             "Gpu::new: using adapter {} ({:?})",
@@ -1184,16 +1342,8 @@ impl Gpu {
             .copied()
             .find(|f| !f.is_srgb())
             .unwrap_or(caps.formats[0]);
-        let renderer = vello::Renderer::new(
-            &device,
-            vello::RendererOptions {
-                surface_format: Some(format),
-                use_cpu: false,
-                antialiasing_support: vello::AaSupport::area_only(),
-                num_init_threads: std::num::NonZeroUsize::new(1),
-            },
-        )
-        .map_err(|e| format!("renderer: {}", e))?;
+        let renderer = vello::Renderer::new(&device, window_renderer_options(format))
+            .map_err(|e| format!("renderer: {}", e))?;
         let config = surface_config(format, &caps, size);
         surface.configure(&device, &config);
         let core = std::rc::Rc::new(GpuCore {
@@ -1264,7 +1414,6 @@ impl Gpu {
                 }
                 config.width = w;
                 config.height = h;
-                log::debug!("surface configure {}x{}", w, h);
                 surface.configure(&core.device, config);
             }
             GpuBackend::Cpu(c) => {
@@ -2037,12 +2186,36 @@ fn run_window_inner(
 // %TEMP%/wireui-boot.log at each risky milestone. On a machine we cannot attach
 // a debugger to (a customer's Windows 7), the last line written before an access
 // violation names the exact step that died. Cheap and always-on.
+static BOOT_LOG: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+fn boot_log_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("wireui-boot.log")
+}
+
 pub fn boot_crumb(msg: &str) {
     use std::io::Write;
-    let path = std::env::temp_dir().join("wireui-boot.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{}", msg);
-        let _ = f.flush();
+    if let Ok(mut g) = BOOT_LOG.lock() {
+        if g.is_none() {
+            *g = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(boot_log_path())
+                .ok();
+        }
+        if let Some(f) = g.as_mut() {
+            let _ = writeln!(f, "{}", msg);
+        }
+    }
+}
+
+pub fn boot_crumb_reset() {
+    if let Ok(mut g) = BOOT_LOG.lock() {
+        *g = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(boot_log_path())
+            .ok();
     }
 }
 
@@ -2260,6 +2433,7 @@ pub fn run_window_source(
     pin_winsock();
     let event_loop = take_event_loop()?;
     boot_crumb("run_window_source: got event loop");
+    let gpu_prewarm = spawn_gpu_prewarm();
     // Seed the monitor work-area BEFORE the page loads: self.ready() runs at
     // load time and sizes/positions the window from view.screenBox. Without
     // this it computed against the 1440x900 fallback, so a saved size at or
@@ -2400,11 +2574,12 @@ pub fn run_window_source(
     boot_crumb("run_window_source: window built; applying rounded corners");
     apply_rounded_corners(&window);
     apply_window_icon(&window);
+    set_window_cloak(&window, true);
     boot_crumb("run_window_source: creating gpu/cpu backend");
     // gpu / text_system / last_rects / layout_cache are shared between the
     // event-loop closure and the modal-drag + snapshot hooks (which run while
     // the closure is blocked inside script), hence Rc<RefCell<...>>.
-    let gpu = Rc::new(std::cell::RefCell::new(Gpu::new(window.clone())?));
+    let gpu = Rc::new(std::cell::RefCell::new(Gpu::new(window.clone(), gpu_prewarm)?));
     boot_crumb("run_window_source: building text system");
     let text_system = Rc::new(std::cell::RefCell::new(TextSystem::new_with(
         os_system_fonts_ok(),
@@ -2483,6 +2658,15 @@ pub fn run_window_source(
 
     host::pump_timers(&mut interp, &engine, 5.0).ok();
     host::focus_first_input(&engine);
+    let cloak_hides_window = cfg!(target_os = "windows") && !os_needs_cpu_backend();
+    for (target, cmd) in host::take_window_commands() {
+        let is_state = matches!(cmd, host::WindowCommand::State(_));
+        if target == host::engine_id(&engine) && (cloak_hides_window || !is_state) {
+            apply_window_command(&window, cmd);
+        } else {
+            host::push_window_command(target, cmd);
+        }
+    }
 
     // Cached layout: taffy + parley shaping are the expensive stages, and hover /
     // scroll / selection / caret changes don't move geometry -- only DOM
@@ -2675,7 +2859,6 @@ pub fn run_window_source(
     boot_crumb("run_window_source: first repaint done; showing window");
     // The GPU survived the first frame, so this machine's GPU path is good.
     gpu_mark_success();
-    set_window_cloak(&window, true);
     #[cfg(target_os = "windows")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -2856,10 +3039,7 @@ pub fn run_window_source(
                 Event::WindowEvent { event, window_id } => {
                     if matches!(
                         event,
-                        WindowEvent::KeyboardInput { .. }
-                            | WindowEvent::MouseInput { .. }
-                            | WindowEvent::CursorMoved { .. }
-                            | WindowEvent::MouseWheel { .. }
+                        WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }
                     ) {
                         last_input = Instant::now();
                     }

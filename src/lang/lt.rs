@@ -914,6 +914,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Prašoma kvietimo kodo..."),
         ("The invite code is invalid or expired. Please try again later.", "Kvietimo kodas negaliojantis arba pasibaigęs. Bandykite vėliau."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "Nuotolinis vartotojas sutiko, bet registracija nepavyko. Jis gali būti neprisijungęs arba negali pasiekti skydelio."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Jūsų skydelis pasiekė įrenginių ribą. Atnaujinkite savo planą, kad galėtumėte pridėti daugiau įrenginių."),
+        ("Upgrade", "Atnaujinti"),
         ("A previous request is still pending on the remote.", "Nuotoliniame įrenginyje vis dar laukiama ankstesnės užklausos."),
         ("No response from the remote, request timed out.", "Nėra atsakymo iš nuotolinio įrenginio, užklausos laikas baigėsi."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Ši nuotolinė platforma dar nepalaikoma skydelio registracijai."),

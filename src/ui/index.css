@@ -1280,6 +1280,10 @@ html.darktheme div.search-id input {
     color: #E2E8F0;
 }
 
+html.darktheme div.search-id span {
+    color: #94A3B8;
+}
+
 popup[role="tooltip"] {
       font-family: 'opensans-semb', Arial, sans-serif;
       font-size: 12px;
@@ -1829,7 +1833,7 @@ li:disabled, li:disabled:hover {
 }
 
 .settings-section {
-    padding: 4px 16px 8px;
+    padding: 4px 0 8px;
 }
 
 .section-label {
@@ -1838,12 +1842,12 @@ li:disabled, li:disabled:hover {
     color: #94A3B8;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    padding: 8px 0 4px;
+    padding: 8px 16px 4px;
 }
 
 .setting-row {
     flow: horizontal;
-    padding: 8px 0;
+    padding: 8px 16px;
     vertical-align: middle;
     cursor: pointer;
     border-radius: 6px;

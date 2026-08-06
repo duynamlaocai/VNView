@@ -61,7 +61,13 @@ pub fn paint_document_overlaid(
         *slot = None;
     }
     let mut scene = Scene::new();
-    let ctx = PaintCtx { video_sinks, pseudo, now_ms, overlays };
+    let ctx = PaintCtx {
+        video_sinks,
+        pseudo,
+        now_ms,
+        overlays,
+        unboxed: subtrees_escaping_their_box(doc, styles),
+    };
     // Positioned subtrees with a z-index are deferred out of the normal flow
     // and painted afterwards, lowest z first, mirroring
     // host::compute_screen_geometry so hit-testing matches the pixels.
@@ -69,6 +75,7 @@ pub fn paint_document_overlaid(
     let mut seq = 0usize;
     paint_node(
         &mut scene, doc, styles, layout, doc.root, scale, &ctx, 0.0, 0.0, &mut deferred, &mut seq,
+        None,
     );
     while !deferred.is_empty() {
         let mut idx = 0;
@@ -80,7 +87,7 @@ pub fn paint_document_overlaid(
         let d = deferred.remove(idx);
         paint_node(
             &mut scene, doc, styles, layout, d.key, scale, &ctx, d.offset_x, d.offset_y,
-            &mut deferred, &mut seq,
+            &mut deferred, &mut seq, None,
         );
     }
     scene
@@ -99,6 +106,27 @@ struct PaintCtx<'a> {
     pseudo: &'a HashMap<NodeKey, Vec<super::style::PseudoBox>>,
     now_ms: f64,
     overlays: &'a HashMap<NodeKey, Vec<super::host::DrawCmd>>,
+    unboxed: std::collections::HashSet<NodeKey>,
+}
+
+fn subtrees_escaping_their_box(
+    doc: &Document,
+    styles: &HashMap<NodeKey, Computed>,
+) -> std::collections::HashSet<NodeKey> {
+    let mut out = std::collections::HashSet::new();
+    for (key, style) in styles.iter() {
+        if matches!(style.position, super::style::Position::Static) {
+            continue;
+        }
+        let mut cur = doc.arena.get(*key).and_then(|n| n.parent);
+        while let Some(p) = cur {
+            if !out.insert(p) {
+                break;
+            }
+            cur = doc.arena.get(p).and_then(|n| n.parent);
+        }
+    }
+    out
 }
 
 struct Deferred {
@@ -122,6 +150,7 @@ fn paint_node(
     offset_y: f32,
     deferred: &mut Vec<Deferred>,
     seq: &mut usize,
+    cull: Option<(f32, f32, f32, f32)>,
 ) {
     let node = match doc.arena.get(key) {
         Some(n) => n,
@@ -333,10 +362,27 @@ fn paint_node(
     if scroll_clip {
         scene.push_layer(peniko::Mix::Normal, 1.0, Affine::IDENTITY, &device_rect);
     }
-    let child_offset = offset_y + if style.scroll_y { node.scroll_top } else { 0.0 };
+    let child_cull = if scroll_clip {
+        let margin_x = rect.2.max(64.0);
+        let margin_y = rect.3.max(64.0);
+        let own = (
+            rect.0 - margin_x,
+            rect.1 - margin_y,
+            rect.0 + rect.2 + margin_x,
+            rect.1 + rect.3 + margin_y,
+        );
+        Some(match cull {
+            Some(c) => (c.0.max(own.0), c.1.max(own.1), c.2.min(own.2), c.3.min(own.3)),
+            None => own,
+        })
+    } else {
+        cull
+    };
+    let scroll_carrier = style.scroll_y || style.overflow_hidden;
+    let child_offset = offset_y + if scroll_carrier { node.scroll_top } else { 0.0 };
     // A scroll container also pans horizontally when script scrolls it (scrollTo);
     // additive, so content that never scrolls is unaffected (offset stays 0).
-    let child_offset_x = offset_x + if style.scroll_y { node.scroll_left } else { 0.0 };
+    let child_offset_x = offset_x + if scroll_carrier { node.scroll_left } else { 0.0 };
 
     if let Some(boxes) = ctx.pseudo.get(&key) {
         for b in boxes {
@@ -681,6 +727,19 @@ fn paint_node(
             // A CSS transform paints the child's subtree through an Affine
             // (translate/scale/rotate) rather than at its laid-out position.
             let xf = styles.get(&child).map(|s| s.transform.clone()).unwrap_or_default();
+            if xf.is_empty() && !ctx.unboxed.contains(&child) {
+                if let (Some(bounds), Some(craw)) = (child_cull, layout.rects.get(&child)) {
+                    let cx = craw.0 - child_offset_x;
+                    let cy = craw.1 - child_offset;
+                    if cx + craw.2 < bounds.0
+                        || cx > bounds.2
+                        || cy + craw.3 < bounds.1
+                        || cy > bounds.3
+                    {
+                        continue;
+                    }
+                }
+            }
             if !xf.is_empty() {
                 if let Some(craw) = layout.rects.get(&child) {
                     let crect = (craw.0 - child_offset_x, craw.1 - child_offset, craw.2, craw.3);
@@ -694,7 +753,7 @@ fn paint_node(
                     let mut sub = Scene::new();
                     paint_node(
                         &mut sub, doc, styles, layout, child, scale, ctx, child_offset_x,
-                        child_offset, deferred, seq,
+                        child_offset, deferred, seq, None,
                     );
                     scene.append(&sub, Some(affine));
                     continue;
@@ -702,7 +761,7 @@ fn paint_node(
             }
             paint_node(
                 scene, doc, styles, layout, child, scale, ctx, child_offset_x, child_offset,
-                deferred, seq,
+                deferred, seq, child_cull,
             );
         }
         }

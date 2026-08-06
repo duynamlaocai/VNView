@@ -901,10 +901,18 @@ impl UI {
 				"--updatefromremote"
 			};
 			
-			if let Err(err) = crate::platform::windows::run_uac_hide(runuac.to_str().expect("Failed to convert executable path to string"), update_arg) {
-				log::info!("UAC Run Error: {:?}", err);
-			} else {
-				log::info!("UAC Run success: {:?}", update_arg);
+			let updater_started = match crate::platform::windows::run_uac_hide(runuac.to_str().expect("Failed to convert executable path to string"), update_arg) {
+				Ok(started) => {
+					log::info!("UAC Run success: {:?} started={}", update_arg, started);
+					started
+				}
+				Err(err) => {
+					log::info!("UAC Run Error: {:?}", err);
+					false
+				}
+			};
+			if !updater_started {
+				return;
 			}
 
 			let args: Vec<String> = env::args().collect();
@@ -921,6 +929,11 @@ impl UI {
 				"https://dl.hoptodesk.com/HopToDesk.dmg"
 			};
 			allow_err!(std::process::Command::new("open").arg(url).spawn());
+		}
+
+		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		{
+			self.open_url(update_package_url());
 		}
     }
 	
@@ -978,6 +991,12 @@ impl UI {
 
     fn recordings_directory(&self) -> String {
         recordings_directory()
+    }
+
+    fn open_recordings_directory(&self) {
+        let dir = recordings_directory();
+        std::fs::create_dir_all(&dir).ok();
+        self.open_url(dir);
     }
 
     fn handle_relay_id(&self, id: String) -> String {
@@ -1226,6 +1245,7 @@ impl wireui::EventHandler for UI {
         fn get_langs();
         fn video_save_directory(bool);
         fn recordings_directory();
+        fn open_recordings_directory();
         fn handle_relay_id(String);
         fn get_login_device_info();
         fn support_remove_wallpaper();
@@ -1328,6 +1348,39 @@ pub fn set_version_sync() {
 #[tokio::main]
 pub async fn set_version() {
     Config::set_option("api_version".to_owned(), get_version_(false).await)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn update_package_url() -> String {
+    const DOWNLOAD_PAGE: &str = "https://www.hoptodesk.com/download";
+    if cfg!(target_os = "freebsd") {
+        return DOWNLOAD_PAGE.to_owned();
+    }
+    let running_appimage = std::env::var("APPDIR")
+        .map_or(false, |dir| std::path::Path::new(&dir).join("AppRun").exists());
+    if running_appimage {
+        return if cfg!(target_arch = "x86_64") {
+            "https://dl.hoptodesk.com/hoptodesk.AppImage".to_owned()
+        } else {
+            DOWNLOAD_PAGE.to_owned()
+        };
+    }
+    let rpm_based = std::path::Path::new("/usr/bin/rpm").exists()
+        && !std::path::Path::new("/usr/bin/dpkg").exists();
+    if rpm_based {
+        return if cfg!(target_arch = "x86_64") {
+            "https://dl.hoptodesk.com/hoptodesk.rpm".to_owned()
+        } else {
+            DOWNLOAD_PAGE.to_owned()
+        };
+    }
+    if cfg!(target_arch = "aarch64") {
+        return "https://dl.hoptodesk.com/hoptodesk-arm64.deb".to_owned();
+    }
+    if cfg!(target_arch = "x86_64") {
+        return "https://dl.hoptodesk.com/hoptodesk.deb".to_owned();
+    }
+    DOWNLOAD_PAGE.to_owned()
 }
 
 #[cfg(not(target_os = "linux"))]

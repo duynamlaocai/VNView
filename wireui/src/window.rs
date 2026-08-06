@@ -133,7 +133,7 @@ impl Window {
 
     pub fn run_app(mut self) {
         // Fresh log per launch, then the first breadcrumb.
-        let _ = std::fs::remove_file(std::env::temp_dir().join("wireui-boot.log"));
+        crate::engine::window::boot_crumb_reset();
         crate::engine::window::boot_crumb("facade run_app: enter");
         let platform = if cfg!(target_os = "macos") {
             "OSX"

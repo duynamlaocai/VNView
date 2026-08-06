@@ -914,6 +914,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Requesting invite code...", "Zahtijevanje koda pozivnice..."),
         ("The invite code is invalid or expired. Please try again later.", "Kod pozivnice je nevažeći ili je istekao. Pokušajte ponovno kasnije."),
         ("The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", "Udaljeni korisnik je prihvatio, ali registracija nije uspjela. Možda je izvan mreže ili ne može doći do nadzorne ploče."),
+        ("Your dashboard has reached its device limit. Upgrade your plan to add more devices.", "Vaša nadzorna ploča dosegnula je ograničenje uređaja. Nadogradite svoj plan za dodavanje više uređaja."),
+        ("Upgrade", "Nadogradi"),
         ("A previous request is still pending on the remote.", "Na udaljenom uređaju još uvijek čeka prethodni zahtjev."),
         ("No response from the remote, request timed out.", "Nema odgovora s udaljenog uređaja, isteklo je vrijeme zahtjeva."),
         ("This remote platform isn't supported for dashboard enrollment yet.", "Ova udaljena platforma još nije podržana za registraciju na nadzornu ploču."),

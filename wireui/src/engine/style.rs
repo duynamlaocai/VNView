@@ -351,6 +351,24 @@ pub fn compute_styles(
     out
 }
 
+pub fn recompute_subtree(
+    doc: &Document,
+    sheets: &[Stylesheet],
+    key: NodeKey,
+    out: &mut HashMap<NodeKey, Computed>,
+) {
+    let parent = doc
+        .arena
+        .get(key)
+        .and_then(|n| n.parent)
+        .and_then(|p| out.get(&p).cloned());
+    compute_recursive(doc, sheets, key, parent.as_ref(), out);
+}
+
+pub fn apply_table_columns_public(doc: &Document, out: &mut HashMap<NodeKey, Computed>) {
+    apply_table_columns(doc, out);
+}
+
 // table-fixed: the CSS gives per-column widths only on the header cells
 // (th:nth-child). Propagate that template onto every row's cells by column index
 // so body columns align with the header and the star column stays bounded.

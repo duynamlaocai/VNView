@@ -209,6 +209,13 @@ pub async fn verify_easy_access(token: &str) -> Option<String> {
     Some(authorized_by)
 }
 
+pub const DEVICE_LIMIT_ERROR_PREFIX: &str = "device_limit";
+pub const UPGRADE_URL: &str = "https://dashboard.hoptodesk.com/pro#billing";
+
+pub fn is_device_limit_error(e: &hbb_common::anyhow::Error) -> bool {
+    e.to_string().starts_with(DEVICE_LIMIT_ERROR_PREFIX)
+}
+
 pub async fn register_device(
     enrollment_token: &str,
     invite_code: &str,
@@ -234,7 +241,11 @@ pub async fn register_device(
     }
     let resp: serde_json::Value = client.post(&url).form(&params).send().await?.json().await?;
     if resp["success"].as_bool() != Some(true) {
-        hbb_common::bail!("registerDevice failed: {}", resp);
+        let reason = resp["error"].as_str().unwrap_or("registerDevice failed").to_string();
+        if resp["code"].as_str() == Some("device_limit") {
+            hbb_common::bail!("{}: {}", DEVICE_LIMIT_ERROR_PREFIX, reason);
+        }
+        hbb_common::bail!("registerDevice failed: {}", reason);
     }
     let dashboard_user_id = resp["dashboard_user_id"]
         .as_str()

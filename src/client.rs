@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use crate::{
     common::input::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
-    ui_interface::{get_builtin_option, use_texture_render},
+    ui_interface::use_texture_render,
     ui_session_interface::{InvokeUiSession, Session},
 };
 #[cfg(feature = "unix-file-copy-paste")]
@@ -2712,23 +2712,9 @@ impl LoginConfigHandler {
         let mut tokenex = "".to_string();
         // A branded build can bake (and thus force) the name; otherwise the user's
         // own setting wins, so the Windows login name is never leaked by default.
-        let mut display_name = get_builtin_option(config::keys::OPTION_DISPLAY_NAME);
+        let mut display_name = crate::common::configured_display_name();
         if display_name.is_empty() {
-            display_name = LocalConfig::get_option(config::keys::OPTION_DISPLAY_NAME);
-        }
-        if display_name.is_empty() {
-            display_name =
-                serde_json::from_str::<serde_json::Value>(&LocalConfig::get_option("user_info"))
-                    .map(|x| {
-                        x.get("name")
-                            .map(|x| x.as_str().unwrap_or_default())
-                            .unwrap_or_default()
-                            .to_owned()
-                    })
-                    .unwrap_or_default();
-        }
-        if display_name.is_empty() {
-            display_name = crate::username();
+            display_name = crate::common::hostname();
         }
         #[cfg(not(target_os = "android"))]
         let my_platform = hbb_common::whoami::platform().to_string();
