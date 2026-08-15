@@ -26,3 +26,4 @@ fleet.toml
 config.toml
 /flatpak/com.hoptodesk.json
 /flatpak/xdotool.json
+/res/vdd

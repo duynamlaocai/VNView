@@ -63,6 +63,7 @@ pub struct Engine {
     pub cursor_images: HashMap<NodeKey, (u32, u32, std::sync::Arc<Vec<u8>>, f32, f32)>,
     // Last pointer position in logical px (for the custom-cursor overlay).
     pub pointer: (f32, f32),
+    pub cursor_image_epoch: u64,
     // view.on(name, fn) registrations (e.g. "size" for on-resize reflow).
     pub view_handlers: Vec<(String, SV)>,
     // element.subscribe(fn, Event.MOUSE)-style raw subscriptions: (owner, mask,
@@ -139,6 +140,7 @@ impl Engine {
             image_bindings: HashMap::new(),
             cursor_images: HashMap::new(),
             pointer: (0.0, 0.0),
+            cursor_image_epoch: 0,
             view_handlers: Vec::new(),
             subscriptions: Vec::new(),
             computed_cache: None,
@@ -568,7 +570,9 @@ impl NativeObj for StyleNative {
         // style#cursor = undefined restores the system cursor (remote.tis
         // updateCursor(true)); a string value is a plain inline property.
         if prop == "cursor" && matches!(value, SV::Undefined | SV::Null) {
-            engine.cursor_images.remove(&self.key);
+            if engine.cursor_images.remove(&self.key).is_some() {
+                engine.cursor_image_epoch += 1;
+            }
         }
         if let Some(node) = engine.doc.arena.get_mut(self.key) {
             super::dom::bump_layout_epoch();
@@ -610,10 +614,20 @@ impl NativeObj for StyleNative {
                 if let Some((w, h, rgba)) = argv.first().and_then(sv_as_image) {
                     let hotx = as_f(argv.get(1));
                     let hoty = as_f(argv.get(2));
-                    self.engine
-                        .borrow_mut()
+                    let mut engine = self.engine.borrow_mut();
+                    let changed = engine.cursor_images.get(&self.key).map_or(true, |prev| {
+                        prev.0 != w
+                            || prev.1 != h
+                            || !std::sync::Arc::ptr_eq(&prev.2, &rgba)
+                            || prev.3 != hotx
+                            || prev.4 != hoty
+                    });
+                    engine
                         .cursor_images
                         .insert(self.key, (w, h, rgba, hotx, hoty));
+                    if changed {
+                        engine.cursor_image_epoch += 1;
+                    }
                 }
                 Some(Ok(SV::Undefined))
             }
@@ -996,6 +1010,10 @@ impl NativeObj for ElementNative {
             }
             "value" => {
                 let engine = self.engine.borrow();
+                if engine.doc.arena.get(self.key).map_or(false, is_hslider) {
+                    drop(engine);
+                    return Some(SV::Int(slider_value(&self.engine, self.key)));
+                }
                 let is_checkbox = engine.doc.arena.get(self.key).map_or(false, |n| {
                     (n.tag == "input" || n.tag == "button")
                         && matches!(n.attr("type"), Some("checkbox") | Some("radio"))
@@ -1104,6 +1122,16 @@ impl NativeObj for ElementNative {
             }
             "value" => {
                 let v = to_display(&value);
+                let slider = {
+                    let engine = self.engine.borrow();
+                    engine.doc.arena.get(self.key).map_or(false, is_hslider)
+                };
+                if slider {
+                    if let Ok(f) = v.trim().parse::<f32>() {
+                        slider_set_value(&self.engine, self.key, f);
+                    }
+                    return true;
+                }
                 let mut engine = self.engine.borrow_mut();
                 if let Some(node) = engine.doc.arena.get_mut(self.key) {
                     if node.attr("value").unwrap_or("") != v {
@@ -5133,9 +5161,79 @@ pub fn focus_move(engine: &EngineRef, backwards: bool) -> bool {
 // input, textarea, and `<select editable>` (the file-transfer path box) are
 // text-editable: caret from click, typing, caret painting.
 pub fn is_text_editable(n: &crate::engine::dom::Node) -> bool {
-    n.tag == "input"
+    (n.tag == "input" && !is_hslider(n))
         || n.tag == "textarea"
         || (n.tag == "select" && n.attr("editable").is_some())
+}
+
+pub fn is_hslider(n: &crate::engine::dom::Node) -> bool {
+    n.tag == "input" && n.attr("type") == Some("hslider")
+}
+
+fn slider_bounds(n: &crate::engine::dom::Node) -> (f32, f32) {
+    let attr_f = |name: &str, fallback: f32| {
+        n.attr(name)
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .unwrap_or(fallback)
+    };
+    let min = attr_f("min", 0.0);
+    (min, attr_f("max", 100.0).max(min + 1.0))
+}
+
+pub fn slider_value(engine: &EngineRef, key: NodeKey) -> i64 {
+    let e = engine.borrow();
+    e.doc.arena.get(key).map_or(0, |n| {
+        let (min, max) = slider_bounds(n);
+        n.attr("value")
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .unwrap_or(min)
+            .clamp(min, max)
+            .round() as i64
+    })
+}
+
+pub fn slider_set_value(engine: &EngineRef, key: NodeKey, value: f32) {
+    let updated = {
+        let mut e = engine.borrow_mut();
+        match e.doc.arena.get_mut(key) {
+            Some(n) if is_hslider(n) => {
+                let (min, max) = slider_bounds(n);
+                let text = format!("{}", value.clamp(min, max).round() as i64);
+                n.set_attr("value", &text);
+                n.attr("buddy").map(|b| (b.to_string(), text))
+            }
+            _ => None,
+        }
+    };
+    if let Some((buddy_id, text)) = updated {
+        let buddy_key = {
+            let e = engine.borrow();
+            e.doc.select_first(&format!("#{}", buddy_id), e.doc.root)
+        };
+        if let Some(bk) = buddy_key {
+            let mut e = engine.borrow_mut();
+            e.doc.clear_children(bk);
+            let t = e.doc.create_text(&text);
+            e.doc.append_child(bk, t);
+        }
+    }
+}
+
+pub fn slider_drag_to(engine: &EngineRef, key: NodeKey, screen_x: f32) {
+    let value = {
+        let e = engine.borrow();
+        let Some(n) = e.doc.arena.get(key).filter(|n| is_hslider(n)) else {
+            return;
+        };
+        let Some(&(x, _, w, _)) = e.screen_rects.get(&key) else {
+            return;
+        };
+        let (min, max) = slider_bounds(n);
+        let x0 = x + 8.0;
+        let x1 = (x + w - 8.0).max(x0 + 1.0);
+        min + ((screen_x - x0) / (x1 - x0)).clamp(0.0, 1.0) * (max - min)
+    };
+    slider_set_value(engine, key, value);
 }
 
 pub fn focused_input(engine: &Engine) -> Option<NodeKey> {
@@ -5148,6 +5246,24 @@ pub fn focused_input_is_password(engine: &Engine) -> bool {
     focused_input(engine)
         .and_then(|k| engine.doc.arena.get(k))
         .map_or(false, |n| n.attr("type") == Some("password"))
+}
+
+pub fn focused_input_is_multiline(engine: &EngineRef) -> bool {
+    let e = engine.borrow();
+    focused_input(&e)
+        .and_then(|k| e.doc.arena.get(k))
+        .map_or(false, |n| n.tag == "textarea")
+}
+
+pub fn insert_newline(engine: &EngineRef) -> bool {
+    focused_input_is_multiline(engine) && insert_text(engine, "\n")
+}
+
+pub fn clean_pasted_text(text: &str, multiline: bool) -> String {
+    text.replace("\r\n", "\n")
+        .chars()
+        .filter(|c| !c.is_control() || (multiline && *c == '\n'))
+        .collect()
 }
 
 // --- Caret-aware text editing (single caret + anchor selection, char indices).
@@ -5436,6 +5552,79 @@ pub fn move_caret(engine: &EngineRef, delta: i64, home: bool, end: bool, select:
     false
 }
 
+pub fn textarea_scroll_y(geometry: Option<(f32, f32, f32)>, avail_h: f64) -> f64 {
+    geometry.map_or(0.0, |(_, y, h)| ((y + h) as f64 - avail_h).max(0.0))
+}
+
+// Up/Down in a textarea: re-place the caret at the same x one line away.
+pub fn move_caret_line(
+    engine: &EngineRef,
+    ts: &mut crate::engine::layout::TextSystem,
+    down: bool,
+    select: bool,
+    styles: &HashMap<NodeKey, crate::engine::style::Computed>,
+) -> bool {
+    let (key, display, style, caret, wrap_w, had_sel) = {
+        let e = engine.borrow();
+        let key = match focused_input(&e) {
+            Some(k) => k,
+            None => return false,
+        };
+        let node = match e.doc.arena.get(key) {
+            Some(n) if n.tag == "textarea" => n,
+            _ => return false,
+        };
+        let style = styles.get(&key).cloned().unwrap_or_default();
+        let (display, _) = crate::engine::layout::input_display_text(node, Some(&style));
+        if display.is_empty() {
+            return false;
+        }
+        let caret = node.caret.min(display.chars().count());
+        let had_sel = node.sel_anchor.is_some();
+        let wrap_w = e.screen_rects.get(&key).map(|r| (r.2 - 10.0).max(8.0));
+        (key, display, style, caret, wrap_w, had_sel)
+    };
+    let layout = ts.build_layout(
+        &display,
+        style.font_size,
+        style.font_weight,
+        &style.font_family,
+        [0.0; 4],
+        wrap_w,
+        parley::layout::Alignment::Start,
+        1.0,
+        style.line_height,
+        style.letter_spacing,
+        wrap_w.is_none(),
+    );
+    let (x, y, h) = match caret_geometry(&layout, &display, caret) {
+        Some(g) => g,
+        None => return false,
+    };
+    let target_y = if down { y + h * 1.5 } else { y - h * 0.5 };
+    if target_y < 0.0 || target_y > layout.height() {
+        return false;
+    }
+    let byte = parley::layout::Cursor::from_point(&layout, x, target_y)
+        .text_range()
+        .start
+        .min(display.len());
+    let new = display[..byte].chars().count();
+    if let Some(node) = engine.borrow_mut().doc.arena.get_mut(key) {
+        if select {
+            if node.sel_anchor.is_none() {
+                node.sel_anchor = Some(caret);
+            }
+        } else {
+            node.sel_anchor = None;
+        }
+        let changed = node.caret != new || (!select && had_sel);
+        node.caret = new;
+        return changed;
+    }
+    false
+}
+
 pub fn select_all(engine: &EngineRef) -> bool {
     let mut e = engine.borrow_mut();
     let key = match focused_input(&e) {
@@ -5478,6 +5667,54 @@ pub fn boundary_x(
         parley::layout::Cursor::from_index(layout, last, parley::layout::Affinity::Upstream)
             .visual_offset() as f32
     }
+}
+
+pub fn caret_geometry(
+    layout: &parley::Layout<crate::engine::layout::ColorBrush>,
+    text: &str,
+    caret_ci: usize,
+) -> Option<(f32, f32, f32)> {
+    if text.is_empty() {
+        return None;
+    }
+    let at_end = caret_ci >= text.chars().count();
+    let (index, affinity) = match text.char_indices().nth(caret_ci) {
+        Some((b, _)) => (b, parley::layout::Affinity::Downstream),
+        None => (
+            text.char_indices().next_back().map(|(b, _)| b)?,
+            parley::layout::Affinity::Upstream,
+        ),
+    };
+    let rect = parley::layout::Cursor::from_index(layout, index, affinity)
+        .strong_geometry(layout, 1.0)?;
+    if at_end && text.ends_with('\n') {
+        return Some((0.0, layout.height(), rect.height() as f32));
+    }
+    Some((rect.x0 as f32, rect.y0 as f32, rect.height() as f32))
+}
+
+pub fn selection_rects(
+    layout: &parley::Layout<crate::engine::layout::ColorBrush>,
+    text: &str,
+    from_ci: usize,
+    to_ci: usize,
+    mut f: impl FnMut(f32, f32, f32, f32),
+) {
+    if text.is_empty() || from_ci == to_ci {
+        return;
+    }
+    let (s0, s1) = (from_ci.min(to_ci), from_ci.max(to_ci));
+    let (Some((sx, sy, sh)), Some((ex, ey, eh))) = (
+        caret_geometry(layout, text, s0),
+        caret_geometry(layout, text, s1),
+    ) else {
+        return;
+    };
+    parley::layout::Selection::from_point(layout, sx, sy + sh * 0.5)
+        .extend_to_point(layout, ex, ey + eh * 0.5)
+        .geometry_with(layout, |r| {
+            f(r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32)
+        });
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -5555,10 +5792,11 @@ pub fn caret_click(
     x: f32,
     y: f32,
     wrap_w: Option<f32>,
+    avail_h: Option<f64>,
     mode: CaretClick,
     styles: &HashMap<NodeKey, crate::engine::style::Computed>,
 ) {
-    let (display, style, has_value) = {
+    let (display, style, has_value, caret) = {
         let e = engine.borrow();
         let node = match e.doc.arena.get(key) {
             Some(n) => n,
@@ -5567,7 +5805,7 @@ pub fn caret_click(
         let style = styles.get(&key).cloned().unwrap_or_default();
         let (display, _) = crate::engine::layout::input_display_text(node, Some(&style));
         let has_value = node.attr("value").map_or(false, |v| !v.is_empty());
-        (display, style, has_value)
+        (display, style, has_value, node.caret)
     };
     if !has_value {
         if let Some(n) = engine.borrow_mut().doc.arena.get_mut(key) {
@@ -5589,7 +5827,17 @@ pub fn caret_click(
         style.letter_spacing,
         wrap_w.is_none(),
     );
-    let cur = parley::layout::Cursor::from_point(&layout, x.max(0.0), y.max(0.0));
+    let scroll_y = avail_h.map_or(0.0, |h| {
+        textarea_scroll_y(
+            caret_geometry(&layout, &display, caret.min(display.chars().count())),
+            h,
+        )
+    });
+    let cur = parley::layout::Cursor::from_point(
+        &layout,
+        x.max(0.0),
+        (y + scroll_y as f32).max(0.0),
+    );
     let byte = cur.text_range().start.min(display.len());
     let ci = display[..byte].chars().count();
     let n = display.chars().count();
@@ -6821,9 +7069,7 @@ pub fn fire_view_event(interp: &mut Interp, engine: &EngineRef, name: &str) {
     drain_events(interp, engine);
 }
 
-// Called when a child window closes: run its self.closing() (which invokes the
-// parent's onclose), best-effort.
-pub fn run_window_closing(interp: &mut Interp, engine: &EngineRef) {
+pub fn run_window_closing(interp: &mut Interp, engine: &EngineRef) -> bool {
     set_current_engine(engine);
     let root = engine.borrow().doc.root;
     let self_sv = element_sv(engine, root);
@@ -6836,8 +7082,14 @@ pub fn run_window_closing(interp: &mut Interp, engine: &EngineRef) {
             .map(|(_, v)| v.clone()),
         _ => None,
     };
+    let mut allow = true;
     if let Some(f) = closing {
-        interp.call_value(&f, &self_sv, &[]).ok();
+        if let Ok(v) = interp.call_value(&f, &self_sv, &[]) {
+            if matches!(v, SV::Bool(false)) {
+                allow = false;
+            }
+        }
     }
     drain_events(interp, engine);
+    allow
 }

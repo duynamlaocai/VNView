@@ -47,6 +47,7 @@ arboard = { version = "3", default-features = false }
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 rfd = { version = "0.14", default-features = false, features = ["gtk3"] }
 x11-dl = "2.21"
+libc = "0.2"
 
 # Pre-main constructor: on macOS the winit event loop must be created before
 # the client's AppKit calls (show_dock/menubar) initialize NSApplication.
@@ -62,7 +63,7 @@ objc = "0.2"
 # while the winit handler is blocked; winuser gives GetCursorPos /
 # GetAsyncKeyState / PeekMessage.
 [target.'cfg(target_os = "windows")'.dependencies]
-winapi = { version = "0.3", features = ["winuser", "windef", "wingdi"] }
+winapi = { version = "0.3", features = ["winuser", "windef", "wingdi", "shellapi", "datetimeapi", "minwinbase", "winnt"] }
 accesskit = "=0.17.0"
 accesskit_windows = "=0.24.0"
 

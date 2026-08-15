@@ -46,6 +46,11 @@ pub fn get_voice_call_input_device() -> Option<String> {
 }
 
 #[inline]
+pub fn is_voice_call_active() -> bool {
+    VOICE_CALL_INPUT_DEVICE.lock().unwrap().is_some()
+}
+
+#[inline]
 pub fn set_voice_call_input_device(device: Option<String>, set_if_present: bool) {
     if !set_if_present && VOICE_CALL_INPUT_DEVICE.lock().unwrap().is_some() {
         return;
@@ -265,7 +270,7 @@ mod cpal_impl {
             return get_audio_input(&audio_input);
         }
         if !is_screen_capture_kit_available() {
-            return get_audio_input("");
+            return default_input_if_voice_call();
         }
         let device = HOST_SCREEN_CAPTURE_KIT
             .as_ref()?
@@ -303,7 +308,18 @@ mod cpal_impl {
     #[cfg(not(any(windows, feature = "screencapturekit")))]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
+        if audio_input.is_empty() {
+            return default_input_if_voice_call();
+        }
         get_audio_input(&audio_input)
+    }
+
+    #[cfg(not(windows))]
+    fn default_input_if_voice_call() -> ResultType<(Device, SupportedStreamConfig)> {
+        if !super::is_voice_call_active() {
+            bail!("no system-audio source on this platform; not capturing the microphone");
+        }
+        get_audio_input("")
     }
 
     fn get_audio_input(audio_input: &str) -> ResultType<(Device, SupportedStreamConfig)> {

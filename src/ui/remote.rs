@@ -692,13 +692,13 @@ impl wireui::EventHandler for RemoteSession {
     fn attached(&mut self, root: HELEMENT) {
         let el = Element::from(root);
         *self.element.lock().unwrap() = Some(el.clone());
-        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         crate::platform::pinch_zoom::register_remote_view(el);
     }
 
     fn detached(&mut self, _root: HELEMENT) {
         *self.element.lock().unwrap() = None;
-        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         crate::platform::pinch_zoom::unregister_remote_view();
         self.sender.write().unwrap().take().map(|sender| {
             sender.send(Data::Close).ok();
@@ -851,6 +851,7 @@ impl wireui::EventHandler for RemoteSession {
         fn get_toggle_option(String);
         fn is_privacy_mode_supported();
         fn is_remote_printing_supported();
+        fn is_voice_call_supported();
         fn toggle_option(String);
         fn get_remember();
         fn peer_platform();

@@ -60,8 +60,8 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
 					.addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
 					builder.setAudioPlaybackCaptureConfig(apcc);
 				} catch (e: UnsupportedOperationException) {
-					Log.w(logTag, "AudioPlaybackCaptureConfiguration failed, falling back to MIC: ${e.message}")
-					builder.setAudioSource(MediaRecorder.AudioSource.MIC)
+					Log.w(logTag, "AudioPlaybackCaptureConfiguration unsupported, not capturing audio: ${e.message}")
+					return false
 				}
 			} ?: let {
 				Log.d(logTag, "createAudioRecorder failed, mediaProjection null")
@@ -69,27 +69,11 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
 			}
 		}
 		
-		// Try to build with playback capture config first, fall back to MIC if it fails
 		try {
 			audioRecorder = builder.build()
-		} catch (e: UnsupportedOperationException) {
-			Log.w(logTag, "AudioRecord build failed with playback capture, falling back to MIC: ${e.message}")
-			// Rebuild with MIC source as fallback
-			builder = AudioRecord.Builder()
-			.setAudioFormat(
-				AudioFormat.Builder()
-					.setEncoding(AUDIO_ENCODING)
-					.setSampleRate(AUDIO_SAMPLE_RATE)
-					.setChannelMask(AUDIO_CHANNEL_MASK).build()
-			)
-			.setAudioSource(MediaRecorder.AudioSource.MIC)
-			
-			try {
-				audioRecorder = builder.build()
-			} catch (e: Exception) {
-				Log.e(logTag, "Failed to create AudioRecord even with MIC source: ${e.message}")
-				return false
-			}
+		} catch (e: Exception) {
+			Log.e(logTag, "Failed to create AudioRecord: ${e.message}")
+			return false
 		}
 		
 		Log.d(logTag, "createAudioRecorder done,minBufferSize:$minBufferSize")

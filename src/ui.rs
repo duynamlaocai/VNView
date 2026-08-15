@@ -285,8 +285,6 @@ pub fn start(args: &mut [String]) {
             }
             Box::new(handler)
         });
-        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-        crate::platform::pinch_zoom::install_zoom_hook(frame.get_host().get_hwnd() as _);
         page = "remote.html";
     } else if cfg!(target_os = "macos") && args_string.starts_with("hoptodesk://connect/") {
         if args_string.starts_with("hoptodesk://connect/") {
@@ -326,14 +324,16 @@ pub fn start(args: &mut [String]) {
 				}
 				Box::new(handler)
 			});
-			#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-			crate::platform::pinch_zoom::install_zoom_hook(frame.get_host().get_hwnd() as _);
         }
 
 		page = "remote.html";
 	} else {
         log::error!("Wrong command: {:?}", args);
         return;
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if page == "remote.html" {
+        crate::platform::pinch_zoom::arm_zoom_hook();
     }
     #[cfg(feature = "packui")]
     frame.load_file(&format!("this://app/{}", page));
@@ -1123,6 +1123,20 @@ impl UI {
         "".to_string()
     }
 
+    fn check_invite_code(&self, code: String) -> String {
+        match crate::dashboard::check_invite_code(&code) {
+            Ok(()) => String::new(),
+            Err(e) => {
+                let msg = e.to_string();
+                if msg.is_empty() { "Connection failed".to_owned() } else { msg }
+            }
+        }
+    }
+
+    fn take_dashboard_link_error(&self) -> String {
+        crate::dashboard::take_link_error()
+    }
+
     fn get_ticket_destination(&self) -> String {
         let linked = !crate::dashboard::get_dashboard_user_id().is_empty();
         let contact = if linked {
@@ -1140,6 +1154,10 @@ impl UI {
 
     fn get_ticket_reply_counter(&self) -> String {
         crate::dashboard::get_ticket_reply_counter().to_string()
+    }
+
+    fn get_ticket_status_counter(&self) -> String {
+        crate::dashboard::get_ticket_status_counter().to_string()
     }
 
     fn open_ticket_portal(&self) -> String {
@@ -1273,7 +1291,10 @@ impl wireui::EventHandler for UI {
         fn add_reply(String, String);
         fn upload_attachment(String, String);
         fn pick_file();
+        fn check_invite_code(String);
+        fn take_dashboard_link_error();
         fn get_ticket_reply_counter();
+        fn get_ticket_status_counter();
         fn get_ticket_destination();
         fn open_ticket_portal();
         fn get_file_size(String);
@@ -1383,9 +1404,32 @@ fn update_package_url() -> String {
     DOWNLOAD_PAGE.to_owned()
 }
 
+pub const SYSTEM_SOUND: &str = "System Sound";
+
+#[cfg(target_os = "windows")]
+fn has_system_sound() -> bool {
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn has_system_sound() -> bool {
+    #[cfg(feature = "screencapturekit")]
+    return crate::server::audio_service::is_screen_capture_kit_available();
+    #[cfg(not(feature = "screencapturekit"))]
+    return false;
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn has_system_sound() -> bool {
+    !crate::platform::linux::get_pa_monitor().is_empty()
+}
+
 #[cfg(not(target_os = "linux"))]
 fn get_sound_inputs() -> Vec<String> {
     let mut out = Vec::new();
+    if has_system_sound() {
+        out.push(SYSTEM_SOUND.to_owned());
+    }
     use cpal::traits::{DeviceTrait, HostTrait};
     let host = cpal::default_host();
     if let Ok(devices) = host.devices() {
@@ -1403,10 +1447,17 @@ fn get_sound_inputs() -> Vec<String> {
 
 #[cfg(target_os = "linux")]
 fn get_sound_inputs() -> Vec<String> {
-    crate::platform::linux::get_pa_sources()
-        .drain(..)
-        .map(|x| x.1)
-        .collect()
+    let mut out = Vec::new();
+    if has_system_sound() {
+        out.push(SYSTEM_SOUND.to_owned());
+    }
+    out.extend(
+        crate::platform::linux::get_pa_sources()
+            .drain(..)
+            .filter(|x| !x.0.contains("monitor"))
+            .map(|x| x.1),
+    );
+    out
 }
 
 // sacrifice some memory

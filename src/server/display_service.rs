@@ -267,11 +267,11 @@ pub(super) fn get_original_resolution(
     h: usize,
 ) -> MessageField<Resolution> {
     #[cfg(windows)]
-    let is_rustdesk_virtual_display =
-        crate::virtual_display_manager::hoptodesk_idd::is_virtual_display(&display_name);
+    let is_virtual_display =
+        crate::virtual_display_manager::htd_idd::is_my_display(&display_name);
     #[cfg(not(windows))]
-    let is_rustdesk_virtual_display = false;
-    Some(if is_rustdesk_virtual_display {
+    let is_virtual_display = false;
+    Some(if is_virtual_display {
         Resolution {
             width: 0,
             height: 0,
@@ -367,7 +367,7 @@ pub async fn update_get_sync_displays_on_login() -> ResultType<Vec<DisplayInfo>>
     #[cfg(not(windows))]
     let displays = display_service::try_get_displays();
     #[cfg(windows)]
-    let displays = display_service::try_get_displays_add_amyuni_headless();
+    let displays = display_service::try_get_displays_add_headless();
     check_update_displays(&displays?);
     Ok(SYNC_DISPLAYS.lock().unwrap().displays.clone())
 }
@@ -429,19 +429,15 @@ pub fn try_get_displays() -> ResultType<Vec<Display>> {
     try_get_displays_(false)
 }
 
-// We can't get full control of the virtual display if we use amyuni idd.
-// If we add a virtual display, we cannot remove it automatically.
-// So when using amyuni idd, we only add a virtual display for headless if it is required.
-// eg. when the client is connecting.
 #[inline]
 #[cfg(windows)]
-pub fn try_get_displays_add_amyuni_headless() -> ResultType<Vec<Display>> {
+pub fn try_get_displays_add_headless() -> ResultType<Vec<Display>> {
     try_get_displays_(true)
 }
 
 #[inline]
 #[cfg(windows)]
-pub fn try_get_displays_(add_amyuni_headless: bool) -> ResultType<Vec<Display>> {
+pub fn try_get_displays_(add_headless: bool) -> ResultType<Vec<Display>> {
     let mut displays = Display::all()?;
 
     // Do not add virtual display if the platform is not installed or the virtual display is not supported.
@@ -450,10 +446,7 @@ pub fn try_get_displays_(add_amyuni_headless: bool) -> ResultType<Vec<Display>> 
         return Ok(displays);
     }
 
-    // Enable headless virtual display when
-    // 1. `amyuni` idd is not used.
-    // 2. `amyuni` idd is used and `add_amyuni_headless` is true.
-    if virtual_display_manager::is_amyuni_idd() && !add_amyuni_headless {
+    if !add_headless {
         return Ok(displays);
     }
 

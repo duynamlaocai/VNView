@@ -27,6 +27,9 @@ var svg_privacymodeon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 var svg_monitor = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/></svg>;
 var svg_add_to_dashboard = <svg viewBox="0 0 24 24" fill="none" stroke="#28A745" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/><line x1="12" y1="7" x2="12" y2="13"/><line x1="9" y1="10" x2="15" y2="10"/></svg>;
 var svg_annotate = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>;
+var svg_voice_call = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
+var svg_voice_call_waiting = <svg viewBox="0 0 24 24" fill="none" stroke="#FF8C00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
+var svg_voice_call_on = <svg viewBox="0 0 24 24" fill="none" stroke="#28A745" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
 
 var cur_window_state = view.windowState;
 function check_state_change() {
@@ -99,6 +102,27 @@ var recording = false;
 var recording_failed = false;
 var privacyon = handler.get_toggle_option("privacy-mode") || false;
 var portable_service_running = false;
+var voice_call_state = "off";
+
+function setVoiceCallState(state) {
+    voice_call_state = state;
+    if (header) header.update();
+}
+
+function onVoiceCallWaiting() {
+    setVoiceCallState("waiting");
+}
+
+function onVoiceCallStart() {
+    setVoiceCallState("on");
+}
+
+function onVoiceCallClosed(reason) {
+    setVoiceCallState("off");
+}
+
+function onVoiceCallIncoming() {
+}
 
 	
 function cycleValue(order, cur) {
@@ -165,6 +189,7 @@ class Header: Reactor.Component {
             </div>
             <span .toolbar-sep />
             {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
+            {!is_view_camera && !is_file_transfer && !handler.is_port_forward() && !is_terminal && handler.is_voice_call_supported() ? <button #voice-call title={translate(voice_call_state == "off" ? "Voice call" : "Stop voice call")}>{voice_call_state == "on" ? svg_voice_call_on : (voice_call_state == "waiting" ? svg_voice_call_waiting : svg_voice_call)}</button> : ""}
             {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
             {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
             <button #display title={translate("Display Settings")}>{svg_display}</button>
@@ -296,6 +321,11 @@ class Header: Reactor.Component {
     
     event click $(#chat) {
         startChat();
+    }
+
+    event click $(#voice-call) {
+        if (voice_call_state == "off") handler.request_voice_call();
+        else handler.close_voice_call();
     }
     
     event click $(#securitycode) {
@@ -444,7 +474,7 @@ class Header: Reactor.Component {
                 if (res.id === "elevation-use-logon") {
                     var fields = $(#elevation-logon-fields);
                     if (fields) {
-                        fields.style.set { display: res.checked ? "block" : "none" };
+                        fields.style.set { display: res.state.checked ? "block" : "none" };
                     }
                     return;
                 }
@@ -601,17 +631,15 @@ function handle_custom_image_quality() {
     var extendedBitrate = bitrate > 100;
     var maxRate = extendedBitrate ? 2000 : 100;
     msgbox("custom-image-quality", "Custom Image Quality", "<div .form> \
-          <div><input #bitrate-slider type=\"hslider\" style=\"width: 50%\" name=\"bitrate\" max=\"" + maxRate + "\" min=\"10\" value=\"" + bitrate + "\"/ buddy=\"bitrate-buddy\"><b #bitrate-buddy>x</b>% Bitrate <button|checkbox #extended-slider .custom-event " + (extendedBitrate ? "checked" : "") + ">More</button></div> \
+          <div><input #bitrate-slider type=\"hslider\" style=\"width: 50%\" name=\"bitrate\" max=\"" + maxRate + "\" min=\"10\" value=\"" + bitrate + "\" buddy=\"bitrate-buddy\" /><b #bitrate-buddy>" + bitrate + "</b>% Bitrate <button|checkbox #extended-slider .custom-event " + (extendedBitrate ? "checked" : "") + ">More</button></div> \
       </div>", "", function(res=null) {
         if (!res) return;
         if (res.id === "extended-slider") {
-            var slider = res.parent.$(#bitrate-slider)
-            slider.slider.max = res.checked ? 2000 : 100;
-            if (slider.value > slider.slider.max) {
-                slider.value = slider.slider.max;
-            }
-            var buddy = res.parent.$(#bitrate-buddy);
-            buddy.value = slider.value;
+            var slider = res.parent.$(#bitrate-slider);
+            var max = res.state.checked ? 2000 : 100;
+            var current = slider.value;
+            slider.attributes["max"] = max;
+            if (current > max) slider.value = max;
             return;
         }
         if (!res.bitrate) return;
@@ -931,7 +959,21 @@ handler.updatePi = function(v) {
     var launch_display = handler.get_launch_display();
     if (launch_display >= 0 && pi.displays && launch_display < pi.displays.length && pi.current_display != launch_display) {
         enterSingleDisplay(launch_display);
+        return;
     }
+    applyMultiMonitorPreference();
+}
+
+var multi_monitor_preference_applied = false;
+
+function applyMultiMonitorPreference() {
+    if (multi_monitor_preference_applied) return;
+    if (!pi.displays || pi.displays.length < 2) return;
+    var mode = handler.get_app_option("multi-monitor-layout");
+    if (mode != "all" && mode != "separate") return;
+    multi_monitor_preference_applied = true;
+    if (mode == "all") enterAllDisplays();
+    else openMonitorWindows();
 }
 
 function openMonitorWindows() {

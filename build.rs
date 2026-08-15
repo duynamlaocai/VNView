@@ -55,6 +55,8 @@ fn build_windows() {
 	let target = std::env::var("TARGET").unwrap_or_default();
 	if target.ends_with("-pc-windows-msvc") {
 		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll");
+		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:d3dcompiler_47.dll");
+		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:cfgmgr32.dll");
 		println!("cargo:rustc-link-arg-bins=delayimp.lib");
 	}
 }

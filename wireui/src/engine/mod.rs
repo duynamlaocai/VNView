@@ -9,6 +9,7 @@ pub mod html;
 pub mod layout;
 pub mod paint;
 pub mod paint_backend;
+pub mod shell_icon;
 pub mod style;
 pub mod svg;
 pub mod window;

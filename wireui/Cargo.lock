@@ -3397,6 +3397,7 @@ dependencies = [
  "chrono",
  "ctor 0.2.9",
  "image",
+ "libc",
  "log",
  "objc",
  "parley",

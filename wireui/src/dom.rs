@@ -34,6 +34,10 @@ impl Element {
         }
     }
 
+    pub fn call_method_queued(&self, name: &str, args: &[Value]) {
+        crate::engine::host::queue_offthread_call(self.he, name, args.to_vec());
+    }
+
     pub fn call_function(&self, name: &str, args: &[Value]) -> Result<Value> {
         self.call_method(name, args)
     }

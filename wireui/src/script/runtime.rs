@@ -945,6 +945,131 @@ fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(windows)]
+fn os_locale_datetime(ms: i64) -> Option<String> {
+    use chrono::{Datelike, TimeZone, Timelike};
+    use winapi::um::datetimeapi::{GetDateFormatW, GetTimeFormatW};
+    use winapi::um::minwinbase::SYSTEMTIME;
+    const LOCALE_USER_DEFAULT: u32 = 0x0400;
+    const DATE_SHORTDATE: u32 = 0x0000_0001;
+    const TIME_NOSECONDS: u32 = 0x0000_0002;
+    let dt = chrono::Local.timestamp_millis_opt(ms).single()?;
+    let st = SYSTEMTIME {
+        wYear: dt.year().try_into().ok()?,
+        wMonth: dt.month() as u16,
+        wDayOfWeek: dt.weekday().num_days_from_sunday() as u16,
+        wDay: dt.day() as u16,
+        wHour: dt.hour() as u16,
+        wMinute: dt.minute() as u16,
+        wSecond: dt.second() as u16,
+        wMilliseconds: 0,
+    };
+    let mut date_buf = [0u16; 128];
+    let mut time_buf = [0u16; 128];
+    unsafe {
+        let dn = GetDateFormatW(
+            LOCALE_USER_DEFAULT,
+            DATE_SHORTDATE,
+            &st,
+            std::ptr::null(),
+            date_buf.as_mut_ptr(),
+            date_buf.len() as i32,
+        );
+        let tn = GetTimeFormatW(
+            LOCALE_USER_DEFAULT,
+            TIME_NOSECONDS,
+            &st,
+            std::ptr::null(),
+            time_buf.as_mut_ptr(),
+            time_buf.len() as i32,
+        );
+        if dn <= 0 || tn <= 0 {
+            return None;
+        }
+        let date = String::from_utf16_lossy(&date_buf[..(dn - 1) as usize]);
+        let time = String::from_utf16_lossy(&time_buf[..(tn - 1) as usize]);
+        Some(format!("{} {}", date, time))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn os_locale_datetime(ms: i64) -> Option<String> {
+    use objc::runtime::Object;
+    use objc::{class, msg_send, sel, sel_impl};
+    objc::rc::autoreleasepool(|| {
+        let date: *mut Object = unsafe {
+            msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0]
+        };
+        if date.is_null() {
+            return None;
+        }
+        let part = |template: &'static [u8]| -> Option<String> {
+            unsafe {
+                let fmt: *mut Object = msg_send![class!(NSDateFormatter), alloc];
+                let fmt: *mut Object = msg_send![fmt, init];
+                if fmt.is_null() {
+                    return None;
+                }
+                let tpl: *mut Object =
+                    msg_send![class!(NSString), stringWithUTF8String: template.as_ptr()];
+                let _: () = msg_send![fmt, setLocalizedDateFormatFromTemplate: tpl];
+                let s: *mut Object = msg_send![fmt, stringFromDate: date];
+                let out = if s.is_null() {
+                    None
+                } else {
+                    let utf8: *const std::os::raw::c_char = msg_send![s, UTF8String];
+                    if utf8.is_null() {
+                        None
+                    } else {
+                        Some(std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned())
+                    }
+                };
+                let _: () = msg_send![fmt, release];
+                out
+            }
+        };
+        let date_part = part(b"yMd\0")?;
+        let time_part = part(b"jmm\0")?;
+        Some(format!("{} {}", date_part, time_part))
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn os_locale_datetime(ms: i64) -> Option<String> {
+    static LC_TIME_INIT: std::sync::Once = std::sync::Once::new();
+    LC_TIME_INIT.call_once(|| unsafe {
+        libc::setlocale(libc::LC_TIME, b"\0".as_ptr() as *const libc::c_char);
+    });
+    let secs = ms.div_euclid(1000) as libc::time_t;
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&secs, &mut tm).is_null() {
+            return None;
+        }
+        let mut buf = [0u8; 160];
+        let n = libc::strftime(
+            buf.as_mut_ptr() as *mut libc::c_char,
+            buf.len(),
+            b"%x %R\0".as_ptr() as *const libc::c_char,
+            &tm,
+        );
+        if n == 0 {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&buf[..n]).into_owned())
+    }
+}
+
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "freebsd"
+)))]
+fn os_locale_datetime(_ms: i64) -> Option<String> {
+    None
+}
+
 fn make_date_class() -> SV {
     use super::interp::ClassVal;
     let class = ClassVal {
@@ -986,10 +1111,14 @@ fn make_date_class() -> SV {
             native_fn("toLocaleString", |interp, this, _| {
                 use chrono::TimeZone;
                 let ms = as_int(&interp.member_get(this, "_ms")?);
-                let s = chrono::Local
-                    .timestamp_millis_opt(ms)
-                    .single()
-                    .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+                let s = os_locale_datetime(ms)
+                    .map(|s| s.replace(['\u{202f}', '\u{00a0}'], " "))
+                    .or_else(|| {
+                        chrono::Local
+                            .timestamp_millis_opt(ms)
+                            .single()
+                            .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+                    })
                     .unwrap_or_default();
                 Ok(SV::Str(s.into()))
             }),

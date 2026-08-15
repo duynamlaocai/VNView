@@ -7,6 +7,7 @@ const char* get_by_name(const char*, const char*);
 void ios_on_video_frame_update(const unsigned char* data, unsigned long len);
 void ios_set_screen_size(unsigned short w, unsigned short h, unsigned short scale);
 void ios_set_frame_raw_enable(const char* name, _Bool value);
+void ios_set_frame_rotation(unsigned int degrees);
 
 // Rust log callback (stub, kept for ABI compat)
 typedef void (*RustLogCallback)(const char* msg);

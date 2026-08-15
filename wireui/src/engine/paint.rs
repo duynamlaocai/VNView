@@ -346,6 +346,44 @@ fn paint_node(
         }
     }
 
+    if node.tag == "input" && node.attr("type") == Some("hslider") {
+        let attr_f = |name: &str, fallback: f32| {
+            node.attr(name)
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(fallback)
+        };
+        let min = attr_f("min", 0.0);
+        let max = attr_f("max", 100.0).max(min + 1.0);
+        let val = attr_f("value", min).clamp(min, max);
+        let frac = ((val - min) / (max - min)) as f64;
+        let knob_r = 8.0 * s;
+        let track_h = 4.0 * s;
+        let tx0 = device_rect.x0 + knob_r;
+        let tx1 = (device_rect.x1 - knob_r).max(tx0 + 1.0);
+        let cy = (device_rect.y0 + device_rect.y1) / 2.0;
+        let text_is_light = 0.2126 * style.color.r + 0.7152 * style.color.g
+            + 0.0722 * style.color.b
+            > 0.5
+            && style.color.a > 0.0;
+        let (track, knob_fill) = if text_is_light {
+            (Color::rgb8(0x47, 0x55, 0x69), Color::rgb8(0xe2, 0xe8, 0xf0))
+        } else {
+            (Color::rgb8(0xd7, 0xdb, 0xe0), Color::WHITE)
+        };
+        let tr = RoundedRect::new(tx0, cy - track_h / 2.0, tx1, cy + track_h / 2.0, track_h / 2.0);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, track, None, &tr);
+        let kx = tx0 + (tx1 - tx0) * frac;
+        let knob = vello::kurbo::Circle::new((kx, cy), knob_r);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, knob_fill, None, &knob);
+        scene.stroke(
+            &vello::kurbo::Stroke::new(1.0 * s),
+            Affine::IDENTITY,
+            Color::rgb8(0x94, 0xa3, 0xb8),
+            None,
+            &knob,
+        );
+    }
+
     let clip = radius > 0.0
         && node.tag != "html"
         && rect.2 > 0.0
@@ -459,48 +497,91 @@ fn paint_node(
             }
         }
     } else if style.behavior.as_deref() == Some("shell-icon") {
-        // The real client renders per-file OS shell icons; we can't, so draw a
-        // generic folder (type<=3) or document (type>3) glyph so rows aren't blank.
         let type_n: i64 = node.attr("type").and_then(|v| v.parse().ok()).unwrap_or(5);
-        paint_shell_icon(scene, device_rect, type_n <= 3, s);
+        let is_folder = type_n <= 3;
+        let target = (16.0 * s).round().max(1.0) as u32;
+        let icon = node
+            .attr("filename")
+            .filter(|f| !f.is_empty())
+            .and_then(|f| super::shell_icon::icon_image(f, is_folder, target));
+        match icon {
+            Some(img) => {
+                let x0 = (device_rect.center().x - img.width as f64 / 2.0).round();
+                let y0 = (device_rect.center().y - img.height as f64 / 2.0).round();
+                scene.draw_image(&img, Affine::translate((x0, y0)));
+            }
+            None => paint_shell_icon(scene, device_rect, is_folder, s),
+        }
     } else if node.tag == "textarea" {
         // Multi-line value/placeholder, top-left anchored inside the padding.
         let pad = 5.0 * s;
-        let mut text_h = 0.0;
+        let (display, _) = super::layout::input_display_text(node, Some(&style));
+        let has_value =
+            node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
+        let n_chars = display.chars().count();
+        let preedit_chars = node.preedit.chars().count();
+        let caret_ci = if preedit_chars > 0 {
+            (node.caret + node.preedit_caret.min(preedit_chars)).min(n_chars)
+        } else {
+            node.caret.min(n_chars)
+        };
+        let editing = node.states.focus && has_value;
+        let geometry = if editing {
+            layout
+                .text_layouts
+                .get(&key)
+                .and_then(|run| super::host::caret_geometry(&run.layout, &display, caret_ci))
+        } else {
+            None
+        };
+        let avail_h = ((device_rect.height() - pad * 2.0) / s).max(1.0);
+        let scroll_y = super::host::textarea_scroll_y(geometry, avail_h);
+        let ox = device_rect.x0 + pad;
+        let oy = device_rect.y0 + pad - scroll_y * s;
         if let Some(run) = layout.text_layouts.get(&key) {
             draw_text(
                 scene,
                 run,
-                (device_rect.x0 + pad, device_rect.y0 + pad),
+                (ox, oy),
                 s,
                 style.underline,
                 None,
                 Some([style.color.r, style.color.g, style.color.b, style.color.a]),
             );
-            text_h = run.layout.height() as f64 * s;
         }
-        // Caret sits just below the composed text (start of the next line).
+        if editing {
+            if let (Some(anchor), Some(run)) = (node.sel_anchor, layout.text_layouts.get(&key)) {
+                let a = anchor.min(n_chars);
+                super::host::selection_rects(&run.layout, &display, a, caret_ci, |x0, y0, x1, y1| {
+                    let sel = Rect::new(
+                        ox + x0 as f64 * s,
+                        oy + y0 as f64 * s,
+                        ox + x1 as f64 * s,
+                        oy + y1 as f64 * s,
+                    );
+                    scene.fill(
+                        Fill::NonZero,
+                        Affine::IDENTITY,
+                        peniko::Color::rgba(0.0, 0.48, 1.0, 0.3),
+                        None,
+                        &sel,
+                    );
+                });
+            }
+        }
         if node.states.focus {
+            let fallback_h = style.font_size as f64 * 1.2 * s;
+            let (cx, cy, ch) = match geometry {
+                Some((x, y, h)) => (ox + x as f64 * s, oy + y as f64 * s, h as f64 * s),
+                None => (ox, device_rect.y0 + pad, fallback_h),
+            };
+            let caret = Rect::new(cx, cy, cx + (1.0 * s).max(1.0), cy + ch);
+            if let Ok(mut slot) = CARET_DEVICE_RECT.lock() {
+                *slot = Some((caret.x0, caret.y0, caret.x1, caret.y1));
+            }
             let blink_on = CARET_SOLID.load(std::sync::atomic::Ordering::Relaxed)
                 || (ctx.now_ms / 530.0) as i64 % 2 == 0;
             if blink_on {
-                let ch = style.font_size as f64 * 1.2 * s;
-                let has_value = node.attr("value").map_or(false, |v| !v.is_empty());
-                let line_h = style
-                    .line_height
-                    .map(|lh| lh as f64 * s)
-                    .unwrap_or(ch);
-                let cy = if has_value {
-                    device_rect.y0 + pad + (text_h - line_h).max(0.0)
-                } else {
-                    device_rect.y0 + pad
-                };
-                let caret = Rect::new(
-                    device_rect.x0 + pad,
-                    cy,
-                    device_rect.x0 + pad + (1.0 * s).max(1.0),
-                    cy + ch,
-                );
                 scene.fill(Fill::NonZero, Affine::IDENTITY, to_color(style.color), None, &caret);
             }
         }

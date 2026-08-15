@@ -25,7 +25,6 @@ struct NodeCtx {
     font_size: f32,
     font_weight: u16,
     font_family: Vec<String>,
-    color: [f32; 4],
     line_height: Option<f32>,
     letter_spacing: f32,
     nowrap: bool,
@@ -463,6 +462,9 @@ pub fn input_display_text(
     node: &super::dom::Node,
     style: Option<&Computed>,
 ) -> (String, [f32; 4]) {
+    if node.attr("type") == Some("hslider") {
+        return (String::new(), [0.0; 4]);
+    }
     let value = node.attr("value").unwrap_or("");
     if !value.is_empty() || !node.preedit.is_empty() {
         let mut shown = if node.attr("type") == Some("password") {
@@ -524,7 +526,6 @@ fn build_node(
             font_size: style.font_size,
             font_weight: style.font_weight,
             font_family: style.font_family.clone(),
-            color: [style.color.r, style.color.g, style.color.b, style.color.a],
             line_height: style.line_height,
             letter_spacing: style.letter_spacing,
             nowrap: style.white_space_nowrap,
@@ -925,7 +926,6 @@ fn build_node(
         font_size: style.font_size,
         font_weight: style.font_weight,
         font_family: style.font_family.clone(),
-        color: [0.0; 4],
         line_height: style.line_height,
         letter_spacing: style.letter_spacing,
         nowrap: style.white_space_nowrap || has_select_label,

@@ -10,18 +10,21 @@ use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex};
 
 const DASHBOARD_API_URL: &str = "https://dashboard.hoptodesk.com/api";
 const DASHBOARD_WS_URL: &str = "wss://dashboard.hoptodesk.com/socket.io/";
-const HEARTBEAT_INTERVAL_SECS: u64 = 30;
+const HEARTBEAT_INTERVAL_SECS: u64 = 120;
 const RECONNECT_DELAY_BASE_SECS: u64 = 1;
-const RECONNECT_DELAY_MAX_SECS: u64 = 10;
+const RECONNECT_DELAY_MAX_SECS: u64 = 30;
+const RECONNECT_HEALTHY_RESET_SECS: u64 = 60;
+const WS_LIVENESS_CHECK_SECS: u64 = 30;
 const WS_SEND_TIMEOUT_SECS: u64 = 15;
 const LINK_RETRY_INTERVAL_SECS: u64 = 300;
 const LINK_POLL_INTERVAL_SECS: u64 = 30;
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
-static SESSION_META: Mutex<(String, String, String)> =
-    Mutex::new((String::new(), String::new(), String::new()));
+static SESSION_META: Mutex<(String, String, String, String)> =
+    Mutex::new((String::new(), String::new(), String::new(), String::new()));
 static TICKET_REPLY_COUNTER: AtomicU64 = AtomicU64::new(0);
+static TICKET_STATUS_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 lazy_static::lazy_static! {
     static ref SESSION_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::new();
@@ -216,6 +219,43 @@ pub fn is_device_limit_error(e: &hbb_common::anyhow::Error) -> bool {
     e.to_string().starts_with(DEVICE_LIMIT_ERROR_PREFIX)
 }
 
+pub fn take_link_error() -> String {
+    let msg = Config::get_option("dashboard_link_error");
+    if !msg.is_empty() {
+        Config::set_option("dashboard_link_error".to_owned(), String::new());
+    }
+    msg
+}
+
+fn set_link_error(e: &hbb_common::anyhow::Error) {
+    let msg = e.to_string();
+    let display = msg
+        .strip_prefix(&format!("{}: ", DEVICE_LIMIT_ERROR_PREFIX))
+        .unwrap_or(&msg)
+        .to_string();
+    Config::set_option("dashboard_link_error".to_owned(), display);
+}
+
+pub fn check_invite_code(invite_code: &str) -> ResultType<()> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()?;
+    let url = format!(
+        "{}?action=validateInvite&invite_code={}",
+        dashboard_api_base(), invite_code
+    );
+    let resp: serde_json::Value = client.get(&url).send()?.json()?;
+    if resp["success"].as_bool() != Some(true) {
+        let reason = resp["message"]
+            .as_str()
+            .or_else(|| resp["error"].as_str())
+            .unwrap_or("")
+            .to_string();
+        hbb_common::bail!("{}", reason);
+    }
+    Ok(())
+}
+
 pub async fn register_device(
     enrollment_token: &str,
     invite_code: &str,
@@ -274,6 +314,10 @@ pub async fn register_device(
         if settings["enable_auto_record"].as_bool() == Some(true) {
             Config::set_option("allow-auto-record-incoming".to_owned(), "Y".to_owned());
             log::info!("Deployment profile: enabled automatic session recording");
+        }
+        if settings["enable_easy_access"].as_bool() == Some(true) {
+            Config::set_option("enable-easy-access".to_owned(), "Y".to_owned());
+            log::info!("Deployment profile: enabled Easy Access");
         }
     }
 
@@ -421,7 +465,23 @@ pub async fn link_device() -> ResultType<()> {
     Ok(())
 }
 
-fn write_enrollment_sentinel() {
+fn enrollment_artifact_digest() -> String {
+    let artifact = {
+        let token = get_prefilled_enrollment_token();
+        if token.is_empty() {
+            get_invite_code()
+        } else {
+            token
+        }
+    };
+    if artifact.is_empty() {
+        return String::new();
+    }
+    let digest: [u8; 32] = Sha256::digest(artifact.as_bytes()).into();
+    digest[..8].iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn write_enrollment_sentinel(origin: &str) {
     let sentinel = Config::shared_path("Enrolled.toml");
     if let Some(parent) = sentinel.parent() {
         std::fs::create_dir_all(parent).ok();
@@ -435,7 +495,35 @@ fn write_enrollment_sentinel() {
     if !account_name.is_empty() {
         body.push_str(&format!("account_name={}\n", account_name));
     }
+    if !origin.is_empty() {
+        body.push_str(&format!("origin={}\n", origin));
+    }
     std::fs::write(&sentinel, body).ok();
+}
+
+fn sentinel_origin() -> Option<String> {
+    let text = std::fs::read_to_string(Config::shared_path("Enrolled.toml")).ok()?;
+    let mut origin = String::new();
+    let mut has_user_id = false;
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("origin=") {
+            origin = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("user_id=") {
+            has_user_id = !v.trim().is_empty();
+        }
+    }
+    if has_user_id {
+        Some(origin)
+    } else {
+        None
+    }
+}
+
+fn sentinel_supersedes_artifacts() -> bool {
+    match sentinel_origin() {
+        Some(origin) => origin.is_empty() || origin == enrollment_artifact_digest(),
+        None => false,
+    }
 }
 
 fn read_enrollment_sentinel() -> Option<(String, String, String)> {
@@ -608,6 +696,13 @@ pub async fn start() {
         let attempt_due = last_link_attempt
             .map(|t| t.elapsed().as_secs() >= LINK_RETRY_INTERVAL_SECS)
             .unwrap_or(true);
+        if !is_linked() && sentinel_supersedes_artifacts() && adopt_enrollment_sentinel() {
+            if !invite_code.is_empty() {
+                Config::set_option("last_enrolled_invite_code".to_owned(), invite_code);
+            }
+            continue;
+        }
+        let artifact_digest = enrollment_artifact_digest();
         if artifacts_actionable && attempt_due {
             if last_link_attempt.is_some() {
                 refresh_dashboard_endpoints().await;
@@ -615,6 +710,7 @@ pub async fn start() {
             last_link_attempt = Some(tokio::time::Instant::now());
             match link_device().await {
                 Ok(()) => {
+                    Config::set_option("dashboard_link_error".to_owned(), String::new());
                     Config::set_option("invite_code".to_owned(), String::new());
                     Config::set_option("last_enrolled_invite_code".to_owned(), invite_code);
                     std::fs::remove_file(Config::path("InviteCode.toml")).ok();
@@ -622,12 +718,13 @@ pub async fn start() {
                         std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
                         std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
                     }
-                    write_enrollment_sentinel();
+                    write_enrollment_sentinel(&artifact_digest);
                     continue;
                 }
                 Err(e) => {
                     log::error!("Failed to link device: {}", e);
-                    if is_linked() {
+                    set_link_error(&e);
+                    if is_device_limit_error(&e) || is_linked() {
                         break;
                     }
                 }
@@ -659,6 +756,7 @@ pub async fn start() {
     let mut reconnect_delay = RECONNECT_DELAY_BASE_SECS;
 
     loop {
+        let connected_at = tokio::time::Instant::now();
         match dashboard_ws_loop(&dashboard_user_id).await {
             Ok(()) => {
                 log::info!("Dashboard WebSocket loop ended normally");
@@ -668,6 +766,9 @@ pub async fn start() {
                 log::error!("Dashboard WebSocket error: {}", e);
             }
         }
+        if connected_at.elapsed() > Duration::from_secs(RECONNECT_HEALTHY_RESET_SECS) {
+            reconnect_delay = RECONNECT_DELAY_BASE_SECS;
+        }
 
         if get_dashboard_user_id().is_empty() {
             log::info!("Device unlinked from dashboard, stopping reconnection");
@@ -675,8 +776,12 @@ pub async fn start() {
             break;
         }
 
-        log::info!("Reconnecting dashboard WebSocket in {}s...", reconnect_delay);
-        hbb_common::sleep(reconnect_delay as _).await;
+        let jittered_delay = hbb_common::rand::Rng::gen_range(
+            &mut hbb_common::rand::thread_rng(),
+            0.5f32..=reconnect_delay as f32,
+        );
+        log::info!("Reconnecting dashboard WebSocket in {:.1}s...", jittered_delay);
+        hbb_common::sleep(jittered_delay).await;
         reconnect_delay = (reconnect_delay * 2).min(RECONNECT_DELAY_MAX_SECS);
     }
 }
@@ -760,9 +865,11 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let mut heartbeat_timer =
         crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS)));
+    let mut liveness_timer =
+        crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(WS_LIVENESS_CHECK_SECS)));
     let mut was_in_session = false;
     let mut last_ws_data = tokio::time::Instant::now();
-    const WS_READ_TIMEOUT_SECS: u64 = 90;
+    const WS_READ_TIMEOUT_SECS: u64 = 240;
 
     let mut metrics_sys = hbb_common::sysinfo::System::new();
     metrics_sys.refresh_cpu();
@@ -801,7 +908,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     _ => {}
                 }
             }
-            _ = heartbeat_timer.tick() => {
+            _ = liveness_timer.tick() => {
                 if last_ws_data.elapsed() > Duration::from_secs(WS_READ_TIMEOUT_SECS) {
                     log::warn!("Dashboard WebSocket: no data received for {}s, reconnecting", WS_READ_TIMEOUT_SECS);
                     break;
@@ -810,6 +917,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     log::info!("Dashboard unlinked, closing WebSocket");
                     break;
                 }
+            }
+            _ = heartbeat_timer.tick() => {
                 report_session_transition(&mut sender, &device_id, &mut was_in_session).await?;
                 let current_in_session = IN_SESSION.load(Ordering::Relaxed);
 
@@ -830,11 +939,13 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
 
-                for entry in take_recording_outbox() {
+                let (outbox_content, outbox_entries) = take_recording_outbox();
+                for entry in outbox_entries {
                     let mut payload = entry;
                     payload["device_id"] = serde_json::json!(device_id);
                     send_socketio_event(&mut sender, "recording", &payload).await?;
                 }
+                clear_recording_outbox(&outbox_content);
             }
             Some((mcp_event, mcp_data)) = mcp_rx.recv() => {
                 send_socketio_event(&mut sender, &mcp_event, &mcp_data).await?;
@@ -946,7 +1057,7 @@ where
     if current_in_session == *was_in_session {
         return Ok(());
     }
-    let (stype, rip, issue) = SESSION_META.lock().unwrap().clone();
+    let (stype, rip, issue, pname) = SESSION_META.lock().unwrap().clone();
     let mut payload = serde_json::json!({
         "device_id": device_id,
         "session_type": if stype.is_empty() { "screen".to_string() } else { stype },
@@ -955,6 +1066,9 @@ where
     });
     if current_in_session && !issue.is_empty() {
         payload["issue"] = serde_json::json!(issue);
+    }
+    if current_in_session && !pname.is_empty() {
+        payload["peer_name"] = serde_json::json!(pname);
     }
     let event = if current_in_session {
         "remote_session_start"
@@ -997,7 +1111,7 @@ fn handle_incoming_message(
                             }
                         }
                     }
-                    "heartbeat_ack" => {}
+                    "heartbeat_ack" | "recording:ack" => {}
                     "unlinked" => {
                         log::warn!("Dashboard: device has been permanently deleted, unlinking");
                         Config::set_option("dashboard_user_id".to_owned(), String::new());
@@ -1009,6 +1123,12 @@ fn handle_incoming_message(
                         if let Some(data) = arr.get(1) {
                             log::info!("Dashboard: ticket reply notification: {}", data);
                             TICKET_REPLY_COUNTER.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    "ticket:status" => {
+                        if let Some(data) = arr.get(1) {
+                            log::info!("Dashboard: ticket status notification: {}", data);
+                            TICKET_STATUS_COUNTER.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                     "wol:send" => {
@@ -1098,12 +1218,13 @@ fn get_timezone() -> String {
     format!("UTC{}", offset)
 }
 
-pub fn set_in_session(active: bool, session_type: &str, remote_ip: &str, issue: &str) {
+pub fn set_in_session(active: bool, session_type: &str, remote_ip: &str, issue: &str, peer_name: &str) {
     if active {
         *SESSION_META.lock().unwrap() = (
             session_type.to_string(),
             remote_ip.to_string(),
             issue.chars().take(500).collect(),
+            peer_name.chars().take(200).collect(),
         );
     }
     IN_SESSION.store(active, Ordering::Relaxed);
@@ -1323,6 +1444,10 @@ pub fn get_ticket_reply_counter() -> u64 {
     TICKET_REPLY_COUNTER.load(Ordering::Relaxed)
 }
 
+pub fn get_ticket_status_counter() -> u64 {
+    TICKET_STATUS_COUNTER.load(Ordering::Relaxed)
+}
+
 pub fn get_attachment_download_url(download_url: &str) -> String {
     if download_url.starts_with("http") {
         download_url.to_string()
@@ -1344,20 +1469,30 @@ const AVATAR_CACHE_TTL_SECS: u64 = 900;
 const AVATAR_FETCH_TIMEOUT_SECS: u64 = 3;
 const AVATAR_PNG_MAX_LEN: usize = 400_000;
 
-fn take_recording_outbox() -> Vec<serde_json::Value> {
+fn take_recording_outbox() -> (String, Vec<serde_json::Value>) {
     let path = scrap::record::recording_outbox_path();
     let Ok(content) = std::fs::read_to_string(&path) else {
-        return Vec::new();
+        return (String::new(), Vec::new());
     };
     let entries: Vec<serde_json::Value> = content
         .lines()
         .filter(|l| !l.trim().is_empty())
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
-    if !entries.is_empty() {
+    (content, entries)
+}
+
+fn clear_recording_outbox(sent_content: &str) {
+    if sent_content.is_empty() {
+        return;
+    }
+    let path = scrap::record::recording_outbox_path();
+    if std::fs::read_to_string(&path)
+        .map(|c| c == sent_content)
+        .unwrap_or(false)
+    {
         std::fs::remove_file(&path).ok();
     }
-    entries
 }
 
 pub fn purge_old_recordings() {

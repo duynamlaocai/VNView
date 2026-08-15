@@ -9,28 +9,53 @@ pub fn register_remote_view(element: Element) {
     *ACTIVE_ELEMENT.lock().unwrap() = Some(element);
 }
 
+pub fn arm_zoom_hook() {
+    wireui::host::set_window_created_hook(|handle| {
+        install_zoom_hook(handle as *mut std::ffi::c_void);
+        wireui::engine::window::boot_crumb(&format!(
+            "pinch_zoom: install_zoom_hook ran for handle {:#x}, installed={}",
+            handle,
+            zoom_hook_installed()
+        ));
+    });
+}
+
+#[cfg(windows)]
+pub fn zoom_hook_installed() -> bool {
+    windows_impl::is_installed()
+}
+
+#[cfg(not(windows))]
+pub fn zoom_hook_installed() -> bool {
+    cfg!(target_os = "macos")
+}
+
 pub fn unregister_remote_view() {
     *ACTIVE_ELEMENT.lock().unwrap() = None;
 }
 
-pub fn dispatch_zoom_delta(factor: f64) {
+pub fn dispatch_zoom_delta(factor: f64) -> bool {
     if factor <= 0.0 || !factor.is_finite() {
-        return;
+        return false;
     }
     let element_opt = ACTIVE_ELEMENT.lock().unwrap().clone();
-    if let Some(e) = element_opt {
-        let _ = e.call_method("applyZoomDelta", &wireui::make_args!(factor));
+    match element_opt {
+        Some(e) => {
+            e.call_method_queued("applyZoomDelta", &wireui::make_args!(factor));
+            true
+        }
+        None => false,
     }
 }
 
 pub fn dispatch_zoom_toggle() {
     let element_opt = ACTIVE_ELEMENT.lock().unwrap().clone();
     if let Some(e) = element_opt {
-        let _ = e.call_method("toggleZoom", &wireui::make_args!());
+        e.call_method_queued("toggleZoom", &wireui::make_args!());
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn install_zoom_hook(window_handle: *mut std::ffi::c_void) {
     #[cfg(target_os = "macos")]
     {
@@ -39,11 +64,9 @@ pub fn install_zoom_hook(window_handle: *mut std::ffi::c_void) {
     }
     #[cfg(windows)]
     windows_impl::install(window_handle);
-    #[cfg(target_os = "linux")]
-    linux::install(window_handle);
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn install_zoom_hook(_window_handle: *mut std::ffi::c_void) {}
 
 #[cfg(target_os = "macos")]
@@ -154,6 +177,8 @@ mod windows_impl {
     const WHEEL_SUPPRESS_MS: u64 = 250;
     const WM_MOUSEWHEEL_MSG: u32 = 0x020A;
     const WM_MOUSEHWHEEL_MSG: u32 = 0x020E;
+    const MK_CONTROL: usize = 0x0008;
+    const WHEEL_ZOOM_STEP: f64 = 0.1;
 
     fn now_ms() -> u64 {
         std::time::SystemTime::now()
@@ -182,6 +207,10 @@ mod windows_impl {
 
     lazy_static::lazy_static! {
         static ref ZOOM_BASE: Mutex<Option<f64>> = Mutex::new(None);
+    }
+
+    pub fn is_installed() -> bool {
+        INSTALLED_HWND.load(Ordering::Acquire) != 0
     }
 
     pub fn install(raw: *mut std::ffi::c_void) {
@@ -238,6 +267,16 @@ mod windows_impl {
             let last = LAST_TWO_FINGER_MS.load(Ordering::Acquire);
             if last != 0 && now_ms().saturating_sub(last) < WHEEL_SUPPRESS_MS {
                 return LRESULT(0);
+            }
+        }
+        if msg == WM_MOUSEWHEEL_MSG && (wparam.0 & MK_CONTROL) != 0 {
+            let notches = (((wparam.0 >> 16) & 0xFFFF) as u16) as i16 as f64 / 120.0;
+            if notches != 0.0 {
+                let factor = (1.0 + notches * WHEEL_ZOOM_STEP)
+                    .clamp(PINCH_FACTOR_CLAMP_MIN, PINCH_FACTOR_CLAMP_MAX);
+                if super::dispatch_zoom_delta(factor) {
+                    return LRESULT(0);
+                }
             }
         }
         if msg == WM_GESTURE {
@@ -481,61 +520,3 @@ mod windows_impl {
         })
     }
 }
-
-#[cfg(target_os = "linux")]
-mod linux {
-    use gtk::glib::translate::FromGlibPtrNone;
-    use gtk::prelude::*;
-    use std::cell::Cell;
-    use std::sync::Mutex;
-
-    lazy_static::lazy_static! {
-        static ref INSTALLED: Mutex<bool> = Mutex::new(false);
-    }
-
-    pub fn install(widget_ptr: *mut std::ffi::c_void) {
-        if widget_ptr.is_null() {
-            return;
-        }
-        let mut installed = INSTALLED.lock().unwrap();
-        if *installed {
-            return;
-        }
-        unsafe {
-            let widget: gtk::Widget =
-                gtk::Widget::from_glib_none(widget_ptr as *mut gtk::ffi::GtkWidget);
-            widget.add_events(gtk::gdk::EventMask::TOUCH_MASK);
-            let gesture = gtk::GestureZoom::new(&widget);
-            gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
-            let last_scale: std::rc::Rc<Cell<f64>> = std::rc::Rc::new(Cell::new(1.0));
-            {
-                let last = last_scale.clone();
-                gesture.connect_begin(move |_, _| {
-                    last.set(1.0);
-                });
-            }
-            {
-                let last = last_scale.clone();
-                gesture.connect_scale_changed(move |_, scale| {
-                    let prev = last.get();
-                    if prev > 0.0 && scale > 0.0 {
-                        let factor = scale / prev;
-                        if factor.is_finite() && factor > 0.0 && factor != 1.0 {
-                            super::dispatch_zoom_delta(factor);
-                        }
-                        last.set(scale);
-                    }
-                });
-            }
-            {
-                let last = last_scale.clone();
-                gesture.connect_end(move |_, _| {
-                    last.set(1.0);
-                });
-            }
-            std::mem::forget(gesture);
-            *installed = true;
-        }
-    }
-}
-

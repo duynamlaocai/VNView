@@ -370,7 +370,7 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
         .unwrap_or_default();
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let line = format!(
-        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"session_end\":\"{}\"}}\n",
+        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
         if ctx.server { "incoming" } else { "outgoing" },
         json_escape(&file_name),
         json_escape(&ctx2.filename),
@@ -378,6 +378,7 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
         duration_secs,
         json_escape(&ctx.id),
         json_escape(&ctx.label),
+        (chrono::Local::now() - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339(),
         chrono::Local::now().to_rfc3339(),
     );
     match OpenOptions::new()

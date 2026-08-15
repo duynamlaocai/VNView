@@ -306,6 +306,10 @@ impl CmConnectionManager {
     fn answer_link_dashboard(&self, id: i32, accept: bool) {
         crate::ui_cm_interface::handle_link_dashboard_response(id, accept);
     }
+
+    fn voice_call_response(&self, id: i32, accept: bool) {
+        crate::ui_cm_interface::handle_incoming_voice_call(id, accept);
+    }
 }
 
 impl wireui::EventHandler for CmConnectionManager {
@@ -331,6 +335,7 @@ impl wireui::EventHandler for CmConnectionManager {
         fn accept_invite(i32);
         fn decline_invite(i32);
         fn answer_link_dashboard(i32, bool);
+        fn voice_call_response(i32, bool);
     }
 
     fn on_script_call(&mut self, root: HELEMENT, name: &str, args: &[Value]) -> Option<Value> {

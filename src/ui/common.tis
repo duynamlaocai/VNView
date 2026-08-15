@@ -14,9 +14,7 @@ if (!is_linux) {
 try { is_xfce = handler.is_xfce(); } catch(e) {}
 
 function isEnterKey(evt) {
-    return (evt.keyCode == Event.VK_ENTER ||
-             (is_osx && evt.keyCode == 0x4C) ||
-              (is_linux && evt.keyCode == 65421));
+    return evt.keyCode == Event.VK_ENTER;
 }
 
 function getScaleFactor() {

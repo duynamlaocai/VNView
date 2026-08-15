@@ -268,7 +268,6 @@ async fn turn_on_privacy_async(impl_key: String, conn_id: i32) -> Option<ResultT
         let _ = tx.send(res);
     });
     // Wait at most 7.5 seconds for the result.
-    // Because it may take a long time to turn on the privacy mode with amyuni idd.
     // Some laptops may take time to plug in a virtual display.
     match hbb_common::timeout(7500, rx).await {
         Ok(res) => match res {

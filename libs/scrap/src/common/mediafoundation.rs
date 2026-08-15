@@ -22,6 +22,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC_UNLOCK, MFSampleExtension_CleanPoint,
     MFVideoInterlace_Progressive, eAVEncH264VProfile_Main,
 };
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 const ME_TRANSFORM_NEED_INPUT: i32 = 601;
@@ -629,16 +630,35 @@ pub fn probe_hardware_h264() -> (Vec<String>, bool) {
 }
 
 pub fn gpu_signature() -> u64 {
-    let mut names = list_hardware_h264_encoders();
-    names.sort();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for name in names {
-        for b in name.as_bytes() {
-            hash ^= *b as u64;
-            hash = hash.wrapping_mul(0x1000_0000_01b3);
+    let mut signature: u64 = 0;
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return 0;
+        };
+        let mut i = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let Ok(desc) = adapter.GetDesc1() else {
+                continue;
+            };
+            let is_gpu_vendor = matches!(desc.VendorId, 0x10de | 0x1002 | 0x8086);
+            if !is_gpu_vendor {
+                continue;
+            }
+            signature = signature
+                .wrapping_add(desc.VendorId as u64)
+                .wrapping_add(desc.DeviceId as u64)
+                .wrapping_add(desc.SubSysId as u64)
+                .wrapping_add(desc.Revision as u64);
+            if let Ok(umd_version) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
+                signature = signature.wrapping_add(umd_version as u64);
+            }
         }
-        hash ^= 0xff;
-        hash = hash.wrapping_mul(0x1000_0000_01b3);
     }
-    hash
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let mfplat_present = std::path::Path::new(&system_root)
+        .join("System32")
+        .join("mfplat.dll")
+        .exists();
+    signature.wrapping_add(mfplat_present as u64)
 }

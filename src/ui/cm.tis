@@ -145,6 +145,15 @@ class Body: Reactor.Component
                 }
                 {c.port_forward ? <div>Port Forwarding: {c.port_forward}</div> : ""}
                 {!c.secured && !disconnected ? <div style="color: #dc3545; font-weight: bold; margin-top: 6px;">{translate('Connection not secure')}</div> : ""}
+                {c.incoming_voice_call || c.in_voice_call ?
+                <div style="margin-top: 6px;">
+                    <div style="font-weight: bold; margin-bottom: 4px;" title={c.incoming_voice_call ? translate('android_new_voice_call_tip') : ""}>{translate('Voice call')}</div>
+                    {c.incoming_voice_call ?
+                    <div .buttons>
+                        <button #voice_accept .control .button>{translate('Accept')}</button>
+                        <button #voice_dismiss .control .outline>{translate('Dismiss')}</button>
+                    </div> : ""}
+                </div> : ""}
                 </div>
 		            { c.is_invite ?
 		                <div .buttons>
@@ -323,6 +332,20 @@ class Body: Reactor.Component
             handler.answer_link_dashboard(conn[0], false);
             clearLinkDashboardBanner(conn[1]);
         }
+    }
+
+    event click $(button#voice_accept) {
+        var cid = this.cid;
+        this.connection.incoming_voice_call = false;
+        handler.voice_call_response(cid, true);
+        body.update();
+    }
+
+    event click $(button#voice_dismiss) {
+        var cid = this.cid;
+        this.connection.incoming_voice_call = false;
+        handler.voice_call_response(cid, false);
+        body.update();
     }
 
     event click $(button#dismiss) {
@@ -556,6 +579,8 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         incoming_link_dashboard: false,
         link_dashboard_account_name: "",
         link_dashboard_existing_account_name: "",
+        in_voice_call: false,
+        incoming_voice_call: false,
     };
     if (idx < 0) {
         connections.push(conn);
@@ -654,6 +679,18 @@ handler.updateLinkDashboardState = function(id, incoming, account_name, existing
     conn.link_dashboard_existing_account_name = existing_account_name || "";
     adaptSizeForLinkDashboard(incoming, !!conn.link_dashboard_existing_account_name);
     if (incoming) bring_to_top();
+    update();
+}
+
+handler.updateVoiceCallState = function(id, in_voice_call, incoming_voice_call) {
+    var conn;
+    connections.map(function(c) {
+        if (c.id == id) conn = c;
+    });
+    if (!conn) return;
+    conn.in_voice_call = in_voice_call;
+    conn.incoming_voice_call = incoming_voice_call;
+    if (incoming_voice_call) bring_to_top();
     update();
 }
 

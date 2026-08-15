@@ -56,6 +56,7 @@ pub fn channel(interface_name: String, configuration: Config) -> io::Result<Chan
     bpf::channel(interface_name, (&configuration).into())
 }
 
+#[allow(dead_code)]
 pub trait DataLinkSender: Send {
     fn build_and_send(
         &mut self,

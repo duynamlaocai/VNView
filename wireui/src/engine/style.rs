@@ -487,6 +487,11 @@ fn compute_recursive(
             c.padding[3] = Length::Px(22.0);
             c.text_align = TextAlign::Left;
         }
+        if node.tag == "input" && node.attr("type") == Some("hslider") {
+            c.background = Background::None;
+            c.border_width = [0.0; 4];
+            c.padding = [Length::Px(0.0); 4];
+        }
         c
     };
     let children = node.children.clone();

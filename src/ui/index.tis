@@ -140,6 +140,21 @@ class DirectServer: Reactor.Component {
 
 var myIdMenu;
 var audioInputMenu;
+function audioDefaultSource() {
+    var inputs = handler.get_sound_inputs();
+    return (inputs.length && inputs[0] == "System Sound") ? "System Sound" : "";
+}
+
+function audioCurrentSource() {
+    return handler.get_option("audio-input") || audioDefaultSource();
+}
+
+function audioSourceLabel(name) {
+    if (!name) return translate("Default");
+    if (name == "System Sound") return translate(name);
+    return translate("Microphone") + ": " + name;
+}
+
 class AudioInputs: Reactor.Component {
     function this() {
         audioInputMenu = this;
@@ -147,24 +162,22 @@ class AudioInputs: Reactor.Component {
 
     function render() {
         var inputs = handler.get_sound_inputs();
-        if (is_win) inputs = ["System Sound"].concat(inputs);
         if (!inputs.length) return <li style="display:hidden" />;
         var me = this;
         self.timer(1ms, function() { me.toggleMenuState() });
         return <li>{translate('Audio Input')}
             <menu #audio-input key={inputs.length}>
-                <li #enable-audio><span>{svg_checkmark}</span>{translate("Mute")}</li>
+                <li #enable-audio><span>{svg_checkmark}</span>{translate("Enable Audio")}</li>
                 <div .separator />
                 {inputs.map(function(name) {
-                return <li id={name}><span>{svg_checkmark}</span>{translate(name)}</li>;
+                return <li id={name}><span>{svg_checkmark}</span>{audioSourceLabel(name)}</li>;
                 })}
             </menu>
         </li>;
     }
 
     function get_default() {
-        if (is_win) return "System Sound";
-        return "";
+        return audioDefaultSource();
     }
 
     function get_value() {
@@ -173,8 +186,7 @@ class AudioInputs: Reactor.Component {
 
     function toggleMenuState() {
         var el = this.$(li#enable-audio);
-        var enabled = handler.get_option(el.id) != "N";
-        el.attributes.toggleClass("selected", !enabled);
+        el.attributes.toggleClass("selected", handler.get_option(el.id) == "Y");
         var v = this.get_value();
         for (var el in this.$$(menu#audio-input>li)) {
             if (el.id == 'enable-audio') continue;
@@ -186,7 +198,7 @@ class AudioInputs: Reactor.Component {
     event click $(menu#audio-input>li) (_, me) {
         var v = me.id;
         if (v == 'enable-audio') {
-            handler.set_option(v, handler.get_option(v) != 'N' ? 'N' : '');
+            handler.set_option(v, handler.get_option(v) == 'Y' ? '' : 'Y');
         } else {
           if (v == this.get_value()) return;
           if (v == this.get_default()) v = "";
@@ -313,7 +325,7 @@ class MyIdMenu: Reactor.Component {
 						return;
 					}
 					if (el.id === 'dontshowagain') {
-						handler.set_local_option("dontshowagain", el.checked ? "1" : "");
+						handler.set_local_option("dontshowagain", el.state.checked ? "1" : "");
 					}
 				} else {
 					showingupdate = "";
@@ -387,12 +399,16 @@ class MyIdMenu: Reactor.Component {
 								}
 								
 								let rendezvous = data.rendezvous || data.rendezvousssl;
-								if (data instanceof Object && data.turnservers && rendezvous) {
-									let host = rendezvous.host;
-									let port = rendezvous.port.toInteger();
-									if (port == undefined || port < 0 || port > 65536) return msgbox("custom-error", translate("Custom Network Error"), "Port `" + rendezvous.port + "` is an invalid port.");
-									valid_url();
-								} else msgbox("custom-error", translate("Custom Network Error"), "The custom network URL provided did not return a correct response: (`" + text_res + "`).");
+								let rendezvous_key = data.rendezvous ? "rendezvous" : "rendezvousssl";
+								let problem = "";
+								if (!data.turnservers) problem = "`turnservers` is missing";
+								else if (!rendezvous) problem = "neither `rendezvous` nor `rendezvousssl` is present";
+								else if (!rendezvous.host) problem = "`" + rendezvous_key + "` has no `host`";
+								else if (rendezvous.port == undefined) problem = "`" + rendezvous_key + "` has no `port`";
+								if (problem) return msgbox("custom-error", translate("Custom Network Error"), "The custom network URL provided did not return a correct response: " + problem + ".<br/><br/>Received: `" + text_res + "`");
+								let port = rendezvous.port.toInteger();
+								if (port == undefined || port < 0 || port > 65536) return msgbox("custom-error", translate("Custom Network Error"), "Port `" + rendezvous.port + "` is an invalid port.");
+								valid_url();
 							}, function(err, status) {
 								msgbox("custom-error", translate("Custom Network Error"), translate("The custom network URL provided was not valid, please try again.") + "<br/>Status " + status + ": `" + err + "`", () => {});
 							});
@@ -674,6 +690,7 @@ class App: Reactor.Component
             if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
             if (id == "enable-terminal") return handler.get_option(id) == "Y";
+            if (id == "enable-audio") return handler.get_option(id) == "Y";
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
@@ -707,10 +724,10 @@ class App: Reactor.Component
                         {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-printing"))}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-wol"))}><div .toggle-knob /></div></div>
                     </div>
-                    {handler.get_sound_inputs().length || is_win ? <div .settings-section>
+                    {handler.get_sound_inputs().length ? <div .settings-section>
                         <div .section-label>{translate("Audio Input")}</div>
-                        <div .setting-row tabindex="0" id="toggle-enable-audio" title={translate("Mute") + " - " + (handler.get_option("enable-audio") == "N" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Mute")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-audio") == "N")}><div .toggle-knob /></div></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + (function() { var v = handler.get_option("audio-input"); if (!v) v = is_win ? "System Sound" : "Default"; return v; })()}><span .setting-name>{translate("Device")}</span><span .setting-value>{(function() { var v = handler.get_option("audio-input"); if (!v) v = is_win ? "System Sound" : "Default"; return v; })()}</span></div>
+                        <div .setting-row tabindex="0" id="toggle-enable-audio" title={translate("Enable Audio") + " - " + (isEnabled("enable-audio") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Enable Audio")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-audio"))}><div .toggle-knob /></div></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + audioSourceLabel(audioCurrentSource())}><span .setting-name>{translate("Device")}</span><span .setting-value>{audioSourceLabel(audioCurrentSource())}</span></div>
                     </div> : ""}
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
@@ -724,6 +741,10 @@ class App: Reactor.Component
                         {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
                         {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div> : ""}
+                    </div>
+                    <div .settings-section>
+                        <div .section-label>{translate("Display Settings")}</div>
+                        <div .setting-row .setting-action tabindex="0" id="action-multi-monitor" title={translate("Multiple Monitors") + " - " + multiMonitorLabel()}><span .setting-name>{translate("Multiple Monitors")}</span><span .setting-value>{multiMonitorLabel()}</span></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
@@ -1347,6 +1368,10 @@ $(body).content(<div style="size:*"><App /><div #msgbox /></div>);
 function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
     handler.closing(x, y, w, h);
+    if (handler.is_close_protected()) {
+        view.windowState = View.WINDOW_HIDDEN;
+        return false;
+    }
     return true;
 }
 
@@ -1446,7 +1471,7 @@ function handleSettingsToggle(id) {
             self.timer(100ms, editDirectAccessPort);
         }
     } else if (optionId == "enable-audio") {
-        handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
+        handler.set_option("enable-audio", handler.get_option("enable-audio") == "Y" ? "" : "Y");
     } else if (optionId == "enable-terminal") {
         handler.set_option("enable-terminal", handler.get_option("enable-terminal") == "Y" ? "" : "Y");
     } else if (optionId == "enable-easy-access") {
@@ -1519,6 +1544,8 @@ function handleSettingsAction(id) {
         } else {
             msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
         }
+    } else if (actionId == "multi-monitor") {
+        showMultiMonitorPicker();
     } else if (actionId == "recording-retention") {
         showRecordingRetentionPicker();
         return;
@@ -1618,8 +1645,10 @@ function showDashboardLinkDialog() {
                 }
             }, 220, 500, false, "size: *; margin: 0;");
     } else {
+        var linkError = handler.take_dashboard_link_error();
         msgbox("custom-dashboard-link-dismissible", translate("Dashboard"),
             "<div .form>" +
+            (linkError ? "<div style='color:#D9534F; margin-bottom:0.5em;'>" + translate(linkError) + "</div>" : "") +
             "<div style='margin-bottom:0.5em;'>" + translate("Enter your invite code to link this device to a dashboard.") + "</div>" +
             "<div style='color:#888; font-size:0.85em; margin-bottom:0.5em;'>" + translate("You can find this code in your dashboard invite link.") + "</div>" +
             "<input|text(invite_code) .outline-focus style='width:*; margin-top:0.5em;' spellcheck='false' maxlength='16' placeholder='" + translate("16-character invite code") + "' />" +
@@ -1632,6 +1661,11 @@ function showDashboardLinkDialog() {
                     if (code.length == 0) return;
                     if (!validateInviteCode(code)) {
                         msgbox("custom-error", translate("Error"), translate("Invalid invite code. Must be 16 characters (letters and numbers)."));
+                        return;
+                    }
+                    var problem = handler.check_invite_code(code);
+                    if (problem) {
+                        msgbox("custom-error", translate("Error"), translate(problem));
                         return;
                     }
                     handler.set_option("invite_code", code);
@@ -1693,16 +1727,41 @@ function showRecordingRetentionPicker() {
     }, 300);
 }
 
+var MULTI_MONITOR_MODES = ["", "all", "separate"];
+
+function multiMonitorLabel(mode) {
+    var v = (mode === undefined) ? handler.get_option("multi-monitor-layout") : mode;
+    if (v == "all") return translate("All Displays");
+    if (v == "separate") return translate("Each monitor in its own window");
+    return translate("Current Display");
+}
+
+function showMultiMonitorPicker() {
+    var cur = handler.get_option("multi-monitor-layout");
+    var html = "<div .form>";
+    for (var m in MULTI_MONITOR_MODES) {
+        var selected = (m == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
+        html += "<div tabindex='0' .custom-event mm-id='" + m + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + multiMonitorLabel(m) + "</div>";
+    }
+    html += "</div>";
+    msgbox("custom-nocancel-nook-dismissible", translate("Multiple Monitors"), html, "", function(el) {
+        if (el && el.attributes && el.attributes["mm-id"] !== undefined) {
+            handler.set_option("multi-monitor-layout", el.attributes["mm-id"]);
+            closeMsgbox();
+            app.update();
+        }
+    }, 300);
+}
+
 function showAudioInputPicker() {
     var inputs = handler.get_sound_inputs();
-    if (is_win) inputs = ["System Sound"].concat(inputs);
     if (!inputs.length) return;
-    var curDefault = is_win ? "System Sound" : "";
+    var curDefault = audioDefaultSource();
     var cur = handler.get_option("audio-input") || curDefault;
     var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
     for (var name in inputs) {
         var selected = (name == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div tabindex='0' .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + translate(name) + "</div>";
+        html += "<div tabindex='0' .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + audioSourceLabel(name) + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook-dismissible", translate("Audio Input"), html, "", function(el) {

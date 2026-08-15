@@ -10,6 +10,8 @@ lazy_static! {
 
 const MAX_VIDEO_FRAME_TIMEOUT: Duration = Duration::from_millis(500);
 
+static FRAME_ROTATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 // Diagnostic state — written by Rust, read by Swift via ios_get_diagnostic_state()
 static DIAG_FRAMES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static DIAG_FRAMES_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -52,8 +54,10 @@ pub extern "C" fn ios_get_diagnostic_state() -> *mut std::os::raw::c_char {
     let last_err_str = last_err.unwrap_or_default().replace('\0', "");
 
     let msg = format!(
-        "recv={}, en={}, scr={}x{}, raw_en={}, raw_len={}, take={}/{}/{}/{}/{}, svc={}/{}, err={}",
-        frames, enabled, screen.0, screen.1, raw_enabled, raw_data_len,
+        "recv={}, en={}, scr={}x{}, rot={}, raw_en={}, raw_len={}, take={}/{}/{}/{}/{}, svc={}/{}, err={}",
+        frames, enabled, screen.0, screen.1,
+        FRAME_ROTATION.load(std::sync::atomic::Ordering::Relaxed),
+        raw_enabled, raw_data_len,
         take_calls, take_success, take_empty, take_timeout, take_equal,
         svc_started, svc_error, last_err_str
     );
@@ -109,12 +113,18 @@ impl FrameRaw {
         self.data.clear();
     }
 
-    fn update(&mut self, data: &[u8]) {
+    fn update(&mut self, data: &[u8], src_w: usize, src_h: usize, rotation: u32) {
         if !self.enable || data.is_empty() {
             return;
         }
-        self.data.resize(data.len(), 0);
-        self.data.copy_from_slice(data);
+        let src_stride = if src_h > 0 { data.len() / src_h } else { 0 };
+        if rotation != 0 && src_w > 0 && src_h > 0 && src_stride >= src_w * 4 {
+            self.data.resize(src_w * src_h * 4, 0);
+            rotate_bgra(data, src_w, src_h, src_stride, rotation, &mut self.data);
+        } else {
+            self.data.resize(data.len(), 0);
+            self.data.copy_from_slice(data);
+        }
         self.last_update = Instant::now();
     }
 
@@ -146,6 +156,22 @@ impl FrameRaw {
         DIAG_TAKE_SUCCESS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
         Some(())
+    }
+}
+
+fn rotate_bgra(src: &[u8], w: usize, h: usize, src_stride: usize, rotation: u32, dst: &mut [u8]) {
+    let dst_w = if rotation == 180 { w } else { h };
+    for y in 0..h {
+        let row = &src[y * src_stride..y * src_stride + w * 4];
+        for (x, px) in row.chunks_exact(4).enumerate() {
+            let (dx, dy) = match rotation {
+                90 => (h - 1 - y, x),
+                180 => (w - 1 - x, h - 1 - y),
+                _ => (y, w - 1 - x),
+            };
+            let i = (dy * dst_w + dx) * 4;
+            dst[i..i + 4].copy_from_slice(px);
+        }
     }
 }
 
@@ -184,7 +210,17 @@ pub fn set_screen_size(w: u16, h: u16, scale: u16) {
 }
 
 pub fn get_screen_size() -> (u16, u16, u16) {
-    SCREEN_SIZE.lock().unwrap().clone()
+    let (w, h, scale) = *SCREEN_SIZE.lock().unwrap();
+    if is_quarter_turn() {
+        (h, w, scale)
+    } else {
+        (w, h, scale)
+    }
+}
+
+fn is_quarter_turn() -> bool {
+    let rotation = FRAME_ROTATION.load(std::sync::atomic::Ordering::Relaxed);
+    rotation == 90 || rotation == 270
 }
 
 /// Called from Swift/ObjC to push a video frame into the Rust pipeline.
@@ -202,9 +238,16 @@ pub unsafe extern "C" fn ios_on_video_frame_update(data: *const u8, len: usize) 
     let count = FRAME_LOG_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     DIAG_FRAMES_RECEIVED.store(count + 1, std::sync::atomic::Ordering::Relaxed);
     let slice = std::slice::from_raw_parts(data, len);
+    let (src_w, src_h, _) = *SCREEN_SIZE.lock().unwrap();
+    let rotation = FRAME_ROTATION.load(std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut raw) = VIDEO_RAW.lock() {
-        raw.update(slice);
+        raw.update(slice, src_w as usize, src_h as usize, rotation);
     }
+}
+
+#[no_mangle]
+pub extern "C" fn ios_set_frame_rotation(degrees: u32) {
+    FRAME_ROTATION.store(degrees, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Called from Swift to set the screen dimensions.

@@ -70,26 +70,26 @@ fn find_macos_invite_code() -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn find_invite_dmg_via_spotlight() -> Option<String> {
-	let output = std::process::Command::new("mdfind")
-		.arg("kMDItemFSName == 'HopToDeskPro-*.dmg'c")
-		.output()
-		.ok()?;
-	if !output.status.success() {
-		return None;
-	}
-	let stdout = String::from_utf8_lossy(&output.stdout);
-	let prefix = "hoptodeskpro-";
-	let suffix = ".dmg";
 	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
-	for line in stdout.lines() {
-		let path = std::path::Path::new(line.trim());
-		let name = path.file_name()?.to_string_lossy().to_string();
-		let lower = name.to_lowercase();
-		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
+	for prefix in invite_file_prefixes() {
+		let Ok(output) = std::process::Command::new("mdfind")
+			.arg(format!("kMDItemFSName == '{}*.dmg'c", prefix))
+			.output()
+		else {
+			continue;
+		};
+		if !output.status.success() {
 			continue;
 		}
-		let stem = &name[prefix.len()..name.len() - suffix.len()];
-		if let Some(code) = validate_invite_code(stem) {
+		let stdout = String::from_utf8_lossy(&output.stdout);
+		for line in stdout.lines() {
+			let path = std::path::Path::new(line.trim());
+			let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
+				continue;
+			};
+			let Some(code) = invite_code_from_package_name(&name, &[".dmg"]) else {
+				continue;
+			};
 			if let Ok(meta) = std::fs::metadata(path) {
 				if let Ok(modified) = meta.modified() {
 					candidates.push((modified, code));
@@ -105,16 +105,9 @@ fn find_invite_dmg_via_spotlight() -> Option<String> {
 fn search_dir_for_invite_dmg(dir: &std::path::Path) -> Option<String> {
 	let entries = std::fs::read_dir(dir).ok()?;
 	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
-	let prefix = "hoptodeskpro-";
-	let suffix = ".dmg";
 	for entry in entries.flatten() {
 		let name = entry.file_name().to_string_lossy().to_string();
-		let lower = name.to_lowercase();
-		if !lower.starts_with(prefix) || !lower.ends_with(suffix) {
-			continue;
-		}
-		let stem = &name[prefix.len()..name.len() - suffix.len()];
-		if let Some(code) = validate_invite_code(stem) {
+		if let Some(code) = invite_code_from_package_name(&name, &[".dmg"]) {
 			if let Ok(meta) = entry.metadata() {
 				if let Ok(modified) = meta.modified() {
 					candidates.push((modified, code));
@@ -127,6 +120,43 @@ fn search_dir_for_invite_dmg(dir: &std::path::Path) -> Option<String> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn invite_file_prefixes() -> Vec<String> {
+	let mut prefixes = vec!["hoptodeskpro-".to_owned()];
+	let branded: String = common::get_app_name()
+		.to_lowercase()
+		.chars()
+		.filter(|c| c.is_ascii_alphanumeric())
+		.collect();
+	if !branded.is_empty() && branded != "hoptodeskpro" {
+		prefixes.push(format!("{}-", branded));
+	}
+	prefixes
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn invite_code_from_package_name(name: &str, suffixes: &[&str]) -> Option<String> {
+	if !name.is_ascii() {
+		return None;
+	}
+	let lower = name.to_lowercase();
+	let suffix = suffixes.iter().find(|s| lower.ends_with(*s))?;
+	let prefix_len = invite_file_prefixes()
+		.iter()
+		.find(|p| lower.starts_with(p.as_str()))
+		.map(|p| p.len())?;
+	validate_invite_code(&name[prefix_len..name.len() - suffix.len()])
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+fn invite_code_from_exe_name(exe_file_name: &str) -> Option<String> {
+	let stem = exe_file_name
+		.rsplit_once('.')
+		.map(|(head, _)| head)
+		.unwrap_or(exe_file_name);
+	stem.split('-').rev().find_map(validate_invite_code)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn validate_invite_code(s: &str) -> Option<String> {
 	if s.len() != 16 {
 		return None;
@@ -191,20 +221,11 @@ fn find_linux_invite_code() -> Option<String> {
 fn search_dir_for_invite_deb(dir: &std::path::Path) -> Option<String> {
 	let entries = std::fs::read_dir(dir).ok()?;
 	let mut candidates: Vec<(std::time::SystemTime, String)> = Vec::new();
-	let prefix = "hoptodeskpro-";
 	// Every package format an invite can hand out on these platforms.
 	let suffixes = [".deb", ".rpm", ".appimage", ".pkg", ".tar.zst"];
 	for entry in entries.flatten() {
 		let name = entry.file_name().to_string_lossy().to_string();
-		let lower = name.to_lowercase();
-		if !lower.starts_with(prefix) {
-			continue;
-		}
-		let Some(suffix) = suffixes.iter().find(|s| lower.ends_with(*s)) else {
-			continue;
-		};
-		let stem = &name[prefix.len()..name.len() - suffix.len()];
-		if let Some(code) = validate_invite_code(stem) {
+		if let Some(code) = invite_code_from_package_name(&name, &suffixes) {
 			if let Ok(meta) = entry.metadata() {
 				if let Ok(modified) = meta.modified() {
 					candidates.push((modified, code));
@@ -255,38 +276,22 @@ fn main() {
 
 			let is_main_launch = std::env::args().nth(1).map_or(true, |a| !a.starts_with("--"));
 			if is_main_launch {
-			if let Some(id_start) = exe_file_name.find('-') {
-				let id_part = &exe_file_name[id_start + 1..];
-				let mut id_end = 0;
-				let mut has_uppercase = false;
-				for (i, c) in id_part.chars().enumerate() {
-					if c.is_ascii_uppercase() {
-						has_uppercase = true;
-					} else if !(c.is_ascii_lowercase() || c.is_digit(10)) {
-						break;
-					}
-					id_end = i + 1;
-				}
-
-				if has_uppercase && id_end == 16 {
-					// Invite code: 16 alphanumeric chars with at least one uppercase letter
-					let invite_code = &id_part[..id_end];
+				if let Some(invite_code) = invite_code_from_exe_name(&exe_file_name) {
 					if Config::get_option("last_enrolled_invite_code") != invite_code {
-						hbb_common::config::Config::set_option("invite_code".to_owned(), invite_code.to_string());
+						hbb_common::config::Config::set_option("invite_code".to_owned(), invite_code.clone());
 						let primary = Config::path("InviteCode.toml");
 						if let Some(parent) = primary.parent() {
 							fs::create_dir_all(parent).ok();
 						}
-						fs::write(&primary, invite_code).ok();
+						fs::write(&primary, &invite_code).ok();
 						let shared = Config::shared_path("InviteCode.toml");
 						if let Some(parent) = shared.parent() {
 							fs::create_dir_all(parent).ok();
 						}
-						fs::write(&shared, invite_code).ok();
-						Config::set_option("last_enrolled_invite_code".to_owned(), invite_code.to_string());
+						fs::write(&shared, &invite_code).ok();
+						Config::set_option("last_enrolled_invite_code".to_owned(), invite_code);
 					}
 				}
-			}
 			}
 
 		#[cfg(target_os = "macos")]

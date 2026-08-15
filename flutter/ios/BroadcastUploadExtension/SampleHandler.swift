@@ -1,6 +1,7 @@
 import ReplayKit
 import CoreVideo
 import Accelerate
+import ImageIO
 
 class SampleHandler: RPBroadcastSampleHandler {
     private var frameWriter: SharedFrameWriter?
@@ -111,9 +112,28 @@ class SampleHandler: RPBroadcastSampleHandler {
         }
     }
 
+    private func rotationDegrees(_ sampleBuffer: CMSampleBuffer) -> UInt32 {
+        guard let attachment = CMGetAttachment(
+                  sampleBuffer,
+                  key: RPVideoSampleOrientationKey as CFString,
+                  attachmentModeOut: nil
+              ) as? NSNumber,
+              let orientation = CGImagePropertyOrientation(rawValue: attachment.uint32Value) else {
+            return 0
+        }
+        switch orientation {
+        case .left, .leftMirrored: return 90
+        case .down, .downMirrored: return 180
+        case .right, .rightMirrored: return 270
+        default: return 0
+        }
+    }
+
     private func processVideoSample(_ sampleBuffer: CMSampleBuffer) {
         guard let writer = frameWriter else { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        let rotation = rotationDegrees(sampleBuffer)
 
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
@@ -136,7 +156,8 @@ class SampleHandler: RPBroadcastSampleHandler {
                 dataLen: dataLen,
                 width: UInt32(width),
                 height: UInt32(height),
-                stride: UInt32(stride)
+                stride: UInt32(stride),
+                rotation: rotation
             )
         } else if CVPixelBufferIsPlanar(pixelBuffer) {
             // YUV 420 bi-planar (420v/420f) — convert to BGRA using vImage/Accelerate
@@ -214,7 +235,8 @@ class SampleHandler: RPBroadcastSampleHandler {
                 dataLen: bgraLen,
                 width: UInt32(width),
                 height: UInt32(yHeight),
-                stride: UInt32(bgraStride)
+                stride: UInt32(bgraStride),
+                rotation: rotation
             )
         } else {
             // Unknown non-planar, non-BGRA format — skip

@@ -108,6 +108,7 @@ message Features {
   bool terminal = 2;
   bool remote_printing = 3;
   bool annotation = 4;
+  bool voice_call = 5;
 }
 
 message CodecAbility {

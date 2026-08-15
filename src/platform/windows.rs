@@ -24,7 +24,7 @@ use std::{
     os::windows::process::CommandExt,
     path::*,
     ptr::null_mut,
-    sync::{atomic::Ordering, Arc, Mutex},
+    sync::{atomic::Ordering, Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 	//process::Command,
 };
@@ -42,7 +42,7 @@ use winapi::{
         minwinbase::STILL_ACTIVE,
         processthreadsapi::{
             GetCurrentProcess,  GetCurrentProcessId, GetExitCodeProcess, OpenProcess,
-            OpenProcessToken, ProcessIdToSessionId,
+            OpenProcessToken, ProcessIdToSessionId, PROCESS_INFORMATION, STARTUPINFOW,
         },
         securitybaseapi::GetTokenInformation,
         shellapi::ShellExecuteW,
@@ -512,7 +512,9 @@ extern "system" {
 #[tokio::main(flavor = "current_thread")]
 async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     let event_handler = move |control_event| -> ServiceControlHandlerResult {
-        log::info!("Got service control event: {:?}", control_event);
+        if !matches!(control_event, ServiceControl::Interrogate) {
+            log::info!("Got service control event: {:?}", control_event);
+        }
         match control_event {
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
             ServiceControl::Stop | ServiceControl::Preshutdown | ServiceControl::Shutdown => {
@@ -1882,6 +1884,7 @@ fn get_uninstall(kill_self: bool) -> String {
     format!(
         "
     {before_uninstall}
+    {uninstall_idd}
     reg delete {subkey} /f
 	schtasks /delete /tn PrivacyHelper /f
     if exist \"{path}\" rd /s /q \"{path}\"
@@ -1895,6 +1898,7 @@ fn get_uninstall(kill_self: bool) -> String {
     if exist \"%TEMP%\\{broker_exe}\" del /f /q \"%TEMP%\\{broker_exe}\"
     ",
         before_uninstall=get_before_uninstall(kill_self),
+        uninstall_idd=get_uninstall_htd_idd(),
         subkey=subkey,
         app_name = app_name,
         broker_exe = broker_exe,
@@ -2336,7 +2340,6 @@ pub fn is_elevated(process_id: Option<DWORD>) -> ResultType<bool> {
 static SESSION_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub fn remember_session_window() {
-    use std::sync::atomic::Ordering;
     if SESSION_WINDOW.load(Ordering::Relaxed) != 0 {
         return;
     }
@@ -2496,16 +2499,7 @@ pub fn send_message_to_hnwd(
     }
     return true;
 }
-/*
 pub fn create_process_with_logon(user: &str, pwd: &str, exe: &str, arg: &str) -> ResultType<()> {
-    let last_error_table = HashMap::from([
-        (
-            ERROR_LOGON_FAILURE,
-            "The user name or password is incorrect.",
-        ),
-        (ERROR_ACCESS_DENIED, "Access is denied."),
-    ]);
-
     unsafe {
         let user_split = user.split("\\").collect::<Vec<&str>>();
         let wuser = wide_string(user_split.get(1).unwrap_or(&user));
@@ -2539,19 +2533,12 @@ pub fn create_process_with_logon(user: &str, pwd: &str, exe: &str, arg: &str) ->
                 &mut pi as *mut PROCESS_INFORMATION,
             )
         {
-            let last_error = GetLastError();
-            bail!(
-                "CreateProcessWithLogonW failed : \"{}\", error {}",
-                last_error_table
-                    .get(&last_error)
-                    .unwrap_or(&"Unknown error"),
-                io::Error::from_raw_os_error(last_error as _)
-            );
+            bail!("CreateProcessWithLogonW failed: {}", io::Error::last_os_error());
         }
     }
     return Ok(());
 }
-*/
+
 pub fn set_path_permission(dir: &Path, permission: &str) -> ResultType<()> {
     std::process::Command::new("icacls")
         .arg(dir.as_os_str())
@@ -3119,17 +3106,15 @@ impl Drop for WallPaperRemover {
         allow_err!(Self::set_wallpaper(Some(self.old_path.clone())));
     }
 }
-/*
-fn get_uninstall_amyuni_idd() -> String {
+fn get_uninstall_htd_idd() -> String {
     match std::env::current_exe() {
-        Ok(path) => format!("\"{}\" --uninstall-amyuni-idd", path.to_str().unwrap_or("")),
+        Ok(path) => format!("\"{}\" --uninstall-htd-idd", path.to_str().unwrap_or("")),
         Err(e) => {
-            log::warn!("Failed to get current exe path, cannot get command of uninstalling idd, Zzerror: {:?}", e);
+            log::warn!("Failed to get the current exe path, cannot uninstall the virtual display driver: {:?}", e);
             "".to_string()
         }
     }
 }
-*/
 #[inline]
 pub fn is_self_service_running() -> bool {
     is_service_running(&crate::get_app_name())
@@ -3982,9 +3967,12 @@ pub fn get_printer_drivers() -> Vec<String> {
 const PDF_PRINTER_DRIVER: &str = "microsoft print to pdf";
 
 pub fn is_remote_printing_available() -> bool {
-    get_printer_drivers()
-        .iter()
-        .any(|d| d.to_lowercase() == PDF_PRINTER_DRIVER)
+    static PDF_DRIVER_PRESENT: OnceLock<bool> = OnceLock::new();
+    *PDF_DRIVER_PRESENT.get_or_init(|| {
+        get_printer_drivers()
+            .iter()
+            .any(|d| d.to_lowercase() == PDF_PRINTER_DRIVER)
+    })
 }
 
 /// Find a suitable printer driver for the virtual printer

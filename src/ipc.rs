@@ -1407,7 +1407,11 @@ pub fn client_get_hwcodec_config_thread(wait_sec: u64) {
 #[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn hwcodec_process() {
+    if scrap::hwcodec::HwCodecConfig::has_valid_cache() {
+        return;
+    }
     let s = scrap::hwcodec::check_available_hwcodec();
+    scrap::hwcodec::HwCodecConfig::set(s.clone());
     for _ in 0..5 {
         match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {

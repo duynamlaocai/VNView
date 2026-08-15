@@ -6,6 +6,27 @@ use crate::capi::sctypes::{HREQUEST, HWINDOW};
 use crate::dom::event::EventHandler;
 use crate::value::Value;
 
+static MAIN_WINDOW_HANDLE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+static WINDOW_CREATED_HOOK: std::sync::Mutex<Option<fn(usize)>> = std::sync::Mutex::new(None);
+
+pub fn set_window_created_hook(hook: fn(usize)) {
+    *WINDOW_CREATED_HOOK.lock().unwrap() = Some(hook);
+}
+
+pub fn set_main_window_handle(handle: usize) {
+    MAIN_WINDOW_HANDLE.store(handle, std::sync::atomic::Ordering::Release);
+    let hook = *WINDOW_CREATED_HOOK.lock().unwrap();
+    if let Some(f) = hook {
+        f(handle);
+    }
+}
+
+pub fn main_window_handle() -> usize {
+    MAIN_WINDOW_HANDLE.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub struct Host {
     hwnd: std::cell::Cell<HWINDOW>,
 }
@@ -23,7 +44,11 @@ impl Host {
     }
 
     pub fn get_hwnd(&self) -> HWINDOW {
-        self.hwnd.get()
+        let own = self.hwnd.get();
+        if !own.is_null() {
+            return own;
+        }
+        main_window_handle() as HWINDOW
     }
 
     pub fn call_function(&self, name: &str, args: &[Value]) -> std::result::Result<Value, Value> {

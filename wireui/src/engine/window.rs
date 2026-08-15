@@ -274,6 +274,28 @@ fn repaint_win(gpu: &mut Gpu, engine: &EngineRef, ts: &mut TextSystem, scale: f3
     gpu.present(&scene);
 }
 
+#[cfg(target_os = "windows")]
+fn native_window_handle(window: &Window) -> usize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else { return 0 };
+    let RawWindowHandle::Win32(w) = handle.as_raw() else { return 0 };
+    w.hwnd.get() as usize
+}
+
+#[cfg(not(target_os = "windows"))]
+fn native_window_handle(_window: &Window) -> usize {
+    0
+}
+
+fn publish_main_window_handle(window: &Window) {
+    let handle = native_window_handle(window);
+    boot_crumb(&format!(
+        "run_window_source: publishing window handle {:#x}",
+        handle
+    ));
+    crate::host::set_main_window_handle(handle);
+}
+
 // A custom-chrome (decorations-off) window has square corners on Windows 11 by
 // default; opt into the rounded-corner + shadow treatment normal windows get.
 #[cfg(target_os = "windows")]
@@ -676,21 +698,16 @@ fn build_main_scene(
         if !cfg!(windows) && !super::paint_backend::backend_is_cpu() && !e.cursor_images.is_empty() {
             let (px, py) = e.pointer;
             let hit = hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, px, py);
-            let mut cur = hit;
-            while let Some(k) = cur {
-                if let Some((w, h, rgba, hotx, hoty)) = e.cursor_images.get(&k) {
-                    super::paint::paint_pointer_image(
-                        &mut scene,
-                        *w,
-                        *h,
-                        rgba.clone(),
-                        (px - hotx) as f64 * scale as f64,
-                        (py - hoty) as f64 * scale as f64,
-                        scale as f64,
-                    );
-                    break;
-                }
-                cur = e.doc.arena.get(k).and_then(|n| n.parent);
+            if let Some((w, h, rgba, hotx, hoty)) = cursor_image_at(&e, hit) {
+                super::paint::paint_pointer_image(
+                    &mut scene,
+                    w,
+                    h,
+                    rgba,
+                    (px - hotx) as f64 * scale as f64,
+                    (py - hoty) as f64 * scale as f64,
+                    scale as f64,
+                );
             }
         }
     }
@@ -1127,8 +1144,8 @@ fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
                 return;
             }
             // Mark before touching the GPU; cleared after the first frame renders
-            // (see run_window_source). A hard abort here leaves the mark, so the
-            // NEXT launch blocks the GPU.
+            // (see run_window_source). A hard abort here leaves the mark for the
+            // next launch to count as a strike.
             gpu_mark_attempt();
             let _ = tx.send(pollster::block_on(Gpu::prewarm_async()));
         });
@@ -1782,6 +1799,89 @@ fn build_hcursor(w: u32, h: u32, rgba: &[u8], hotx: f32, hoty: f32, scale: f32) 
     }
 }
 
+fn cursor_image_at(
+    e: &host::Engine,
+    hit: Option<NodeKey>,
+) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>, f32, f32)> {
+    let mut cur = hit;
+    while let Some(k) = cur {
+        if let Some(v) = e.cursor_images.get(&k) {
+            return Some(v.clone());
+        }
+        cur = e.doc.arena.get(k).and_then(|n| n.parent);
+    }
+    None
+}
+
+#[cfg(windows)]
+static ACTIVE_CURSOR: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+#[cfg(windows)]
+static BASE_WNDPROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+#[cfg(windows)]
+unsafe extern "system" fn cursor_wndproc(
+    hwnd: isize,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    #[link(name = "user32")]
+    extern "system" {
+        fn CallWindowProcW(
+            prev: isize,
+            hwnd: isize,
+            msg: u32,
+            wparam: usize,
+            lparam: isize,
+        ) -> isize;
+        fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    const WM_SETCURSOR: u32 = 0x0020;
+    const HTCLIENT: isize = 1;
+    let ordering = std::sync::atomic::Ordering::Relaxed;
+    if msg == WM_SETCURSOR && (lparam & 0xffff) == HTCLIENT {
+        let active = ACTIVE_CURSOR.load(ordering);
+        if active != 0 {
+            winapi::um::winuser::SetCursor(active as winapi::shared::windef::HCURSOR);
+            return 1;
+        }
+    }
+    let base = BASE_WNDPROC.load(ordering);
+    if base == 0 {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    CallWindowProcW(base, hwnd, msg, wparam, lparam)
+}
+
+#[cfg(windows)]
+fn own_cursor_messages(window: &Window) {
+    #[cfg(target_pointer_width = "64")]
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+    }
+    #[cfg(target_pointer_width = "32")]
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowLongW(hwnd: isize, index: i32, value: i32) -> i32;
+    }
+    const GWLP_WNDPROC: i32 = -4;
+    let hwnd = native_window_handle(window) as isize;
+    if hwnd == 0 {
+        return;
+    }
+    let installed = cursor_wndproc as *const () as usize as isize;
+    #[cfg(target_pointer_width = "64")]
+    let previous = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, installed) };
+    #[cfg(target_pointer_width = "32")]
+    let previous = unsafe { SetWindowLongW(hwnd, GWLP_WNDPROC, installed as i32) as isize };
+    if previous != 0 && previous != installed {
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        let _ = BASE_WNDPROC.compare_exchange(0, previous, ordering, ordering);
+    }
+}
+
 #[cfg(windows)]
 fn apply_native_cursor(
     cache: &mut NativeCursor,
@@ -1790,6 +1890,7 @@ fn apply_native_cursor(
 ) {
     let Some((w, h, rgba, hotx, hoty)) = img else {
         cache.key = None;
+        ACTIVE_CURSOR.store(0, std::sync::atomic::Ordering::Relaxed);
         if let Some(old) = cache.handle.take() {
             unsafe {
                 winapi::um::winuser::DestroyIcon(old as winapi::shared::windef::HICON);
@@ -1817,6 +1918,7 @@ fn apply_native_cursor(
         cache.key = Some(key);
     }
     if let Some(h) = cache.handle {
+        ACTIVE_CURSOR.store(h, std::sync::atomic::Ordering::Relaxed);
         unsafe {
             winapi::um::winuser::SetCursor(h as winapi::shared::windef::HCURSOR);
         }
@@ -2223,9 +2325,9 @@ pub fn boot_crumb_reset() {
 // Metal, a bad Windows driver) can hard-abort during device creation or the
 // first frame -- an OS-level abort we cannot catch and fall back from in
 // process. So: mark before trying the GPU, clear after the first frame renders.
-// If a later launch finds the "attempt" mark still there, the previous GPU run
-// died, so we permanently block the GPU (use the softbuffer CPU backend) for
-// this machine. One relaunch after a crash and the app is stable on CPU.
+// Two consecutive launches dying with the mark still set block the GPU (the
+// softbuffer CPU backend takes over). The block is stamped with the binary's
+// identity, so an updated binary retries the GPU from scratch.
 fn sentinel_dir() -> std::path::PathBuf {
     crate::state_dir()
 }
@@ -2235,18 +2337,58 @@ fn gpu_attempt_marker() -> std::path::PathBuf {
 fn gpu_blocked_marker() -> std::path::PathBuf {
     sentinel_dir().join("wireui-gpu-blocked")
 }
+fn gpu_strikes_marker() -> std::path::PathBuf {
+    sentinel_dir().join("wireui-gpu-strikes")
+}
 
-fn gpu_is_blocked() -> bool {
-    if gpu_blocked_marker().exists() {
+fn exe_stamp() -> String {
+    std::env::current_exe()
+        .and_then(|p| std::fs::metadata(p))
+        .map(|m| {
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{}-{}", m.len(), mtime)
+        })
+        .unwrap_or_else(|_| "unknown".to_owned())
+}
+
+fn gpu_block_active() -> bool {
+    let Ok(stamp) = std::fs::read_to_string(gpu_blocked_marker()) else {
+        return false;
+    };
+    if stamp.trim() == exe_stamp() {
         return true;
     }
-    // A leftover attempt marker means the previous GPU launch crashed before
-    // the first frame -- block the GPU from now on.
-    if gpu_attempt_marker().exists() {
-        let _ = std::fs::write(gpu_blocked_marker(), b"1");
-        let _ = std::fs::remove_file(gpu_attempt_marker());
-        boot_crumb("gpu sentinel: previous GPU launch crashed -> blocking GPU (cpu backend)");
+    let _ = std::fs::remove_file(gpu_blocked_marker());
+    let _ = std::fs::remove_file(gpu_strikes_marker());
+    boot_crumb("gpu sentinel: different binary -> retrying GPU");
+    false
+}
+
+fn gpu_is_blocked() -> bool {
+    if gpu_block_active() {
         return true;
+    }
+    if gpu_attempt_marker().exists() {
+        let strikes = std::fs::read_to_string(gpu_strikes_marker())
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+            + 1;
+        let _ = std::fs::remove_file(gpu_attempt_marker());
+        if strikes >= 2 {
+            let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
+            let _ = std::fs::remove_file(gpu_strikes_marker());
+            boot_crumb("gpu sentinel: two GPU launches died pre-frame -> blocking GPU (cpu backend)");
+            return true;
+        }
+        let _ = std::fs::write(gpu_strikes_marker(), strikes.to_string());
+        boot_crumb("gpu sentinel: previous GPU launch died pre-frame -> one more GPU try");
+        return false;
     }
     false
 }
@@ -2256,6 +2398,7 @@ fn gpu_mark_attempt() {
 }
 fn gpu_mark_success() {
     let _ = std::fs::remove_file(gpu_attempt_marker());
+    let _ = std::fs::remove_file(gpu_strikes_marker());
 }
 
 // GPU probe (macOS). Some old/patched Intel Macs have a Metal shader compiler
@@ -2277,14 +2420,14 @@ fn gpu_probe_passes() -> bool {
     if gpu_ok_marker().exists() {
         return true;
     }
-    if gpu_blocked_marker().exists() {
+    if gpu_block_active() {
         return false;
     }
     let ok = probe_gpu_child();
     if ok {
         let _ = std::fs::write(gpu_ok_marker(), b"1");
     } else {
-        let _ = std::fs::write(gpu_blocked_marker(), b"1");
+        let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
     }
     ok
 }
@@ -2572,6 +2715,9 @@ pub fn run_window_source(
             .map_err(|e| format!("window: {}", e))?,
     );
     boot_crumb("run_window_source: window built; applying rounded corners");
+    publish_main_window_handle(&window);
+    #[cfg(windows)]
+    own_cursor_messages(&window);
     apply_rounded_corners(&window);
     apply_window_icon(&window);
     set_window_cloak(&window, true);
@@ -2624,8 +2770,11 @@ pub fn run_window_source(
     let mut os_cursor_hidden = false;
     #[cfg(windows)]
     let mut native_cursor = NativeCursor::default();
+    let mut pointer_inside = false;
+    let mut cursor_epoch_seen = 0u64;
     let mut col_drag: Option<host::ColumnDrag> = None;
     let mut scrollbar_drag: Option<host::ScrollDrag> = None;
+    let mut slider_drag: Option<NodeKey> = None;
     // OS file drag-and-drop (Explorer -> the file-transfer pane). winit fires
     // one HoveredFile/DroppedFile per file with no batch boundary and no
     // position, so accumulate paths and flush a single drop in AboutToWait,
@@ -2919,13 +3068,12 @@ pub fn run_window_source(
                 }
             }
             if host::take_view_close() {
-                // Hide first so closing feels instant; the closing script
-                // (state saves) then runs behind an already-gone window.
-                window.set_visible(false);
-                host::run_window_closing(&mut interp, &engine);
-                host::clear_window_hooks();
-                elwt.exit();
-                return;
+                if host::run_window_closing(&mut interp, &engine) {
+                    window.set_visible(false);
+                    host::clear_window_hooks();
+                    elwt.exit();
+                    return;
+                }
             }
             // A view.window() call (the chat window) asked for a native window.
             for req in host::take_child_windows() {
@@ -3049,8 +3197,9 @@ pub fn run_window_source(
                             host::set_current_engine(&cw.engine);
                             match event {
                                 WindowEvent::CloseRequested => {
-                                    host::run_window_closing(&mut interp, &cw.engine);
-                                    child = None;
+                                    if host::run_window_closing(&mut interp, &cw.engine) {
+                                        child = None;
+                                    }
                                 }
                                 WindowEvent::Resized(sz) => {
                                     cw.gpu.resize(sz.width, sz.height);
@@ -3184,7 +3333,9 @@ pub fn run_window_source(
                                                 Key::Named(NamedKey::Space) => {
                                                     dirty = host::type_char(&cw.engine, ' ');
                                                 }
-                                                Key::Named(NamedKey::Enter) => {}
+                                                Key::Named(NamedKey::Enter) => {
+                                                    dirty = host::insert_newline(&cw.engine);
+                                                }
                                                 Key::Character(s) if shortcut && s.eq_ignore_ascii_case("a") => {
                                                     if host::select_all(&cw.engine) {
                                                         cw.window.request_redraw();
@@ -3209,10 +3360,10 @@ pub fn run_window_source(
                                                     if let Ok(text) =
                                                         arboard::Clipboard::new().and_then(|mut c| c.get_text())
                                                     {
-                                                        let clean: String = text
-                                                            .chars()
-                                                            .filter(|c| !c.is_control())
-                                                            .collect();
+                                                        let clean = host::clean_pasted_text(
+                                                            &text,
+                                                            host::focused_input_is_multiline(&cw.engine),
+                                                        );
                                                         if !clean.is_empty() {
                                                             dirty = host::insert_text(&cw.engine, &clean);
                                                         }
@@ -3270,10 +3421,11 @@ pub fn run_window_source(
                     }
                     match event {
                     WindowEvent::CloseRequested => {
-                        window.set_visible(false);
-                        host::run_window_closing(&mut interp, &engine);
-                        host::clear_window_hooks();
-                        elwt.exit();
+                        if host::run_window_closing(&mut interp, &engine) {
+                            window.set_visible(false);
+                            host::clear_window_hooks();
+                            elwt.exit();
+                        }
                     }
                     WindowEvent::Resized(sz) => {
                         gpu.borrow_mut().resize(sz.width, sz.height);
@@ -3317,6 +3469,11 @@ pub fn run_window_source(
                             }
                             return;
                         }
+                        if let Some(k) = slider_drag {
+                            host::slider_drag_to(&engine, k, cursor.0);
+                            window.request_redraw();
+                            return;
+                        }
                         if engine.borrow().edit_menu.is_some() {
                             let hit = { let e = engine.borrow(); hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cursor.0, cursor.1) };
                             if host::edit_menu_hover(&engine, hit) {
@@ -3333,10 +3490,14 @@ pub fn run_window_source(
                                         e.doc.arena.get(t).map_or(false, |n| n.tag == "textarea")
                                     };
                                     let pad = if is_ta { 5.0 } else { host::input_pad_left(styles.get(&t)) };
-                                    let (y, wrap) = if is_ta {
-                                        (cursor.1 - r.1 - pad, Some((r.2 - 2.0 * pad).max(8.0)))
+                                    let (y, wrap, avail_h) = if is_ta {
+                                        (
+                                            cursor.1 - r.1 - pad,
+                                            Some((r.2 - 2.0 * pad).max(8.0)),
+                                            Some(((r.3 - 2.0 * pad).max(1.0)) as f64),
+                                        )
                                     } else {
-                                        (2.0, None)
+                                        (2.0, None, None)
                                     };
                                     let scroll = if is_ta {
                                         0.0
@@ -3356,6 +3517,7 @@ pub fn run_window_source(
                                         cursor.0 - r.0 - pad + scroll,
                                         y,
                                         wrap,
+                                        avail_h,
                                         host::CaretClick::Drag,
                                         &styles,
                                     );
@@ -3410,26 +3572,14 @@ pub fn run_window_source(
                         // slow CPU and the pointer stutters), so there we leave the
                         // OS cursor drawn natively and skip the sprite entirely.
                         {
+                            pointer_inside = true;
                             let mut e = engine.borrow_mut();
                             e.pointer = cursor;
                             #[cfg(not(windows))]
                             {
-                                let custom = if super::paint_backend::backend_is_cpu()
-                                    || e.cursor_images.is_empty()
-                                {
-                                    false
-                                } else {
-                                    let mut cur = hit;
-                                    let mut found = false;
-                                    while let Some(k) = cur {
-                                        if e.cursor_images.contains_key(&k) {
-                                            found = true;
-                                            break;
-                                        }
-                                        cur = e.doc.arena.get(k).and_then(|n| n.parent);
-                                    }
-                                    found
-                                };
+                                let custom = !super::paint_backend::backend_is_cpu()
+                                    && !e.cursor_images.is_empty()
+                                    && cursor_image_at(&e, hit).is_some();
                                 drop(e);
                                 if custom != os_cursor_hidden {
                                     os_cursor_hidden = custom;
@@ -3485,19 +3635,7 @@ pub fn run_window_source(
                         }
                         #[cfg(windows)]
                         {
-                            let img = {
-                                let e = engine.borrow();
-                                let mut cur = hit;
-                                let mut found = None;
-                                while let Some(k) = cur {
-                                    if let Some(v) = e.cursor_images.get(&k) {
-                                        found = Some(v.clone());
-                                        break;
-                                    }
-                                    cur = e.doc.arena.get(k).and_then(|n| n.parent);
-                                }
-                                found
-                            };
+                            let img = cursor_image_at(&engine.borrow(), hit);
                             apply_native_cursor(&mut native_cursor, img, scale);
                         }
                         if set_hover_chain(&engine, hit) {
@@ -3738,6 +3876,16 @@ pub fn run_window_source(
                             }
                             host::set_active(&engine, hit);
                             host::set_focus(&engine, hit);
+                            if let Some(t) = hit {
+                                let hslider = {
+                                    let e = engine.borrow();
+                                    e.doc.arena.get(t).map_or(false, host::is_hslider)
+                                };
+                                if hslider {
+                                    host::slider_drag_to(&engine, t, cursor.0);
+                                    slider_drag = Some(t);
+                                }
+                            }
                             // Clicking inside a text control places the caret at the
                             // clicked character (Sciter behaviour; previously typing
                             // could only append at the end).
@@ -3758,10 +3906,14 @@ pub fn run_window_source(
                                             e.doc.arena.get(t).map_or(false, |n| n.tag == "textarea")
                                         };
                                         let pad = if is_ta { 5.0 } else { host::input_pad_left(styles.get(&t)) };
-                                        let (y, wrap) = if is_ta {
-                                            (cursor.1 - r.1 - pad, Some((r.2 - 2.0 * pad).max(8.0)))
+                                        let (y, wrap, avail_h) = if is_ta {
+                                            (
+                                                cursor.1 - r.1 - pad,
+                                                Some((r.2 - 2.0 * pad).max(8.0)),
+                                                Some(((r.3 - 2.0 * pad).max(1.0)) as f64),
+                                            )
                                         } else {
-                                            (2.0, None)
+                                            (2.0, None, None)
                                         };
                                         let word = last_edit_click.map_or(false, |(i, k)| {
                                             k == t && i.elapsed().as_millis() < 400
@@ -3790,6 +3942,7 @@ pub fn run_window_source(
                                             cursor.0 - r.0 - pad + scroll,
                                             y,
                                             wrap,
+                                            avail_h,
                                             mode,
                                             &styles,
                                         );
@@ -3820,6 +3973,12 @@ pub fn run_window_source(
                         if let Some(k) = text_drag.take() {
                             host::finish_text_drag(&engine, k);
                             window.request_redraw();
+                        }
+                        if slider_drag.take().is_some() {
+                            host::set_active(&engine, None);
+                            buttons_down &= !1;
+                            window.request_redraw();
+                            return;
                         }
                         if col_drag.take().is_some() || scrollbar_drag.take().is_some() {
                             buttons_down &= !1;
@@ -4011,6 +4170,7 @@ pub fn run_window_source(
                         }
                     }
                     WindowEvent::CursorLeft { .. } => {
+                        pointer_inside = false;
                         if let Some(old) = onmouse_over.take() {
                             host::dispatch_on_mouse(&mut interp, &engine, old,
                                 &raw_mouse(0x1005, cursor, buttons_down, (0.0, 0.0), key_mods));
@@ -4222,6 +4382,20 @@ pub fn run_window_source(
                                         window.request_redraw();
                                     }
                                 }
+                                Key::Named(NamedKey::ArrowUp) | Key::Named(NamedKey::ArrowDown) => {
+                                    let down =
+                                        matches!(kev.logical_key, Key::Named(NamedKey::ArrowDown));
+                                    let styles = host::cached_computed_styles(&engine);
+                                    if host::move_caret_line(
+                                        &engine,
+                                        &mut text_system.borrow_mut(),
+                                        down,
+                                        shift,
+                                        &styles,
+                                    ) {
+                                        window.request_redraw();
+                                    }
+                                }
                                 Key::Named(NamedKey::Home) => {
                                     if host::move_caret(&engine, 0, true, false, shift) {
                                         window.request_redraw();
@@ -4234,6 +4408,9 @@ pub fn run_window_source(
                                 }
                                 Key::Named(NamedKey::Space) => {
                                     dirty = host::type_char(&engine, ' ');
+                                }
+                                Key::Named(NamedKey::Enter) => {
+                                    dirty = host::insert_newline(&engine);
                                 }
                                 Key::Character(s) if shortcut && s.eq_ignore_ascii_case("a") => {
                                     if host::select_all(&engine) {
@@ -4259,10 +4436,10 @@ pub fn run_window_source(
                                     if let Ok(text) =
                                         arboard::Clipboard::new().and_then(|mut c| c.get_text())
                                     {
-                                        let clean: String = text
-                                            .chars()
-                                            .filter(|c| !c.is_control())
-                                            .collect();
+                                        let clean = host::clean_pasted_text(
+                                            &text,
+                                            host::focused_input_is_multiline(&engine),
+                                        );
                                         if !clean.is_empty() {
                                             dirty = host::insert_text(&engine, &clean);
                                         }
@@ -4538,6 +4715,37 @@ pub fn run_window_source(
                             || engine.borrow().repaint_requested
                         {
                             window.request_redraw();
+                        }
+                    }
+                    let cursor_epoch = engine.borrow().cursor_image_epoch;
+                    if cursor_epoch != cursor_epoch_seen {
+                        cursor_epoch_seen = cursor_epoch;
+                        if pointer_inside {
+                            let img = {
+                                let e = engine.borrow();
+                                let hit = hit_test_ordered(
+                                    &e.doc,
+                                    &e.screen_rects,
+                                    &e.screen_order,
+                                    e.pointer.0,
+                                    e.pointer.1,
+                                );
+                                cursor_image_at(&e, hit)
+                            };
+                            #[cfg(windows)]
+                            apply_native_cursor(&mut native_cursor, img, scale);
+                            #[cfg(not(windows))]
+                            {
+                                let custom =
+                                    img.is_some() && !super::paint_backend::backend_is_cpu();
+                                if custom != os_cursor_hidden {
+                                    os_cursor_hidden = custom;
+                                    window.set_cursor_visible(!custom);
+                                    window.request_redraw();
+                                } else if custom {
+                                    window.request_redraw();
+                                }
+                            }
                         }
                     }
                     // Script stdout is buffered in interp.output; the render bin

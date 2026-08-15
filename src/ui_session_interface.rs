@@ -510,6 +510,11 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.read().unwrap().is_remote_printing_supported()
     }
 
+    #[cfg(not(feature = "flutter"))]
+    pub fn is_voice_call_supported(&self) -> bool {
+        self.lc.read().unwrap().is_voice_call_supported()
+    }
+
     #[cfg(not(target_os = "ios"))]
     pub fn is_text_clipboard_required(&self) -> bool {
         self.is_default()

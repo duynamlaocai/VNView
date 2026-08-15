@@ -581,19 +581,15 @@ pub mod client {
                     bail!("Failed to run portable service process: {}", e);
                 }
             }
-            StartPara::Logon(_username, _password) => {
-                #[allow(unused_mut, unused_variables)]
-                let mut exe = std::env::current_exe()?.to_string_lossy().to_string();
-                #[cfg(feature = "flutter")]
-                {
-                    if let Some(dir) = Path::new(&exe).parent() {
-                        if set_path_permission(Path::new(dir), "RX").is_err() {
-                            *SHMEM.lock().unwrap() = None;
-                            bail!("Failed to set permission of {:?}", dir);
-                        }
+            StartPara::Logon(username, password) => {
+                let exe = std::env::current_exe()?.to_string_lossy().to_string();
+                if let Some(dir) = Path::new(&exe).parent() {
+                    if set_path_permission(dir, "RX").is_err() {
+                        *SHMEM.lock().unwrap() = None;
+                        bail!("Failed to set permission of {:?}", dir);
                     }
                 }
-                /*if let Err(e) = crate::platform::windows::create_process_with_logon(
+                if let Err(e) = crate::platform::windows::create_process_with_logon(
                     username.as_str(),
                     password.as_str(),
                     &exe,
@@ -601,7 +597,7 @@ pub mod client {
                 ) {
                     *SHMEM.lock().unwrap() = None;
                     bail!("Failed to run portable service process: {}", e);
-                }*/
+                }
             }
         }
         let _sender = SENDER.lock().unwrap();

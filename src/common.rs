@@ -1521,7 +1521,9 @@ pub fn apply_builtin_custom_client() {
     }
     if let Some(serde_json::Value::String(token)) = data.remove("enrollment-token") {
         #[cfg(not(target_os = "ios"))]
-        if config::Config::get_option("dashboard_user_id").is_empty() {
+        if config::Config::get_option("dashboard_user_id").is_empty()
+            && crate::dashboard::get_prefilled_enrollment_token().is_empty()
+        {
             crate::dashboard::set_prefilled_enrollment_token(&token);
         }
         #[cfg(target_os = "ios")]

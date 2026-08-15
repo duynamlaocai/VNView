@@ -1489,7 +1489,8 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                       final json = jsonDecode(body);
                       if (json is! Map ||
                           !json.containsKey('turnservers') ||
-                          !json.containsKey('rendezvous')) {
+                          (!json.containsKey('rendezvous') &&
+                              !json.containsKey('rendezvousssl'))) {
                         setState(() {
                           isValidating = false;
                           validationStatus = '';
@@ -1501,7 +1502,8 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
 
                       String? rendezvousHost;
                       int? rendezvousPort;
-                      final rendezvousObj = json['rendezvous'];
+                      final rendezvousObj =
+                          json['rendezvous'] ?? json['rendezvousssl'];
                       if (rendezvousObj is Map &&
                           rendezvousObj['host'] != null &&
                           rendezvousObj['port'] != null) {
@@ -1521,7 +1523,7 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
                           isValidating = false;
                           validationStatus = '';
                           errorText =
-                              "Rendezvous server not found in response. Expected 'rendezvous' with 'host' and 'port'.";
+                              "Rendezvous server not found in response. Expected 'rendezvous' or 'rendezvousssl' with 'host' and 'port'.";
                         });
                         return;
                       }

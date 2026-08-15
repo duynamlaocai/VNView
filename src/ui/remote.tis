@@ -1074,11 +1074,8 @@ handler.setCursorData = function(id, hotx, hoty, width, height, colors) {
         image_binded = true;
         cursors[id] = [img, hotx, hoty, width, height];
         cur_id = id;
-        img = scaleCursorImage(img);
-        if (!first_mouse_event_triggered || cursor_img.style#display == 'none') {
-            self.timer(1ms, updateCursor);
-        }
-        cur_img = img;
+        cur_img = scaleCursorImage(img);
+        self.timer(1ms, updateCursor);
     }
 }
 
@@ -1089,11 +1086,8 @@ handler.setCursorId = function(id) {
         image_binded = true;
         cur_hotx = img[1];
         cur_hoty = img[2];
-        img = scaleCursorImage(img[0]);
-        if (!first_mouse_event_triggered || cursor_img.style#display == 'none') {
-            self.timer(1ms, updateCursor);
-        }
-        cur_img = img;
+        cur_img = scaleCursorImage(img[0]);
+        self.timer(1ms, updateCursor);
     }
 }
 

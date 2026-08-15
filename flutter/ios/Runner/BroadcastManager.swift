@@ -18,6 +18,7 @@ class BroadcastManager {
     private var staleHeartbeatTicks = 0
     private var lastWidth: UInt32 = 0
     private var lastHeight: UInt32 = 0
+    private var lastRotation: UInt32 = 0
     private var framesPushedToRust: UInt64 = 0
     private var framesReadFromMmap: UInt64 = 0
 
@@ -236,15 +237,25 @@ class BroadcastManager {
 
         // Reset screen size
         ios_set_screen_size(0, 0, 0)
+        ios_set_frame_rotation(0)
+        lastWidth = 0
+        lastHeight = 0
+        lastRotation = 0
 
         NSLog("BroadcastManager: Stopped frame polling")
     }
 
     private func pollFrame() {
         guard let reader = frameReader else { return }
-        guard let (dataPtr, dataLen, width, height, stride) = reader.readNewFrame() else { return }
+        guard let (dataPtr, dataLen, width, height, stride, rotation) = reader.readNewFrame() else { return }
 
         framesReadFromMmap += 1
+
+        if rotation != lastRotation {
+            lastRotation = rotation
+            ios_set_frame_rotation(rotation)
+            NSLog("BroadcastManager: Frame rotation updated to \(rotation)")
+        }
 
         // Update screen size if it changed
         if width != lastWidth || height != lastHeight {

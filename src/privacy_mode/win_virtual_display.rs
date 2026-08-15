@@ -7,7 +7,7 @@ use std::{
     thread,
     time::Duration,
 };
-use virtual_display::MonitorMode;
+use crate::virtual_display_manager::MonitorMode;
 use winapi::{
     shared::{
         minwindef::{DWORD, FALSE},
@@ -418,7 +418,7 @@ impl PrivacyModeImpl {
             let _ = virtual_display_manager::plug_out_monitor(-1, true, false);
 
             // We can't replug the virtual dislays here.
-            // TODO: plug out + plug in the virtual displays (`IDD_IMPL_AMYUNI`) in a short time makes the server side crash.
+            // TODO: plug out + plug in the virtual displays in a short time makes the server side crash.
         }
     }
 
@@ -445,7 +445,7 @@ impl PrivacyModeImpl {
 
 impl PrivacyMode for PrivacyModeImpl {
     fn is_async_privacy_mode(&self) -> bool {
-        virtual_display_manager::is_amyuni_idd()
+        true
     }
 
     fn init(&self) -> ResultType<()> {

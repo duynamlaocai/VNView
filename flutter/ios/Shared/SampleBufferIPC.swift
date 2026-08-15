@@ -21,7 +21,7 @@ let kBroadcastActiveTimestampKey = "com.hoptodesk.app.broadcast_active_ts"
 /// [16..20] stride: UInt32 (bytes per row)
 /// [20..24] format: UInt32 (0=BGRA)
 /// [24..28] data_len: UInt32
-/// [28..32] reserved: UInt32
+/// [28..32] rotation: UInt32 (degrees clockwise: 0, 90, 180, 270)
 /// [32..]   pixel data (BGRA)
 let kFrameHeaderSize: Int = 32
 let kFrameMagic: UInt32 = 0x48445346
@@ -74,16 +74,16 @@ class SharedFrameWriter {
         mappedData?.advanced(by: kFrameHeaderSize)
     }
 
-    func writeFrame(pixelData: UnsafeRawPointer, dataLen: Int, width: UInt32, height: UInt32, stride: UInt32) {
+    func writeFrame(pixelData: UnsafeRawPointer, dataLen: Int, width: UInt32, height: UInt32, stride: UInt32, rotation: UInt32) {
         guard dataLen <= frameCapacity, let dataPtr = frameDataPointer() else { return }
 
         // Write pixel data
         memcpy(dataPtr, pixelData, dataLen)
 
-        commitFrame(dataLen: dataLen, width: width, height: height, stride: stride)
+        commitFrame(dataLen: dataLen, width: width, height: height, stride: stride, rotation: rotation)
     }
 
-    func commitFrame(dataLen: Int, width: UInt32, height: UInt32, stride: UInt32) {
+    func commitFrame(dataLen: Int, width: UInt32, height: UInt32, stride: UInt32, rotation: UInt32) {
         guard let mapped = mappedData else { return }
         guard kFrameHeaderSize + dataLen <= mappedSize else { return }
 
@@ -98,7 +98,7 @@ class SharedFrameWriter {
         headerPtr[4] = stride
         headerPtr[5] = 0               // format: BGRA
         headerPtr[6] = UInt32(dataLen)
-        headerPtr[7] = 0               // reserved
+        headerPtr[7] = rotation
 
         // Write sequence last (signals new frame to reader)
         OSAtomicIncrement32(mapped.assumingMemoryBound(to: Int32.self).advanced(by: 1))
@@ -151,8 +151,8 @@ class SharedFrameReader {
         self.mappedSize = kMaxFrameBufferSize
     }
 
-    /// Returns (pixelData, width, height, stride) if a new frame is available, nil otherwise.
-    func readNewFrame() -> (UnsafeRawPointer, Int, UInt32, UInt32, UInt32)? {
+    /// Returns (pixelData, dataLen, width, height, stride, rotation) if a new frame is available, nil otherwise.
+    func readNewFrame() -> (UnsafeRawPointer, Int, UInt32, UInt32, UInt32, UInt32)? {
         guard let mapped = mappedData else { return nil }
         let headerPtr = mapped.assumingMemoryBound(to: UInt32.self)
 
@@ -167,11 +167,12 @@ class SharedFrameReader {
         let height = headerPtr[3]
         let stride = headerPtr[4]
         let dataLen = Int(headerPtr[6])
+        let rotation = headerPtr[7]
 
         guard dataLen > 0 && kFrameHeaderSize + dataLen <= mappedSize else { return nil }
 
         let dataPtr = mapped.advanced(by: kFrameHeaderSize)
-        return (UnsafeRawPointer(dataPtr), dataLen, width, height, stride)
+        return (UnsafeRawPointer(dataPtr), dataLen, width, height, stride, rotation)
     }
 
     deinit {

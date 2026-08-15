@@ -156,19 +156,20 @@ pub fn install_service() -> bool {
     is_installed_daemon(false)
 }
 
+fn agent_plist_path() -> String {
+    format!("/Library/LaunchAgents/{}_server.plist", crate::get_full_name())
+}
+
+fn daemon_plist_path() -> String {
+    format!("/Library/LaunchDaemons/{}_service.plist", crate::get_full_name())
+}
+
 pub fn is_installed_daemon(prompt: bool) -> bool {
-    let daemon = format!("{}_service.plist", crate::get_full_name());
-    let agent = format!("{}_server.plist", crate::get_full_name());
-    let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
+    let agent_plist_file = agent_plist_path();
 
 	if !prompt {
-        if !std::path::Path::new(&format!("/Library/LaunchDaemons/{}", daemon)).exists() {
-            return false;
-        }
-        if !std::path::Path::new(&agent_plist_file).exists() {
-            return false;
-        }
-        return true;
+        return std::path::Path::new(&agent_plist_file).exists()
+            && !std::path::Path::new(&daemon_plist_path()).exists();
     }
 
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
@@ -178,27 +179,18 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         return false;
     };
 
-    let Some(daemon_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("daemon.plist") else {
-        return false;
-    };
-    let Some(daemon_plist_body) = daemon_plist.contents_utf8().map(correct_app_name) else {
-        return false;
-    };
-
     let Some(agent_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("agent.plist") else {
         return false;
     };
     let Some(agent_plist_body) = agent_plist.contents_utf8().map(correct_app_name) else {
         return false;
     };
-    
+
     std::thread::spawn(move || {
         match std::process::Command::new("osascript")
             .arg("-e")
             .arg(install_script_body)
-            .arg(daemon_plist_body)
             .arg(agent_plist_body)
-            .arg(&get_active_username())
             .status()
         {
             Err(e) => {
@@ -228,7 +220,7 @@ fn correct_app_name(s: &str) -> String {
 
 pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
     // to-do: do together with win/linux about refactory start/stop service
-    if !is_installed_daemon(false) {
+    if !std::path::Path::new(&agent_plist_path()).exists() {
         return false;
     }
 
@@ -249,8 +241,7 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
                 log::error!("run osascript failed: {}", e);
             }
             _ => {
-                let agent = format!("{}_server.plist", crate::get_full_name());
-                let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
+                let agent_plist_file = agent_plist_path();
                 let uninstalled = !std::path::Path::new(&agent_plist_file).exists();
                 log::info!(
                     "Agent file {} uninstalled: {}",

@@ -1,5 +1,5 @@
 function self.ready() {
-    centerize(scaleIt(700), scaleIt(490));
+    centerize(scaleIt(720), scaleIt(600));
     var root_element = self;
     if (handler.get_option("allow-darktheme") == "Y") {
         root_element.attributes.toggleClass("darktheme", true);
@@ -15,6 +15,7 @@ var tickets_data = [];
 var poll_timer = null;
 var last_message_count = 0;
 var last_reply_counter = 0;
+var last_status_counter = 0;
 var has_new_reply = false;
 var notification_hide_timer = null;
 
@@ -32,7 +33,6 @@ class TicketApp: Reactor.Component {
                 <span #notification-text></span>
                 <span #notification-dismiss tabindex="0" title="Dismiss">{"\u00D7"}</span>
             </div>
-            <div #destination-banner style="display:none"></div>
             <div .tab-content>
                 <div #panel-new .tab-panel .active>
                     <NewTicketForm />
@@ -93,17 +93,16 @@ class TicketApp: Reactor.Component {
 
 class NewTicketForm: Reactor.Component {
     function render() {
-        return <div>
+        return <div .form>
             <div .form-group>
                 <label>{translate("Email")}</label>
                 <input|text #ticket-email novalue={translate("Your email address")} />
-                <div .field-hint>{translate("We'll use this address to send you updates about your ticket")}</div>
             </div>
             <div .form-group>
                 <label>{translate("Subject")}</label>
                 <input|text #ticket-subject novalue={translate("Brief description of the issue")} />
             </div>
-            <div .form-group>
+            <div .form-group .grow>
                 <label>{translate("Description")}</label>
                 <textarea #ticket-description novalue={translate("Describe your issue in detail")} />
             </div>
@@ -127,6 +126,7 @@ class NewTicketForm: Reactor.Component {
                 </div>
             </div>
             <div .form-actions>
+                <div #destination-banner style="display:none"></div>
                 <button .button .outline #btn-cancel style="margin-right: 1em;">{translate("Cancel")}</button>
                 <button .button #btn-submit>{translate("Submit Ticket")}</button>
             </div>
@@ -253,7 +253,7 @@ class NewTicketForm: Reactor.Component {
 
 class MyTickets: Reactor.Component {
     function render() {
-        return <div>
+        return <div .form>
             <div #ticket-list-container>
                 <div .ticket-list #ticket-list>
                     <div .loading>{translate("Click to load tickets")}</div>
@@ -323,6 +323,7 @@ class MyTickets: Reactor.Component {
     function startPolling() {
         this.stopPolling();
         last_reply_counter = (handler.get_ticket_reply_counter() || "0").toInteger();
+        last_status_counter = (handler.get_ticket_status_counter() || "0").toInteger();
         var me = this;
         poll_timer = function() {
             if (current_ticket_id > 0) {
@@ -331,6 +332,22 @@ class MyTickets: Reactor.Component {
                     last_reply_counter = counter;
                     me.loadConversation(current_ticket_id);
                     showNotification(translate("New reply received"));
+                }
+                var status_counter = (handler.get_ticket_status_counter() || "0").toInteger();
+                if (status_counter != last_status_counter) {
+                    last_status_counter = status_counter;
+                    var fresh = parseData(handler.get_my_tickets());
+                    if (fresh) {
+                        tickets_data = fresh;
+                        for (var t in tickets_data) {
+                            if (t.id == current_ticket_id) {
+                                var stEl = me.$(#conv-status);
+                                if (stEl) stEl.text = statusLabel(t.status || "");
+                                break;
+                            }
+                        }
+                    }
+                    me.loadConversation(current_ticket_id);
                 }
                 self.timer(2s, poll_timer);
             }
@@ -487,6 +504,7 @@ function statusLabel(st) {
     if (st == "in_progress") return "In Progress";
     if (st == "resolved") return "Resolved";
     if (st == "closed") return "Closed";
+    if (st == "waiting") return "Waiting for your reply";
     return st || "";
 }
 
@@ -586,8 +604,10 @@ function removeBadge() {
 // Background watch: when WS delivers ticket:reply and user is NOT
 // viewing the conversation, show notification + badge on My Tickets tab
 var bg_reply_counter = 0;
+var bg_status_counter = 0;
 function startBackgroundReplyWatch() {
     bg_reply_counter = (handler.get_ticket_reply_counter() || "0").toInteger();
+    bg_status_counter = (handler.get_ticket_status_counter() || "0").toInteger();
     function checkBg() {
         var counter = (handler.get_ticket_reply_counter() || "0").toInteger();
         if (counter != bg_reply_counter) {
@@ -603,6 +623,13 @@ function startBackgroundReplyWatch() {
                     }
                 }
                 showNotification(translate("You have a new reply on one of your tickets"));
+            }
+        }
+        var status_counter = (handler.get_ticket_status_counter() || "0").toInteger();
+        if (status_counter != bg_status_counter) {
+            bg_status_counter = status_counter;
+            if (current_ticket_id == 0) {
+                refreshTickets();
             }
         }
         self.timer(2s, checkBg);

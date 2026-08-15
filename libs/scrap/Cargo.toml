@@ -72,6 +72,7 @@ version = "0.61"
 optional = true
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
     "Win32_System_Threading",

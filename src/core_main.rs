@@ -254,6 +254,11 @@ pub fn core_main() -> Option<Vec<String>> {
                     log::error!("Failed to uninstall: {}", err);
                 }
                 return None;
+            } else if args[0] == "--uninstall-htd-idd" {
+                if let Err(err) = crate::virtual_display_manager::htd_idd::uninstall_driver() {
+                    log::error!("Failed to uninstall the virtual display driver: {}", err);
+                }
+                return None;
             } else if args[0] == "--after-install" {
                 if let Err(err) = platform::run_after_install() {
                     log::error!("Failed to after-install: {}", err);

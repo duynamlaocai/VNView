@@ -8,6 +8,9 @@ use hbb_common::tokio;
 use hbb_common::config::PeerConfig;
 use lazy_static::lazy_static;
 
+const BIND_MAX_ATTEMPTS: u32 = 20;
+const BIND_RETRY_SECS: u32 = 3;
+
 struct WorkflowStep {
     tool_name: String,
     arguments: Value,
@@ -185,9 +188,27 @@ pub async fn run_ws_local(port: u16) {
     use tokio_tungstenite::tungstenite::Message as WsMessage;
 
     let addr = format!("127.0.0.1:{}", port);
-    let listener = match TcpListener::bind(&addr).await {
-        Ok(l) => l,
-        Err(_) => {
+    let mut listener = None;
+    for attempt in 0..BIND_MAX_ATTEMPTS {
+        match TcpListener::bind(&addr).await {
+            Ok(l) => {
+                listener = Some(l);
+                break;
+            }
+            Err(e) => {
+                hbb_common::log::warn!(
+                    "MCP local server could not bind {} (attempt {}/{}): {}",
+                    addr, attempt + 1, BIND_MAX_ATTEMPTS, e
+                );
+                hbb_common::sleep(BIND_RETRY_SECS as f32).await;
+            }
+        }
+    }
+    let listener = match listener {
+        Some(l) => l,
+        None => {
+            hbb_common::log::error!("MCP local server gave up binding {}", addr);
+            remove_discovery_file();
             return;
         }
     };
@@ -277,13 +298,17 @@ fn generate_auth_token() -> String {
 
 struct McpFileGuard;
 
+fn remove_discovery_file() {
+    let config_dir = hbb_common::config::Config::path("");
+    let path = config_dir.join("mcp.json");
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 impl Drop for McpFileGuard {
     fn drop(&mut self) {
-        let config_dir = hbb_common::config::Config::path("");
-        let path = config_dir.join("mcp.json");
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
+        remove_discovery_file();
     }
 }
 
@@ -3118,7 +3143,17 @@ fn exec_clear_temp_files() -> Result<String, String> {
 
 fn exec_run_update_check() -> Result<String, String> {
     #[cfg(windows)]
-    { run_command("cmd", &["/C", "wuauclt /detectnow & echo 'Windows Update check triggered'"], 15) }
+    {
+        const WUA_SEARCH: &str = "$ErrorActionPreference='Stop';\
+            $r=(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0');\
+            $t=@($r.Updates|ForEach-Object{$_.Title}|Select-Object -First 50);\
+            [pscustomobject]@{count=$r.Updates.Count;titles=$t}|ConvertTo-Json -Compress";
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WUA_SEARCH],
+            150,
+        )
+    }
     #[cfg(target_os = "macos")]
     { run_command("sh", &["-c", "softwareupdate -l 2>&1 | head -20"], 60) }
     #[cfg(target_os = "linux")]

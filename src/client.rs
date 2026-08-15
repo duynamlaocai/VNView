@@ -146,6 +146,12 @@ pub(crate) struct ClientClipboardContext {
 /// Client of the remote desktop.
 pub struct Client;
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum InitialPublicKeySource {
+    Trusted,
+    PeerSupplied,
+}
+
 pub type WsSender = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, WsMessage>;
 //use std::cell::RefCell;
 use crate::{
@@ -769,17 +775,17 @@ async fn _connect_both(
         peer_id: &str,
         id_pk: Vec<u8>,
         conn: &mut Stream,
-    ) -> ResultType<Option<sign::PublicKey>> {
+    ) -> ResultType<Option<(sign::PublicKey, InitialPublicKeySource)>> {
         match get_pk(&id_pk) {
             Some(pk) => {
-                Ok(Some(sign::PublicKey(pk)))
+                Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Trusted)))
             }
             None => {
                 log::error!("Couldn't get initial public key from rendezvous server");
                 match get_pk(&PeerConfig::load(peer_id).public_key) {
                     Some(pk) => {
                         log::info!("Got initial public key from peer config");
-                        Ok(Some(sign::PublicKey(pk)))
+                        Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Trusted)))
                     }
                     None => {
                         log::info!("Couldn't get initial public key from peer config");
@@ -801,7 +807,7 @@ async fn _connect_both(
                                     )) = msg_in.union {
                                         let mut id_pk: [u8; 32] = [0u8; sign::PUBLICKEYBYTES];
                                         id_pk[..].copy_from_slice(&resp.unauthenticated_initial_public_key);
-                                        Ok(Some(sign::PublicKey(id_pk)))
+                                        Ok(Some((sign::PublicKey(id_pk), InitialPublicKeySource::PeerSupplied)))
                                     }
                                     else {
                                         log::error!("Didn't get the expected initial public key response (invalid message type)");
@@ -878,9 +884,10 @@ async fn _connect_both(
                 // Couldn't get the public key, so return without actually securing the connection
                 Ok((security_numbers, avatar_image))
             },
-            Some(sign_pk) => {
+            Some((sign_pk, pk_source)) => {
                 log::info!("Start secure connection");
                 let mut sign_pk = sign_pk;
+                let mut pk_source = pk_source;
                 let mut decoded = decode_id_pk(&signed_id.id, &sign_pk);
                 if decoded.is_err() {
                     log::warn!("signal pk did not verify signed_id; requesting peer's current pk");
@@ -897,6 +904,7 @@ async fn _connect_both(
                                         let mut fresh = [0u8; sign::PUBLICKEYBYTES];
                                         fresh[..].copy_from_slice(&resp.unauthenticated_initial_public_key);
                                         sign_pk = sign::PublicKey(fresh);
+                                        pk_source = InitialPublicKeySource::PeerSupplied;
                                         decoded = decode_id_pk(&signed_id.id, &sign_pk);
                                         if decoded.is_ok() {
                                             log::info!("verified signed_id with peer-provided pk");
@@ -930,8 +938,11 @@ async fn _connect_both(
                             peer_config.store(peer_id);
                         }
                     } else {
-                        log::error!("Handshake failed: sign failure");
+                        log::error!("Handshake failed: signed id {} does not match {}", id, peer_id);
                         conn.send(&Message::new()).await?;
+                        if pk_source == InitialPublicKeySource::Trusted {
+                            bail!("encrypted handshake failed: peer identity mismatch");
+                        }
                     }
                 } else {
                     let mut msg_out = Message::new();
@@ -2421,6 +2432,14 @@ impl LoginConfigHandler {
         }
     }
 
+    pub fn is_voice_call_supported(&self) -> bool {
+        if let Some(features) = &self.features {
+            features.voice_call
+        } else {
+            false
+        }
+    }
+
     pub fn is_remote_printing_supported(&self) -> bool {
         if let Some(features) = &self.features {
             features.remote_printing
@@ -2696,16 +2715,26 @@ impl LoginConfigHandler {
         let avatar = Config::get_option("avatar");
         let mut tokenex = "".to_string();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if fs::metadata(Config::path("LastToken.toml")).is_ok() {
-            tokenex =
-                std::fs::read_to_string(Config::path("LastToken.toml")).unwrap_or_else(|err| {
-                    log::error!(
-                        "Error reading file: {:?}({})",
-                        Config::path("LastToken.toml").to_str(),
-                        err
-                    );
-                    String::new()
-                });
+        if let Ok(meta) = fs::metadata(Config::path("LastToken.toml")) {
+            let fresh = meta
+                .modified()
+                .ok()
+                .and_then(|m| m.elapsed().ok())
+                .map(|age| age.as_secs() < 60)
+                .unwrap_or(false);
+            if fresh {
+                tokenex = std::fs::read_to_string(Config::path("LastToken.toml"))
+                    .unwrap_or_else(|err| {
+                        log::error!(
+                            "Error reading file: {:?}({})",
+                            Config::path("LastToken.toml").to_str(),
+                            err
+                        );
+                        String::new()
+                    });
+            } else {
+                let _ = fs::remove_file(Config::path("LastToken.toml"));
+            }
         }
 
         #[cfg(any(target_os = "android", target_os = "ios"))]

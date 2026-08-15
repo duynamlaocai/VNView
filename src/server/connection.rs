@@ -1424,7 +1424,7 @@ impl Connection {
         if auth_conn_type == AuthConnType::Remote || auth_conn_type == AuthConnType::FileTransfer {
             let stype = if auth_conn_type == AuthConnType::FileTransfer { "file_transfer" } else { "screen" };
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            crate::dashboard::set_in_session(true, stype, &self.ip, &self.session_issue);
+            crate::dashboard::set_in_session(true, stype, &self.ip, &self.session_issue, &self.lr.my_name);
         }
         self.session_last_recv_time = SESSIONS
             .lock()
@@ -1595,6 +1595,7 @@ impl Connection {
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
             remote_printing: Self::is_remote_printing_supported(),
             annotation: cfg!(not(any(target_os = "android", target_os = "ios"))),
+            voice_call: true,
             ..Default::default()
         })
         .into();
@@ -1862,7 +1863,7 @@ impl Connection {
     }
 
     fn audio_enabled(&self) -> bool {
-        self.audio && !self.disable_audio
+        (self.audio || self.voice_calling) && !self.disable_audio
     }
 
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
@@ -2085,6 +2086,10 @@ impl Connection {
 					log::info!("Easy Access connection authorized by {}", authorized_by);
 					return true;
 				}
+				log::info!(
+					"Easy Access token verification failed for peer {}",
+					&self.lr.my_id
+				);
 			}
 
 			let sso_enabled = Config::get_option("sso-login");
@@ -2242,7 +2247,11 @@ impl Connection {
                 )
                 .await
                 {
-                    log::error!("ipc to connection manager exit: {}", err);
+                    if err.to_string() == "expected" {
+                        log::info!("ipc to connection manager exit: {}", err);
+                    } else {
+                        log::error!("ipc to connection manager exit: {}", err);
+                    }
                     #[cfg(windows)]
                     if !crate::platform::is_prelogin()
                         && !err.to_string().contains(crate::platform::EXPLORER_EXE)
@@ -3374,12 +3383,17 @@ impl Connection {
                 }
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
-                        self.voice_call_request_timestamp = Some(
-                            NonZeroI64::new(request.req_timestamp)
-                                .unwrap_or(NonZeroI64::new(get_time()).unwrap()),
-                        );
-                        // Notify the connection manager.
-                        self.send_to_cm(Data::VoiceCallIncoming);
+                        if Connection::permission("enable-voice-call") {
+                            self.voice_call_request_timestamp = Some(
+                                NonZeroI64::new(request.req_timestamp)
+                                    .unwrap_or(NonZeroI64::new(get_time()).unwrap()),
+                            );
+                            // Notify the connection manager.
+                            self.send_to_cm(Data::VoiceCallIncoming);
+                        } else {
+                            let msg = new_voice_call_response(request.req_timestamp, false);
+                            allow_err!(self.send(msg).await);
+                        }
                     } else {
                         self.close_voice_call().await;
                     }
@@ -3654,20 +3668,11 @@ impl Connection {
                 let display_idx = d.unwrap_or(self.display_idx);
                 if let Some(display) = displays.get(display_idx) {
                     let name = display.name();
-                    #[cfg(windows)]
-                    if let Some(_ok) =
-                        virtual_display_manager::hoptodesk_idd::change_resolution_if_is_virtual_display(
-                            &name,
-                            r.width as _,
-                            r.height as _,
-                        )
-                    {
-                        return;
-                    }
                     #[cfg_attr(not(windows), allow(unused_mut))]
                     let mut record_changed = true;
                     #[cfg(windows)]
-                    if virtual_display_manager::amyuni_idd::is_my_display(&name) {
+                    if virtual_display_manager::htd_idd::is_my_display(&name)
+                    {
                         record_changed = false;
                     }
                     #[cfg(not(target_os = "macos"))]
@@ -3713,7 +3718,7 @@ impl Connection {
             let msg = new_voice_call_response(ts.get(), accepted);
             if accepted {
                 crate::audio_service::set_voice_call_input_device(
-                    crate::get_default_sound_input(),
+                    crate::get_default_sound_input().or(Some(String::new())),
                     false,
                 );
                 self.send_to_cm(Data::StartVoiceCall);
@@ -3724,14 +3729,12 @@ impl Connection {
                 log::error!("[Connection] Failed to send VoiceCallResponse (accepted: {}) for conn_id {}: {:?}", accepted, self.inner.id(), e);
             }
             self.voice_calling = accepted;
-            if self.is_authed_view_camera_conn() {
-                if let Some(s) = self.server.upgrade() {
-                    s.write().unwrap().subscribe(
-                        super::audio_service::NAME,
-                        self.inner.clone(),
-                        self.audio_enabled() && accepted,
-                    );
-                }
+            if let Some(s) = self.server.upgrade() {
+                s.write().unwrap().subscribe(
+                    super::audio_service::NAME,
+                    self.inner.clone(),
+                    self.audio_enabled(),
+                );
             }
         } else {
             log::warn!("Possible a voice call attack.");
@@ -3743,12 +3746,12 @@ impl Connection {
         // Notify the connection manager that the voice call has been closed.
         self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
         self.voice_calling = false;
-        if self.is_authed_view_camera_conn() {
-            if let Some(s) = self.server.upgrade() {
-                s.write()
-                    .unwrap()
-                    .subscribe(super::audio_service::NAME, self.inner.clone(), false);
-            }
+        if let Some(s) = self.server.upgrade() {
+            s.write().unwrap().subscribe(
+                super::audio_service::NAME,
+                self.inner.clone(),
+                self.audio_enabled(),
+            );
         }
     }
 
@@ -4282,17 +4285,17 @@ impl Connection {
     fn is_remote_printing_supported() -> bool {
         #[cfg(target_os = "windows")]
         {
-            Config::get_option("enable-remote-printing") != "N"
+            Config::get_option("enable-remote-printing") == "Y"
                 && crate::platform::is_remote_printing_available()
         }
         #[cfg(target_os = "macos")]
         {
-            Config::get_option("enable-remote-printing") != "N"
+            Config::get_option("enable-remote-printing") == "Y"
                 && crate::platform::macos::is_virtual_printer_installed()
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
-            Config::get_option("enable-remote-printing") != "N"
+            Config::get_option("enable-remote-printing") == "Y"
                 && crate::platform::linux::is_cups_available()
         }
         #[cfg(not(any(
@@ -5321,7 +5324,7 @@ mod raii {
                     .count();
                 if session_conns == 0 {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    crate::dashboard::set_in_session(false, "", "", "");
+                    crate::dashboard::set_in_session(false, "", "", "", "");
                 }
             }
             let remote_count = AUTHED_CONNS

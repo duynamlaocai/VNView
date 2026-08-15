@@ -70,6 +70,7 @@ lazy_static::lazy_static! {
     pub static ref OVERWRITE_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref BUILTIN_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+    static ref PEERS_LOAD_CACHE: Mutex<HashMap<PathBuf, (SystemTime, PeerConfig)>> = Default::default();
 }
 
 lazy_static::lazy_static! {
@@ -1417,18 +1418,17 @@ impl PeerConfig {
 
     pub fn peers(id_filters: Option<Vec<String>>) -> Vec<(String, SystemTime, PeerConfig)> {
         if let Ok(peers) = Config::path(PEERS).read_dir() {
-            if let Ok(peers) = peers
-                .map(|res| res.map(|e| e.path()))
-                .collect::<Result<Vec<_>, _>>()
-            {
+            if let Ok(peers) = peers.collect::<Result<Vec<_>, _>>() {
                 let mut peers: Vec<_> = peers
                     .iter()
-                    .filter(|p| {
-                        p.is_file()
-                            && p.extension().map(|p| p.to_str().unwrap_or("")) == Some("toml")
+                    .filter(|e| {
+                        e.file_type().map(|t| t.is_file()).unwrap_or(false)
+                            && e.path().extension().map(|p| p.to_str().unwrap_or(""))
+                                == Some("toml")
                     })
-                    .map(|p| {
-                        let id = p
+                    .map(|e| {
+                        let id = e
+                            .path()
                             .file_stem()
                             .map(|p| p.to_str().unwrap_or(""))
                             .unwrap_or("")
@@ -1441,7 +1441,7 @@ impl PeerConfig {
                         } else {
                             id
                         };
-                        (id_decoded_string, p)
+                        (id_decoded_string, e)
                     })
                     .filter(|(id, _)| {
                         let Some(filters) = &id_filters else {
@@ -1449,11 +1449,15 @@ impl PeerConfig {
                         };
                         filters.contains(id)
                     })
-                    .map(|(id, p)| {
-                        let t = crate::get_modified_time(p);
-                        let c = PeerConfig::load(&id);
+                    .map(|(id, e)| {
+                        let p = e.path();
+                        let t = e
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .unwrap_or(std::time::UNIX_EPOCH);
+                        let c = Self::load_cached(&id, &p, t);
                         if c.info.platform.is_empty() {
-                            fs::remove_file(p).ok();
+                            fs::remove_file(&p).ok();
                         }
                         (id, t, c)
                     })
@@ -1464,6 +1468,24 @@ impl PeerConfig {
             }
         }
         Default::default()
+    }
+
+    fn load_cached(id: &str, path: &Path, modified: SystemTime) -> PeerConfig {
+        if modified != std::time::UNIX_EPOCH {
+            if let Some((cached_time, cached)) = PEERS_LOAD_CACHE.lock().unwrap().get(path) {
+                if *cached_time == modified {
+                    return cached.clone();
+                }
+            }
+        }
+        let c = PeerConfig::load(id);
+        if modified != std::time::UNIX_EPOCH && !c.info.platform.is_empty() {
+            PEERS_LOAD_CACHE
+                .lock()
+                .unwrap()
+                .insert(path.to_path_buf(), (modified, c.clone()));
+        }
+        c
     }
 
     pub fn exists(id: &str) -> bool {
@@ -2353,7 +2375,7 @@ pub fn is_disable_installation() -> bool {
 // flutter: flutter/lib/common.dart -> option2bool()
 // sciter: Does not have the function, but it should be kept the same.
 pub fn option2bool(option: &str, value: &str) -> bool {
-    if option == "enable-terminal" {
+    if option == "enable-terminal" || option == keys::OPTION_ENABLE_AUDIO {
         value == "Y"
     } else if option.starts_with("enable-") {
         value != "N"
