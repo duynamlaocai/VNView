@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Deschis"),
+        ("ticket_status_in_progress", "În curs"),
+        ("ticket_status_resolved", "Rezolvat"),
+        ("ticket_status_closed", "Închis"),
+        ("ticket_status_waiting", "Așteaptă răspunsul dvs."),
         ("Verified", "Verificat"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "O fotografie nu garantează identitatea. Acceptați doar conexiunile pe care le așteptați."),
         ("This connection claims an identity that could not be verified.", "Această conexiune declară o identitate care nu a putut fi verificată."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Trimite Ctrl + Alt + Del"),
         ("Insert Lock", "Blochează computer"),
         ("Refresh", "Reîmprospătează"),
+        ("Open in a browser", "Deschide în browser"),
         ("ID does not exist", "ID neexistent"),
         ("Please try later", "Încearcă mai târziu"),
         ("Remote desktop is offline", "Desktopul la distanță este offline"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Culoare"),
         ("Thin", "Subțire"),
         ("Thick", "Gros"),
+        ("Or enter this setup key manually:", "Sau introduceți manual această cheie de configurare:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access permite echipei panoului dvs. să se conecteze la acest dispozitiv fără parolă. Fiecare sesiune este mai întâi autorizată de contul panoului."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Pentru a finaliza configurarea, activați Easy Access pentru acest dispozitiv și în panou."),
         ("Default cursor size", "Dimensiune implicită a cursorului"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Dosarul înregistrărilor"),
         ("Check for Updates", "Caută actualizări"),
         ("You are running the latest version.", "Utilizați cea mai recentă versiune."),
+        ("Could not check for updates. Please try again later.", "Nu s-a putut verifica dacă există actualizări. Încercați din nou mai târziu."),
         ("Each monitor in its own window", "Fiecare monitor în fereastra proprie"),
         ("Link to dashboard", "Conectare la panou"),
         ("Add this device to the dashboard that sent you the invitation?", "Adăugați acest dispozitiv la panoul care a trimis invitația?"),

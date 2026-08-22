@@ -186,7 +186,7 @@ class AudioInputs: Reactor.Component {
 
     function toggleMenuState() {
         var el = this.$(li#enable-audio);
-        el.attributes.toggleClass("selected", handler.get_option(el.id) == "Y");
+        el.attributes.toggleClass("selected", handler.get_option(el.id) != "N");
         var v = this.get_value();
         for (var el in this.$$(menu#audio-input>li)) {
             if (el.id == 'enable-audio') continue;
@@ -198,7 +198,7 @@ class AudioInputs: Reactor.Component {
     event click $(menu#audio-input>li) (_, me) {
         var v = me.id;
         if (v == 'enable-audio') {
-            handler.set_option(v, handler.get_option(v) == 'Y' ? '' : 'Y');
+            handler.set_option(v, handler.get_option(v) != 'N' ? 'N' : '');
         } else {
           if (v == this.get_value()) return;
           if (v == this.get_default()) v = "";
@@ -260,16 +260,29 @@ class MyIdMenu: Reactor.Component {
         } else {
             var new2fa = handler.generate2fa();
             var src = handler.generate_2fa_img_src(new2fa);
+            var secret = "";
+            var si = new2fa.indexOf("secret=");
+            if (si >= 0) {
+                secret = new2fa.substring(si + 7);
+                var se = secret.indexOf("&");
+                if (se >= 0) secret = secret.substring(0, se);
+            }
             msgbox("custom-2fa-setting-dismissible", translate('enter-2fa-setup'),
                 <div .form>
                     <div>{translate('enable-2fa-desc')}</div>
                     <center><img title='QR' style='height:160px; width:160px' src={src} /></center>
+                    {secret != "" ? <div style='font-size: 11px;'>{translate('Or enter this setup key manually:')}</div> : ""}
+                    {secret != "" ? <center><div #tfa-setup-secret .custom-event tabindex="0" title={translate('Copy to clipboard')} style='font-family: "Courier New"; font-size: 11px; cursor: pointer; margin-bottom: 0.5em;'>{secret}</div></center> : ""}
 					<div>{translate('enable-2fa-desc-verify')}</div>
                     <center><div .code style='margin-bottom: 1em;'><input name='code' type='text' maxlength='6' style='width:150px; font-family: \"Courier New\"' .outline-focus /></div></center>
 					<div #wrongalert style='float:left; display:none; margin-right: 10px'>{svg_alert}</div><div #wrongcode style='font-size: 11px; font-weight: 300; display:none; '>{translate('wrong-2fa-code')}</div>
                 </div>
                 , "", function(res=null) {
 				if (!res) return;
+                if (res.id == "tfa-setup-secret") {
+                    handler.copy_text(secret);
+                    return <div></div>;
+                }
                 if (!res.code) return;
                 if (!handler.verify2fa(res.code)) {
 					var el = $(#wrongcode);
@@ -558,7 +571,13 @@ class App: Reactor.Component
                                     <div .connect-buttons>
                                         <button .button #connect title={translate('Start a remote desktop session with the partner device')}>{translate('Connect')}</button>
                                         <button .button .outline #file-transfer title={translate('Open a file transfer session to send or receive files')}>{translate('Transfer File')}</button>
+                                        <button .button .outline #connect-more title={translate('Menu')}>&#x22EE;</button>
                                     </div>
+                                    <menu.context #connect-more-menu>
+                                        <li #more-viewcamera>{translate('View Camera')}</li>
+                                        <li #more-terminal>{translate('Remote Terminal')}</li>
+                                        <li #more-tunnel>{translate('TCP Tunneling')}</li>
+                                    </menu>
                                 </div>
                             </div>
                         </div>
@@ -574,9 +593,7 @@ class App: Reactor.Component
                         {!service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && !handler.is_installed() && handler.is_installed_daemon(false) ? <EmptyMe />: ""}
                         {system_error ? <SystemError /> : ""}
-                        {!system_error && handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe /> : ""}
-                        {!system_error && handler.current_is_wayland() ? <EmptyMe /> : ""}
-                        {is_linux && !system_error && !handler.is_login_wayland() && !handler.current_is_wayland() ? <EmptyMe />: ""}
+                        {is_linux && !system_error ? <EmptyMe /> : ""}
                     </div>
                     {!settingsPanelOpen ? <div .page-footer>
                         <span>{handler.get_app_name() + " " + handler.get_version()}</span>
@@ -593,6 +610,8 @@ class App: Reactor.Component
         var pwLength = handler.get_option('temporary-password-length') || '6';
         var pw = handler.permanent_password();
         var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+        var pwMode = handler.get_option('verification-method');
+        if (pwMode != 'use-permanent-password' && pwMode != 'use-temporary-password') pwMode = 'use-both';
 
         return <div #pw-settings-backdrop style="position:absolute;left:0;top:0;size:*;z-index:100;background:rgba(0,0,0,0.5);">
             <div .pw-modal style={isquicksupport ? "margin:8px;width:*;" : "margin:*;"}>
@@ -602,6 +621,15 @@ class App: Reactor.Component
                     <span .pw-modal-close tabindex="0" title={translate('Close')}>&#x2715;</span>
                 </div>
                 <div .pw-modal-body>
+                    <div .pw-modal-section>
+                        <div .pw-section-title>{translate('Password')}</div>
+                        <div .pw-option tabindex="0" #pw-mode-both class={pwMode == 'use-both' ? 'selected' : ''}>{translate('Use both passwords')}</div>
+                        <div .pw-option tabindex="0" #pw-mode-temporary class={pwMode == 'use-temporary-password' ? 'selected' : ''}>{translate('Use one-time password')}</div>
+                        <div .pw-option tabindex="0" #pw-mode-permanent class={pwMode == 'use-permanent-password' ? 'selected' : ''} style={pw != "" ? "" : "opacity:0.45;"}>{translate('Use permanent password')}</div>
+                    </div>
+
+                    <div .pw-divider />
+
                     <div .pw-modal-section>
                         <div .pw-section-title>{translate('Permanent Password')}</div>
                         <div .pw-field-label>{translate('Password')}</div>
@@ -661,7 +689,21 @@ class App: Reactor.Component
             return;
         }
         handler.set_permanent_password(p0);
+        if (p0.length == 0 && handler.get_option('verification-method') == 'use-permanent-password') {
+            handler.set_option('verification-method', '');
+        }
         passwordSettingsOpen = false;
+        app.update();
+        passwordArea.update();
+    }
+    event click $(#pw-mode-both) { this.setPwMode(''); }
+    event click $(#pw-mode-temporary) { this.setPwMode('use-temporary-password'); }
+    event click $(#pw-mode-permanent) {
+        if (!handler.permanent_password()) return;
+        this.setPwMode('use-permanent-password');
+    }
+    function setPwMode(mode) {
+        handler.set_option('verification-method', mode);
         app.update();
         passwordArea.update();
     }
@@ -690,7 +732,6 @@ class App: Reactor.Component
             if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
             if (id == "enable-terminal") return handler.get_option(id) == "Y";
-            if (id == "enable-audio") return handler.get_option(id) == "Y";
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
@@ -740,7 +781,9 @@ class App: Reactor.Component
                         <div .section-label>{translate("Security")}</div>
                         {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
-                        {handler.get_option("dashboard_user_id") != "" ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div> : ""}
+                        {handler.get_option("dashboard_user_id") != ""
+                            ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
+                            : <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + translate("Enter your invite code to link this device to a dashboard.")}><span .setting-name style="opacity:0.5;">{translate("Easy Access")}</span><div class="toggle-switch toggle-off" style="opacity:0.5;"><div .toggle-knob /></div></div>}
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Display Settings")}</div>
@@ -897,7 +940,7 @@ class App: Reactor.Component
 
     function openTickets() {
         if (handler.get_option("dashboard_user_id") != "") {
-            handler.open_ticket_portal();
+            handler.open_ticket_window();
         } else {
             msgbox("custom-error", translate("Tickets"), translate("Tickets can only be created if this device is linked to a dashboard user."));
         }
@@ -947,7 +990,28 @@ class App: Reactor.Component
     event click $(button#file-transfer) {
         this.newRemote("file-transfer");
     }
-    
+
+    event click $(button#connect-more) (_, me) {
+        var menu = this.$(menu#connect-more-menu);
+        showPopupMenu(me, menu);
+        self.timer(1ms, function() {
+            if (!menu.attributes.hasClass("osx-popup-active")) return;
+            var (ax, ay, aw, ah) = me.box(#rectw, #border, #view);
+            var mw = menu.box(#width, #border);
+            if (mw <= 0) return;
+            var left = (ax + aw) - mw;
+            if (left < 4) left = 4;
+            menu.style.set { left: (left / scaleFactor) + "px" };
+        });
+    }
+
+    event click $(menu#connect-more-menu li) (evt, me) {
+        closePopupMenu();
+        if (me.id == "more-viewcamera") this.newRemote("view-camera");
+        else if (me.id == "more-terminal") this.newRemote("terminal");
+        else if (me.id == "more-tunnel") this.newRemote("port-forward");
+    }
+
     function newRemote(type) {
         createNewConnect(this.remote_id.value, type);
     }
@@ -1079,44 +1143,6 @@ class InstallDaemon: Reactor.Component {
     }
 }
 
-class FixWayland: Reactor.Component {
-    function render() {
-        return <div .trust-me style="margin-top: -4px;">
-            <div style="margin-top: 10px; padding-top: 5px;">{translate('Change Display')}</div>
-            <div>{translate('Login screen using Wayland is not supported.')}</div>
-            <div #fix-wayland .link tabindex="0">{translate('Disable Wayland')}</div>
-            <div style="text-align: center">({translate('Reboot required')})</div>
-        </div>;
-    }
-
-    event click $(#fix-wayland) {
-        handler.fix_login_wayland();
-        app.update();
-    }
-}
-
-class ModifyDefaultLogin: Reactor.Component {
-    function render() {
-        return <div .trust-me>
-            <div style="margin-top: 10px; padding-top: 5px;">{translate('Change Display')}</div>
-            <div>{translate('Current Wayland display server is not supported.')}</div>
-            <div #modify-default-login .link tabindex="0">{translate('Disable Wayland')}</div>
-            <div style="text-align: center">({translate('Reboot required')})</div>
-        </div>;
-    }
-
-    event click $(#modify-default-login) {
-        if (var r = handler.modify_default_login()) {
-            handler.msgbox("custom-error", "Error", r);
-        }
-        app.update();
-    }
-
-    event click $(#help-me) {
-        handler.open_url(translate("doc_fix_wayland"));
-    }
-}
-
 function watch_trust() {
     // not use TrustMe::update, because it is buggy
     var trusted = handler.is_process_trusted(false);
@@ -1153,12 +1179,19 @@ class PasswordEyeArea : Reactor.Component {
         if (!key_confirmed) {
             return <div #passwordbox .passwordbox readonly>...</div>;
         }
+        if (handler.get_option('account-access-only') == 'Y' && handler.get_option('dashboard_user_id') != '') {
+            return <div #passwordbox .passwordbox readonly title={translate('Easy Access')}>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
+        }
+        if (handler.get_option('verification-method') == 'use-permanent-password') {
+            return <div #passwordbox .passwordbox readonly title={translate('Use permanent password')}>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
+        }
         var value = password_cache[0] || handler.temporary_password() || "";
         return
             <div #passwordbox .passwordbox tabindex="0" readonly title={translate('Password (Click to Copy)')}>{value}</div>;
     }
 
     event click $(#passwordbox) (_, me) {
+        if (handler.get_option('verification-method') == 'use-permanent-password') return;
         var pw = password_cache[0] || "";
         if (pw && pw != "-") { handler.copy_text(pw); }
     }
@@ -1471,10 +1504,15 @@ function handleSettingsToggle(id) {
             self.timer(100ms, editDirectAccessPort);
         }
     } else if (optionId == "enable-audio") {
-        handler.set_option("enable-audio", handler.get_option("enable-audio") == "Y" ? "" : "Y");
+        handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
     } else if (optionId == "enable-terminal") {
         handler.set_option("enable-terminal", handler.get_option("enable-terminal") == "Y" ? "" : "Y");
     } else if (optionId == "enable-easy-access") {
+        if (handler.get_option("dashboard_user_id") == "") {
+            closeSettingsPanel();
+            self.timer(100ms, showDashboardLinkDialog);
+            return;
+        }
         var eaWasOn = handler.get_option("enable-easy-access") == "Y";
         handler.set_option("enable-easy-access", eaWasOn ? "" : "Y");
         if (!eaWasOn) {
@@ -1538,9 +1576,11 @@ function handleSettingsAction(id) {
             showSettingsPanel();
         }
     } else if (actionId == "check-updates") {
-        handler.set_version_sync();
+        var checked = handler.set_version_sync();
         if (handler.requires_update()) {
             myIdMenu.showUpdatePopup();
+        } else if (!checked) {
+            msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("Could not check for updates. Please try again later."));
         } else {
             msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
         }

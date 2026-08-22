@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "เปิด"),
+        ("ticket_status_in_progress", "กำลังดำเนินการ"),
+        ("ticket_status_resolved", "แก้ไขแล้ว"),
+        ("ticket_status_closed", "ปิดแล้ว"),
+        ("ticket_status_waiting", "รอการตอบกลับจากคุณ"),
         ("Status", "สถานะ"),
         ("Your Desktop", "เดสก์ท็อปของคุณ"),
         ("desk_tip", "เดสก์ท็อปของคุณสามารถใช้งานได้ด้วย ID และรหัสผ่านนี้"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "ส่ง Ctrl + Alt + Del"),
         ("Insert Lock", "แทรกล็อค"),
         ("Refresh", "รีเฟรช"),
+        ("Open in a browser", "เปิดในเบราว์เซอร์"),
         ("ID does not exist", "ไม่พอข้อมูล ID"),
         ("Please try later", "กรุณาลองใหม่ในภายหลัง"),
         ("Remote desktop is offline", "เดสก์ท็อปปลายทางออฟไลน์"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "สี"),
         ("Thin", "บาง"),
         ("Thick", "หนา"),
+        ("Or enter this setup key manually:", "หรือป้อนคีย์การตั้งค่านี้ด้วยตนเอง:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access ช่วยให้ทีมแดชบอร์ดของคุณเชื่อมต่อกับอุปกรณ์นี้ได้โดยไม่ต้องใส่รหัสผ่าน แต่ละเซสชันจะได้รับอนุญาตจากบัญชีแดชบอร์ดของคุณก่อน"),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "หากต้องการตั้งค่าให้เสร็จสมบูรณ์ ให้เปิดใช้งาน Easy Access สำหรับอุปกรณ์นี้ในแดชบอร์ดด้วย"),
         ("Default cursor size", "ขนาดเคอร์เซอร์เริ่มต้น"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "โฟลเดอร์บันทึกวิดีโอ"),
         ("Check for Updates", "ตรวจสอบการอัปเดต"),
         ("You are running the latest version.", "คุณกำลังใช้เวอร์ชันล่าสุด"),
+        ("Could not check for updates. Please try again later.", "ไม่สามารถตรวจสอบการอัปเดตได้ โปรดลองอีกครั้งในภายหลัง"),
         ("Each monitor in its own window", "แต่ละจอในหน้าต่างแยกกัน"),
         ("Link to dashboard", "เชื่อมโยงกับแดชบอร์ด"),
         ("Add this device to the dashboard that sent you the invitation?", "เพิ่มอุปกรณ์นี้เข้ากับแดชบอร์ดที่ส่งคำเชิญหรือไม่"),

@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Åben"),
+        ("ticket_status_in_progress", "I gang"),
+        ("ticket_status_resolved", "Løst"),
+        ("ticket_status_closed", "Lukket"),
+        ("ticket_status_waiting", "Afventer dit svar"),
         ("Verified", "Verificeret"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Et foto garanterer ikke identitet. Acceptér kun forbindelser, du forventer."),
         ("This connection claims an identity that could not be verified.", "Denne forbindelse angiver en identitet, der ikke kunne verificeres."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Send Ctrl + Alt + Del"),
         ("Insert Lock", "Indsæt lås"),
         ("Refresh", "Genopfrisk"),
+        ("Open in a browser", "Åbn i browser"),
         ("ID does not exist", "ID findes ikke"),
         ("Please try later", "Prøv det senere"),
         ("Remote desktop is offline", "Fjernet desktop er offline"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Farve"),
         ("Thin", "Tynd"),
         ("Thick", "Tyk"),
+        ("Or enter this setup key manually:", "Eller indtast denne opsætningsnøgle manuelt:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access lader dit dashboard-team oprette forbindelse til denne enhed uden adgangskode. Hver session godkendes først af din dashboard-konto."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "For at fuldføre opsætningen skal du også aktivere Easy Access for denne enhed i dit dashboard."),
         ("Default cursor size", "Standard markørstørrelse"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Optagelsesmappe"),
         ("Check for Updates", "Søg efter opdateringer"),
         ("You are running the latest version.", "Du bruger den nyeste version."),
+        ("Could not check for updates. Please try again later.", "Kunne ikke søge efter opdateringer. Prøv igen senere."),
         ("Each monitor in its own window", "Hver skærm i sit eget vindue"),
         ("Link to dashboard", "Tilknyt til dashboard"),
         ("Add this device to the dashboard that sent you the invitation?", "Tilføj denne enhed til det dashboard, der sendte invitationen?"),

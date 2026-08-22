@@ -196,6 +196,7 @@ header div.window-icon {
 @media platform != "OSX" {
 header {
   background: color(bg);
+  color: color(text);
 }
 }
 

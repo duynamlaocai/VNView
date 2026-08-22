@@ -1148,6 +1148,32 @@ function initializeFileTransfer()
   $(#file-transfer-wrapper).style.set { display: "block" };
 }
 
+function checkMcpFileTransfer() {
+  try {
+    var payload = handler.get_mcp_transfer_file();
+    if (payload) {
+      var parts = payload.split("|");
+      if (parts.length >= 3) {
+        var is_remote = parts[0] == "1";
+        var path = parts[1];
+        var to = parts[2];
+        var jt = file_transfer.job_table;
+        var view = is_remote ? file_transfer.remote_folder_view : file_transfer.local_folder_view;
+        var show_hidden = view ? view.show_hidden : false;
+        var id = handler.get_next_job_id();
+        jt.jobs.push({ type: "transfer", id: id, path: path, to: to,
+                       include_hidden: show_hidden, is_remote: is_remote, is_last: false });
+        jt.job_map[id] = jt.jobs[jt.jobs.length - 1];
+        handler.send_files(id, 0, path, to, 0, show_hidden, is_remote);
+        jt.update();
+      }
+    }
+  } catch(e) {}
+  self.timer(300ms, checkMcpFileTransfer);
+}
+
+self.timer(500ms, checkMcpFileTransfer);
+
 handler.updateSearchResults = function(res) {
   res.entries = res.entries || [];
   var view = res.is_local ? file_transfer.local_folder_view : file_transfer.remote_folder_view;

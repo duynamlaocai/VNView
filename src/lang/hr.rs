@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Otvoreno"),
+        ("ticket_status_in_progress", "U tijeku"),
+        ("ticket_status_resolved", "Riješeno"),
+        ("ticket_status_closed", "Zatvoreno"),
+        ("ticket_status_waiting", "Čeka vaš odgovor"),
         ("Status", "Status"),
         ("Your Desktop", "Vaša radna površina"),
         ("desk_tip", "Vašoj radnoj površini se može pristupiti ovim ID i lozinkom."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Pošalji Ctrl + Alt + Del"),
         ("Insert Lock", "Zaključaj umetanje"),
         ("Refresh", "Osvježi"),
+        ("Open in a browser", "Otvori u pregledniku"),
         ("ID does not exist", "ID ne postoji"),
         ("Please try later", "Molimo pokušajte kasnije"),
         ("Remote desktop is offline", "Udaljeni zaslon je isključen"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Boja"),
         ("Thin", "Tanko"),
         ("Thick", "Debelo"),
+        ("Or enter this setup key manually:", "Ili ručno unesite ovaj ključ za postavljanje:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access omogućuje timu vaše nadzorne ploče spajanje na ovaj uređaj bez lozinke. Svaku sesiju najprije odobrava vaš račun nadzorne ploče."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Za dovršetak postavljanja omogućite Easy Access za ovaj uređaj i na nadzornoj ploči."),
         ("Default cursor size", "Zadana veličina pokazivača"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Mapa snimaka"),
         ("Check for Updates", "Provjeri ažuriranja"),
         ("You are running the latest version.", "Koristite najnoviju verziju."),
+        ("Could not check for updates. Please try again later.", "Provjera ažuriranja nije uspjela. Pokušajte ponovno kasnije."),
         ("Each monitor in its own window", "Svaki monitor u zasebnom prozoru"),
         ("Link to dashboard", "Poveži s nadzornom pločom"),
         ("Add this device to the dashboard that sent you the invitation?", "Dodati ovaj uređaj nadzornoj ploči koja je poslala pozivnicu?"),

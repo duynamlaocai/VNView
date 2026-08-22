@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Terbuka"),
+        ("ticket_status_in_progress", "Sedang diproses"),
+        ("ticket_status_resolved", "Selesai"),
+        ("ticket_status_closed", "Ditutup"),
+        ("ticket_status_waiting", "Menunggu balasan Anda"),
         ("Verified", "Terverifikasi"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Foto tidak menjamin identitas. Terima hanya koneksi yang Anda harapkan."),
         ("This connection claims an identity that could not be verified.", "Koneksi ini mengklaim identitas yang tidak dapat diverifikasi."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Kirim Ctrl + Alt + Del"),
         ("Insert Lock", "Masukkan Kunci"),
         ("Refresh", "Segarkan"),
+        ("Open in a browser", "Buka di peramban"),
         ("ID does not exist", "ID tidak ada"),
         ("Please try later", "Silahkan coba lagi nanti"),
         ("Remote desktop is offline", "Remote desktop offline"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Warna"),
         ("Thin", "Tipis"),
         ("Thick", "Tebal"),
+        ("Or enter this setup key manually:", "Atau masukkan kunci penyiapan ini secara manual:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access memungkinkan tim dasbor Anda terhubung ke perangkat ini tanpa kata sandi. Setiap sesi diotorisasi terlebih dahulu oleh akun dasbor Anda."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Untuk menyelesaikan penyiapan, aktifkan juga Easy Access untuk perangkat ini di dasbor Anda."),
         ("Default cursor size", "Ukuran kursor bawaan"),
@@ -993,6 +1000,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Folder rekaman"),
         ("Check for Updates", "Periksa pembaruan"),
         ("You are running the latest version.", "Anda menggunakan versi terbaru."),
+        ("Could not check for updates. Please try again later.", "Tidak dapat memeriksa pembaruan. Silakan coba lagi nanti."),
         ("Each monitor in its own window", "Setiap monitor di jendela terpisah"),
         ("Link to dashboard", "Tautkan ke dasbor"),
         ("Add this device to the dashboard that sent you the invitation?", "Tambahkan perangkat ini ke dasbor yang mengirim undangan?"),

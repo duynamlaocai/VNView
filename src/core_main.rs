@@ -402,7 +402,7 @@ pub fn core_main() -> Option<Vec<String>> {
 					let id_with_password = input.strip_prefix("hoptodesk://connect/").unwrap();
 					let mut new_args = args.clone();  // Create a new vector to modify
 
-					let mut parts = id_with_password.splitn(4, '/');
+					let mut parts = id_with_password.splitn(5, '/');
 					if let Some(id) = parts.next().map(str::to_owned) {
 						new_args[1] = id.to_string();
 					}
@@ -418,7 +418,16 @@ pub fn core_main() -> Option<Vec<String>> {
 						}
 					}
 					if let Some(tokenex) = parts.next() {
-						fs::write(&Config::path("LastToken.toml"), tokenex).expect("Failed to write tokenex to file");
+						if !tokenex.is_empty() {
+							fs::write(&Config::path("LastToken.toml"), tokenex).expect("Failed to write tokenex to file");
+						}
+					}
+					if let Some(name) = parts.next() {
+						let decoded = crate::dashboard::percent_decode_path(name);
+						let alias = decoded.trim();
+						if !alias.is_empty() {
+							crate::ui_interface::set_peer_option(new_args[1].clone(), "alias".to_owned(), alias.to_owned());
+						}
 					}					
 					
 					args = new_args;  // Assign the modified vector back to args

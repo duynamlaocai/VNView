@@ -1,6 +1,11 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", ""),
+        ("ticket_status_in_progress", ""),
+        ("ticket_status_resolved", ""),
+        ("ticket_status_closed", ""),
+        ("ticket_status_waiting", ""),
         ("Status", ""),
         ("Your Desktop", ""),
         ("desk_tip", ""),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", ""),
         ("Insert Lock", ""),
         ("Refresh", ""),
+        ("Open in a browser", ""),
         ("ID does not exist", ""),
         ("Please try later", ""),
         ("Remote desktop is offline", ""),
@@ -384,6 +390,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Stop Screen Share", ""),
         ("Wayland requires Ubuntu 21.04 or higher version.", ""),
         ("Wayland requires higher version of linux distro. Please try X11 desktop or change your OS.", ""),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", ""),
         ("JumpLink", ""),
         ("Please Select the screen to be shared(Operate on the peer side).", ""),
         ("Show HopToDesk", ""),
@@ -946,6 +953,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", ""),
         ("Thin", ""),
         ("Thick", ""),
+        ("Or enter this setup key manually:", "Or enter this setup key manually:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "To finish setup, also enable Easy Access for this device in your dashboard."),
         ("Default cursor size", ""),
@@ -981,6 +989,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", ""),
         ("Check for Updates", ""),
         ("You are running the latest version.", ""),
+        ("Could not check for updates. Please try again later.", ""),
         ("Each monitor in its own window", ""),
         ("Link to dashboard", ""),
         ("Add this device to the dashboard that sent you the invitation?", ""),

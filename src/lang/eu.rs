@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Irekita"),
+        ("ticket_status_in_progress", "Abian"),
+        ("ticket_status_resolved", "Ebatzita"),
+        ("ticket_status_closed", "Itxita"),
+        ("ticket_status_waiting", "Zure erantzunaren zain"),
         ("Status", "Egoera"),
         ("Your Desktop", "Zure mahaigaina"),
         ("desk_tip", "Mahaigainera zure ID eta pasahitzarekin sartu zaitezke"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Bidali Ctrl + Alt + Del"),
         ("Insert Lock", "Sarrera-blokeoa"),
         ("Refresh", "Freskatu"),
+        ("Open in a browser", "Ireki nabigatzailean"),
         ("ID does not exist", "IDa ez da existitzen"),
         ("Please try later", "Mesedez, saiatu berriro geroago"),
         ("Remote desktop is offline", "Urruneko mahaigaina lineaz kanpo dago"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Kolorea"),
         ("Thin", "Mehea"),
         ("Thick", "Lodia"),
+        ("Or enter this setup key manually:", "Edo sartu konfigurazio-gako hau eskuz:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access-ek zure panelaren taldeari gailu honetara pasahitzik gabe konektatzea ahalbidetzen dio. Saio bakoitza zure panelaren kontuak baimentzen du lehenik."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Konfigurazioa amaitzeko, gaitu Easy Access gailu honetarako panelean ere."),
         ("Default cursor size", "Kurtsorearen tamaina lehenetsia"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Grabazioen karpeta"),
         ("Check for Updates", "Bilatu eguneratzeak"),
         ("You are running the latest version.", "Azken bertsioa erabiltzen ari zara."),
+        ("Could not check for updates. Please try again later.", "Ezin izan da eguneraketarik bilatu. Saiatu berriro geroago."),
         ("Each monitor in its own window", "Monitore bakoitza bere leihoan"),
         ("Link to dashboard", "Lotu panelarekin"),
         ("Add this device to the dashboard that sent you the invitation?", "Gailu hau gonbidapena bidali duen panelari gehitu?"),

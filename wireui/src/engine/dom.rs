@@ -69,6 +69,7 @@ pub struct Node {
     // painted text of a password field is bullets, one per value char, so char
     // indices stay valid across the mask). Selection = caret..sel_anchor.
     pub caret: usize,
+    pub caret_moved: bool,
     pub sel_anchor: Option<usize>,
     pub preedit: String,
     pub preedit_caret: usize,
@@ -88,6 +89,7 @@ impl Node {
             scroll_target: 0.0,
             scroll_left: 0.0,
             caret: 0,
+            caret_moved: false,
             sel_anchor: None,
             preedit: String::new(),
             preedit_caret: 0,
@@ -107,6 +109,7 @@ impl Node {
             scroll_target: 0.0,
             scroll_left: 0.0,
             caret: 0,
+            caret_moved: false,
             sel_anchor: None,
             preedit: String::new(),
             preedit_caret: 0,

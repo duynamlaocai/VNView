@@ -1044,9 +1044,7 @@ impl TransferJob {
             }
         }
         
-        // Use larger chunks on direct (LAN) connections for better throughput;
-        // keep conservative 64KB for relay connections to prevent memory issues.
-        let buf_size: usize = if self.direct { 512 * 1024 } else { 64 * 1024 };
+        let buf_size: usize = if self.direct { 128 * 1024 } else { 64 * 1024 };
         let mut buf: Vec<u8> = vec![0; buf_size];
         let mut compressed = false;
         let mut offset: usize = 0;
@@ -1434,74 +1432,45 @@ pub fn get_job_immutable(id: i32, jobs: &[TransferJob]) -> Option<&TransferJob> 
 pub async fn handle_read_jobs(
     jobs: &mut Vec<TransferJob>,
     stream: &mut crate::Stream,
-    direct: bool,
 ) -> ResultType<String> {
     let mut job_log = Default::default();
     let mut finished = Vec::new();
-
-    // Send up to max blocks per tick to improve throughput.
-    // Use higher caps on direct (LAN) connections for better speed;
-    // keep conservative values for relay connections.
-    let max_blocks_per_tick: usize = if direct { 128 } else { 32 };
-    let max_bytes_per_tick: usize = if direct { 16 * 1024 * 1024 } else { 2 * 1024 * 1024 };
-    let mut blocks_sent = 0usize;
-    let mut bytes_sent = 0usize;
 
     for job in jobs.iter_mut() {
         if job.is_last_job {
             continue;
         }
-
-        loop {
-            match job.read(stream).await {
-                Err(err) => {
-                    stream
-                        .send(&new_error(job.id(), err, job.file_num()))
-                        .await?;
-                    break;
-                }
-                Ok(Some(block)) => {
-                    bytes_sent += block.data.len();
-                    stream.send(&new_block(block)).await?;
-                    blocks_sent += 1;
-                    if blocks_sent >= max_blocks_per_tick || bytes_sent >= max_bytes_per_tick {
-                        tokio::task::yield_now().await;
-                        break;
-                    }
-                }
-                Ok(None) => {
-                    if job.job_completed() {
-                        if let Some(DataStream::FileStream(file)) = job.data_stream.as_mut() {
-                            file.sync_all().await?;
+        match job.read(stream).await {
+            Err(err) => {
+                stream
+                    .send(&new_error(job.id(), err, job.file_num()))
+                    .await?;
+            }
+            Ok(Some(block)) => {
+                stream.send(&new_block(block)).await?;
+            }
+            Ok(None) => {
+                if job.job_completed() {
+                    job_log = serialize_transfer_job(job, true, false, "");
+                    finished.push(job.id());
+                    match job.job_error() {
+                        Some(err) => {
+                            job_log = serialize_transfer_job(job, false, false, &err);
+                            stream
+                                .send(&new_error(job.id(), err, job.file_num()))
+                                .await?
                         }
-
-                        job_log = serialize_transfer_job(job, true, false, "");
-                        finished.push(job.id());
-                        match job.job_error() {
-                            Some(err) => {
-                                job_log = serialize_transfer_job(job, false, false, &err);
-                                stream
-                                    .send(&new_error(job.id(), err, job.file_num()))
-                                    .await?
-                            }
-                            None => stream.send(&new_done(job.id(), job.file_num())).await?,
-                        }
+                        None => stream.send(&new_done(job.id(), job.file_num())).await?,
                     }
-                    break;
                 }
             }
         }
-
-        // Still process one active job at a time, but send multiple blocks from it
         break;
     }
 
-    // Immediate cleanup to free memory
     for id in finished {
         if let Some(mut job) = remove_job(id, jobs) {
-            // Ensure streams are properly closed
             job.data_stream.take();
-            drop(job);
         }
     }
 

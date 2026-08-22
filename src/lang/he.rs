@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "פתוח"),
+        ("ticket_status_in_progress", "בטיפול"),
+        ("ticket_status_resolved", "נפתר"),
+        ("ticket_status_closed", "סגור"),
+        ("ticket_status_waiting", "ממתין לתשובתך"),
         ("Status", "סטָטוּס"),
         ("Your Desktop", "שולחן העבודה שלך"),
         ("desk_tip", "ניתן לגשת לשולחן העבודה שלך עם מזהה וסיסמה זו."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "שליחת Ctrl + Alt + Del"),
         ("Insert Lock", "הוסף נעילה"),
         ("Refresh", "רענן"),
+        ("Open in a browser", "פתח בדפדפן"),
         ("ID does not exist", "המזהה אינו קיים"),
         ("Please try later", "אנא נסה שוב מאוחר יותר"),
         ("Remote desktop is offline", "שולחן עבודה מרחוק אינו מחובר"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "צבע"),
         ("Thin", "דק"),
         ("Thick", "עבה"),
+        ("Or enter this setup key manually:", "או הזינו מפתח הגדרה זה ידנית:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access מאפשר לצוות לוח הבקרה להתחבר למכשיר זה ללא סיסמה. כל הפעלה מאושרת תחילה על ידי חשבון לוח הבקרה שלך."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "להשלמת ההגדרה, הפעל את Easy Access עבור מכשיר זה גם בלוח הבקרה."),
         ("Default cursor size", "גודל סמן ברירת מחדל"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "תיקיית הקלטות"),
         ("Check for Updates", "בדוק עדכונים"),
         ("You are running the latest version.", "אתה משתמש בגרסה העדכנית ביותר."),
+        ("Could not check for updates. Please try again later.", "לא ניתן היה לבדוק אם קיימים עדכונים. נסה שוב מאוחר יותר."),
         ("Each monitor in its own window", "כל מסך בחלון נפרד"),
         ("Link to dashboard", "קישור ללוח הבקרה"),
         ("Add this device to the dashboard that sent you the invitation?", "להוסיף מכשיר זה ללוח הבקרה ששלח את ההזמנה?"),

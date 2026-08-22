@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Ашық"),
+        ("ticket_status_in_progress", "Өңделуде"),
+        ("ticket_status_resolved", "Шешілді"),
+        ("ticket_status_closed", "Жабық"),
+        ("ticket_status_waiting", "Жауабыңызды күтуде"),
         ("Status", "Күй"),
         ("Your Desktop", "Сіздің Жұмыс үстеліңіз"),
         ("desk_tip", "Сіздің Жұмыс үстеліңіз осы ID мен құпия сөз арқылы қолжетімді"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del жіберу"),
         ("Insert Lock", "Кірістіруді Құлыптау"),
         ("Refresh", "Жаңарту"),
+        ("Open in a browser", "Браузерде ашу"),
         ("ID does not exist", "ID табылмады"),
         ("Please try later", "Кейінірек қайта көруді өтінеміз"),
         ("Remote desktop is offline", "Қашықтағы жұмыс үстелі офлайн күйінде"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Түс"),
         ("Thin", "Жіңішке"),
         ("Thick", "Жуан"),
+        ("Or enter this setup key manually:", "Немесе осы орнату кілтін қолмен енгізіңіз:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access бақылау тақтасы тобына осы құрылғыға парольсіз қосылуға мүмкіндік береді. Әр сеансты алдымен бақылау тақтасы есептік жазбаңыз растайды."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Орнатуды аяқтау үшін бақылау тақтасында да осы құрылғы үшін Easy Access қосыңыз."),
         ("Default cursor size", "Әдепкі курсор өлшемі"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Жазбалар қалтасы"),
         ("Check for Updates", "Жаңартуларды тексеру"),
         ("You are running the latest version.", "Сіз соңғы нұсқаны пайдаланып жатырсыз."),
+        ("Could not check for updates. Please try again later.", "Жаңартуларды тексеру мүмкін болмады. Кейінірек қайталап көріңіз."),
         ("Each monitor in its own window", "Әр монитор жеке терезеде"),
         ("Link to dashboard", "Басқару тақтасына байланыстыру"),
         ("Add this device to the dashboard that sent you the invitation?", "Осы құрылғыны шақыру жіберген басқару тақтасына қосу керек пе?"),

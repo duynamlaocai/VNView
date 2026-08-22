@@ -32,7 +32,6 @@ use crate::{
 };
 use hbb_common::{
     anyhow::anyhow,
-    config,
     tokio::sync::{
         mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
         Mutex as TokioMutex,
@@ -486,18 +485,17 @@ fn run(vs: VideoService) -> ResultType<()> {
     scrap::ios::ffi::diag_video_svc_started();
     log::info!("[video_service] run() started for display_idx={}, source={:?}", vs.idx, vs.source);
     let mut _raii = Raii::new(vs.sp.name());
-    // Wayland only support one video capturer for now. It is ok to call ensure_inited() here.
-    //
-    // ensure_inited() is needed because clear() may be called.
-    // to-do: wayland ensure_inited should pass current display index.
-    // But for now, we do not support multi-screen capture on wayland.
     #[cfg(target_os = "linux")]
     super::wayland::ensure_inited()?;
+    #[cfg(target_os = "linux")]
+    super::wayland::increment_active_display_count();
     #[cfg(target_os = "linux")]
     let _wayland_call_on_ret = SimpleCallOnReturn {
         b: true,
         f: Box::new(|| {
-            super::wayland::clear();
+            if super::wayland::decrement_active_display_count() == 0 {
+                super::wayland::clear();
+            }
         }),
     };
 
@@ -524,10 +522,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let mut quality = video_qos.ratio();
-    let record_incoming = config::option2bool(
-        "allow-auto-record-incoming",
-        &Config::get_option("allow-auto-record-incoming"),
-    );
+    let record_incoming = crate::server::connection::recording_forced_or_enabled();
     let client_record = video_qos.record();
     drop(video_qos);
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(

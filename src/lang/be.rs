@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Адкрыта"),
+        ("ticket_status_in_progress", "У працы"),
+        ("ticket_status_resolved", "Вырашана"),
+        ("ticket_status_closed", "Закрыта"),
+        ("ticket_status_waiting", "Чакае вашага адказу"),
         ("Status", "Статус"),
         ("Your Desktop", "Ваш працоўны стол"),
         ("desk_tip", "Ваш працоўны стол даступны з гэтым ID і паролем."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Адправіць Ctrl + Alt + Del"),
         ("Insert Lock", "Заблакаваць уліковы запіс"),
         ("Refresh", "Абнавіць"),
+        ("Open in a browser", "Адкрыць у браўзеры"),
         ("ID does not exist", "ID не існуе"),
         ("Please try later", "Паспрабуйце пазней"),
         ("Remote desktop is offline", "Аддаленая прылада не ў сетцы"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Колер"),
         ("Thin", "Тонкі"),
         ("Thick", "Тоўсты"),
+        ("Or enter this setup key manually:", "Або ўвядзіце гэты ключ наладкі ўручную:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access дазваляе камандзе вашай панэлі кіравання падключацца да гэтай прылады без пароля. Кожная сесія спачатку аўтарызуецца вашым уліковым запісам панэлі."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Каб завяршыць наладу, таксама ўключыце Easy Access для гэтай прылады ў панэлі кіравання."),
         ("Default cursor size", "Стандартны памер курсора"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Папка запісаў"),
         ("Check for Updates", "Праверыць абнаўленні"),
         ("You are running the latest version.", "Вы выкарыстоўваеце апошнюю версію."),
+        ("Could not check for updates. Please try again later.", "Не ўдалося праверыць наяўнасць абнаўленняў. Паспрабуйце пазней."),
         ("Each monitor in its own window", "Кожны манітор у асобным акне"),
         ("Link to dashboard", "Прывязаць да панэлі кіравання"),
         ("Add this device to the dashboard that sent you the invitation?", "Дадаць гэту прыладу да панэлі кіравання, якая даслала запрашэнне?"),

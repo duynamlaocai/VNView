@@ -84,6 +84,14 @@ fn dashboard_api_base() -> String {
     if v.is_empty() { DASHBOARD_API_URL.to_string() } else { v }
 }
 
+pub fn portal_url(slug: &str) -> String {
+    if slug.is_empty() {
+        String::new()
+    } else {
+        format!("{}/portal/{}", web_base_url().trim_end_matches('/'), slug)
+    }
+}
+
 pub fn web_base_url() -> String {
     dashboard_api_base()
         .trim_end_matches('/')
@@ -171,6 +179,118 @@ pub async fn get_share_invite() -> ResultType<String> {
     }
     Config::set_option("share_invite_code".to_owned(), code.clone());
     Ok(code)
+}
+
+fn apply_access_lock(locked: bool) {
+    let value = if locked { "Y" } else { "" };
+    if Config::get_option("account-access-only") != value {
+        Config::set_option("account-access-only".to_owned(), value.to_owned());
+        log::info!("Dashboard: account access only set to {}", locked);
+    }
+}
+
+const POLICY_OPTIONS: [(&str, &str); 7] = [
+    ("file_transfer", "enable-file-transfer"),
+    ("clipboard", "enable-clipboard"),
+    ("keyboard", "enable-keyboard"),
+    ("audio", "enable-audio"),
+    ("remote_printing", "enable-remote-printing"),
+    ("terminal", "enable-terminal"),
+    ("tunnel", "enable-tunnel"),
+];
+
+pub fn policy_option_key(enable_prefix_option: &str) -> String {
+    format!("policy-{}", enable_prefix_option)
+}
+
+pub const POLICY_FORCED_RECORDING: &str = "policy-force-record-incoming";
+pub const POLICY_SESSION_TIMEOUT: &str = "policy-session-timeout";
+
+pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(String, i64)>, peer_name: String) {
+    let duid = get_dashboard_user_id();
+    let device_id = Config::get_id();
+    if duid.is_empty() || device_id.is_empty() || files.is_empty() {
+        return;
+    }
+    let base = dashboard_api_base();
+    let path = path.to_owned();
+    tokio::spawn(async move {
+        let client = crate::common::make_http_client();
+        for (name, size) in files.into_iter().take(20) {
+            let file_name = if name.is_empty() { path.clone() } else { name };
+            if file_name.is_empty() {
+                continue;
+            }
+            let body = serde_json::json!({
+                "action": "logFileTransfer",
+                "dashboard_user_id": duid,
+                "device_id": device_id,
+                "user_name": peer_name,
+                "transfer_type": transfer_type,
+                "file_name": file_name,
+                "file_path": path,
+                "file_size": size,
+                "transfer_status": "completed",
+            });
+            if let Err(e) = client.post(&base).json(&body).send().await {
+                log::debug!("Dashboard: file transfer log failed: {}", e);
+                break;
+            }
+        }
+    });
+}
+
+pub fn policy_forces_recording() -> bool {
+    is_linked() && Config::get_option(POLICY_FORCED_RECORDING) == "Y"
+}
+
+pub fn policy_session_timeout() -> Option<u64> {
+    if !is_linked() {
+        return None;
+    }
+    match Config::get_option(POLICY_SESSION_TIMEOUT).parse::<u64>() {
+        Ok(minutes) if minutes > 0 => Some(minutes),
+        _ => None,
+    }
+}
+
+fn set_policy_option(key: &str, value: &str) {
+    if Config::get_option(key) != value {
+        Config::set_option(key.to_owned(), value.to_owned());
+        log::info!("Dashboard: device policy {} set to {}", key, value);
+    }
+}
+
+fn apply_device_policy(data: &serde_json::Value) {
+    for (field, option) in POLICY_OPTIONS.iter() {
+        let denied = data[*field].as_bool() == Some(false);
+        let value = if denied { "N" } else { "" };
+        let key = policy_option_key(option);
+        if Config::get_option(&key) != value {
+            Config::set_option(key, value.to_owned());
+            log::info!(
+                "Dashboard: device policy {} {}",
+                option,
+                if denied { "blocked" } else { "released" }
+            );
+        }
+    }
+
+    let force_recording = data["recording"].as_bool() == Some(true);
+    set_policy_option(POLICY_FORCED_RECORDING, if force_recording { "Y" } else { "" });
+    if force_recording {
+        set_policy_option("allow-auto-record-incoming", "Y");
+    }
+
+    let timeout = data["session_timeout"].as_u64().unwrap_or(0);
+    set_policy_option(
+        POLICY_SESSION_TIMEOUT,
+        &if timeout > 0 { timeout.to_string() } else { String::new() },
+    );
+    if timeout > 0 {
+        set_policy_option("allow-auto-disconnect", "Y");
+        set_policy_option("auto-disconnect-timeout", &timeout.to_string());
+    }
 }
 
 pub async fn verify_easy_access(token: &str) -> Option<String> {
@@ -750,6 +870,7 @@ pub async fn start() {
     if !stored_device_id.is_empty() && Config::get_id() != stored_device_id {
         log::warn!("Device ID changed from {} to {}, restoring registered ID", Config::get_id(), stored_device_id);
         Config::set_id(&stored_device_id);
+        crate::rendezvous_mediator::RendezvousMediator::restart();
     }
 
     log::info!("Starting dashboard WebSocket connection");
@@ -857,7 +978,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         "computer_name": computer_name,
         "os": os_name,
         "mac_address": mac,
-        "wol_enabled": wol_enabled
+        "wol_enabled": wol_enabled,
+        "two_fa": !Config::get_option("2fa").is_empty()
     });
 
     hbb_common::sleep(0.5).await;
@@ -1109,6 +1231,14 @@ fn handle_incoming_message(
                                     log::info!("Dashboard: stored dashboard_user_id from WS register ACK");
                                 }
                             }
+                            if !data["account_access_only"].is_null() {
+                                let locked = data["account_access_only"].as_i64() == Some(1)
+                                    || data["account_access_only"].as_bool() == Some(true);
+                                apply_access_lock(locked);
+                            }
+                            if !data["device_policy"].is_null() {
+                                apply_device_policy(&data["device_policy"]);
+                            }
                         }
                     }
                     "heartbeat_ack" | "recording:ack" => {}
@@ -1118,6 +1248,17 @@ fn handle_incoming_message(
                         Config::set_option("invite_code".to_owned(), String::new());
                         remove_enrollment_artifacts();
                         hbb_common::bail!("Device unlinked from dashboard");
+                    }
+                    "settings:access_lock" => {
+                        if let Some(data) = arr.get(1) {
+                            let locked = data["locked"].as_bool() == Some(true);
+                            apply_access_lock(locked);
+                        }
+                    }
+                    "settings:device_policy" => {
+                        if let Some(data) = arr.get(1) {
+                            apply_device_policy(data);
+                        }
                     }
                     "ticket:reply" => {
                         if let Some(data) = arr.get(1) {
@@ -1289,6 +1430,7 @@ pub fn fetch_support_contact() -> ResultType<serde_json::Value> {
         "name": b["company_name"].as_str().unwrap_or(""),
         "support_email": b["support_email"].as_str().unwrap_or(""),
         "phone": b["phone_number"].as_str().unwrap_or(""),
+        "portal_slug": b["portal_slug"].as_str().unwrap_or(""),
     }))
 }
 

@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Otevřený"),
+        ("ticket_status_in_progress", "Probíhá"),
+        ("ticket_status_resolved", "Vyřešeno"),
+        ("ticket_status_closed", "Uzavřeno"),
+        ("ticket_status_waiting", "Čeká na vaši odpověď"),
         ("Verified", "Ověřeno"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Fotografie nezaručuje identitu. Přijímejte pouze očekávaná připojení."),
         ("This connection claims an identity that could not be verified.", "Toto připojení uvádí identitu, kterou se nepodařilo ověřit."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Odeslat Ctrl + Alt + Del"),
         ("Insert Lock", "Zamknout"),
         ("Refresh", "Načíst znovu"),
+        ("Open in a browser", "Otevřít v prohlížeči"),
         ("ID does not exist", "Toto ID neexistuje"),
         ("Please try later", "Zkuste to později"),
         ("Remote desktop is offline", "Vzdálená plocha není připojená ke službě"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Barva"),
         ("Thin", "Tenká"),
         ("Thick", "Tlustá"),
+        ("Or enter this setup key manually:", "Nebo zadejte tento klíč nastavení ručně:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access umožňuje týmu vašeho panelu připojit se k tomuto zařízení bez hesla. Každou relaci nejprve autorizuje váš účet panelu."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Pro dokončení nastavení povolte Easy Access pro toto zařízení také v panelu."),
         ("Default cursor size", "Výchozí velikost kurzoru"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Složka nahrávek"),
         ("Check for Updates", "Zkontrolovat aktualizace"),
         ("You are running the latest version.", "Používáte nejnovější verzi."),
+        ("Could not check for updates. Please try again later.", "Nepodařilo se zkontrolovat aktualizace. Zkuste to prosím později."),
         ("Each monitor in its own window", "Každý monitor ve vlastním okně"),
         ("Link to dashboard", "Připojit k dashboardu"),
         ("Add this device to the dashboard that sent you the invitation?", "Přidat toto zařízení do dashboardu, který poslal pozvánku?"),

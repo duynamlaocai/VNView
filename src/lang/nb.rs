@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Åpen"),
+        ("ticket_status_in_progress", "Pågår"),
+        ("ticket_status_resolved", "Løst"),
+        ("ticket_status_closed", "Lukket"),
+        ("ticket_status_waiting", "Venter på svaret ditt"),
         ("Verified", "Verifisert"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Et bilde garanterer ikke identitet. Godta bare tilkoblinger du forventer."),
         ("This connection claims an identity that could not be verified.", "Denne tilkoblingen oppgir en identitet som ikke kunne verifiseres."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Send Ctrl + Alt + Del"),
         ("Insert Lock", "Sett inn lås"),
         ("Refresh", "Oppdater"),
+        ("Open in a browser", "Åpne i nettleser"),
         ("ID does not exist", "ID finnes ikke"),
         ("Please try later", "Prøv igjen senere"),
         ("Remote desktop is offline", "Fjernskrivebord er offline"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Farge"),
         ("Thin", "Tynn"),
         ("Thick", "Tykk"),
+        ("Or enter this setup key manually:", "Eller skriv inn denne oppsettsnøkkelen manuelt:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access lar dashbord-teamet ditt koble til denne enheten uten passord. Hver økt godkjennes først av dashbordkontoen din."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "For å fullføre oppsettet må du også aktivere Easy Access for denne enheten i dashbordet."),
         ("Default cursor size", "Standard markørstørrelse"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Opptaksmappe"),
         ("Check for Updates", "Se etter oppdateringer"),
         ("You are running the latest version.", "Du bruker den nyeste versjonen."),
+        ("Could not check for updates. Please try again later.", "Kunne ikke se etter oppdateringer. Prøv igjen senere."),
         ("Each monitor in its own window", "Hver skjerm i sitt eget vindu"),
         ("Link to dashboard", "Koble til dashbord"),
         ("Add this device to the dashboard that sent you the invitation?", "Legg til denne enheten i dashbordet som sendte invitasjonen?"),

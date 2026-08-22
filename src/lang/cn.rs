@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "待处理"),
+        ("ticket_status_in_progress", "处理中"),
+        ("ticket_status_resolved", "已解决"),
+        ("ticket_status_closed", "已关闭"),
+        ("ticket_status_waiting", "等待您的回复"),
         ("Verified", "已验证"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "照片不能保证身份。请只接受您预期的连接。"),
         ("This connection claims an identity that could not be verified.", "此连接声称的身份无法验证。"),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "发送 Ctrl + Alt + Del"),
         ("Insert Lock", "锁定远程电脑"),
         ("Refresh", "刷新画面"),
+        ("Open in a browser", "在浏览器中打开"),
         ("ID does not exist", "ID不存在"),
         ("Please try later", "请稍后再试"),
         ("Remote desktop is offline", "远程电脑不在线"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "颜色"),
         ("Thin", "细"),
         ("Thick", "粗"),
+        ("Or enter this setup key manually:", "或手动输入此设置密钥："),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access 允许您的仪表板团队无需输入密码即可连接到此设备。每个会话都先由您的仪表板帐户授权。"),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "要完成设置，请同时在仪表板中为此设备启用 Easy Access。"),
         ("Default cursor size", "默认光标大小"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "录像文件夹"),
         ("Check for Updates", "检查更新"),
         ("You are running the latest version.", "您正在使用最新版本。"),
+        ("Could not check for updates. Please try again later.", "无法检查更新，请稍后再试。"),
         ("Each monitor in its own window", "每个显示器单独一个窗口"),
         ("Link to dashboard", "关联到仪表板"),
         ("Add this device to the dashboard that sent you the invitation?", "将此设备添加到发送邀请的仪表板？"),

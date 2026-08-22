@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Aberto"),
+        ("ticket_status_in_progress", "Em curso"),
+        ("ticket_status_resolved", "Resolvido"),
+        ("ticket_status_closed", "Fechado"),
+        ("ticket_status_waiting", "A aguardar a sua resposta"),
         ("Verified", "Verificado"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Uma foto não garante a identidade. Aceite apenas ligações que espera."),
         ("This connection claims an identity that could not be verified.", "Esta ligação declara uma identidade que não foi possível verificar."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Enviar Ctrl + Alt + Del"),
         ("Insert Lock", "Bloquear Inserir"),
         ("Refresh", "Actualizar"),
+        ("Open in a browser", "Abrir no navegador"),
         ("ID does not exist", "ID não existente"),
         ("Please try later", "Por favor tente mais tarde"),
         ("Remote desktop is offline", "Ambiente de trabalho remoto está desligado"),
@@ -953,6 +959,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Cor"),
         ("Thin", "Fino"),
         ("Thick", "Grosso"),
+        ("Or enter this setup key manually:", "Ou introduza esta chave de configuração manualmente:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "O Easy Access permite que a equipa do seu painel se ligue a este dispositivo sem palavra-passe. Cada sessão é primeiro autorizada pela sua conta do painel."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Para concluir a configuração, ative também o Easy Access para este dispositivo no painel."),
         ("Default cursor size", "Tamanho de cursor predefinido"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Pasta de gravações"),
         ("Check for Updates", "Procurar atualizações"),
         ("You are running the latest version.", "Está a utilizar a versão mais recente."),
+        ("Could not check for updates. Please try again later.", "Não foi possível procurar atualizações. Tente novamente mais tarde."),
         ("Each monitor in its own window", "Cada monitor na sua própria janela"),
         ("Link to dashboard", "Associar ao painel"),
         ("Add this device to the dashboard that sent you the invitation?", "Adicionar este dispositivo ao painel que lhe enviou o convite?"),

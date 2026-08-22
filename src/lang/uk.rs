@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Відкрито"),
+        ("ticket_status_in_progress", "У роботі"),
+        ("ticket_status_resolved", "Вирішено"),
+        ("ticket_status_closed", "Закрито"),
+        ("ticket_status_waiting", "Очікує на вашу відповідь"),
         ("Verified", "Перевірено"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Фотографія не гарантує особу. Приймайте лише очікувані підключення."),
         ("This connection claims an identity that could not be verified.", "Це підключення заявляє особу, яку не вдалося перевірити."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Надіслати Ctrl + Alt + Del"),
         ("Insert Lock", "Встановити замок"),
         ("Refresh", "Оновити"),
+        ("Open in a browser", "Відкрити у браузері"),
         ("ID does not exist", "ID не існує"),
         ("Please try later", "Будь ласка, спробуйте пізніше"),
         ("Remote desktop is offline", "Віддалений робочий стіл не в мережі"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Колір"),
         ("Thin", "Тонка"),
         ("Thick", "Товста"),
+        ("Or enter this setup key manually:", "Або введіть цей ключ налаштування вручну:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access дозволяє команді вашої панелі підключатися до цього пристрою без пароля. Кожен сеанс спочатку авторизується вашим обліковим записом панелі."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Щоб завершити налаштування, увімкніть Easy Access для цього пристрою також у панелі."),
         ("Default cursor size", "Стандартний розмір курсора"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Папка записів"),
         ("Check for Updates", "Перевірити оновлення"),
         ("You are running the latest version.", "Ви використовуєте останню версію."),
+        ("Could not check for updates. Please try again later.", "Не вдалося перевірити наявність оновлень. Спробуйте пізніше."),
         ("Each monitor in its own window", "Кожен монітор в окремому вікні"),
         ("Link to dashboard", "Привʼязати до панелі керування"),
         ("Add this device to the dashboard that sent you the invitation?", "Додати цей пристрій до панелі керування, яка надіслала запрошення?"),

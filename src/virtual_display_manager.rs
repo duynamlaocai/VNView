@@ -18,7 +18,7 @@ pub fn get_cur_device_string() -> &'static str {
 pub fn is_virtual_display_supported() -> bool {
     #[cfg(target_os = "windows")]
     {
-        is_windows_version_or_greater(10, 0, 19041, 0, 0)
+        is_windows_version_or_greater(10, 0, 17763, 0, 0)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -246,7 +246,7 @@ pub mod htd_idd {
 
     fn create_device() -> ResultType<()> {
         if !super::is_virtual_display_supported() {
-            bail!("The virtual display requires Windows 10 2004 or later.");
+            bail!("The virtual display requires Windows 10 1809 or later.");
         }
         let mut device = SW_DEVICE.lock().unwrap();
         if device.is_some() {

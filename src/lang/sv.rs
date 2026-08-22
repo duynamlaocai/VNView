@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Öppen"),
+        ("ticket_status_in_progress", "Pågår"),
+        ("ticket_status_resolved", "Löst"),
+        ("ticket_status_closed", "Stängd"),
+        ("ticket_status_waiting", "Väntar på ditt svar"),
         ("Verified", "Verifierad"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Ett foto garanterar inte identitet. Acceptera endast anslutningar du förväntar dig."),
         ("This connection claims an identity that could not be verified.", "Denna anslutning uppger en identitet som inte kunde verifieras."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Skicka Ctrl + Alt + Del"),
         ("Insert Lock", "Sätt in lås"),
         ("Refresh", "Uppdatera"),
+        ("Open in a browser", "Öppna i webbläsaren"),
         ("ID does not exist", "Detta ID existerar inte"),
         ("Please try later", "Försök igen senare"),
         ("Remote desktop is offline", "Fjärrskrivbordet är offline"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Färg"),
         ("Thin", "Tunn"),
         ("Thick", "Tjock"),
+        ("Or enter this setup key manually:", "Eller ange denna installationsnyckel manuellt:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Med Easy Access kan ditt dashboard-team ansluta till den här enheten utan lösenord. Varje session godkänns först av ditt dashboard-konto."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Slutför konfigurationen genom att även aktivera Easy Access för den här enheten i din dashboard."),
         ("Default cursor size", "Standardstorlek på markör"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Inspelningsmapp"),
         ("Check for Updates", "Sök efter uppdateringar"),
         ("You are running the latest version.", "Du använder den senaste versionen."),
+        ("Could not check for updates. Please try again later.", "Det gick inte att söka efter uppdateringar. Försök igen senare."),
         ("Each monitor in its own window", "Varje skärm i ett eget fönster"),
         ("Link to dashboard", "Länka till instrumentpanel"),
         ("Add this device to the dashboard that sent you the invitation?", "Lägg till den här enheten i instrumentpanelen som skickade inbjudan?"),

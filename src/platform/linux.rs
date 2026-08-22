@@ -1,6 +1,15 @@
 use super::{gtk_sudo, CursorData, ResultType};
 use desktop::Desktop;
 pub use hbb_common::platform::linux::*;
+
+#[cfg(feature = "drm")]
+pub fn dispatch_wayland_display_probe() {
+    use std::ffi::OsStr;
+
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new(WAYLAND_DISPLAY_PROBE_ARG)) {
+        wayland_display_probe_child_main();
+    }
+}
 use hbb_common::{
     allow_err,
     anyhow::anyhow,
@@ -37,8 +46,32 @@ const TERM_XTERM_256COLOR: &str = "xterm-256color";
 const TERM_SCREEN_256COLOR: &str = "screen-256color";
 const TERM_XTERM: &str = "xterm";
 
+#[cfg(feature = "drm")]
 lazy_static::lazy_static! {
-    pub static ref IS_X11: bool = hbb_common::platform::linux::is_x11_or_headless();
+    static ref IS_LOGIN_SCREEN_WAYLAND: bool = is_login_screen_wayland();
+}
+
+lazy_static::lazy_static! {
+    pub static ref IS_X11: bool = {
+        let x11 = hbb_common::platform::linux::is_x11_or_headless();
+        #[cfg(feature = "drm")]
+        {
+            if x11 && !display_server_forced() && is_login_screen_wayland() {
+                log::info!(
+                    "drm: seat0 is a Wayland login screen that reads as x11 upstream; \
+                     treating it as Wayland so the DRM path is not disabled at the one \
+                     screen it exists for"
+                );
+                false
+            } else {
+                x11
+            }
+        }
+        #[cfg(not(feature = "drm"))]
+        {
+            x11
+        }
+    };
     // Cache for TERM value - once TERM_XTERM_256COLOR is found, reuse it directly
     static ref CACHED_TERM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     static ref DATABASE_XTERM_256COLOR: Option<Database> = {
@@ -80,6 +113,70 @@ lazy_static::lazy_static! {
                 .unwrap_or(false)
         }
     };
+}
+
+#[cfg(feature = "drm")]
+#[derive(Clone, Debug)]
+struct ActiveUserLookupCache {
+    uid: String,
+    username: String,
+}
+
+#[cfg(feature = "drm")]
+lazy_static::lazy_static! {
+    static ref ACTIVE_USER_LOOKUP_CACHE: std::sync::Mutex<Option<ActiveUserLookupCache>> =
+        std::sync::Mutex::new(None);
+}
+
+#[cfg(feature = "drm")]
+#[inline]
+fn update_active_user_lookup_cache(desktop: &Desktop) {
+    if let Ok(mut cache) = ACTIVE_USER_LOOKUP_CACHE.lock() {
+        if desktop.uid.is_empty() || desktop.username.is_empty() {
+            *cache = None;
+        } else {
+            *cache = Some(ActiveUserLookupCache {
+                uid: desktop.uid.clone(),
+                username: desktop.username.clone(),
+            });
+        }
+    }
+}
+
+#[cfg(feature = "drm")]
+#[inline]
+fn get_active_user_id_name_from_cache() -> Option<(String, String)> {
+    let cache = ACTIVE_USER_LOOKUP_CACHE.lock().ok()?;
+    let entry = cache.as_ref()?;
+    Some((entry.uid.clone(), entry.username.clone()))
+}
+
+#[cfg(feature = "drm")]
+#[inline]
+pub fn get_active_userid_fresh() -> String {
+    get_values_of_seat0_with_gdm_wayland(&[1])[0].clone()
+}
+
+#[cfg(feature = "drm")]
+#[inline]
+pub fn get_active_userid_cached() -> Option<u32> {
+    get_active_user_id_name_from_cache().and_then(|(uid, _)| uid.parse::<u32>().ok())
+}
+
+#[cfg(feature = "drm")]
+pub(crate) fn display_server_forced() -> bool {
+    std::env::var("RUSTDESK_FORCED_DISPLAY_SERVER").is_ok()
+}
+
+#[cfg(feature = "drm")]
+pub fn is_x11_for_drm() -> bool {
+    scrap::is_x11() && (display_server_forced() || !is_login_screen_wayland())
+}
+
+#[cfg(feature = "drm")]
+#[inline]
+pub fn is_login_screen_wayland_cached() -> bool {
+    *IS_LOGIN_SCREEN_WAYLAND
 }
 
 thread_local! {
@@ -317,6 +414,16 @@ pub fn get_focused_display(displays: Vec<DisplayInfo>) -> Option<usize> {
 }
 
 pub fn get_cursor() -> ResultType<Option<u64>> {
+    #[cfg(feature = "drm")]
+    if !is_x11() {
+        if let Some(id) = crate::server::drm_capturer::drm_cursor_id() {
+            if id != scrap::drm_reader::HIDDEN_CURSOR_ID
+                || !crate::server::display_service::has_non_drm_backed_display()
+            {
+                return Ok(Some(id));
+            }
+        }
+    }
     let mut res = None;
     DISPLAY.with(|conn| {
         if let Ok(d) = conn.try_borrow_mut() {
@@ -335,6 +442,23 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
 }
 
 pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
+    #[cfg(feature = "drm")]
+    if !is_x11() {
+        if let Some(c) = crate::server::drm_capturer::drm_cursor() {
+            if c.id != scrap::drm_reader::HIDDEN_CURSOR_ID
+                || !crate::server::display_service::has_non_drm_backed_display()
+            {
+                let mut cd: CursorData = Default::default();
+                cd.id = c.id;
+                cd.width = c.width;
+                cd.height = c.height;
+                cd.hotx = c.hotx;
+                cd.hoty = c.hoty;
+                cd.colors = c.colors.into();
+                return Ok(cd);
+            }
+        }
+    }
     let mut res = None;
     DISPLAY.with(|conn| {
         if let Ok(ref mut d) = conn.try_borrow_mut() {
@@ -636,6 +760,31 @@ fn start_server(desktop: Option<&Desktop>, server: &mut Option<Child>) {
     }
 }
 
+#[cfg(feature = "drm")]
+fn server_survived_grace(server: &mut Option<Child>) -> bool {
+    const GRACE: Duration = Duration::from_millis(1000);
+    const STEP_MS: u64 = 100;
+    let Some(ps) = server.as_mut() else {
+        return false;
+    };
+    let deadline = Instant::now() + GRACE;
+    while Instant::now() < deadline {
+        match ps.try_wait() {
+            Ok(Some(status)) => {
+                log::warn!("--server exited {status} within {GRACE:?} of starting");
+                *server = None;
+                return false;
+            }
+            Ok(None) => sleep_millis(STEP_MS),
+            Err(err) => {
+                log::error!("error waiting on the just-started --server: {err}");
+                return true;
+            }
+        }
+    }
+    true
+}
+
 fn stop_server(server: &mut Option<Child>) {
     if let Some(mut ps) = server.take() {
         allow_err!(ps.kill());
@@ -766,6 +915,21 @@ pub fn start_os_service() {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
 
+    #[cfg(feature = "drm")]
+    if crate::server::drm_capturer::drm_capture_enabled() {
+        if let Err(err) = std::thread::Builder::new()
+            .name("drm-producer".into())
+            .spawn(|| {
+                crate::ipc::start_drm();
+            })
+        {
+            log::warn!(
+                "failed to spawn the drm capture producer thread: {err}; DRM capture is off for \
+                 this boot and the consumer falls back to PipeWire/X11"
+            );
+        }
+    }
+
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
     let (mut display, mut xauth): (String, String) = ("".to_owned(), "".to_owned());
@@ -784,6 +948,8 @@ pub fn start_os_service() {
     let mut last_restart = Instant::now();
     while running.load(Ordering::SeqCst) {
         desktop.refresh();
+        #[cfg(feature = "drm")]
+        update_active_user_lookup_cache(&desktop);
 
         // Duplicate logic here with should_start_server
         // Login wayland will try to start a headless --server.
@@ -803,7 +969,23 @@ pub fn start_os_service() {
             ) {
                 stop_subprocess();
                 force_stop_server();
+                #[cfg(not(feature = "drm"))]
                 start_server(None, &mut server);
+                #[cfg(feature = "drm")]
+                if crate::server::drm_capturer::drm_capture_enabled()
+                    && desktop.username != "root"
+                    && !desktop.uid.is_empty()
+                {
+                    start_server(Some(&desktop), &mut server);
+                    if !server_survived_grace(&mut server) {
+                        log::warn!(
+                            "greeter --server did not stay up; falling back to a root --server"
+                        );
+                        start_server(None, &mut server);
+                    }
+                } else {
+                    start_server(None, &mut server);
+                }
             }
         } else if desktop.username != "" {
             // try kill subprocess "--server"
@@ -863,7 +1045,20 @@ pub fn get_active_user_id_name() -> (String, String) {
 
 #[inline]
 pub fn get_active_userid() -> String {
-    get_values_of_seat0(&[1])[0].clone()
+    #[cfg(feature = "drm")]
+    {
+        if let Some((uid, _)) = get_active_user_id_name_from_cache() {
+            if !uid.trim().is_empty() {
+                return uid;
+            }
+        }
+    }
+    let uid = get_values_of_seat0(&[1])[0].clone();
+    #[cfg(feature = "drm")]
+    if uid.trim().is_empty() {
+        return get_values_of_seat0_with_gdm_wayland(&[1])[0].clone();
+    }
+    uid
 }
 
 fn get_cm() -> bool {
@@ -1882,6 +2077,8 @@ mod desktop {
                 self.display = "".to_owned();
                 self.xauth = "".to_owned();
                 self.is_rustdesk_subprocess = false;
+                #[cfg(feature = "drm")]
+                self.get_home();
                 return;
             }
 

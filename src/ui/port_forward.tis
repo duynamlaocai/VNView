@@ -21,6 +21,8 @@ function formatDuration(ms) {
     return String.printf("%02d:%02d", m, s);
 }
 
+var pfComponent = null;
+
 class PortForward: Reactor.Component {
     this var settingsExpanded = false;
     this var rdpPort = "";
@@ -28,6 +30,7 @@ class PortForward: Reactor.Component {
     this var rdpPassword = "";
 
     function this(params) {
+        pfComponent = this;
         if (handler.is_rdp()) {
             this.rdpPort = handler.get_option("rdp_port") || "";
             this.rdpUsername = handler.get_option("rdp_username") || "";
@@ -330,3 +333,24 @@ function initializePortForward()
         if (origMsgboxRetry) origMsgboxRetry.call(handler, type, title, text, link, hasRetry);
     };
 }
+function checkMcpOpenTunnel() {
+  try {
+    var payload = handler.get_mcp_open_tunnel();
+    if (payload) {
+      var parts = payload.split("|");
+      if (parts.length >= 3) {
+        var port = parts[0].toInteger();
+        var remote_host = parts[1];
+        var remote_port = parts[2].toInteger();
+        if (port > 0 && remote_port > 0) {
+          handler.add_port_forward(port, remote_host, remote_port);
+          if (pfComponent) pfComponent.update();
+        }
+      }
+    }
+  } catch(e) {}
+  self.timer(300ms, checkMcpOpenTunnel);
+}
+
+self.timer(500ms, checkMcpOpenTunnel);
+

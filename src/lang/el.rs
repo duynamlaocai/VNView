@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Ανοιχτό"),
+        ("ticket_status_in_progress", "Σε εξέλιξη"),
+        ("ticket_status_resolved", "Επιλύθηκε"),
+        ("ticket_status_closed", "Κλειστό"),
+        ("ticket_status_waiting", "Αναμονή για την απάντησή σας"),
         ("Verified", "Επαληθευμένο"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Μια φωτογραφία δεν εγγυάται την ταυτότητα. Αποδέχεστε μόνο συνδέσεις που περιμένετε."),
         ("This connection claims an identity that could not be verified.", "Αυτή η σύνδεση δηλώνει ταυτότητα που δεν ήταν δυνατό να επαληθευτεί."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Αποστολή Ctrl + Alt + Del"),
         ("Insert Lock", "Κλείδωμα απομακρυσμένου σταθμού"),
         ("Refresh", "Ανανέωση"),
+        ("Open in a browser", "Άνοιγμα στο πρόγραμμα περιήγησης"),
         ("ID does not exist", "Το αναγνωριστικό ID δεν υπάρχει"),
         ("Please try later", "Παρακαλώ δοκιμάστε αργότερα"),
         ("Remote desktop is offline", "Ο απομακρυσμένος σταθμός εργασίας είναι εκτός σύνδεσης"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Χρώμα"),
         ("Thin", "Λεπτό"),
         ("Thick", "Παχύ"),
+        ("Or enter this setup key manually:", "Ή εισαγάγετε αυτό το κλειδί ρύθμισης χειροκίνητα:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Το Easy Access επιτρέπει στην ομάδα του πίνακα ελέγχου να συνδέεται σε αυτήν τη συσκευή χωρίς κωδικό. Κάθε συνεδρία εξουσιοδοτείται πρώτα από τον λογαριασμό του πίνακα."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Για να ολοκληρώσετε τη ρύθμιση, ενεργοποιήστε το Easy Access για αυτήν τη συσκευή και στον πίνακα ελέγχου."),
         ("Default cursor size", "Προεπιλεγμένο μέγεθος δρομέα"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Φάκελος εγγραφών"),
         ("Check for Updates", "Έλεγχος για ενημερώσεις"),
         ("You are running the latest version.", "Χρησιμοποιείτε την πιο πρόσφατη έκδοση."),
+        ("Could not check for updates. Please try again later.", "Δεν ήταν δυνατός ο έλεγχος για ενημερώσεις. Δοκιμάστε ξανά αργότερα."),
         ("Each monitor in its own window", "Κάθε οθόνη σε ξεχωριστό παράθυρο"),
         ("Link to dashboard", "Σύνδεση με τον πίνακα ελέγχου"),
         ("Add this device to the dashboard that sent you the invitation?", "Να προστεθεί αυτή η συσκευή στον πίνακα ελέγχου που έστειλε την πρόσκληση;"),

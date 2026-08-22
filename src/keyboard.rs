@@ -85,6 +85,8 @@ pub mod client {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub static ANNOTATION_KEY_PAUSE: AtomicBool = AtomicBool::new(false);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub static DIALOG_KEY_PAUSE: AtomicBool = AtomicBool::new(false);
 
     pub fn start_grab_loop() {
         let mut lock = IS_GRAB_STARTED.lock().unwrap();
@@ -142,7 +144,7 @@ pub mod client {
 
     pub fn process_event(keyboard_mode: &str, event: &Event, lock_modes: Option<i32>) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) || DIALOG_KEY_PAUSE.load(Ordering::SeqCst) {
             return;
         }
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
@@ -162,7 +164,7 @@ pub mod client {
         session: &Session<T>,
     ) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+        if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) || DIALOG_KEY_PAUSE.load(Ordering::SeqCst) {
             return;
         }
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
@@ -362,7 +364,10 @@ pub fn start_grab_loop() {
             #[cfg(not(target_os = "windows"))]
             let want_keys = KEYBOARD_HOOKED.load(Ordering::Relaxed);
 
-            let res = if want_keys && !client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed) {
+            let res = if want_keys
+                && !client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
+                && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)
+            {
                 GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
                 let _ = tx.send(event.clone());
                 if is_press {
@@ -422,7 +427,9 @@ pub fn start_grab_loop() {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Err(err) = rdev::start_grab_listen(move |event: Event| match event.event_type {
         EventType::KeyPress(key) | EventType::KeyRelease(key) => {
-            if client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) {
+            if client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
+                || client::DIALOG_KEY_PAUSE.load(Ordering::SeqCst)
+            {
                 return Some(event);
             }
             if let Key::Unknown(keycode) = key {

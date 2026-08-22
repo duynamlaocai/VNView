@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Açık"),
+        ("ticket_status_in_progress", "İşlemde"),
+        ("ticket_status_resolved", "Çözüldü"),
+        ("ticket_status_closed", "Kapalı"),
+        ("ticket_status_waiting", "Yanıtınız bekleniyor"),
         ("Verified", "Doğrulandı"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Fotoğraf kimliği garanti etmez. Yalnızca beklediğiniz bağlantıları kabul edin."),
         ("This connection claims an identity that could not be verified.", "Bu bağlantı, doğrulanamayan bir kimlik bildiriyor."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del gönder"),
         ("Insert Lock", "Kilit Ekle"),
         ("Refresh", "Yenile"),
+        ("Open in a browser", "Tarayıcıda aç"),
         ("ID does not exist", "ID hatalı"),
         ("Please try later", "Dağa sonra tekrar deneyiniz"),
         ("Remote desktop is offline", "Uzak masaüstü kapalı"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Renk"),
         ("Thin", "İnce"),
         ("Thick", "Kalın"),
+        ("Or enter this setup key manually:", "Veya bu kurulum anahtarını elle girin:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access, panel ekibinizin bu cihaza parola girmeden bağlanmasını sağlar. Her oturum önce panel hesabınız tarafından yetkilendirilir."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Kurulumu tamamlamak için panelde de bu cihaz için Easy Access özelliğini etkinleştirin."),
         ("Default cursor size", "Varsayılan imleç boyutu"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Kayıt klasörü"),
         ("Check for Updates", "Güncellemeleri denetle"),
         ("You are running the latest version.", "En son sürümü kullanıyorsunuz."),
+        ("Could not check for updates. Please try again later.", "Güncellemeler denetlenemedi. Lütfen daha sonra tekrar deneyin."),
         ("Each monitor in its own window", "Her monitör kendi penceresinde"),
         ("Link to dashboard", "Panele bağla"),
         ("Add this device to the dashboard that sent you the invitation?", "Bu cihaz, daveti gönderen panele eklensin mi?"),

@@ -481,6 +481,17 @@ impl<T: InvokeUiSession> Session<T> {
         self.send_annotation_msg(annotation);
     }
 
+    pub fn set_dialog_key_pause(&self, active: bool) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            if active {
+                crate::keyboard::release_remote_keys(&self.get_keyboard_mode());
+            }
+            crate::keyboard::client::DIALOG_KEY_PAUSE
+                .store(active, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     pub fn clear_annotations(&self) {
         let mut annotation = Annotation::new();
         annotation.set_clear(true);

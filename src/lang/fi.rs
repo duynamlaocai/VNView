@@ -1,6 +1,11 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Avoin"),
+        ("ticket_status_in_progress", "Käsittelyssä"),
+        ("ticket_status_resolved", "Ratkaistu"),
+        ("ticket_status_closed", "Suljettu"),
+        ("ticket_status_waiting", "Odottaa vastaustasi"),
         ("Verified", "Vahvistettu"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Valokuva ei takaa henkilöllisyyttä. Hyväksy vain odottamasi yhteydet."),
         ("This connection claims an identity that could not be verified.", "Tämä yhteys ilmoittaa henkilöllisyyden, jota ei voitu vahvistaa."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Lähetä Ctrl + Alt + Del"),
         ("Insert Lock", "Aseta lukitse"),
         ("Refresh", "Päivitä"),
+        ("Open in a browser", "Avaa selaimessa"),
         ("ID does not exist", "Tunnusta ei ole olemassa"),
         ("Please try later", "Yritä myöhemmin uudelleen"),
         ("Remote desktop is offline", "Etätyöpöytä ei ole online tilassa"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Väri"),
         ("Thin", "Ohut"),
         ("Thick", "Paksu"),
+        ("Or enter this setup key manually:", "Tai syötä tämä määritysavain manuaalisesti:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access antaa hallintapaneelisi tiimin muodostaa yhteyden tähän laitteeseen ilman salasanaa. Jokainen istunto hyväksytään ensin hallintapaneelitililläsi."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Viimeistele määritys ottamalla Easy Access käyttöön tälle laitteelle myös hallintapaneelissa."),
         ("Default cursor size", "Kohdistimen oletuskoko"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Tallennuskansio"),
         ("Check for Updates", "Tarkista päivitykset"),
         ("You are running the latest version.", "Käytössäsi on uusin versio."),
+        ("Could not check for updates. Please try again later.", "Päivitysten tarkistus epäonnistui. Yritä myöhemmin uudelleen."),
         ("Each monitor in its own window", "Jokainen näyttö omassa ikkunassaan"),
         ("Link to dashboard", "Yhdistä hallintapaneeliin"),
         ("Add this device to the dashboard that sent you the invitation?", "Lisätäänkö tämä laite hallintapaneeliin, joka lähetti kutsun?"),

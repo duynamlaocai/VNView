@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "열림"),
+        ("ticket_status_in_progress", "처리 중"),
+        ("ticket_status_resolved", "해결됨"),
+        ("ticket_status_closed", "종료됨"),
+        ("ticket_status_waiting", "답변 대기 중"),
         ("Verified", "확인됨"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "사진이 신원을 보장하지 않습니다. 예상한 연결만 수락하세요."),
         ("This connection claims an identity that could not be verified.", "이 연결은 확인할 수 없는 신원을 주장합니다."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del 보내기"),
         ("Insert Lock", "원격 입력 잠금"),
         ("Refresh", "새로고침"),
+        ("Open in a browser", "브라우저에서 열기"),
         ("ID does not exist", "ID가 존재하지 않습니다"),
         ("Please try later", "재시도해주세요"),
         ("Remote desktop is offline", "원격 데스크탑이 연결되어 있지 않습니다"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "색상"),
         ("Thin", "얇게"),
         ("Thick", "두껍게"),
+        ("Or enter this setup key manually:", "또는 이 설정 키를 직접 입력하세요:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access를 사용하면 대시보드 팀이 비밀번호 없이 이 기기에 연결할 수 있습니다. 각 세션은 먼저 대시보드 계정의 승인을 받습니다."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "설정을 완료하려면 대시보드에서도 이 기기의 Easy Access를 활성화하세요."),
         ("Default cursor size", "기본 커서 크기"),
@@ -994,6 +1001,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "녹화 폴더"),
         ("Check for Updates", "업데이트 확인"),
         ("You are running the latest version.", "최신 버전을 사용하고 있습니다."),
+        ("Could not check for updates. Please try again later.", "업데이트를 확인할 수 없습니다. 나중에 다시 시도하십시오."),
         ("Each monitor in its own window", "각 모니터를 별도 창으로"),
         ("Link to dashboard", "대시보드에 연결"),
         ("Add this device to the dashboard that sent you the invitation?", "초대를 보낸 대시보드에 이 기기를 추가하시겠습니까?"),

@@ -60,6 +60,8 @@ mod clipboard_service;
 pub use clipboard_service::is_clipboard_service_ok;
 #[cfg(target_os = "linux")]
 pub(crate) mod wayland;
+#[cfg(all(target_os = "linux", feature = "drm"))]
+pub(crate) mod drm_capturer;
 #[cfg(target_os = "linux")]
 pub mod uinput;
 #[cfg(target_os = "linux")]
@@ -645,6 +647,15 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 std::process::exit(-1);
             }
         });
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        if drm_capturer::drm_capture_enabled() {
+            if let Err(err) = std::thread::Builder::new()
+                .name("drm-warm".into())
+                .spawn(drm_capturer::warm_availability)
+            {
+                log::warn!("drm: could not spawn the availability warm ({err}); skipping it");
+            }
+        }
         input_service::fix_key_down_timeout_loop();
         #[cfg(target_os = "linux")]
         if input_service::wayland_use_uinput() {

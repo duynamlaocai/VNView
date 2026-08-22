@@ -1,6 +1,11 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Open"),
+        ("ticket_status_in_progress", "In Progress"),
+        ("ticket_status_resolved", "Resolved"),
+        ("ticket_status_closed", "Closed"),
+        ("ticket_status_waiting", "Waiting for your reply"),
         ("desk_tip", "Your desktop can be accessed with this ID and password."),
         ("connecting_status", "Connecting to the HopToDesk network..."),
 		("connecting_status_short", "Connecting..."),
@@ -438,6 +443,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Thin", "Thin"),
         ("Thick", "Thick"),
         ("Medium", "Medium"),
+        ("Or enter this setup key manually:", "Or enter this setup key manually:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "To finish setup, also enable Easy Access for this device in your dashboard."),
         ("Searching", "Searching"),

@@ -1,5 +1,5 @@
 use super::*;
-use hbb_common::{allow_err, platform::linux::DISTRO};
+use hbb_common::platform::linux::DISTRO;
 use scrap::{
     is_cursor_embedded, set_map_err,
     wayland::pipewire::{fill_displays, try_fix_logical_size},
@@ -10,7 +10,8 @@ use std::io;
 
 use crate::{
     client::{
-        SCRAP_OTHER_VERSION_OR_X11_REQUIRED, SCRAP_UBUNTU_HIGHER_REQUIRED, SCRAP_X11_REQUIRED,
+        SCRAP_OTHER_VERSION_OR_X11_REQUIRED, SCRAP_UBUNTU_HIGHER_REQUIRED,
+        SCRAP_XDP_PORTAL_UNAVAILABLE, SCRAP_X11_REQUIRED,
     },
     platform::linux::is_x11,
 };
@@ -26,14 +27,12 @@ pub fn init() {
     set_map_err(map_err_scrap);
 }
 
-#[allow(dead_code)]
 pub(super) fn increment_active_display_count() -> usize {
     let mut count = ACTIVE_DISPLAY_COUNT.write().unwrap();
     *count += 1;
     *count
 }
 
-#[allow(dead_code)]
 pub(super) fn decrement_active_display_count() -> usize {
     let mut count = ACTIVE_DISPLAY_COUNT.write().unwrap();
     if *count > 0 {
@@ -42,15 +41,23 @@ pub(super) fn decrement_active_display_count() -> usize {
     *count
 }
 
+fn ubuntu_version_lt_21(version_id: &str) -> bool {
+    version_id
+        .split('.')
+        .next()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|major| major < 21)
+        .unwrap_or(false)
+}
+
 fn map_err_scrap(err: String) -> io::Error {
-    // to-do: Handle error better, do not restart server
     if err.starts_with("Did not receive a reply") {
-        log::error!("Fatal pipewire error, {}", &err);
-        std::process::exit(-1);
+        log::error!("pipewire dbus timeout, {}", &err);
+        return io::Error::new(io::ErrorKind::Other, SCRAP_XDP_PORTAL_UNAVAILABLE);
     }
 
     if DISTRO.name.to_uppercase() == "Ubuntu".to_uppercase() {
-        if DISTRO.version_id < "21".to_owned() {
+        if ubuntu_version_lt_21(&DISTRO.version_id) {
             io::Error::new(io::ErrorKind::Other, SCRAP_UBUNTU_HIGHER_REQUIRED)
         } else {
             try_log(&err);
@@ -58,10 +65,13 @@ fn map_err_scrap(err: String) -> io::Error {
         }
     } else {
         try_log(&err);
-        if err.contains("org.freedesktop.portal")
-            || err.contains("pipewire")
-            || err.contains("dbus")
+        let err_lower = err.to_ascii_lowercase();
+        if err_lower.contains("org.freedesktop.portal")
+            || err_lower.contains("dbus")
+            || err_lower.contains("d-bus")
         {
+            io::Error::new(io::ErrorKind::Other, SCRAP_XDP_PORTAL_UNAVAILABLE)
+        } else if err_lower.contains("pipewire") {
             io::Error::new(io::ErrorKind::Other, SCRAP_OTHER_VERSION_OR_X11_REQUIRED)
         } else {
             io::Error::new(io::ErrorKind::Other, SCRAP_X11_REQUIRED)
@@ -103,8 +113,80 @@ struct CapDisplayInfo {
     capturer: CapturerPtr,
 }
 
+#[cfg(feature = "drm")]
+fn drm_desktop_rect_for_uinput() -> Option<(i32, i32, i32, i32)> {
+    let displays = super::drm_capturer::get_display_infos()?;
+    if displays.is_empty() {
+        return None;
+    }
+    let minx = displays.iter().map(|d| d.x).min()?;
+    let miny = displays.iter().map(|d| d.y).min()?;
+    let maxx = displays.iter().map(|d| d.x + d.width).max()?;
+    let maxy = displays.iter().map(|d| d.y + d.height).max()?;
+    if maxx <= minx || maxy <= miny {
+        return None;
+    }
+    Some((minx, maxx, miny, maxy))
+}
+
+#[cfg(feature = "drm")]
+pub(super) async fn update_uinput_resolution() {
+    if !crate::input_service::wayland_use_uinput() {
+        return;
+    }
+
+    let (rect, layout) = match hbb_common::tokio::task::spawn_blocking(|| {
+        scrap::wayland::display::clear_wayland_displays_cache();
+        match scrap::wayland::display::get_desktop_rect_for_uinput() {
+            Some(rect) => Some((rect, scrap::wayland::display::get_display_rects_for_uinput())),
+            None => drm_desktop_rect_for_uinput().map(|rect| (rect, Vec::new())),
+        }
+    })
+    .await
+    {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            log::warn!("Failed to get desktop rect for uinput");
+            return;
+        }
+        Err(err) => {
+            log::warn!("The desktop rect probe task failed: {err}");
+            return;
+        }
+    };
+
+    let snapshot_layout = || {
+        super::display_service::set_wayland_layout_baseline(layout.clone());
+    };
+
+    if super::display_service::wayland_uinput_rect() == Some(rect) {
+        snapshot_layout();
+        return;
+    }
+    let (minx, maxx, miny, maxy) = rect;
+    log::info!("update mouse resolution: ({minx}, {maxx}), ({miny}, {maxy})");
+    match hbb_common::timeout(
+        3_000,
+        input_service::update_mouse_resolution(minx, maxx, miny, maxy),
+    )
+    .await
+    {
+        Ok(Ok(())) => {
+            super::display_service::set_wayland_uinput_rect(rect);
+            snapshot_layout();
+        }
+        Ok(Err(err)) => log::error!("Failed to update mouse resolution: {}", err),
+        Err(err) => log::error!("Failed to update mouse resolution: {}", err),
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 pub(super) async fn ensure_inited() -> ResultType<()> {
+    #[cfg(feature = "drm")]
+    if super::drm_capturer::is_available_cached() {
+        update_uinput_resolution().await;
+        return Ok(());
+    }
     check_init().await
 }
 
@@ -112,6 +194,10 @@ pub(super) fn is_inited() -> Option<Message> {
     if is_x11() {
         None
     } else {
+        #[cfg(feature = "drm")]
+        if super::drm_capturer::is_available_cached() {
+            return None;
+        }
         if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
             let mut msg_out = Message::new();
             let res = MessageBox {
@@ -133,6 +219,7 @@ pub(super) async fn check_init() -> ResultType<()> {
     if !is_x11() {
         if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
             if crate::input_service::wayland_use_uinput() {
+                scrap::wayland::display::clear_wayland_displays_cache();
                 if let Some((minx, maxx, miny, maxy)) =
                     scrap::wayland::display::get_desktop_rect_for_uinput()
                 {
@@ -143,9 +230,23 @@ pub(super) async fn check_init() -> ResultType<()> {
                         miny,
                         maxy
                     );
-                    allow_err!(
-                        input_service::update_mouse_resolution(minx, maxx, miny, maxy).await
-                    );
+                    match hbb_common::timeout(
+                        3_000,
+                        input_service::update_mouse_resolution(minx, maxx, miny, maxy),
+                    )
+                    .await
+                    {
+                        Ok(Ok(())) => {
+                            super::display_service::set_wayland_uinput_rect((
+                                minx, maxx, miny, maxy,
+                            ));
+                            super::display_service::set_wayland_layout_baseline(
+                                scrap::wayland::display::get_display_rects_for_uinput(),
+                            );
+                        }
+                        Ok(Err(err)) => log::error!("Failed to update mouse resolution: {}", err),
+                        Err(err) => log::error!("Failed to update mouse resolution: {}", err),
+                    }
                 } else {
                     log::warn!("Failed to get desktop rect for uinput");
                 }
@@ -153,10 +254,8 @@ pub(super) async fn check_init() -> ResultType<()> {
 
             let mut lock = CAP_DISPLAY_INFO.write().unwrap();
             if lock.is_empty() {
-                // Check if PipeWire is already initialized to prevent duplicate recorder creation
                 if *PIPEWIRE_INITIALIZED.read().unwrap() {
-                    log::warn!("wayland_diag: Preventing duplicate PipeWire initialization");
-                    return Ok(());
+                    *PIPEWIRE_INITIALIZED.write().unwrap() = false;
                 }
 
                 let mut all = Display::all()?;
@@ -216,14 +315,26 @@ pub(super) async fn check_init() -> ResultType<()> {
     Ok(())
 }
 
-pub(super) async fn get_displays() -> ResultType<Vec<DisplayInfo>> {
+pub(super) async fn get_displays_and_primary() -> ResultType<(Vec<DisplayInfo>, usize)> {
+    #[cfg(feature = "drm")]
+    if super::drm_capturer::is_available_cached() {
+        super::drm_capturer::refresh_displays_for_login().await;
+        let snapshot = hbb_common::tokio::task::spawn_blocking(
+            super::drm_capturer::get_display_infos_and_primary,
+        )
+        .await
+        .map_err(|err| hbb_common::anyhow::anyhow!("Wayland display probe task failed: {err}"))?;
+        if let Some(snapshot) = snapshot {
+            return Ok(snapshot);
+        }
+    }
     check_init().await?;
     let cap_map = CAP_DISPLAY_INFO.read().unwrap();
     if let Some(addr) = cap_map.values().next() {
         let cap_display_info: *const CapDisplayInfo = *addr as _;
         unsafe {
             let cap_display_info = &*cap_display_info;
-            Ok(cap_display_info.displays.clone())
+            Ok((cap_display_info.displays.clone(), cap_display_info.primary))
         }
     } else {
         bail!("Failed to get capturer display info");
@@ -247,6 +358,10 @@ pub fn clear() {
     if is_x11() {
         return;
     }
+    #[cfg(feature = "drm")]
+    if super::drm_capturer::is_available_cached() {
+        scrap::wayland::display::clear_wayland_displays_cache();
+    }
     let mut write_lock = CAP_DISPLAY_INFO.write().unwrap();
     for (_, addr) in write_lock.iter() {
         let cap_display_info: *mut CapDisplayInfo = *addr as _;
@@ -261,18 +376,74 @@ pub fn clear() {
     *PIPEWIRE_INITIALIZED.write().unwrap() = false;
 }
 
+#[cfg(feature = "drm")]
+#[tokio::main(flavor = "current_thread")]
+async fn ensure_pipewire_inited() -> ResultType<()> {
+    check_init().await
+}
+
 pub(super) fn get_capturer_for_display(
     display_idx: usize,
 ) -> ResultType<super::video_service::CapturerInfo> {
     if is_x11() {
         bail!("Do not call this function if not wayland");
     }
+
+    #[cfg(feature = "drm")]
+    if super::drm_capturer::is_available() {
+        match super::drm_capturer::get_capturer_info(display_idx) {
+            Ok(info) => return Ok(info),
+            Err(e) => {
+                log::warn!(
+                    "drm capturer for display {} unavailable ({:#}); falling back to PipeWire",
+                    display_idx,
+                    e
+                );
+                ensure_pipewire_inited()?;
+            }
+        }
+    }
+
+    #[cfg(feature = "drm")]
+    let drm_advertised = if super::drm_capturer::is_available_cached() {
+        match super::drm_capturer::get_display_infos() {
+            Some(list) => Some((list.get(display_idx).cloned(), list.len() == 1)),
+            None => Some((None, false)),
+        }
+    } else {
+        None
+    };
     let cap_map = CAP_DISPLAY_INFO.read().unwrap();
     if let Some(addr) = cap_map.get(&display_idx) {
         let cap_display_info: *const CapDisplayInfo = *addr as _;
         unsafe {
             let cap_display_info = &*cap_display_info;
             let rect = cap_display_info.rects[cap_display_info.current];
+            #[cfg(feature = "drm")]
+            if let Some((advertised, single_display)) = drm_advertised {
+                if let Some(advertised) = advertised {
+                    let single_display = single_display && cap_display_info.num == 1;
+                    let consistent = advertised.x == rect.0 .0
+                        && advertised.y == rect.0 .1
+                        && (single_display
+                            || (advertised.width as usize == rect.1
+                                && advertised.height as usize == rect.2));
+                    if !consistent {
+                        bail!(
+                            "drm display {} demoted with no geometry-consistent PipeWire stream (advertised {}x{}+{}+{} vs stream {}x{}+{}+{}); advertised offline",
+                            display_idx,
+                            advertised.width,
+                            advertised.height,
+                            advertised.x,
+                            advertised.y,
+                            rect.1,
+                            rect.2,
+                            rect.0 .0,
+                            rect.0 .1
+                        );
+                    }
+                }
+            }
             Ok(super::video_service::CapturerInfo {
                 origin: rect.0,
                 width: rect.1,
@@ -294,11 +465,9 @@ pub(super) fn get_capturer_for_display(
 
 pub fn common_get_error() -> String {
     if DISTRO.name.to_uppercase() == "Ubuntu".to_uppercase() {
-        if DISTRO.version_id < "21".to_owned() {
-            return "".to_owned();
+        if ubuntu_version_lt_21(&DISTRO.version_id) {
+            return SCRAP_UBUNTU_HIGHER_REQUIRED.to_owned();
         }
-    } else {
-        // to-do: check other distros
     }
     return "".to_owned();
 }

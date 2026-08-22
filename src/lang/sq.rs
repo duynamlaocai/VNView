@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Hapur"),
+        ("ticket_status_in_progress", "Në proces"),
+        ("ticket_status_resolved", "Zgjidhur"),
+        ("ticket_status_closed", "Mbyllur"),
+        ("ticket_status_waiting", "Në pritje të përgjigjes suaj"),
         ("Status", "Statusi"),
         ("Your Desktop", "Desktopi juaj"),
         ("desk_tip", "Desktopi juaj mund të aksesohet me këtë ID dhe fjalëkalim."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Dërgo Ctrl + Alt + Del"),
         ("Insert Lock", "Fut bllokimin"),
         ("Refresh", "Rifresko"),
+        ("Open in a browser", "Hape në shfletues"),
         ("ID does not exist", "ID nuk ekziston"),
         ("Please try later", "Ju lutemi provoni më vonë"),
         ("Remote desktop is offline", "Desktopi në distancë nuk është në linjë"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Ngjyra"),
         ("Thin", "I hollë"),
         ("Thick", "I trashë"),
+        ("Or enter this setup key manually:", "Ose futeni këtë çelës konfigurimi manualisht:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access i lejon ekipit të panelit tuaj të lidhet me këtë pajisje pa fjalëkalim. Çdo sesion autorizohet fillimisht nga llogaria e panelit tuaj."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Për të përfunduar konfigurimin, aktivizoni Easy Access për këtë pajisje edhe në panel."),
         ("Default cursor size", "Madhësia e parazgjedhur e kursorit"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Dosja e regjistrimeve"),
         ("Check for Updates", "Kontrollo për përditësime"),
         ("You are running the latest version.", "Po përdorni versionin më të fundit."),
+        ("Could not check for updates. Please try again later.", "Kontrolli për përditësime dështoi. Ju lutemi provoni përsëri më vonë."),
         ("Each monitor in its own window", "Çdo monitor në dritaren e vet"),
         ("Link to dashboard", "Lidh me panelin"),
         ("Add this device to the dashboard that sent you the invitation?", "Të shtohet kjo pajisje në panelin që dërgoi ftesën?"),

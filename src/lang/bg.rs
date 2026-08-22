@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Отворен"),
+        ("ticket_status_in_progress", "В процес"),
+        ("ticket_status_resolved", "Разрешен"),
+        ("ticket_status_closed", "Затворен"),
+        ("ticket_status_waiting", "Изчаква вашия отговор"),
         ("Status", "Статус"),
         ("Your Desktop", "Твоят Работен Плот"),
         ("desk_tip", "Вашият работен плот може да бъде достъпен с този идентификационен код и парола."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Изпращане на Ctrl + Alt + Del"),
         ("Insert Lock", "Заявка за заключване"),
         ("Refresh", "Обнови"),
+        ("Open in a browser", "Отвори в браузър"),
         ("ID does not exist", "ID-то не съществува"),
         ("Please try later", "Моля опитайте по-късно"),
         ("Remote desktop is offline", "Отдалеченият работен плот е офлайн"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Цвят"),
         ("Thin", "Тънка"),
         ("Thick", "Дебела"),
+        ("Or enter this setup key manually:", "Или въведете този ключ за настройка ръчно:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access позволява на екипа на вашето табло да се свързва с това устройство без парола. Всяка сесия първо се одобрява от акаунта на таблото ви."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "За да завършите настройката, активирайте Easy Access за това устройство и в таблото."),
         ("Default cursor size", "Стандартен размер на курсора"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Папка със записи"),
         ("Check for Updates", "Провери за актуализации"),
         ("You are running the latest version.", "Използвате най-новата версия."),
+        ("Could not check for updates. Please try again later.", "Проверката за актуализации е неуспешна. Моля, опитайте отново по-късно."),
         ("Each monitor in its own window", "Всеки монитор в отделен прозорец"),
         ("Link to dashboard", "Свързване с таблото"),
         ("Add this device to the dashboard that sent you the invitation?", "Да се добави ли това устройство към таблото, изпратило поканата?"),

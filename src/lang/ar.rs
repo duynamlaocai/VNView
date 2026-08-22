@@ -1,6 +1,11 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "مفتوح"),
+        ("ticket_status_in_progress", "قيد المعالجة"),
+        ("ticket_status_resolved", "تم الحل"),
+        ("ticket_status_closed", "مغلق"),
+        ("ticket_status_waiting", "في انتظار ردك"),
         ("Status", "الحالة"),
         ("Your Desktop", "سطح مكتبك"),
         ("desk_tip", "يمكن الوصول لسطح مكتبك بهذا المعرف والرقم السري."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "إرسال Ctrl + Alt + Del"),
         ("Insert Lock", "قفل الادخال"),
         ("Refresh", "تحديث"),
+        ("Open in a browser", "افتح في المتصفح"),
         ("ID does not exist", "المعرف غير موجود"),
         ("Please try later", "الرجاء المحاولة لاحقا"),
         ("Remote desktop is offline", "سطح المكتب البعيد غير متصل"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "لون"),
         ("Thin", "رفيع"),
         ("Thick", "سميك"),
+        ("Or enter this setup key manually:", "أو أدخل مفتاح الإعداد هذا يدويًا:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "يتيح Easy Access لفريق لوحة التحكم الاتصال بهذا الجهاز دون إدخال كلمة مرور. يتم اعتماد كل جلسة أولاً من حساب لوحة التحكم الخاص بك."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "لإكمال الإعداد، قم أيضًا بتفعيل Easy Access لهذا الجهاز في لوحة التحكم."),
         ("Default cursor size", "حجم المؤشر الافتراضي"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "مجلد التسجيلات"),
         ("Check for Updates", "التحقق من التحديثات"),
         ("You are running the latest version.", "أنت تستخدم أحدث إصدار."),
+        ("Could not check for updates. Please try again later.", "تعذر التحقق من وجود تحديثات. يرجى المحاولة مرة أخرى لاحقًا."),
         ("Each monitor in its own window", "كل شاشة في نافذة مستقلة"),
         ("Link to dashboard", "الربط بلوحة التحكم"),
         ("Add this device to the dashboard that sent you the invitation?", "إضافة هذا الجهاز إلى لوحة التحكم التي أرسلت الدعوة؟"),

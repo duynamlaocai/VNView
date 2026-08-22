@@ -799,6 +799,36 @@ fn handle_tools_list() -> Value {
                     "annotations": { "readOnlyHint": false }
                 },
                 {
+                    "name": "transfer_file",
+                    "description": "Transfer one file or folder over an open file-transfer window. Open the window first with connect_to_peer using connection_type 'file-transfer'. Use direction 'download' to pull from the remote machine, 'upload' to push from this machine. Returns once the job is queued; poll get_ui_state or the transfer window for progress.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID with an open file-transfer window." },
+                            "direction": { "type": "string", "enum": ["download", "upload"], "description": "download pulls from the remote machine, upload pushes from this one. Defaults to download." },
+                            "path": { "type": "string", "description": "Full source path of the file or folder." },
+                            "to": { "type": "string", "description": "Full destination path, including the file or folder name." }
+                        },
+                        "required": ["peer_id", "path", "to"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "open_tunnel",
+                    "description": "Add a TCP tunnel on an open port-forward window, forwarding a local port to a host and port reachable from the remote machine. Open the window first with connect_to_peer using connection_type 'port-forward'. Fails if the remote machine's policy or settings disable tunneling.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID with an open port-forward window." },
+                            "local_port": { "type": "integer", "description": "Port to listen on locally, 1 to 65535." },
+                            "remote_host": { "type": "string", "description": "Host to reach from the remote machine. Defaults to localhost." },
+                            "remote_port": { "type": "integer", "description": "Port on the remote host, 1 to 65535." }
+                        },
+                        "required": ["peer_id", "local_port", "remote_port"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
                     "name": "test_print",
                     "description": "Send a test print job to the configured remote printer. This simulates receiving a print job from the remote machine — useful for verifying the local print pipeline works. Requires set_remote_printer to be configured first.",
                     "inputSchema": {
@@ -1205,6 +1235,8 @@ fn handle_tools_call(request: &Value) -> Value {
         "get_ui_state" => tool_get_ui_state(arguments),
         "dismiss_dialog" => tool_dismiss_dialog(arguments),
         "click_toolbar_button" => tool_click_toolbar_button(arguments),
+        "transfer_file" => tool_transfer_file(arguments),
+        "open_tunnel" => tool_open_tunnel(arguments),
         "set_remote_printer" => tool_set_remote_printer(arguments),
         "test_print" => tool_test_print(arguments),
         "wait_for_event" => tool_wait_for_event(arguments),
@@ -2273,6 +2305,56 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     }
     #[cfg(any(feature = "flutter", feature = "cli"))]
     return Err("click_toolbar_button not available in this build".to_string());
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn tool_transfer_file(args: &Value) -> Result<Value, String> {
+    let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
+    let path = args["path"].as_str().ok_or("Missing path")?;
+    let to = args["to"].as_str().ok_or("Missing to")?;
+    let direction = args["direction"].as_str().unwrap_or("download");
+    let is_remote = match direction {
+        "download" => "1",
+        "upload" => "0",
+        _ => return Err("direction must be download or upload".to_string()),
+    };
+    if path.contains('|') || to.contains('|') {
+        return Err("path and to cannot contain the | character".to_string());
+    }
+    let cmd = format!("transfer_file:{}|{}|{}", is_remote, path, to);
+    if crate::ui::send_to_child(peer_id, &cmd) {
+        return Ok(json!([{ "type": "text", "text": format!("{} of {} started on peer {}", direction, path, peer_id) }]));
+    }
+    Err(format!("No file transfer window open for peer {}. Use connect_to_peer with connection_type 'file-transfer' first.", peer_id))
+}
+
+#[cfg(any(feature = "flutter", feature = "cli"))]
+fn tool_transfer_file(_args: &Value) -> Result<Value, String> {
+    Err("transfer_file not available in this build".to_string())
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn tool_open_tunnel(args: &Value) -> Result<Value, String> {
+    let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
+    let local_port = args["local_port"].as_i64().ok_or("Missing local_port")?;
+    let remote_port = args["remote_port"].as_i64().ok_or("Missing remote_port")?;
+    let remote_host = args["remote_host"].as_str().unwrap_or("localhost");
+    if !(1..=65535).contains(&local_port) || !(1..=65535).contains(&remote_port) {
+        return Err("ports must be between 1 and 65535".to_string());
+    }
+    if remote_host.contains('|') {
+        return Err("remote_host cannot contain the | character".to_string());
+    }
+    let cmd = format!("open_tunnel:{}|{}|{}", local_port, remote_host, remote_port);
+    if crate::ui::send_to_child(peer_id, &cmd) {
+        return Ok(json!([{ "type": "text", "text": format!("Tunnel requested on peer {}: localhost:{} -> {}:{}", peer_id, local_port, remote_host, remote_port) }]));
+    }
+    Err(format!("No port forward window open for peer {}. Use connect_to_peer with connection_type 'port-forward' first.", peer_id))
+}
+
+#[cfg(any(feature = "flutter", feature = "cli"))]
+fn tool_open_tunnel(_args: &Value) -> Result<Value, String> {
+    Err("open_tunnel not available in this build".to_string())
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]

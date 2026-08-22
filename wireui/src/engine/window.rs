@@ -225,6 +225,7 @@ struct ChildWin {
     engine: EngineRef,
     scale: f32,
     cursor: (f32, f32),
+    press_hit: Option<NodeKey>,
 }
 
 pub fn is_shortcut_chord(alt: bool, ctrl: bool, cmd: bool, mac: bool) -> bool {
@@ -251,9 +252,13 @@ fn repaint_win(gpu: &mut Gpu, engine: &EngineRef, ts: &mut TextSystem, scale: f3
     let pseudo_rc = host::cached_pseudo_boxes(engine, styles);
     let vw = gpu.width() as f32 / scale;
     let vh = gpu.height() as f32 / scale;
+    let layout = {
+        let e = engine.borrow();
+        super::layout::layout_document(&e.doc, &styles, ts, (vw, vh), scale)
+    };
+    host::sync_textarea_scroll(engine, &layout);
     let (scene, layout_rects, cursors) = {
         let e = engine.borrow();
-        let layout = super::layout::layout_document(&e.doc, &styles, ts, (vw, vh), scale);
         let pseudo = pseudo_rc.as_ref();
         let scene = super::paint::paint_document_overlaid(
             &e.doc, &styles, &layout, scale, &e.video_sinks, &pseudo, e.now_ms,
@@ -630,7 +635,6 @@ fn build_main_scene(
     let styles_rc = host::cached_computed_styles(engine);
     let styles = styles_rc.as_ref();
     let pseudo_rc = host::cached_pseudo_boxes(engine, styles);
-    let e = engine.borrow();
     let vw = dev_w as f32 / scale;
     let vh = dev_h as f32 / scale;
     let epoch = super::dom::layout_epoch();
@@ -639,9 +643,16 @@ fn build_main_scene(
         None => true,
     };
     if stale {
-        let layout = super::layout::layout_document(&e.doc, &styles, ts, (vw, vh), scale);
+        let layout = {
+            let e = engine.borrow();
+            super::layout::layout_document(&e.doc, &styles, ts, (vw, vh), scale)
+        };
         *cache = Some((epoch, dev_w, dev_h, layout));
     }
+    if let Some((_, _, _, layout)) = cache.as_ref() {
+        host::sync_textarea_scroll(engine, layout);
+    }
+    let e = engine.borrow();
     let layout = &cache.as_ref().unwrap().3;
     let pseudo = pseudo_rc.as_ref();
     let mut scene = super::paint::paint_document_overlaid(
@@ -2017,6 +2028,19 @@ fn resize_direction(x: f32, y: f32, w: f32, h: f32) -> Option<winit::window::Res
     })
 }
 
+fn click_target_for(doc: &Document, press: NodeKey, release: NodeKey) -> Option<NodeKey> {
+    let mut k = release;
+    loop {
+        if host::node_in_subtree(doc, k, press) {
+            return Some(k);
+        }
+        match doc.arena.get(k).and_then(|n| n.parent) {
+            Some(p) => k = p,
+            None => return None,
+        }
+    }
+}
+
 fn raw_mouse(
     etype: i64,
     cursor: (f32, f32),
@@ -2759,6 +2783,7 @@ pub fn run_window_source(
     let mut onmouse_over: Option<NodeKey> = None;
     let mut last_onmouse_down: Option<Instant> = None;
     let mut text_drag: Option<NodeKey> = None;
+    let mut left_press_hit: Option<NodeKey> = None;
     let mut last_edit_click: Option<(Instant, NodeKey)> = None;
     let mut last_window_state: i64 = 1;
     let mut pending_statechange: u8 = 0;
@@ -2917,6 +2942,9 @@ pub fn run_window_source(
                 Some((_, _, _, l)) => l.rects.clone(),
                 None => return,
             };
+            if let Some((_, _, _, l)) = &*cache {
+                host::sync_textarea_scroll(&main_engine, l);
+            }
             drop(cache);
             let (screen, order) = host::compute_screen_geometry(&main_engine, &rects, &styles);
             host::update_layout_rects(&main_engine, &rects);
@@ -3122,6 +3150,7 @@ pub fn run_window_source(
                             engine: req.engine,
                             scale: cscale,
                             cursor: (0.0, 0.0),
+                            press_hit: None,
                         });
                     }
                 }
@@ -3241,6 +3270,7 @@ pub fn run_window_source(
                                     };
                                     host::set_active(&cw.engine, hit);
                                     host::set_focus(&cw.engine, hit);
+                                    cw.press_hit = hit;
                                     if let Some(t) = hit {
                                         host::dispatch_dom_event(&mut interp, &cw.engine, "mousedown", t).ok();
                                     }
@@ -3252,11 +3282,19 @@ pub fn run_window_source(
                                     ..
                                 } => {
                                     host::set_active(&cw.engine, None);
+                                    let press = cw.press_hit.take();
                                     let hit = {
                                         let e = cw.engine.borrow();
                                         hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cw.cursor.0, cw.cursor.1)
                                     };
-                                    if let Some(t) = hit {
+                                    let target = match (press, hit) {
+                                        (Some(p), Some(r)) => {
+                                            let e = cw.engine.borrow();
+                                            click_target_for(&e.doc, p, r)
+                                        }
+                                        _ => None,
+                                    };
+                                    if let Some(t) = target {
                                         host::dispatch_dom_event(&mut interp, &cw.engine, "click", t).ok();
                                     }
                                     cw.window.request_redraw();
@@ -3705,6 +3743,7 @@ pub fn run_window_source(
                         button: MouseButton::Left,
                         ..
                     } => {
+                        left_press_hit = None;
                         // While a context menu is open, a press is consumed here; the
                         // menu acts (item click) or dismisses on the matching release.
                         if engine.borrow().active_context_menu.is_some() {
@@ -3858,6 +3897,7 @@ pub fn run_window_source(
                             }
                         }
                         buttons_down |= 1;
+                        left_press_hit = hit;
                         if !chrome {
                             if let Some(t) = host::on_mouse_target(&engine, hit) {
                                 let dclick = last_onmouse_down
@@ -3967,6 +4007,7 @@ pub fn run_window_source(
                         button: MouseButton::Left,
                         ..
                     } => {
+                        let press_hit = left_press_hit.take();
                         // A caption press that released without moving was a click,
                         // not a drag -- drop the deferred move.
                         caption_pressed = None;
@@ -4033,7 +4074,14 @@ pub fn run_window_source(
                             )
                             .ok();
                         }
-                        if let Some(target) = hit {
+                        let click_target = match (press_hit, hit) {
+                            (Some(p), Some(r)) => {
+                                let e = engine.borrow();
+                                click_target_for(&e.doc, p, r)
+                            }
+                            _ => None,
+                        };
+                        if let Some(target) = click_target {
                             if let Err(e) =
                                 host::dispatch_dom_event(&mut interp, &engine, "click", target)
                             {
@@ -4057,10 +4105,12 @@ pub fn run_window_source(
                             }
                             // Window-control roles are the behaviour themselves in
                             // Sciter (no script handler on min/max/close).
-                            let role = {
+                            let role = if press_hit == hit {
                                 let e = engine.borrow();
                                 window_control_role(&e.doc, target)
                                     .or_else(|| window_control_at_point(&e, cursor.0, cursor.1))
+                            } else {
+                                None
                             };
                             match role.as_deref() {
                                 Some("window-close") => host::request_view_close(),
@@ -4166,6 +4216,24 @@ pub fn run_window_source(
                         if let Some(t) = host::on_mouse_target(&engine, hit) {
                             host::dispatch_on_mouse(&mut interp, &engine, t,
                                 &raw_mouse(etype, cursor, 4, (0.0, 0.0), key_mods));
+                            host::drain_events(&mut interp, &engine);
+                        }
+                    }
+                    WindowEvent::MouseInput {
+                        state,
+                        button: button @ (MouseButton::Back | MouseButton::Forward),
+                        ..
+                    } => {
+                        let bit: i64 = if button == MouseButton::Back { 8 } else { 16 };
+                        let (etype, add) = match state {
+                            ElementState::Pressed => (0x1001, true),
+                            ElementState::Released => (0x1002, false),
+                        };
+                        if add { buttons_down |= bit; } else { buttons_down &= !bit; }
+                        let hit = { let e = engine.borrow(); hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cursor.0, cursor.1) };
+                        if let Some(t) = host::on_mouse_target(&engine, hit) {
+                            host::dispatch_on_mouse(&mut interp, &engine, t,
+                                &raw_mouse(etype, cursor, bit, (0.0, 0.0), key_mods));
                             host::drain_events(&mut interp, &engine);
                         }
                     }

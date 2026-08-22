@@ -189,7 +189,7 @@ div.file-filter {
 
 div.file-filter input {
   width: *;
-  height: 20px;
+  height: 16px;
   border: none;
   background: transparent;
   color: color(text);
@@ -675,6 +675,19 @@ div.pane-footer {
 
 div.toolbar > div.send.noselection {
   opacity: 0.4;
+}
+
+div.toolbar > div.send.noselection:hover {
+  opacity: 0.4;
+  background: transparent;
+}
+
+div.toolbar > div.send.noselection:hover span {
+  color: color(button);
+}
+
+div.toolbar > div.send.noselection:hover svg {
+  color: color(button);
 }
 
 div.job-toolbar-bottom {

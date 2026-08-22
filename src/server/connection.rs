@@ -343,6 +343,63 @@ const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
 const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(all(target_os = "linux", feature = "drm"))]
+fn drm_can_serve_login_screen() -> bool {
+    super::drm_capturer::drm_capture_enabled()
+        && super::drm_capturer::availability_cached()
+            == super::drm_capturer::Availability::Available
+}
+
+#[cfg(all(target_os = "linux", not(feature = "drm")))]
+fn drm_can_serve_login_screen() -> bool {
+    false
+}
+
+pub fn recording_forced_or_enabled() -> bool {
+    #[cfg(not(target_os = "ios"))]
+    if crate::dashboard::policy_forces_recording() {
+        return true;
+    }
+    config::option2bool(
+        "allow-auto-record-incoming",
+        &Config::get_option("allow-auto-record-incoming"),
+    )
+}
+
+lazy_static::lazy_static! {
+    static ref POLICY_TIMEOUT_COOLDOWN: Arc<Mutex<HashMap<String, Instant>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+}
+
+fn start_policy_timeout_cooldown(peer_id: &str, minutes: u64) {
+    let secs = (minutes * 60).clamp(60, 300);
+    if let Ok(mut map) = POLICY_TIMEOUT_COOLDOWN.lock() {
+        map.retain(|_, until| *until > Instant::now());
+        map.insert(peer_id.to_owned(), Instant::now() + Duration::from_secs(secs));
+    }
+    log::info!("Policy session timeout: {} blocked from reconnecting for {}s", peer_id, secs);
+}
+
+fn policy_timeout_cooldown_active(peer_id: &str) -> bool {
+    match POLICY_TIMEOUT_COOLDOWN.lock() {
+        Ok(map) => map.get(peer_id).map(|until| *until > Instant::now()).unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+fn dashboard_policy_denies(enable_prefix_option: &str) -> bool {
+    #[cfg(not(target_os = "ios"))]
+    {
+        crate::dashboard::is_linked()
+            && Config::get_option(&crate::dashboard::policy_option_key(enable_prefix_option)) == "N"
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = enable_prefix_option;
+        false
+    }
+}
+
 impl Connection {
     pub async fn start(
         addr: SocketAddr,
@@ -824,7 +881,7 @@ impl Connection {
                 _ = conn.file_timer.tick() => {
                     if !conn.read_jobs.is_empty() {
                         conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), fs::serialize_transfer_jobs(&conn.read_jobs))));
-                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream, false).await {
+                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream).await {
                             Ok(log) => {
                                 if !log.is_empty() {
                                     conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), log)));
@@ -922,6 +979,10 @@ impl Connection {
                     conn.portable_check();
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
                         if instant.elapsed().as_secs() > minute * 60 {
+                            #[cfg(not(target_os = "ios"))]
+                            if crate::dashboard::policy_session_timeout().is_some() {
+                                start_policy_timeout_cooldown(&conn.lr.my_id, *minute);
+                            }
                             conn.send_close_reason_no_retry("Connection failed due to inactivity").await;
                             conn.on_close("auto disconnect", true).await;
                             break;
@@ -1546,7 +1607,7 @@ impl Connection {
         #[cfg(target_os = "linux")]
         if self.is_remote() {
             let mut msg = "".to_string();
-            if crate::platform::linux::is_login_screen_wayland() {
+            if crate::platform::linux::is_login_screen_wayland() && !drm_can_serve_login_screen() {
                 msg = crate::client::LOGIN_SCREEN_WAYLAND.to_owned()
             } else {
                 let dtype = crate::platform::linux::get_display_server();
@@ -1665,7 +1726,7 @@ impl Connection {
                     log::error!("[connection] update_get_sync_displays_on_login failed: {}", err);
                     res.set_error(format!("{}", err));
                 }
-                Ok(displays) => {
+                Ok((displays, primary_display_idx)) => {
                     for (i, d) in displays.iter().enumerate() {
                         log::info!("[connection] send_logon_response display[{}]: {}x{} origin=({},{})",
                             i, d.width, d.height, d.x, d.y);
@@ -1676,6 +1737,7 @@ impl Connection {
                     {
                         self.retina.set_displays(&displays);
                     }
+                    self.display_idx = primary_display_idx;
                     pi.displays = displays;
                     pi.current_display = self.display_idx as _;
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2071,6 +2133,17 @@ impl Connection {
 		}
 	}	
 
+    fn account_access_locked() -> bool {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            Config::get_option("account-access-only") == "Y" && crate::dashboard::is_linked()
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            false
+        }
+    }
+
     async fn validate_password(&mut self) -> bool {
 		#[cfg(not(any(target_os = "android", target_os = "ios")))]
 		{
@@ -2110,7 +2183,12 @@ impl Connection {
 				log::info!("Received token, but not checked. Using password instead.");
 			}
 		}
-		
+
+		if Self::account_access_locked() {
+			log::info!("Account access only: rejecting password login");
+			return false;
+		}
+
 		if password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_one_password(password.clone()) {
@@ -2154,6 +2232,9 @@ impl Connection {
     }
 
     pub fn permission(enable_prefix_option: &str) -> bool {
+        if dashboard_policy_denies(enable_prefix_option) {
+            return false;
+        }
         #[cfg(feature = "flutter")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -2186,10 +2267,7 @@ impl Connection {
 
     fn clamp_decoding_for_auto_record(q: &mut hbb_common::message_proto::SupportedDecoding) {
         use hbb_common::message_proto::supported_decoding::PreferCodec;
-        if !config::option2bool(
-            "allow-auto-record-incoming",
-            &Config::get_option("allow-auto-record-incoming"),
-        ) {
+        if !recording_forced_or_enabled() {
             return;
         }
         q.ability_h264 = 0;
@@ -2400,6 +2478,18 @@ impl Connection {
 				self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
                 return false;
+            } else if policy_timeout_cooldown_active(&self.lr.my_id) {
+                log::info!("Policy session timeout cooldown: rejecting reconnect from {}", self.lr.my_id);
+                self.send_login_error("Connection failed due to inactivity").await;
+                return true;
+            } else if Self::account_access_locked()
+                && !(self.lr.tokenex.len() == 32
+                    && Config::get_option("enable-easy-access") == "Y")
+            {
+                log::info!("Account access only: rejecting connection without Easy Access token");
+                self.send_login_error(crate::client::LOGIN_MSG_ACCESS_LOCKED)
+                    .await;
+                return true;
             } else if (password::approve_mode() == ApproveMode::Click
                 && !(crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon()))
@@ -2438,7 +2528,10 @@ impl Connection {
                 }
                 if !self.validate_password().await {
                     self.update_failure(failure, false, 0);
-                    if err_msg.is_empty() {
+                    if Self::account_access_locked() {
+                        self.send_login_error(crate::client::LOGIN_MSG_ACCESS_LOCKED)
+                            .await;
+                    } else if err_msg.is_empty() {
                         self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
                             .await;
                          self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
@@ -2978,6 +3071,12 @@ impl Connection {
                                         self.read_jobs.push(job);
                                         self.file_timer =
                                             crate::rustdesk_interval(time::interval(MILLI1));
+                                        crate::dashboard::log_file_transfer(
+                                            "download",
+                                            &s.path,
+                                            _files.iter().map(|f| (f.name.clone(), f.size as i64)).collect(),
+                                            self.lr.my_name.clone(),
+                                        );
                                         /*
                                         self.post_file_audit(
                                             FileAuditType::RemoteSend,
@@ -3015,6 +3114,12 @@ impl Connection {
                                     conn_id: self.inner.id(),
                                     is_bundle: r.is_bundle,
                                 });
+                                crate::dashboard::log_file_transfer(
+                                    "upload",
+                                    &r.path,
+                                    r.files.iter().map(|f| (f.name.clone(), f.size as i64)).collect(),
+                                    self.lr.my_name.clone(),
+                                );
                                 /*
                                 self.post_file_audit(
                                     FileAuditType::RemoteReceive,
@@ -4283,6 +4388,9 @@ impl Connection {
     }
 
     fn is_remote_printing_supported() -> bool {
+        if dashboard_policy_denies("enable-remote-printing") {
+            return false;
+        }
         #[cfg(target_os = "windows")]
         {
             Config::get_option("enable-remote-printing") == "Y"
@@ -4480,6 +4588,10 @@ impl Connection {
     }
 
     fn get_auto_disconenct_timer() -> Option<(Instant, u64)> {
+        #[cfg(not(target_os = "ios"))]
+        if let Some(minutes) = crate::dashboard::policy_session_timeout() {
+            return Some((Instant::now(), minutes));
+        }
         if Config::get_option("allow-auto-disconnect") == "Y" {
             let mut minute: u64 = Config::get_option("auto-disconnect-timeout")
                 .parse()

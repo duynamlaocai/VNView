@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Open"),
+        ("ticket_status_in_progress", "In behandeling"),
+        ("ticket_status_resolved", "Opgelost"),
+        ("ticket_status_closed", "Gesloten"),
+        ("ticket_status_waiting", "Wacht op uw antwoord"),
         ("Verified", "Geverifieerd"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Een foto garandeert geen identiteit. Accepteer alleen verbindingen die u verwacht."),
         ("This connection claims an identity that could not be verified.", "Deze verbinding claimt een identiteit die niet kon worden geverifieerd."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del verzenden"),
         ("Insert Lock", "Vergrendeling Invoegen"),
         ("Refresh", "Vernieuwen"),
+        ("Open in a browser", "Openen in browser"),
         ("ID does not exist", "ID bestaat niet"),
         ("Please try later", "Probeer later opnieuw"),
         ("Remote desktop is offline", "Extern bureaublad is offline"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Kleur"),
         ("Thin", "Dun"),
         ("Thick", "Dik"),
+        ("Or enter this setup key manually:", "Of voer deze installatiesleutel handmatig in:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Met Easy Access kan uw dashboardteam zonder wachtwoord verbinding maken met dit apparaat. Elke sessie wordt eerst geautoriseerd door uw dashboardaccount."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Schakel Easy Access voor dit apparaat ook in het dashboard in om de installatie te voltooien."),
         ("Default cursor size", "Standaard cursorgrootte"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Opnamemap"),
         ("Check for Updates", "Controleren op updates"),
         ("You are running the latest version.", "U gebruikt de nieuwste versie."),
+        ("Could not check for updates. Please try again later.", "Kan niet controleren op updates. Probeer het later opnieuw."),
         ("Each monitor in its own window", "Elke monitor in een eigen venster"),
         ("Link to dashboard", "Koppelen aan dashboard"),
         ("Add this device to the dashboard that sent you the invitation?", "Dit apparaat toevoegen aan het dashboard dat de uitnodiging heeft verzonden?"),

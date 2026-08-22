@@ -13,6 +13,9 @@ use std::fs;
 use std::io::Read;
 use crate::config::{Config, Config2};
 
+const CACHE_MAX_AGE: Duration = Duration::from_secs(39600);
+const FORCED_CALL_INTERVAL: Duration = Duration::from_secs(60);
+
 const API_URI: &'static str = "https://api.hoptodesk.com/                                                                                                                                                                              ";
 
 #[derive(Debug, Clone)]
@@ -102,7 +105,7 @@ impl OnceAPI {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| api_uri_trim.to_owned());
 
-        match self.try_api_call(&api_uri).await {
+        match self.try_api_call(&api_uri, force).await {
             Ok(json_data) => {
                 {
                     let mut r = self.response.lock().await;
@@ -190,12 +193,13 @@ impl OnceAPI {
         Ok(json)
     }
 
-    async fn try_api_call(&self, api_uri: &str) -> Result<serde_json::Value, ApiError> {
+    async fn try_api_call(&self, api_uri: &str, force: bool) -> Result<serde_json::Value, ApiError> {
+        let min_interval = if force { FORCED_CALL_INTERVAL } else { CACHE_MAX_AGE };
         let mut last_calls = self.last_calls.lock().await;
         let now = Instant::now();
 
         if let Some(&last_call_time) = last_calls.get(api_uri) {
-            if now.duration_since(last_call_time) < Duration::from_secs(39600) {
+            if now.duration_since(last_call_time) < min_interval {
 				return Err(ApiError("Rate limited - API called too recently".to_string()));
             }
         }
@@ -258,7 +262,7 @@ impl OnceAPI {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                now_secs.saturating_sub(ts) < 39600
+                now_secs.saturating_sub(ts) < CACHE_MAX_AGE.as_secs()
             })
             .unwrap_or(false)
     }

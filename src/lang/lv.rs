@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Atvērts"),
+        ("ticket_status_in_progress", "Procesā"),
+        ("ticket_status_resolved", "Atrisināts"),
+        ("ticket_status_closed", "Slēgts"),
+        ("ticket_status_waiting", "Gaida jūsu atbildi"),
         ("Status", "Statuss"),
         ("Your Desktop", "Jūsu darbvirsma"),
         ("desk_tip", "Jūsu darbvirsmai var piekļūt ar šo ID un paroli."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Sūtīt Ctrl + Alt + Del"),
         ("Insert Lock", "Ievietot Bloķēt"),
         ("Refresh", "Atsvaidzināt"),
+        ("Open in a browser", "Atvērt pārlūkā"),
         ("ID does not exist", "ID neeksistē"),
         ("Please try later", "Lūdzu, mēģiniet vēlāk"),
         ("Remote desktop is offline", "Attālā darbvirsma ir bezsaistē"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Krāsa"),
         ("Thin", "Tievs"),
         ("Thick", "Resns"),
+        ("Or enter this setup key manually:", "Vai ievadiet šo iestatīšanas atslēgu manuāli:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access ļauj jūsu paneļa komandai pieslēgties šai ierīcei bez paroles. Katru sesiju vispirms autorizē jūsu paneļa konts."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Lai pabeigtu iestatīšanu, iespējojiet Easy Access šai ierīcei arī panelī."),
         ("Default cursor size", "Noklusējuma kursora izmērs"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Ierakstu mape"),
         ("Check for Updates", "Pārbaudīt atjauninājumus"),
         ("You are running the latest version.", "Jūs izmantojat jaunāko versiju."),
+        ("Could not check for updates. Please try again later.", "Neizdevās pārbaudīt atjauninājumus. Lūdzu, mēģiniet vēlreiz vēlāk."),
         ("Each monitor in its own window", "Katrs monitors savā logā"),
         ("Link to dashboard", "Saistīt ar paneli"),
         ("Add this device to the dashboard that sent you the invitation?", "Vai pievienot šo ierīci panelim, kas nosūtīja ielūgumu?"),

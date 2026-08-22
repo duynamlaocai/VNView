@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Malfermita"),
+        ("ticket_status_in_progress", "En progreso"),
+        ("ticket_status_resolved", "Solvita"),
+        ("ticket_status_closed", "Fermita"),
+        ("ticket_status_waiting", "Atendas vian respondon"),
         ("Status", "Stato"),
         ("Your Desktop", "Via aparato"),
         ("desk_tip", "Via aparato povas esti alirita kun tiu identigilo kaj pasvorto"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Sendi Ctrl + Alt + Del"),
         ("Insert Lock", "Ŝlosi foran komputilon"),
         ("Refresh", "Refreŝigi ekranon"),
+        ("Open in a browser", "Malfermi en retumilo"),
         ("ID does not exist", "La identigilo ne ekzistas"),
         ("Please try later", "Bonvolu provi poste"),
         ("Remote desktop is offline", "La fora aparato estas senkonektita"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Koloro"),
         ("Thin", "Maldika"),
         ("Thick", "Dika"),
+        ("Or enter this setup key manually:", "Aŭ enigu ĉi tiun agordan ŝlosilon permane:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access permesas al via panela teamo konektiĝi al ĉi tiu aparato sen pasvorto. Ĉiu seanco unue estas rajtigita de via panela konto."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Por fini la agordon, ankaŭ ebligu Easy Access por ĉi tiu aparato en via panelo."),
         ("Default cursor size", "Defaŭlta grandeco de kursoro"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Dosierujo de registraĵoj"),
         ("Check for Updates", "Kontroli ĝisdatigojn"),
         ("You are running the latest version.", "Vi uzas la plej novan version."),
+        ("Could not check for updates. Please try again later.", "Ne eblis kontroli ĝisdatigojn. Bonvolu reprovi poste."),
         ("Each monitor in its own window", "Ĉiu ekrano en propra fenestro"),
         ("Link to dashboard", "Ligi al panelo"),
         ("Add this device to the dashboard that sent you the invitation?", "Ĉu aldoni ĉi tiun aparaton al la panelo, kiu sendis la inviton?"),

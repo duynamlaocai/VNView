@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "未対応"),
+        ("ticket_status_in_progress", "対応中"),
+        ("ticket_status_resolved", "解決済み"),
+        ("ticket_status_closed", "クローズ"),
+        ("ticket_status_waiting", "返信をお待ちしています"),
         ("Verified", "確認済み"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "写真は本人であることを保証しません。心当たりのある接続のみ承認してください。"),
         ("This connection claims an identity that could not be verified.", "この接続は確認できない身元情報を提示しています。"),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del を送信"),
         ("Insert Lock", "ロック命令を送信"),
         ("Refresh", "更新"),
+        ("Open in a browser", "ブラウザで開く"),
         ("ID does not exist", "IDが存在しません"),
         ("Please try later", "後でもう一度お試しください"),
         ("Remote desktop is offline", "リモート側デスクトップがオフラインです"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "色"),
         ("Thin", "細い"),
         ("Thick", "太い"),
+        ("Or enter this setup key manually:", "またはこのセットアップキーを手動で入力してください："),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access を使うと、ダッシュボードのチームはパスワードなしでこのデバイスに接続できます。各セッションは最初にダッシュボードアカウントによって承認されます。"),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "設定を完了するには、ダッシュボードでもこのデバイスの Easy Access を有効にしてください。"),
         ("Default cursor size", "既定のカーソルサイズ"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "録画フォルダー"),
         ("Check for Updates", "更新を確認"),
         ("You are running the latest version.", "最新バージョンを使用しています。"),
+        ("Could not check for updates. Please try again later.", "更新を確認できませんでした。後でもう一度お試しください。"),
         ("Each monitor in its own window", "各モニターを個別のウィンドウで表示"),
         ("Link to dashboard", "ダッシュボードに連携"),
         ("Add this device to the dashboard that sent you the invitation?", "招待を送信したダッシュボードにこのデバイスを追加しますか？"),

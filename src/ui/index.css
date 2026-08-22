@@ -640,6 +640,20 @@ html.darktheme .toggle-switch input:checked + .toggle-slider {
     text-overflow: ellipsis;
 }
 
+.connect-buttons button#connect-more {
+    width: 36px;
+    max-width: 36px;
+    font-weight: bold;
+}
+
+menu#connect-more-menu {
+    width: 200px;
+}
+
+menu#connect-more-menu li {
+    white-space: nowrap;
+}
+
 .connect-buttons button#connect {
     background: #2C8CFF;
     border-color: #2C8CFF;

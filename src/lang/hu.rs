@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Nyitott"),
+        ("ticket_status_in_progress", "Folyamatban"),
+        ("ticket_status_resolved", "Megoldva"),
+        ("ticket_status_closed", "Lezárva"),
+        ("ticket_status_waiting", "Válaszára vár"),
         ("Verified", "Ellenőrizve"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "A fénykép nem garantálja a személyazonosságot. Csak várt kapcsolatokat fogadjon el."),
         ("This connection claims an identity that could not be verified.", "Ez a kapcsolat olyan személyazonosságot állít, amelyet nem sikerült ellenőrizni."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Ctrl + Alt + Del küldése"),
         ("Insert Lock", "Távoli fiók zárolása"),
         ("Refresh", "Frissítés"),
+        ("Open in a browser", "Megnyitás böngészőben"),
         ("ID does not exist", "Az azonosító nem létezik"),
         ("Please try later", "Kérjük, próbálja később!"),
         ("Remote desktop is offline", "A távoli számítógép offline állapotban van"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Szín"),
         ("Thin", "Vékony"),
         ("Thick", "Vastag"),
+        ("Or enter this setup key manually:", "Vagy írja be manuálisan ezt a beállítási kulcsot:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Az Easy Access lehetővé teszi, hogy az irányítópult csapata jelszó nélkül csatlakozzon ehhez az eszközhöz. Minden munkamenetet először az irányítópult-fiókja engedélyez."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "A beállítás befejezéséhez engedélyezze az Easy Accesst ehhez az eszközhöz az irányítópulton is."),
         ("Default cursor size", "Alapértelmezett kurzorméret"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Felvételek mappája"),
         ("Check for Updates", "Frissítések keresése"),
         ("You are running the latest version.", "A legújabb verziót használja."),
+        ("Could not check for updates. Please try again later.", "Nem sikerült ellenőrizni a frissítéseket. Kérjük, próbálja meg később."),
         ("Each monitor in its own window", "Minden monitor külön ablakban"),
         ("Link to dashboard", "Összekapcsolás az irányítópulttal"),
         ("Add this device to the dashboard that sent you the invitation?", "Hozzáadja ezt az eszközt ahhoz az irányítópulthoz, amely a meghívót küldte?"),

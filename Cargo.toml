@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.28"
+version = "1.46.32"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -32,6 +32,8 @@ plugin_framework = []
 linux-pkg-config = ["magnum-opus/linux-pkg-config", "scrap/linux-pkg-config"]
 unix-file-copy-paste = []
 screencapturekit = ["cpal/screencapturekit"]
+drm = ["scrap/drm"]
+drm-wake = ["drm"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

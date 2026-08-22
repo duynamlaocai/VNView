@@ -59,6 +59,8 @@ lazy_static::lazy_static! {
     static ref MCP_CLICK_BUTTON: Mutex<String> = Mutex::new(String::new());
     static ref MCP_CHAT_MSG: Mutex<String> = Mutex::new(String::new());
     static ref MCP_PASSWORD: Mutex<String> = Mutex::new(String::new());
+    static ref MCP_TRANSFER_FILE: Mutex<String> = Mutex::new(String::new());
+    static ref MCP_OPEN_TUNNEL: Mutex<String> = Mutex::new(String::new());
     // MCP debug output: TIS writes here, MCP reads for diagnostics
     static ref MCP_DEBUG: Mutex<String> = Mutex::new(String::new());
     // MCP state result: TIS writes full UI state JSON here, parent reads via temp file
@@ -89,6 +91,10 @@ pub fn start_stdin_command_reader() {
                     } else if cmd.starts_with("password:") {
                         let pw = cmd["password:".len()..].to_string();
                         *MCP_PASSWORD.lock().unwrap() = pw;
+                    } else if cmd.starts_with("transfer_file:") {
+                        *MCP_TRANSFER_FILE.lock().unwrap() = cmd["transfer_file:".len()..].to_string();
+                    } else if cmd.starts_with("open_tunnel:") {
+                        *MCP_OPEN_TUNNEL.lock().unwrap() = cmd["open_tunnel:".len()..].to_string();
                     }
                 }
                 Err(_) => break,
@@ -123,6 +129,10 @@ pub fn start_file_command_watcher() {
                             } else if cmd.starts_with("password:") {
                                 let pw = cmd["password:".len()..].to_string();
                                 *MCP_PASSWORD.lock().unwrap() = pw;
+                            } else if cmd.starts_with("transfer_file:") {
+                                *MCP_TRANSFER_FILE.lock().unwrap() = cmd["transfer_file:".len()..].to_string();
+                            } else if cmd.starts_with("open_tunnel:") {
+                                *MCP_OPEN_TUNNEL.lock().unwrap() = cmd["open_tunnel:".len()..].to_string();
                             }
                         }
                     }
@@ -846,6 +856,7 @@ impl wireui::EventHandler for RemoteSession {
         fn send_annotation2(Value);
         fn send_annotation_undo();
         fn set_annotation_mode(bool);
+        fn set_dialog_key_pause(bool);
         fn clear_annotations();
         fn handle_screenshot(String);
         fn get_toggle_option(String);
@@ -880,6 +891,8 @@ impl wireui::EventHandler for RemoteSession {
         fn on_printer_selected(i32, String, String);
         fn check_mcp_dismiss();
         fn get_mcp_click_button();
+        fn get_mcp_transfer_file();
+        fn get_mcp_open_tunnel();
         fn get_mcp_chat_msg();
         fn get_mcp_password();
         fn check_mcp_query_state();
@@ -1517,6 +1530,20 @@ impl RemoteSession {
 
     fn get_mcp_click_button(&self) -> String {
         let mut lock = MCP_CLICK_BUTTON.lock().unwrap();
+        let val = lock.clone();
+        lock.clear();
+        val
+    }
+
+    fn get_mcp_transfer_file(&self) -> String {
+        let mut lock = MCP_TRANSFER_FILE.lock().unwrap();
+        let val = lock.clone();
+        lock.clear();
+        val
+    }
+
+    fn get_mcp_open_tunnel(&self) -> String {
+        let mut lock = MCP_OPEN_TUNNEL.lock().unwrap();
         let val = lock.clone();
         lock.clear();
         val

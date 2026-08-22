@@ -55,6 +55,12 @@ struct PipewireDisplayOffsetCache {
 // KDE Plasma may not provide position info
 static HAS_POSITION_ATTR: AtomicBool = AtomicBool::new(false);
 static IS_SERVER_RUNNING: AtomicU8 = AtomicU8::new(0); // 0: uninitialized, 1:true, 2: false
+static EMBEDDED_CURSOR_GRANTED: AtomicBool = AtomicBool::new(false);
+
+#[inline]
+pub fn cursor_embedded() -> bool {
+    !is_server_running() && EMBEDDED_CURSOR_GRANTED.load(Ordering::SeqCst)
+}
 
 impl PipewireDisplayOffsetCache {
     fn displays_to_key(displays: &Arc<Displays>) -> String {
@@ -72,6 +78,7 @@ pub fn close_session() {
     let _ = RDP_SESSION_INFO.lock().unwrap().take();
     clear_wayland_displays_cache();
     HAS_POSITION_ATTR.store(false, Ordering::SeqCst);
+    EMBEDDED_CURSOR_GRANTED.store(false, Ordering::SeqCst);
 }
 
 #[inline]
@@ -92,6 +99,7 @@ pub fn try_close_session() {
         *rdp_info = None;
         clear_wayland_displays_cache();
         HAS_POSITION_ATTR.store(false, Ordering::SeqCst);
+        EMBEDDED_CURSOR_GRANTED.store(false, Ordering::SeqCst);
     }
 }
 
@@ -276,12 +284,15 @@ impl PipeWireRecorder {
         // see: https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/982
         src.set_property("always-copy", &true)?;
 
+        let convert = gst::ElementFactory::make("videoconvert", None)?;
+
         let sink = gst::ElementFactory::make("appsink", None)?;
         sink.set_property("drop", &true)?;
         sink.set_property("max-buffers", &1u32)?;
 
-        pipeline.add_many(&[&src, &sink])?;
-        src.link(&sink)?;
+        pipeline.add_many(&[&src, &convert, &sink])?;
+        src.link(&convert)?;
+        convert.link(&sink)?;
 
         let appsink = sink
             .dynamic_cast::<AppSink>()
@@ -498,6 +509,18 @@ where
     })
 }
 
+fn get_request_path(
+    conn: &SyncConnection,
+    handle_token: &str,
+) -> Result<dbus::Path<'static>, dbus::Error> {
+    let sender = conn.unique_name().trim_start_matches(':').replace('.', "_");
+    dbus::Path::new(format!(
+        "/org/freedesktop/portal/desktop/request/{}/{}",
+        sender, handle_token
+    ))
+    .map_err(|_| dbus::Error::new_failed("Failed to construct portal request path"))
+}
+
 pub fn get_portal(conn: &SyncConnection) -> Proxy<'_, &SyncConnection> {
     conn.with_proxy(
         "org.freedesktop.portal.Desktop",
@@ -645,15 +668,9 @@ pub fn request_remote_desktop(
     // between the caller subscribing to the signal after receiving the reply for the method call and the signal getting emitted,
     // a convention for Request object paths has been established that allows
     // the caller to subscribe to the signal before making the method call.
-    let path;
-    if is_server_running() {
-        path = screencast_portal::create_session(&portal, args)?;
-    } else {
-        path = remote_desktop_portal::create_session(&portal, args)?;
-    }
     handle_response(
         &conn,
-        path,
+        get_request_path(&conn, "u1")?,
         on_create_session_response(
             fd.clone(),
             streams.clone(),
@@ -664,6 +681,11 @@ pub fn request_remote_desktop(
         ),
         failure_res.clone(),
     )?;
+    if is_server_running() {
+        let _ = screencast_portal::create_session(&portal, args)?;
+    } else {
+        let _ = remote_desktop_portal::create_session(&portal, args)?;
+    }
 
     // wait 3 minutes for user interaction
     for _ in 0..1800 {
@@ -754,25 +776,27 @@ fn on_create_session_response(
 
             if capture_cursor {
                 get_available_cursor_modes().ok().map(|modes| {
-                    if modes & 0x2 != 0 {
+                    let embedded = modes & 0x2 != 0;
+                    if embedded {
                         args.insert("cursor_mode".to_string(), Variant(Box::new(2u32)));
                     }
+                    EMBEDDED_CURSOR_GRANTED.store(embedded, Ordering::SeqCst);
                 });
             }
 
-            let path = portal.select_sources(ses.clone(), args)?;
             handle_response(
                 c,
-                path,
+                get_request_path(c, "u3")?,
                 on_select_sources_response(
                     fd.clone(),
                     streams.clone(),
                     failure.clone(),
-                    ses,
+                    ses.clone(),
                     is_support_restore_token,
                 ),
                 failure.clone(),
             )?;
+            let _ = portal.select_sources(ses, args)?;
         } else {
             // TODO: support persist_mode for remote_desktop_portal
             // https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
@@ -783,19 +807,19 @@ fn on_create_session_response(
             );
             args.insert("types".to_string(), Variant(Box::new(7u32)));
 
-            let path = portal.select_devices(ses.clone(), args)?;
             handle_response(
                 c,
-                path,
+                get_request_path(c, "u2")?,
                 on_select_devices_response(
                     fd.clone(),
                     streams.clone(),
                     failure.clone(),
-                    ses,
+                    ses.clone(),
                     is_support_restore_token,
                 ),
                 failure.clone(),
             )?;
+            let _ = portal.select_devices(ses, args)?;
         }
 
         Ok(())
@@ -826,27 +850,28 @@ fn on_select_devices_response(
         }
         args.insert("types".into(), Variant(Box::new(1u32))); //| 2u32)));
 
-        // Enable embedded cursor for Wayland capture via RemoteDesktop portal
         get_available_cursor_modes().ok().map(|modes| {
-            if modes & 0x2 != 0 {
+            let embedded = modes & 0x2 != 0;
+            if embedded {
                 args.insert("cursor_mode".to_string(), Variant(Box::new(2u32)));
             }
+            EMBEDDED_CURSOR_GRANTED.store(embedded, Ordering::SeqCst);
         });
 
         let session = session.clone();
-        let path = portal.select_sources(session.clone(), args)?;
         handle_response(
             c,
-            path,
+            get_request_path(c, "u3")?,
             on_select_sources_response(
                 fd.clone(),
                 streams.clone(),
                 failure.clone(),
-                session,
+                session.clone(),
                 is_support_restore_token,
             ),
             failure.clone(),
         )?;
+        let _ = portal.select_sources(session, args)?;
 
         Ok(())
     }
@@ -870,15 +895,9 @@ fn on_select_sources_response(
             "handle_token".to_string(),
             Variant(Box::new("u4".to_string())),
         );
-        let path;
-        if is_server_running() {
-            path = screencast_portal::start(&portal, session.clone(), "", args)?;
-        } else {
-            path = remote_desktop_portal::start(&portal, session.clone(), "", args)?;
-        }
         handle_response(
             c,
-            path,
+            get_request_path(c, "u4")?,
             on_start_response(
                 fd.clone(),
                 streams.clone(),
@@ -887,6 +906,11 @@ fn on_select_sources_response(
             ),
             failure.clone(),
         )?;
+        if is_server_running() {
+            let _ = screencast_portal::start(&portal, session.clone(), "", args)?;
+        } else {
+            let _ = remote_desktop_portal::start(&portal, session.clone(), "", args)?;
+        }
 
         Ok(())
     }

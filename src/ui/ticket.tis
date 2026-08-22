@@ -259,6 +259,7 @@ class MyTickets: Reactor.Component {
                     <div .loading>{translate("Click to load tickets")}</div>
                 </div>
                 <div style="text-align: right; margin-top: 0.5em;">
+                    <span #open-portal tabindex="0" style="display:none; margin-right:1.2em; margin-top:0.45em; color:#0D6EFD; cursor:pointer">{translate("Open in a browser")}</span>
                     <button .button .outline #btn-refresh>{translate("Refresh")}</button>
                 </div>
             </div>
@@ -285,6 +286,14 @@ class MyTickets: Reactor.Component {
 
     event click $(#btn-refresh) {
         refreshTickets();
+    }
+
+    event click $(#open-portal) {
+        openSupportPortal();
+    }
+
+    event keypress $(#open-portal) (evt) {
+        if (isEnterKey(evt) || evt.keyCode == Event.VK_SPACE) openSupportPortal();
     }
 
     event click $(div.ticket-row) (evt, el) {
@@ -343,6 +352,7 @@ class MyTickets: Reactor.Component {
                             if (t.id == current_ticket_id) {
                                 var stEl = me.$(#conv-status);
                                 if (stEl) stEl.text = statusLabel(t.status || "");
+                                showNotification(translate("Status") + ": " + statusLabel(t.status || ""));
                                 break;
                             }
                         }
@@ -500,11 +510,11 @@ class MyTickets: Reactor.Component {
 }
 
 function statusLabel(st) {
-    if (st == "open") return "Open";
-    if (st == "in_progress") return "In Progress";
-    if (st == "resolved") return "Resolved";
-    if (st == "closed") return "Closed";
-    if (st == "waiting") return "Waiting for your reply";
+    if (st == "open") return translate("ticket_status_open");
+    if (st == "in_progress") return translate("ticket_status_in_progress");
+    if (st == "resolved") return translate("ticket_status_resolved");
+    if (st == "closed") return translate("ticket_status_closed");
+    if (st == "waiting") return translate("ticket_status_waiting");
     return st || "";
 }
 
@@ -629,7 +639,16 @@ function startBackgroundReplyWatch() {
         if (status_counter != bg_status_counter) {
             bg_status_counter = status_counter;
             if (current_ticket_id == 0) {
+                var before = {};
+                for (var t in tickets_data) before[t.id] = t.status || "";
                 refreshTickets();
+                var changed = null;
+                for (var t2 in tickets_data) {
+                    if (before[t2.id] !== undefined && before[t2.id] != (t2.status || "")) { changed = t2; break; }
+                }
+                var tabMyS = self.$(#tab-my);
+                if (tabMyS && !tabMyS.$(.new-badge)) tabMyS.$append(<span .new-badge>!</span>);
+                if (changed) showNotification(translate("Status") + ": " + statusLabel(changed.status || ""));
             }
         }
         self.timer(2s, checkBg);
@@ -643,6 +662,12 @@ if (saved_email != "") {
     var emailEl = $(#ticket-email);
     if (emailEl) emailEl.value = saved_email;
 }
+var support_portal_url = "";
+
+function openSupportPortal() {
+    if (support_portal_url != "") handler.open_support_portal(support_portal_url);
+}
+
 function loadDestinationBanner() {
     var banner = $(#destination-banner);
     if (!banner) return;
@@ -659,6 +684,9 @@ function loadDestinationBanner() {
             }
             banner.text = txt;
             banner.attributes.addClass("linked");
+            support_portal_url = dest.portal_url || "";
+            var portalLink = $(#open-portal);
+            if (portalLink && support_portal_url != "") portalLink.style.set { display: "inline-block" };
             banner.style.set { display: "block" };
         } else {
             banner.text = translate("This device is not connected to a dashboard. Tickets cannot be submitted.");

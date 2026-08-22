@@ -279,8 +279,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 break;
                             }
                             if !self.read_jobs.is_empty() {
-                                let is_direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
-                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer, is_direct).await {
+                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer).await {
                                     self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
                                     break;
                                 }

@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "باز"),
+        ("ticket_status_in_progress", "در حال انجام"),
+        ("ticket_status_resolved", "حل شده"),
+        ("ticket_status_closed", "بسته"),
+        ("ticket_status_waiting", "در انتظار پاسخ شما"),
         ("Status", "وضعیت"),
         ("Your Desktop", "دسکتاپ شما"),
         ("desk_tip", "دسکتاپ شما با این شناسه و رمز عبور قابل دسترسی است"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "ارسال Ctrl + Alt + Del"),
         ("Insert Lock", "افزودن قفل"),
         ("Refresh", "تازه سازی"),
+        ("Open in a browser", "باز کردن در مرورگر"),
         ("ID does not exist", "شناسه وجود ندارد"),
         ("Please try later", "لطفا بعدا تلاش کنید"),
         ("Remote desktop is offline", "دسکتاپ راه دور آفلاین است"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "رنگ"),
         ("Thin", "نازک"),
         ("Thick", "ضخیم"),
+        ("Or enter this setup key manually:", "یا این کلید راه‌اندازی را به صورت دستی وارد کنید:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access به تیم داشبورد شما اجازه می‌دهد بدون وارد کردن رمز عبور به این دستگاه متصل شود. هر نشست ابتدا توسط حساب داشبورد شما تأیید می‌شود."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "برای تکمیل راه‌اندازی، Easy Access را برای این دستگاه در داشبورد نیز فعال کنید."),
         ("Default cursor size", "اندازه پیش‌فرض نشانگر"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "پوشه ضبط‌ها"),
         ("Check for Updates", "بررسی به‌روزرسانی‌ها"),
         ("You are running the latest version.", "شما از آخرین نسخه استفاده می‌کنید."),
+        ("Could not check for updates. Please try again later.", "بررسی به‌روزرسانی‌ها ممکن نشد. لطفاً بعداً دوباره تلاش کنید."),
         ("Each monitor in its own window", "هر نمایشگر در پنجره جداگانه"),
         ("Link to dashboard", "اتصال به داشبورد"),
         ("Add this device to the dashboard that sent you the invitation?", "این دستگاه به داشبوردی که دعوت‌نامه را فرستاده اضافه شود؟"),

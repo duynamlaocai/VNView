@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Avatud"),
+        ("ticket_status_in_progress", "Töös"),
+        ("ticket_status_resolved", "Lahendatud"),
+        ("ticket_status_closed", "Suletud"),
+        ("ticket_status_waiting", "Ootab teie vastust"),
         ("Status", "Olek"),
         ("Your Desktop", "Sinu töölaud"),
         ("desk_tip", "Sinu töölauale saab selle ID ja parooliga ligi pääseda."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Saada Ctrl + Alt + Del"),
         ("Insert Lock", "Sisesta lukk"),
         ("Refresh", "Värskenda"),
+        ("Open in a browser", "Ava brauseris"),
         ("ID does not exist", "ID-d ei eksisteeri"),
         ("Please try later", "Palun proovi hiljem"),
         ("Remote desktop is offline", "Kaugtöölaud on väljas"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Värv"),
         ("Thin", "Peen"),
         ("Thick", "Jäme"),
+        ("Or enter this setup key manually:", "Või sisestage see seadistusvõti käsitsi:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access võimaldab teie armatuurlaua meeskonnal selle seadmega ühenduda ilma paroolita. Iga seansi kinnitab kõigepealt teie armatuurlaua konto."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Seadistuse lõpetamiseks lubage Easy Access sellele seadmele ka armatuurlaual."),
         ("Default cursor size", "Vaikimisi kursori suurus"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Salvestuste kaust"),
         ("Check for Updates", "Otsi värskendusi"),
         ("You are running the latest version.", "Kasutate uusimat versiooni."),
+        ("Could not check for updates. Please try again later.", "Värskenduste kontrollimine ebaõnnestus. Palun proovige hiljem uuesti."),
         ("Each monitor in its own window", "Iga ekraan omas aknas"),
         ("Link to dashboard", "Ühenda armatuurlauaga"),
         ("Add this device to the dashboard that sent you the invitation?", "Kas lisada see seade armatuurlauale, mis saatis kutse?"),

@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Obert"),
+        ("ticket_status_in_progress", "En curs"),
+        ("ticket_status_resolved", "Resolt"),
+        ("ticket_status_closed", "Tancat"),
+        ("ticket_status_waiting", "S'espera la vostra resposta"),
         ("Status", "Estat"),
         ("Your Desktop", "EL teu escriptori"),
         ("desk_tip", "Pots accedir al teu escriptori amb aquest ID i contrasenya."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Envia Ctrl + Alt + Supr"),
         ("Insert Lock", "Inserir bloqueig"),
         ("Refresh", "Actualitzar"),
+        ("Open in a browser", "Obre al navegador"),
         ("ID does not exist", "L'ID no existeix"),
         ("Please try later", "Siusplau provi-ho més tard"),
         ("Remote desktop is offline", "L'escriptori remot està desconecctat"),
@@ -952,6 +958,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Color"),
         ("Thin", "Fi"),
         ("Thick", "Gruixut"),
+        ("Or enter this setup key manually:", "O introduïu aquesta clau de configuració manualment:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access permet que l'equip del vostre tauler es connecti a aquest dispositiu sense contrasenya. Cada sessió és autoritzada primer pel compte del tauler."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Per completar la configuració, activeu també Easy Access per a aquest dispositiu al tauler."),
         ("Default cursor size", "Mida del cursor per defecte"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Carpeta d'enregistraments"),
         ("Check for Updates", "Cerca actualitzacions"),
         ("You are running the latest version.", "Esteu utilitzant la versió més recent."),
+        ("Could not check for updates. Please try again later.", "No s'han pogut cercar actualitzacions. Torneu-ho a provar més tard."),
         ("Each monitor in its own window", "Cada monitor a la seva pròpia finestra"),
         ("Link to dashboard", "Vincula al tauler"),
         ("Add this device to the dashboard that sent you the invitation?", "Voleu afegir aquest dispositiu al tauler que us ha enviat la invitació?"),

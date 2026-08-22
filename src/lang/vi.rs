@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Đang mở"),
+        ("ticket_status_in_progress", "Đang xử lý"),
+        ("ticket_status_resolved", "Đã giải quyết"),
+        ("ticket_status_closed", "Đã đóng"),
+        ("ticket_status_waiting", "Đang chờ bạn phản hồi"),
         ("Status", "Trạng thái hiện tại"),
         ("Your Desktop", "Desktop của bạn"),
         ("desk_tip", "Desktop của bạn có thể đuợc truy cập bằng ID và mật khẩu này."),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Gửi Ctrl + Alt + Del"),
         ("Insert Lock", "Cài khóa"),
         ("Refresh", "Làm mới"),
+        ("Open in a browser", "Mở trong trình duyệt"),
         ("ID does not exist", "ID không tồn tại"),
         ("Please try later", "Thử lại sau"),
         ("Remote desktop is offline", "Máy tính từ xa hiện đang offline"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Màu sắc"),
         ("Thin", "Mảnh"),
         ("Thick", "Dày"),
+        ("Or enter this setup key manually:", "Hoặc nhập khóa thiết lập này theo cách thủ công:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access cho phép nhóm bảng điều khiển của bạn kết nối với thiết bị này mà không cần mật khẩu. Mỗi phiên đều được tài khoản bảng điều khiển phê duyệt trước."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Để hoàn tất thiết lập, hãy bật Easy Access cho thiết bị này trong bảng điều khiển của bạn."),
         ("Default cursor size", "Kích thước con trỏ mặc định"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Thư mục bản ghi"),
         ("Check for Updates", "Kiểm tra cập nhật"),
         ("You are running the latest version.", "Bạn đang dùng phiên bản mới nhất."),
+        ("Could not check for updates. Please try again later.", "Không thể kiểm tra bản cập nhật. Vui lòng thử lại sau."),
         ("Each monitor in its own window", "Mỗi màn hình trong một cửa sổ riêng"),
         ("Link to dashboard", "Liên kết với bảng điều khiển"),
         ("Add this device to the dashboard that sent you the invitation?", "Thêm thiết bị này vào bảng điều khiển đã gửi lời mời?"),

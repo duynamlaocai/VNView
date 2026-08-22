@@ -25,6 +25,10 @@ impl Enigo {
     pub fn set_delay(&mut self, delay: u64) {
         self.xdo.set_delay(delay)
     }
+    /// Set whether the X11 input path is in use.
+    pub fn set_is_x11(&mut self, is_x11: bool) {
+        self.is_x11 = is_x11;
+    }
     /// Set custom keyboard.
     pub fn set_custom_keyboard(&mut self, custom_keyboard: CustomKeyboard) {
         self.custom_keyboard = Some(custom_keyboard)

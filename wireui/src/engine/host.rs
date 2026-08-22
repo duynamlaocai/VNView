@@ -38,6 +38,7 @@ pub struct Engine {
     pub screen_rects: HashMap<NodeKey, (f32, f32, f32, f32)>,
     pub screen_order: Vec<NodeKey>,
     pub hover_cursors: HashMap<NodeKey, crate::engine::style::Cursor>,
+    pub textarea_content_h: HashMap<NodeKey, f32>,
     pub behavior_factories: Vec<(String, Rc<dyn Fn() -> crate::bridge::SharedHandler>)>,
     pub behavior_instances: HashMap<NodeKey, crate::bridge::SharedHandler>,
     pub video_sinks: HashMap<NodeKey, crate::video::FrameSink>,
@@ -125,6 +126,7 @@ impl Engine {
             screen_rects: HashMap::new(),
             screen_order: Vec::new(),
             hover_cursors: HashMap::new(),
+            textarea_content_h: HashMap::new(),
             behavior_factories: Vec::new(),
             behavior_instances: HashMap::new(),
             video_sinks: HashMap::new(),
@@ -3334,6 +3336,37 @@ pub fn open_context_menu(engine: &EngineRef, from: NodeKey, cx: f32, cy: f32) ->
             pn.inline_style.push(("display".into(), "block".into()));
         }
     }
+    let viewport_h = e
+        .screen_rects
+        .get(&e.doc.root)
+        .map(|r| r.3)
+        .filter(|h| *h > 0.0)
+        .unwrap_or(f32::MAX);
+    let item_count = e
+        .doc
+        .arena
+        .get(menu)
+        .map(|n| {
+            n.children
+                .iter()
+                .filter(|&&c| {
+                    e.doc.arena.get(c).map_or(false, |cn| {
+                        cn.tag == "li"
+                            && !cn
+                                .inline_style
+                                .iter()
+                                .any(|(k, v)| k == "display" && v == "none")
+                    })
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let est_h = item_count as f32 * 28.0 + 8.0;
+    let top = if cy + est_h > viewport_h {
+        (cy - est_h).max(0.0)
+    } else {
+        cy
+    };
     if let Some(n) = e.doc.arena.get_mut(menu) {
         let mut classes: Vec<String> = n.classes().map(|c| c.to_string()).collect();
         if !classes.iter().any(|c| c == "osx-popup-active") {
@@ -3342,7 +3375,7 @@ pub fn open_context_menu(engine: &EngineRef, from: NodeKey, cx: f32, cy: f32) ->
         n.set_attr("class", &classes.join(" "));
         n.inline_style.retain(|(k, _)| k != "left" && k != "top");
         n.inline_style.push(("left".into(), format!("{}px", cx as i32)));
-        n.inline_style.push(("top".into(), format!("{}px", cy as i32)));
+        n.inline_style.push(("top".into(), format!("{}px", top as i32)));
     }
     e.active_context_menu = Some(menu);
     true
@@ -3393,12 +3426,18 @@ pub fn is_native_select(engine: &EngineRef, key: NodeKey) -> bool {
 // test path (no custom overlay code), matching how the context menu works.
 pub fn open_select_dropdown(engine: &EngineRef, select: NodeKey) -> bool {
     close_select_dropdown(engine);
-    let (sx, sy, sw, sh, options) = {
+    let (sx, sy, sw, sh, viewport_h, options) = {
         let e = engine.borrow();
         let (sx, sy, sw, sh) = match e.screen_rects.get(&select).copied() {
             Some(r) => r,
             None => return false,
         };
+        let viewport_h = e
+            .screen_rects
+            .get(&e.doc.root)
+            .map(|r| r.3)
+            .filter(|h| *h > 0.0)
+            .unwrap_or(f32::MAX);
         let node = match e.doc.arena.get(select) {
             Some(n) => n,
             None => return false,
@@ -3418,11 +3457,20 @@ pub fn open_select_dropdown(engine: &EngineRef, select: NodeKey) -> bool {
                 }
             }
         }
-        (sx, sy, sw, sh, opts)
+        (sx, sy, sw, sh, viewport_h, opts)
     };
     if options.is_empty() {
         return false;
     }
+    let est_h = options.len() as f32 * sh.min(32.0) + 8.0;
+    let below = sy + sh;
+    let top = if below + est_h > viewport_h && sy - est_h >= 0.0 {
+        sy - est_h
+    } else if below + est_h > viewport_h {
+        (viewport_h - est_h).max(0.0)
+    } else {
+        below
+    };
     let mut e = engine.borrow_mut();
     let popup = e.doc.create_element("div");
     if let Some(n) = e.doc.arena.get_mut(popup) {
@@ -3433,7 +3481,7 @@ pub fn open_select_dropdown(engine: &EngineRef, select: NodeKey) -> bool {
              box-shadow: 0 4px 14px rgba(0,0,0,0.18); z-index: 10050; \
              padding: 3px 0; flow: vertical;",
             sx as i32,
-            (sy + sh) as i32,
+            top as i32,
             sw.max(60.0) as i32,
         ));
     }
@@ -5300,6 +5348,7 @@ pub fn set_selection(engine: &EngineRef, key: NodeKey, start: usize, end: usize)
         let n = node.attr("value").unwrap_or("").chars().count();
         node.sel_anchor = if start == end { None } else { Some(start.min(n)) };
         node.caret = end.min(n);
+        node.caret_moved = true;
     }
 }
 
@@ -5340,6 +5389,7 @@ pub fn insert_text(engine: &EngineRef, text: &str) -> bool {
     if let Some(node) = e.doc.arena.get_mut(key) {
         node.set_attr("value", &value);
         node.caret = caret;
+        node.caret_moved = true;
         node.sel_anchor = None;
         return true;
     }
@@ -5499,6 +5549,7 @@ fn delete_at_caret(engine: &EngineRef, forward: bool) -> bool {
     if let Some(node) = e.doc.arena.get_mut(key) {
         node.set_attr("value", &value);
         node.caret = caret;
+        node.caret_moved = true;
         node.sel_anchor = None;
         return true;
     }
@@ -5547,13 +5598,78 @@ pub fn move_caret(engine: &EngineRef, delta: i64, home: bool, end: bool, select:
         }
         let changed = node.caret != new || (!select && sel.is_some());
         node.caret = new;
+        node.caret_moved = true;
         return changed;
     }
     false
 }
 
-pub fn textarea_scroll_y(geometry: Option<(f32, f32, f32)>, avail_h: f64) -> f64 {
-    geometry.map_or(0.0, |(_, y, h)| ((y + h) as f64 - avail_h).max(0.0))
+pub const TEXTAREA_PAD: f32 = 5.0;
+
+pub fn textarea_max_scroll(content_h: f32, avail_h: f64) -> f64 {
+    (content_h as f64 - avail_h).max(0.0)
+}
+
+pub fn textarea_scroll_y(scroll_top: f32) -> f64 {
+    scroll_top.max(0.0) as f64
+}
+
+pub fn sync_textarea_scroll(engine: &EngineRef, layout: &crate::engine::layout::LayoutResult) {
+    let styles = cached_computed_styles(engine);
+    let mut e = engine.borrow_mut();
+    e.textarea_content_h.clone_from(&layout.textarea_content_h);
+    for (&key, &content_h) in layout.textarea_content_h.iter() {
+        let box_h = match layout.rects.get(&key) {
+            Some(r) => r.3,
+            None => continue,
+        };
+        let avail = (box_h - TEXTAREA_PAD * 2.0).max(1.0) as f64;
+        let max_scroll = textarea_max_scroll(content_h, avail) as f32;
+        let caret = {
+            let node = match e.doc.arena.get(key) {
+                Some(n) => n,
+                None => continue,
+            };
+            if node.caret_moved {
+                let style = styles.get(&key).cloned().unwrap_or_default();
+                let (display, _) =
+                    crate::engine::layout::input_display_text(node, Some(&style));
+                let editable = node.attr("value").map_or(false, |v| !v.is_empty())
+                    || !node.preedit.is_empty();
+                if editable {
+                    let ci = node.caret.min(display.chars().count());
+                    layout
+                        .text_layouts
+                        .get(&key)
+                        .and_then(|run| caret_geometry(&run.layout, &display, ci))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        if let Some(node) = e.doc.arena.get_mut(key) {
+            node.caret_moved = false;
+            node.scroll_top = node.scroll_top.clamp(0.0, max_scroll);
+            node.scroll_target = node.scroll_target.clamp(0.0, max_scroll);
+            if let Some((_, cy, ch)) = caret {
+                let base = node.scroll_target;
+                let mut top = base;
+                if cy < top {
+                    top = cy;
+                } else if (cy + ch) as f64 > top as f64 + avail {
+                    top = (cy + ch) - avail as f32;
+                }
+                let reach = (textarea_max_scroll(cy + ch, avail) as f32).max(max_scroll);
+                let top = top.clamp(0.0, reach);
+                if top != base {
+                    node.scroll_top = top;
+                    node.scroll_target = top;
+                }
+            }
+        }
+    }
 }
 
 // Up/Down in a textarea: re-place the caret at the same x one line away.
@@ -5620,6 +5736,7 @@ pub fn move_caret_line(
         }
         let changed = node.caret != new || (!select && had_sel);
         node.caret = new;
+        node.caret_moved = true;
         return changed;
     }
     false
@@ -5638,6 +5755,7 @@ pub fn select_all(engine: &EngineRef) -> bool {
         }
         node.sel_anchor = Some(0);
         node.caret = n;
+        node.caret_moved = true;
         return true;
     }
     false
@@ -5796,7 +5914,7 @@ pub fn caret_click(
     mode: CaretClick,
     styles: &HashMap<NodeKey, crate::engine::style::Computed>,
 ) {
-    let (display, style, has_value, caret) = {
+    let (display, style, has_value) = {
         let e = engine.borrow();
         let node = match e.doc.arena.get(key) {
             Some(n) => n,
@@ -5805,7 +5923,7 @@ pub fn caret_click(
         let style = styles.get(&key).cloned().unwrap_or_default();
         let (display, _) = crate::engine::layout::input_display_text(node, Some(&style));
         let has_value = node.attr("value").map_or(false, |v| !v.is_empty());
-        (display, style, has_value, node.caret)
+        (display, style, has_value)
     };
     if !has_value {
         if let Some(n) = engine.borrow_mut().doc.arena.get_mut(key) {
@@ -5827,11 +5945,8 @@ pub fn caret_click(
         style.letter_spacing,
         wrap_w.is_none(),
     );
-    let scroll_y = avail_h.map_or(0.0, |h| {
-        textarea_scroll_y(
-            caret_geometry(&layout, &display, caret.min(display.chars().count())),
-            h,
-        )
+    let scroll_y = avail_h.map_or(0.0, |_| {
+        textarea_scroll_y(engine.borrow().doc.arena.get(key).map_or(0.0, |n| n.scroll_top))
     });
     let cur = parley::layout::Cursor::from_point(
         &layout,
@@ -5920,6 +6035,7 @@ pub fn set_focus(engine: &EngineRef, target: Option<NodeKey>) -> bool {
                 // end (typing appends); a click then repositions it.
                 if want && is_text_editable(node) {
                     node.caret = node.attr("value").unwrap_or("").chars().count();
+                    node.caret_moved = true;
                     node.sel_anchor = None;
                 }
             }
@@ -6730,7 +6846,10 @@ pub(crate) fn max_scroll_of(
         .filter(|h| *h > 0.0)
         .unwrap_or(f32::MAX);
     let (_, cy, _, ch) = *rects.get(&k).unwrap_or(&(0.0, 0.0, 0.0, 0.0));
-    let content_bottom = scroll_content_bottom(&e.doc, styles, rects, k, cy);
+    let mut content_bottom = scroll_content_bottom(&e.doc, styles, rects, k, cy);
+    if let Some(h) = e.textarea_content_h.get(&k) {
+        content_bottom = content_bottom.max(cy + h + TEXTAREA_PAD * 2.0);
+    }
     (content_bottom - (cy + ch).min(viewport_h)).max(0.0)
 }
 
@@ -6752,12 +6871,16 @@ pub fn scrollbar_geometry(
     key: NodeKey,
     box_rect: (f32, f32, f32, f32),
     scroll_top: f32,
+    textarea_content_h: Option<f32>,
 ) -> Option<ScrollbarGeom> {
     let (_, ly, _, lh) = rects.get(&key).copied()?;
     if lh <= 0.0 || box_rect.2 <= SCROLLBAR_W || box_rect.3 <= 0.0 {
         return None;
     }
-    let content_bottom = scroll_content_bottom(doc, styles, rects, key, ly);
+    let mut content_bottom = scroll_content_bottom(doc, styles, rects, key, ly);
+    if let Some(h) = textarea_content_h {
+        content_bottom = content_bottom.max(ly + h + TEXTAREA_PAD * 2.0);
+    }
     let content_h = content_bottom - ly;
     let max_scroll = (content_h - lh).max(0.0);
     if max_scroll <= SCROLLBAR_MIN_OVERFLOW {
@@ -6816,9 +6939,15 @@ pub fn scrollbar_hit(engine: &EngineRef, x: f32, y: f32) -> Option<ScrollDrag> {
         if styles.get(&key).map_or(false, |s| s.scroll_y) {
             if let Some(&box_rect) = e.screen_rects.get(&key) {
                 let scroll_top = e.doc.arena.get(key).map_or(0.0, |n| n.scroll_top);
-                if let Some(g) =
-                    scrollbar_geometry(&e.doc, &styles, &e.last_rects, key, box_rect, scroll_top)
-                {
+                if let Some(g) = scrollbar_geometry(
+                    &e.doc,
+                    &styles,
+                    &e.last_rects,
+                    key,
+                    box_rect,
+                    scroll_top,
+                    e.textarea_content_h.get(&key).copied(),
+                ) {
                     let (tx, ty, tw, th) = g.track;
                     if x >= tx && x < tx + tw && y >= ty && y < ty + th {
                         let on_thumb = y >= g.thumb.1 && y < g.thumb.1 + g.thumb.3;

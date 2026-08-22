@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Ouvert"),
+        ("ticket_status_in_progress", "En cours"),
+        ("ticket_status_resolved", "Résolu"),
+        ("ticket_status_closed", "Fermé"),
+        ("ticket_status_waiting", "En attente de votre réponse"),
         ("Verified", "Vérifié"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "Une photo ne garantit pas l'identité. N'acceptez que les connexions attendues."),
         ("This connection claims an identity that could not be verified.", "Cette connexion revendique une identité qui n'a pas pu être vérifiée."),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Envoyer Ctrl + Alt + Suppr"),
         ("Insert Lock", "Verrouiller l'ordinateur distant"),
         ("Refresh", "Rafraîchir l'écran"),
+        ("Open in a browser", "Ouvrir dans le navigateur"),
         ("ID does not exist", "L'ID n'existe pas"),
         ("Please try later", "Veuillez essayer plus tard"),
         ("Remote desktop is offline", "Le bureau à distance est hors ligne"),
@@ -959,6 +965,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Couleur"),
         ("Thin", "Fin"),
         ("Thick", "Épais"),
+        ("Or enter this setup key manually:", "Ou saisissez cette clé de configuration manuellement :"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access permet à l'équipe de votre tableau de bord de se connecter à cet appareil sans mot de passe. Chaque session est d'abord autorisée par votre compte."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Pour terminer la configuration, activez aussi Easy Access pour cet appareil dans votre tableau de bord."),
         ("Default cursor size", "Taille du curseur par défaut"),
@@ -992,6 +999,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Dossier des enregistrements"),
         ("Check for Updates", "Rechercher des mises à jour"),
         ("You are running the latest version.", "Vous utilisez la dernière version."),
+        ("Could not check for updates. Please try again later.", "Impossible de rechercher des mises à jour. Veuillez réessayer plus tard."),
         ("Each monitor in its own window", "Chaque écran dans sa propre fenêtre"),
         ("Link to dashboard", "Associer au tableau de bord"),
         ("Add this device to the dashboard that sent you the invitation?", "Ajouter cet appareil au tableau de bord qui vous a envoyé l'invitation ?"),

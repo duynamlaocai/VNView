@@ -275,7 +275,8 @@ pub fn start(args: &mut [String]) {
 			}
 		}
 
-        frame.set_title(&id);
+        let window_title = get_peer_option(id.clone(), "alias".to_owned());
+        frame.set_title(if window_title.is_empty() { &id } else { &window_title });
         frame.register_behavior("native-remote", move || {
             let handler =
                 remote::RemoteSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), remaining_args_vec.clone());
@@ -294,6 +295,7 @@ pub fn start(args: &mut [String]) {
             let pass = iter.next().unwrap_or("").to_owned();
             let token = iter.next().unwrap_or("").to_owned();
             let tokenexp = iter.next().unwrap_or("").to_owned();
+            let alias = crate::dashboard::percent_decode_path(iter.next().unwrap_or(""));
             let args: Vec<String> = iter.map(|x| x.to_owned()).collect();
 
             if id.is_empty() {
@@ -308,8 +310,14 @@ pub fn start(args: &mut [String]) {
                 std::fs::write(&Config::path("LastToken.toml"), tokenexp.clone())
                     .expect("Failed to write tokenexp to file");
             }
-            
-			frame.set_title(&id);
+
+            let trimmed_alias = alias.trim();
+            if !trimmed_alias.is_empty() {
+                set_peer_option(id.clone(), "alias".to_owned(), trimmed_alias.to_owned());
+            }
+
+			let window_title = get_peer_option(id.clone(), "alias".to_owned());
+			frame.set_title(if window_title.is_empty() { &id } else { &window_title });
 			frame.register_behavior("native-remote", move || {
 				let handler = remote::RemoteSession::new(
 					"--connect".to_string(),
@@ -583,7 +591,7 @@ impl UI {
 		copy_text(&text)
 	}
 
-    fn set_version_sync(&self) {
+    fn set_version_sync(&self) -> bool {
         set_version_sync()
     }
 
@@ -1149,7 +1157,15 @@ impl UI {
             "name": contact["name"].as_str().unwrap_or(""),
             "support_email": contact["support_email"].as_str().unwrap_or(""),
             "phone": contact["phone"].as_str().unwrap_or(""),
+            "portal_url": crate::dashboard::portal_url(contact["portal_slug"].as_str().unwrap_or("")),
         }).to_string()
+    }
+
+    fn open_support_portal(&self, url: String) -> String {
+        if url.starts_with("https://") {
+            self.open_url(url);
+        }
+        "".to_string()
     }
 
     fn get_ticket_reply_counter(&self) -> String {
@@ -1160,7 +1176,7 @@ impl UI {
         crate::dashboard::get_ticket_status_counter().to_string()
     }
 
-    fn open_ticket_portal(&self) -> String {
+    fn open_ticket_window(&self) -> String {
         match crate::run_me(vec!["--ticket"]) {
             Ok(_) => "ok".to_string(),
             Err(e) => e.to_string(),
@@ -1296,7 +1312,8 @@ impl wireui::EventHandler for UI {
         fn get_ticket_reply_counter();
         fn get_ticket_status_counter();
         fn get_ticket_destination();
-        fn open_ticket_portal();
+        fn open_ticket_window();
+        fn open_support_portal(String);
         fn get_file_size(String);
     }
 }
@@ -1359,16 +1376,22 @@ fn copy_text(text: &str) -> bool {
     set_clipboard_now(vec![text_clip], ClipboardSide::Client)
 }
 
-pub fn set_version_sync() {
+pub fn set_version_sync() -> bool {
     let rt = Runtime::new().unwrap();
-    rt.block_on(async {
-        Config::set_option("api_version".to_owned(), get_version_(true).await);
-    });
+    rt.block_on(async { store_api_version(get_version_(true).await) })
 }
 
 #[tokio::main]
 pub async fn set_version() {
-    Config::set_option("api_version".to_owned(), get_version_(false).await)
+    store_api_version(get_version_(false).await);
+}
+
+fn store_api_version(version: String) -> bool {
+    if version.is_empty() {
+        return false;
+    }
+    Config::set_option("api_version".to_owned(), version);
+    true
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

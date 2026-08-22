@@ -514,7 +514,7 @@ fn paint_node(
         }
     } else if node.tag == "textarea" {
         // Multi-line value/placeholder, top-left anchored inside the padding.
-        let pad = 5.0 * s;
+        let pad = super::host::TEXTAREA_PAD as f64 * s;
         let (display, _) = super::layout::input_display_text(node, Some(&style));
         let has_value =
             node.attr("value").map_or(false, |v| !v.is_empty()) || !node.preedit.is_empty();
@@ -534,8 +534,7 @@ fn paint_node(
         } else {
             None
         };
-        let avail_h = ((device_rect.height() - pad * 2.0) / s).max(1.0);
-        let scroll_y = super::host::textarea_scroll_y(geometry, avail_h);
+        let scroll_y = super::host::textarea_scroll_y(node.scroll_top);
         let ox = device_rect.x0 + pad;
         let oy = device_rect.y0 + pad - scroll_y * s;
         if let Some(run) = layout.text_layouts.get(&key) {
@@ -636,7 +635,14 @@ fn paint_node(
         let mut text_w = 0.0;
         if let Some(run) = layout.text_layouts.get(&key) {
             let text_h = run.layout.height() as f64 * s;
-            let ty = device_rect.y0 + (device_rect.height() - text_h) / 2.0;
+            let ty = match run.layout.lines().next().map(|l| *l.metrics()) {
+                Some(m) if m.ascent > 0.0 => {
+                    let ink_h = (m.ascent + m.descent) as f64 * s;
+                    let ink_top = (m.baseline - m.ascent) as f64 * s;
+                    device_rect.y0 + (device_rect.height() - ink_h) / 2.0 - ink_top
+                }
+                _ => device_rect.y0 + (device_rect.height() - text_h) / 2.0,
+            };
             draw_text(
                 scene,
                 run,
@@ -853,9 +859,15 @@ fn paint_node(
     }
 
     if style.scroll_y {
-        if let Some(bar) =
-            super::host::scrollbar_geometry(doc, styles, &layout.rects, key, rect, node.scroll_top)
-        {
+        if let Some(bar) = super::host::scrollbar_geometry(
+            doc,
+            styles,
+            &layout.rects,
+            key,
+            rect,
+            node.scroll_top,
+            layout.textarea_content_h.get(&key).copied(),
+        ) {
             let device = |r: (f32, f32, f32, f32)| {
                 Rect::new(
                     r.0 as f64 * s,

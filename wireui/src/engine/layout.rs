@@ -13,6 +13,7 @@ pub struct TextRun {
 pub struct LayoutResult {
     pub rects: HashMap<NodeKey, (f32, f32, f32, f32)>,
     pub text_layouts: HashMap<NodeKey, TextRun>,
+    pub textarea_content_h: HashMap<NodeKey, f32>,
 }
 
 /// Right-hand strip a collapsed <select> keeps clear for its chevron. Layout
@@ -246,6 +247,7 @@ pub fn layout_document(
             return LayoutResult {
                 rects: HashMap::new(),
                 text_layouts: HashMap::new(),
+                textarea_content_h: HashMap::new(),
             }
         }
     };
@@ -319,6 +321,7 @@ pub fn layout_document(
     let mut result = LayoutResult {
         rects: HashMap::new(),
         text_layouts: HashMap::new(),
+        textarea_content_h: HashMap::new(),
     };
     let _ = &absolute_set;
     collect_rects(&tree, styles, root_taffy, (0.0, 0.0), &mut result.rects);
@@ -374,6 +377,7 @@ pub fn layout_document(
                     style.letter_spacing,
                     false,
                 );
+                result.textarea_content_h.insert(dom_key, layout.height());
                 result.text_layouts.insert(dom_key, TextRun { layout });
             }
         } else if node.tag == "input" || node.tag == "select" {

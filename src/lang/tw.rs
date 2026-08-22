@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "待處理"),
+        ("ticket_status_in_progress", "處理中"),
+        ("ticket_status_resolved", "已解決"),
+        ("ticket_status_closed", "已關閉"),
+        ("ticket_status_waiting", "等待您的回覆"),
         ("Verified", "已驗證"),
         ("A photo does not guarantee identity. Only accept connections you expect.", "照片不能保證身分。請只接受您預期的連線。"),
         ("This connection claims an identity that could not be verified.", "此連線聲稱的身分無法驗證。"),
@@ -142,6 +147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "傳送 Ctrl + Alt + Del"),
         ("Insert Lock", "鎖定遠端電腦"),
         ("Refresh", "重新載入"),
+        ("Open in a browser", "在瀏覽器中開啟"),
         ("ID does not exist", "ID 不存在"),
         ("Please try later", "請稍候再試"),
         ("Remote desktop is offline", "遠端桌面已離線"),
@@ -957,6 +963,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "顏色"),
         ("Thin", "細"),
         ("Thick", "粗"),
+        ("Or enter this setup key manually:", "或手動輸入此設定金鑰："),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access 可讓您的儀表板團隊無需輸入密碼即可連線到此裝置。每個工作階段都會先由您的儀表板帳戶授權。"),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "若要完成設定，請同時在儀表板中為此裝置啟用 Easy Access。"),
         ("Default cursor size", "預設游標大小"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "錄影資料夾"),
         ("Check for Updates", "檢查更新"),
         ("You are running the latest version.", "您正在使用最新版本。"),
+        ("Could not check for updates. Please try again later.", "無法檢查更新，請稍後再試。"),
         ("Each monitor in its own window", "每個螢幕單獨一個視窗"),
         ("Link to dashboard", "連結到儀表板"),
         ("Add this device to the dashboard that sent you the invitation?", "將此裝置新增到傳送邀請的儀表板？"),

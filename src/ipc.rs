@@ -44,6 +44,23 @@ use hbb_common::{
 #[cfg(not(target_os = "ios"))]
 use crate::{common::is_server, privacy_mode, rendezvous_mediator::RendezvousMediator};
 
+#[cfg(all(target_os = "linux", feature = "drm"))]
+#[path = "ipc/auth.rs"]
+mod ipc_auth;
+
+#[cfg(all(target_os = "linux", feature = "drm"))]
+#[path = "ipc/drm.rs"]
+mod ipc_drm;
+
+#[cfg(all(target_os = "linux", feature = "drm"))]
+pub use ipc_drm::{start_drm, DmabufDesc, DrmDisplayInfo};
+
+#[cfg(all(target_os = "linux", feature = "drm"))]
+pub(crate) use ipc_drm::connect_drm;
+
+#[cfg(all(target_os = "linux", feature = "drm"))]
+pub(crate) use ipc_auth::{authorize_service_scoped_ipc_connection, peer_uid_from_fd};
+
 // IPC actions here.
 #[cfg(not(target_os = "ios"))]
 pub const IPC_ACTION_CLOSE: &str = "close";
@@ -342,6 +359,24 @@ pub enum Data {
     Whiteboard((String, crate::whiteboard::CustomEvent)),
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     PrinterData(Vec<u8>),
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmStart { display: i32, need_cpu: bool },
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmDisplayList(Vec<DrmDisplayInfo>),
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmDisplaysChanged(Vec<DrmDisplayInfo>),
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmFrame { width: u32, height: u32 },
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmFrameDmabuf(DmabufDesc),
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmCursor {
+        id: u64,
+        width: u32,
+        height: u32,
+        hotx: i32,
+        hoty: i32,
+    },
 }
 
 // ── IPC transport layer ── (not available on iOS) ──────────────────────

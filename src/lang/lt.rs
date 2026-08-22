@@ -1,6 +1,11 @@
 ﻿lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("ticket_status_open", "Atviras"),
+        ("ticket_status_in_progress", "Vykdomas"),
+        ("ticket_status_resolved", "Išspręstas"),
+        ("ticket_status_closed", "Uždarytas"),
+        ("ticket_status_waiting", "Laukiama jūsų atsakymo"),
         ("Status", "Būsena"),
         ("Your Desktop", "Jūsų darbalaukis"),
         ("desk_tip", "Jūsų darbalaukis pasiekiamas naudojant šį ID ir slaptažodį"),
@@ -135,6 +140,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Insert Ctrl + Alt + Del", "Siųsti Ctrl + Alt + Del"),
         ("Insert Lock", "Įterpti užraktą"),
         ("Refresh", "Atnaujinti"),
+        ("Open in a browser", "Atidaryti naršyklėje"),
         ("ID does not exist", "ID neegzistuoja"),
         ("Please try later", "Prašome pabandyti vėliau"),
         ("Remote desktop is offline", "Nuotolinis darbalaukis neprisijungęs"),
@@ -950,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Color", "Spalva"),
         ("Thin", "Plona"),
         ("Thick", "Stora"),
+        ("Or enter this setup key manually:", "Arba įveskite šį sąrankos raktą rankiniu būdu:"),
         ("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.", "Easy Access leidžia jūsų valdymo skydelio komandai prisijungti prie šio įrenginio be slaptažodžio. Kiekvieną seansą pirmiausia patvirtina jūsų paskyra."),
         ("To finish setup, also enable Easy Access for this device in your dashboard.", "Norėdami užbaigti sąranką, įjunkite Easy Access šiam įrenginiui ir valdymo skydelyje."),
         ("Default cursor size", "Numatytasis žymeklio dydis"),
@@ -990,6 +997,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Recordings Folder", "Įrašų aplankas"),
         ("Check for Updates", "Tikrinti naujinimus"),
         ("You are running the latest version.", "Naudojate naujausią versiją."),
+        ("Could not check for updates. Please try again later.", "Nepavyko patikrinti, ar yra atnaujinimų. Bandykite dar kartą vėliau."),
         ("Each monitor in its own window", "Kiekvienas ekranas atskirame lange"),
         ("Link to dashboard", "Susieti su valdymo skydeliu"),
         ("Add this device to the dashboard that sent you the invitation?", "Ar pridėti šį įrenginį prie valdymo skydelio, kuris atsiuntė pakvietimą?"),
