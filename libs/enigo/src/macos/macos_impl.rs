@@ -160,6 +160,13 @@ impl Enigo {
         }
     }
 
+    fn ensure_event_source(&mut self) {
+        if self.event_source.is_some() {
+            return;
+        }
+        self.event_source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).ok();
+    }
+
     fn post_event(&self, event: CGEvent, force_flags: bool) {
         if !self.ignore_flags && (force_flags || self.flags != CGEventFlags::CGEventFlagNull) {
             event.set_flags(self.flags);
@@ -181,13 +188,9 @@ impl Default for Enigo {
         }
         Self {
             // TODO(dustin): return error rather than panic here
-            event_source: if let Ok(src) =
-                CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
-            {
-                Some(src)
-            } else {
-                None
-            },
+            event_source: CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
+                .or_else(|_| CGEventSource::new(CGEventSourceStateID::HIDSystemState))
+                .ok(),
             double_click_interval,
             multiple_click: 1,
             last_click_time: None,
@@ -219,6 +222,7 @@ impl MouseControllable for Enigo {
         };
 
         let dest = CGPoint::new(x as f64, y as f64);
+        self.ensure_event_source();
         if let Some(src) = self.event_source.as_ref() {
             if let Ok(event) =
                 CGEvent::new_mouse_event(src.clone(), event_type, dest, CGMouseButton::Left)
@@ -227,6 +231,7 @@ impl MouseControllable for Enigo {
             }
         }
     }
+
 
     fn mouse_move_relative(&mut self, x: i32, y: i32) {
         let (display_width, display_height) = Self::main_display_size();

@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Läge 2"),
         ("Privacy Mode started.", "Sekretessläge startat."),
         ("Privacy Mode turned off.", "Sekretessläge avstängt"),
-        ("idd_not_support_under_win10_2004_tip", "Indirekt skärmdrivrutin stöds inte. Windows 10, version 2004 eller nyare krävs."),
+        ("idd_not_support_under_win10_1809_tip", "Indirekt skärmdrivrutin stöds inte. Windows 10, version 1809 eller nyare krävs."),
         ("input_source_1_tip", "Inmatningskälla 1"),
         ("input_source_2_tip", "Inmatningskälla 2"),
         ("Swap control-command key", "Byt control-command knapp"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Visningsnamn"),
         ("Not set", "Inte angivet"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Namnet som visas på fjärrenheten när du ansluter. Lämna tomt för att använda ditt datorinloggningsnamn."),
+        ("Unattended Wayland Access", "Oövervakad Wayland-åtkomst"),
+        ("drm_unattended_tip", "Tillåt att den här enheten visas och styrs utan Waylands skärmdelningsfråga, även på inloggningsskärmen innan någon har loggat in. Slå bara på detta för datorer som du administrerar. Kräver den installerade tjänsten."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland-skärmfångst misslyckades. XDG Desktop Portal kan ha kraschat eller är otillgänglig. Försök starta om den med `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

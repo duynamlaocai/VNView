@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Režim 2"),
         ("Privacy Mode started.", "Vstup do režimu súkromia"),
         ("Privacy Mode turned off.", "Ukončiť režim súkromia"),
-        ("idd_not_support_under_win10_2004_tip", "Ovládač nepriameho zobrazenia nie je podporovaný. Vyžaduje sa systém Windows 10, verzia 2004 alebo novšia."),
+        ("idd_not_support_under_win10_1809_tip", "Ovládač nepriameho zobrazenia nie je podporovaný. Vyžaduje sa systém Windows 10, verzia 1809 alebo novšia."),
         ("input_source_1_tip", "Vstupný zdroj 1"),
         ("input_source_2_tip", "Vstupný zdroj 2"),
         ("Swap control-command key", "Vymeniť kláves ovládania a príkazu"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Zobrazované meno"),
         ("Not set", "Nenastavené"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Meno zobrazené vzdialenému zariadeniu pri pripojení. Ponechajte prázdne pre použitie prihlasovacieho mena počítača."),
+        ("Unattended Wayland Access", "Bezobslužný prístup Wayland"),
+        ("drm_unattended_tip", "Umožňuje zobrazovať a ovládať toto zariadenie bez výzvy na zdieľanie obrazovky Wayland, vrátane prihlasovacej obrazovky, kým sa nikto neprihlási. Zapínajte to len na počítačoch, ktoré spravujete. Vyžaduje nainštalovanú službu."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Zachytenie obrazovky Wayland zlyhalo. XDG Desktop Portal mohol spadnúť alebo je nedostupný. Skúste ho reštartovať príkazom `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

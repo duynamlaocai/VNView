@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "מצב 2"),
         ("Privacy Mode started.", "הופעל מצב פרטיות."),
         ("Privacy Mode turned off.", "מצב פרטיות כבוי"),
-        ("idd_not_support_under_win10_2004_tip", "נהג התצוגה העקיף אינו נתמך. נדרשת גרסת Windows 10, גרסה 2004 או חדשה יותר."),
+        ("idd_not_support_under_win10_1809_tip", "נהג התצוגה העקיף אינו נתמך. נדרשת גרסת Windows 10, גרסה 1809 או חדשה יותר."),
         ("input_source_1_tip", "מקור קלט 1"),
         ("input_source_2_tip", "מקור קלט 2"),
         ("Swap control-command key", "החלף בין המקשים Control ו־Command"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "שם תצוגה"),
         ("Not set", "לא הוגדר"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "השם שמוצג במכשיר המרוחק כשאתה מתחבר. השאר ריק כדי להשתמש בשם ההתחברות של המחשב."),
+        ("Unattended Wayland Access", "גישת Wayland ללא השגחה"),
+        ("drm_unattended_tip", "מאפשר לצפות במכשיר זה ולשלוט בו ללא בקשת שיתוף המסך של Wayland, כולל במסך הכניסה לפני שמישהו מתחבר. הפעילו זאת רק במחשבים שאתם מנהלים. דורש את השירות המותקן."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "לכידת המסך של Wayland נכשלה. ייתכן ש-XDG Desktop Portal קרס או אינו זמין. נסו להפעיל אותו מחדש באמצעות `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

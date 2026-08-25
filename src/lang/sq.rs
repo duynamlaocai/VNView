@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Modaliteti 2"),
         ("Privacy Mode started.", "Filloi modaliteti i privatësisë."),
         ("Privacy Mode turned off.", "Modaliteti i privatësisë është çaktivizuar"),
-        ("idd_not_support_under_win10_2004_tip", "Drajveri i ekranit indirekt nuk mbështetet. Kërkohet Windows 10, versioni 2004 ose më i ri."),
+        ("idd_not_support_under_win10_1809_tip", "Drajveri i ekranit indirekt nuk mbështetet. Kërkohet Windows 10, versioni 1809 ose më i ri."),
         ("input_source_1_tip", "Burimi i hyrjes 1"),
         ("input_source_2_tip", "Burimi i hyrjes 2"),
         ("Swap control-command key", ""),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Emri i shfaqur"),
         ("Not set", "I pacaktuar"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Emri që shfaqet në pajisjen e largët kur lidheni. Lëreni bosh për të përdorur emrin e hyrjes në kompjuter."),
+        ("Unattended Wayland Access", "Qasje Wayland e Pambikëqyrur"),
+        ("drm_unattended_tip", "Lejon që kjo pajisje të shihet dhe të kontrollohet pa kërkesën e ndarjes së ekranit të Wayland, përfshirë në ekranin e hyrjes para se dikush të hyjë. Aktivizojeni këtë vetëm për kompjuterët që administroni. Kërkon shërbimin e instaluar."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Kapja e ekranit Wayland dështoi. XDG Desktop Portal mund të jetë rrëzuar ose nuk është i disponueshëm. Provoni ta rinisni me `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

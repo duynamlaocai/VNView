@@ -500,6 +500,22 @@ impl Config2 {
         config
     }
 
+    pub fn load_from_dir(dir: &std::path::Path) -> Option<Config2> {
+        let path = dir.join(format!("{}2.toml", *APP_NAME.read().unwrap()));
+        if !path.is_file() {
+            return None;
+        }
+        let mut config = load_path::<Config2>(path);
+        if let Some(mut socks) = config.socks {
+            let (password, _, _) = decrypt_str_or_original(&socks.password, PASSWORD_ENC_VERSION);
+            socks.password = password;
+            config.socks = Some(socks);
+        }
+        let (unlock_pin, _, _) = decrypt_str_or_original(&config.unlock_pin, PASSWORD_ENC_VERSION);
+        config.unlock_pin = unlock_pin;
+        Some(config)
+    }
+
     pub fn file() -> PathBuf {
         Config::file_("2")
     }
@@ -640,6 +656,33 @@ impl Config {
             config.store();
         }
         config
+    }
+
+    pub fn load_from_dir(dir: &std::path::Path) -> Option<Config> {
+        let path = dir.join(format!("{}.toml", *APP_NAME.read().unwrap()));
+        if !path.is_file() {
+            return None;
+        }
+        let mut config = load_path::<Config>(path);
+        let (permanent_password, _, _) =
+            decrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION);
+        config.permanent_password = permanent_password;
+        let (id, encrypted, _) = decrypt_str_or_original(&config.enc_id, PASSWORD_ENC_VERSION);
+        if encrypted {
+            config.id = id;
+        }
+        if config.id.is_empty() || config.key_pair.0.is_empty() {
+            return None;
+        }
+        let (temporary_password, _, _) =
+            decrypt_str_or_original(&config.temporary_password, PASSWORD_ENC_VERSION);
+        if temporary_password.len() > 32 && temporary_password.starts_with(PASSWORD_ENC_VERSION) {
+            config.temporary_password =
+                Config::get_auto_password(password_security::temporary_password_length());
+        } else {
+            config.temporary_password = temporary_password;
+        }
+        Some(config)
     }
 
     fn store(&self) {
@@ -2375,7 +2418,10 @@ pub fn is_disable_installation() -> bool {
 // flutter: flutter/lib/common.dart -> option2bool()
 // sciter: Does not have the function, but it should be kept the same.
 pub fn option2bool(option: &str, value: &str) -> bool {
-    if option == "enable-terminal" {
+    if option == "enable-terminal"
+        || option == "enable-drm-capture"
+        || option == "enable-drm-display-wake"
+    {
         value == "Y"
     } else if option.starts_with("enable-") {
         value != "N"

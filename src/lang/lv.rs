@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "2. režīms"),
         ("Privacy Mode started.", "Ieiet privātuma režīmā"),
         ("Privacy Mode turned off.", "Iziet no privātuma režīma"),
-        ("idd_not_support_under_win10_2004_tip", "Netiešā displeja draiveris netiek atbalstīts. Nepieciešama operētājsistēma Windows 10, versija 2004 vai jaunāka."),
+        ("idd_not_support_under_win10_1809_tip", "Netiešā displeja draiveris netiek atbalstīts. Nepieciešama operētājsistēma Windows 10, versija 1809 vai jaunāka."),
         ("input_source_1_tip", "Ievades avots 1"),
         ("input_source_2_tip", "Ievades avots 2"),
         ("Swap control-command key", "Apmainīt vadības un komandas taustiņu"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Attēlotais vārds"),
         ("Not set", "Nav iestatīts"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Vārds, kas tiek parādīts attālinātajā ierīcē, kad izveidojat savienojumu. Atstājiet tukšu, lai izmantotu datora pieteikšanās vārdu."),
+        ("Unattended Wayland Access", "Wayland piekļuve bez uzraudzības"),
+        ("drm_unattended_tip", "Ļauj skatīt un vadīt šo ierīci bez Wayland ekrāna koplietošanas uzvednes, tostarp pieteikšanās ekrānā, pirms kāds ir pieteicies. Ieslēdziet to tikai datoros, kurus administrējat. Nepieciešams instalētais pakalpojums."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland ekrāna tveršana neizdevās. Iespējams, XDG Desktop Portal avarēja vai nav pieejams. Mēģiniet to restartēt ar `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

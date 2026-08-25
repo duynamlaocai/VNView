@@ -24,6 +24,8 @@ use hbb_common::{
     sysinfo::{Pid, Process, ProcessRefreshKind, System},
 };
 use include_dir::{include_dir, Dir};
+use hbb_common::config::{Config, Config2};
+use hbb_common::tokio;
 use objc::rc::autoreleasepool;
 use objc::{class, msg_send, sel, sel_impl};
 use scrap::{libc::c_void, quartz::ffi::*};
@@ -34,6 +36,8 @@ static PRIVILEGES_SCRIPTS_DIR: Dir =
 static mut LATEST_SEED: i32 = 0;
 
 extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGRequestPostEventAccess() -> bool;
     fn CGSCurrentCursorSeed() -> i32;
     fn CGEventCreate(r: *const c_void) -> *const c_void;
     fn CGEventGetLocation(e: *const c_void) -> CGPoint;
@@ -1097,4 +1101,53 @@ pub fn start_print_pipe_server<F: Fn(Vec<u8>) + Send + 'static>(
     });
 
     Ok(stop_tx)
+}
+
+fn prelogin_owner_config_dirs() -> Vec<PathBuf> {
+    let app_name = hbb_common::config::APP_NAME.read().unwrap().clone();
+    let org = hbb_common::config::ORG.read().unwrap().clone();
+    let sub = format!("Library/Preferences/{}.{}", org, app_name);
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/Users") {
+        for entry in entries.flatten() {
+            let dir = entry.path().join(&sub);
+            if let Ok(meta) = std::fs::metadata(dir.join(format!("{}.toml", app_name))) {
+                if let Ok(modified) = meta.modified() {
+                    found.push((modified, dir));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, dir)| dir).collect()
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn sync_prelogin_identity() -> bool {
+    if crate::ipc::connect(300, "").await.is_ok() {
+        return false;
+    }
+    for dir in prelogin_owner_config_dirs() {
+        let Some(config) = Config::load_from_dir(&dir) else {
+            continue;
+        };
+        Config::set(config);
+        if let Some(config2) = Config2::load_from_dir(&dir) {
+            Config2::set(config2);
+        }
+        for name in ["LastToken.toml", "TeamID.toml"] {
+            let src = dir.join(name);
+            if src.is_file() {
+                std::fs::copy(&src, Config::path(name)).ok();
+            }
+        }
+        log::info!("prelogin identity mirrored from {}", dir.display());
+        break;
+    }
+    unsafe {
+        if !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
+            log::warn!("post event access denied, input will not work before login");
+        }
+    }
+    true
 }

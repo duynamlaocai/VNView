@@ -615,6 +615,17 @@ impl UI {
         is_installed()
     }
 
+    fn is_drm_capture_supported(&self) -> bool {
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        {
+            !crate::platform::is_x11()
+        }
+        #[cfg(not(all(target_os = "linux", feature = "drm")))]
+        {
+            false
+        }
+    }
+
     fn is_remote_printing_available(&self) -> bool {
         #[cfg(target_os = "windows")]
         {
@@ -1224,6 +1235,7 @@ impl wireui::EventHandler for UI {
         fn install_me(String, String);
         fn is_installed();
         fn is_remote_printing_available();
+        fn is_drm_capture_supported();
         fn is_root();
         fn is_release();
         fn set_socks(String, String, String, String);

@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mode 2"),
         ("Privacy Mode started.", "Masuk mode privasi"),
         ("Privacy Mode turned off.", "Keluar mode privasi"),
-        ("idd_not_support_under_win10_2004_tip", "Driver grafis yang Anda gunakan tidak kompatibel dengan versi Windows Anda dan memerlukan Windows 10 versi 2004 atau yang lebih baru"),
+        ("idd_not_support_under_win10_1809_tip", "Driver grafis yang Anda gunakan tidak kompatibel dengan versi Windows Anda dan memerlukan Windows 10 versi 1809 atau yang lebih baru"),
         ("input_source_1_tip", "Sumber input 1"),
         ("input_source_2_tip", "Sumber input 2"),
         ("Swap control-command key", "Menukar tombol control-command"),
@@ -1008,5 +1008,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nama tampilan"),
         ("Not set", "Belum diatur"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Nama yang ditampilkan pada perangkat jarak jauh saat Anda terhubung. Biarkan kosong untuk memakai nama login komputer Anda."),
+        ("Unattended Wayland Access", "Akses Wayland Tanpa Pengawasan"),
+        ("drm_unattended_tip", "Mengizinkan perangkat ini dilihat dan dikendalikan tanpa permintaan berbagi layar Wayland, termasuk di layar masuk sebelum ada yang masuk. Aktifkan ini hanya untuk komputer yang Anda kelola. Memerlukan layanan yang terpasang."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Penangkapan layar Wayland gagal. XDG Desktop Portal mungkin mogok atau tidak tersedia. Coba mulai ulang dengan `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

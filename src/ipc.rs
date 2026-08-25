@@ -359,6 +359,8 @@ pub enum Data {
     Whiteboard((String, crate::whiteboard::CustomEvent)),
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     PrinterData(Vec<u8>),
+    #[cfg(target_os = "linux")]
+    PrivacyBacklight { blank: bool, block_input: bool },
     #[cfg(all(target_os = "linux", feature = "drm"))]
     DrmStart { display: i32, need_cpu: bool },
     #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -391,14 +393,36 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                     let mut stream = Connection::new(stream);
                     let postfix = postfix.to_owned();
                     tokio::spawn(async move {
+                        #[cfg(target_os = "linux")]
+                        let mut owns_backlight_blank = false;
                         loop {
                             match stream.next().await {
                                 Err(err) => {
                                     log::trace!("ipc '{}' connection closed: {}", postfix, err);
+                                    #[cfg(target_os = "linux")]
+                                    if owns_backlight_blank
+                                        && crate::privacy_mode::linux_backlight::is_blanked()
+                                    {
+                                        log::info!(
+                                            "privacy: restoring the backlight because the ipc '{}' peer that requested the blank went away",
+                                            postfix
+                                        );
+                                        crate::privacy_mode::linux_backlight::restore();
+                                    }
                                     break;
                                 }
                                 Ok(Some(data)) => {
+                                    #[cfg(target_os = "linux")]
+                                    let is_blank_request = matches!(
+                                        &data,
+                                        Data::PrivacyBacklight { blank: true, .. }
+                                    );
                                     handle(data, &mut stream).await;
+                                    #[cfg(target_os = "linux")]
+                                    if is_blank_request {
+                                        owns_backlight_blank =
+                                            crate::privacy_mode::linux_backlight::is_blanked();
+                                    }
                                 }
                                 _ => {}
                             }
@@ -690,6 +714,30 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::NatType(_) => {
             let t = Config::get_nat_type();
             allow_err!(stream.send(&Data::NatType(Some(t))).await);
+        }
+        #[cfg(target_os = "linux")]
+        Data::PrivacyBacklight { blank, block_input } => {
+            let ok = if blank {
+                match crate::privacy_mode::linux_backlight::blank(block_input) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        log::warn!("privacy backlight request failed: {}", err);
+                        crate::privacy_mode::linux_backlight::restore();
+                        false
+                    }
+                }
+            } else {
+                crate::privacy_mode::linux_backlight::restore();
+                false
+            };
+            allow_err!(
+                stream
+                    .send(&Data::PrivacyBacklight {
+                        blank: ok,
+                        block_input,
+                    })
+                    .await
+            );
         }
         Data::SyncConfig(Some((config, config2))) => {
             let _chk = CheckIfRestart::new();

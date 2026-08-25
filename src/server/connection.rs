@@ -90,6 +90,7 @@ pub static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub static MOUSE_MOVE_TIME: AtomicI64 = AtomicI64::new(0);
 
+
 #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 lazy_static::lazy_static! {
@@ -3730,7 +3731,7 @@ impl Connection {
 
         if t.on {
             if !virtual_display_manager::is_virtual_display_supported() {
-                let _ = self.send(make_msg("idd_not_support_under_win10_2004_tip".to_string()))
+                let _ = self.send(make_msg("idd_not_support_under_win10_1809_tip".to_string()))
                     .await;
             } else {
                 if let Err(e) = virtual_display_manager::plug_in_monitor(t.display as _, Vec::new())

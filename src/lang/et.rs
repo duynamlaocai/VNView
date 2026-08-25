@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Režiim 2"),
         ("Privacy Mode started.", "Privaatsusrežiim on käivitatud."),
         ("Privacy Mode turned off.", "Privaatsusrežiim on välja lülitatud"),
-        ("idd_not_support_under_win10_2004_tip", "Kaudse kuvari draiver ei ole toetatud. Vajalik on Windows 10, versioon 2004 või uuem."),
+        ("idd_not_support_under_win10_1809_tip", "Kaudse kuvari draiver ei ole toetatud. Vajalik on Windows 10, versioon 1809 või uuem."),
         ("input_source_1_tip", "Sisendallikas 1"),
         ("input_source_2_tip", "Sisendallikas 2"),
         ("Swap control-command key", "Vaheta klahvid Control ja Command"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Kuvatav nimi"),
         ("Not set", "Määramata"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Nimi, mida kuvatakse kaugseadmele ühendumisel. Jätke tühjaks, et kasutada arvuti sisselogimisnime."),
+        ("Unattended Wayland Access", "Järelvalveta Wayland-juurdepääs"),
+        ("drm_unattended_tip", "Lubab seda seadet vaadata ja juhtida ilma Waylandi ekraanijagamise viibata, sealhulgas sisselogimiskuval enne kellegi sisselogimist. Lülitage see sisse ainult arvutites, mida haldate. Nõuab paigaldatud teenust."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Waylandi ekraanihõive ebaõnnestus. XDG Desktop Portal võis kokku joosta või pole saadaval. Proovige see taaskäivitada käsuga `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

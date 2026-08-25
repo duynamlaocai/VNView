@@ -36,6 +36,8 @@ pub mod macos;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod linux_backlight;
 
 #[cfg(windows)]
 mod win_virtual_display;

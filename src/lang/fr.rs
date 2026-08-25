@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mode 2"),
         ("Privacy Mode started.", "Mode de confidentialité démarré."),
         ("Privacy Mode turned off.", "Mode de confidentialité désactivé"),
-        ("idd_not_support_under_win10_2004_tip", "Le pilote d'affichage indirect n'est pas pris en charge. Windows 10, version 2004 ou plus récente est requise."),
+        ("idd_not_support_under_win10_1809_tip", "Le pilote d'affichage indirect n'est pas pris en charge. Windows 10, version 1809 ou plus récente est requise."),
         ("input_source_1_tip", "Source entrée 1"),
         ("input_source_2_tip", "Source entrée 2"),
         ("Swap control-command key", "Échanger la touche de controle-commande"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nom affiché"),
         ("Not set", "Non défini"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Le nom affiché sur l'appareil distant lorsque vous vous connectez. Laissez vide pour utiliser votre nom de connexion Windows."),
+        ("Unattended Wayland Access", "Accès Wayland sans Surveillance"),
+        ("drm_unattended_tip", "Permet d'afficher et de contrôler cet appareil sans l'invite de partage d'écran Wayland, y compris sur l'écran de connexion avant qu'un utilisateur ne se connecte. N'activez cette option que pour les ordinateurs que vous administrez. Nécessite le service installé."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Échec de la capture d'écran Wayland. Le portail XDG Desktop a peut-être planté ou est indisponible. Essayez de le redémarrer avec `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

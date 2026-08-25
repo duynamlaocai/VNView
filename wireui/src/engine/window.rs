@@ -1676,6 +1676,21 @@ pub fn hit_test_ordered(
 // draggable caption? True when walking up from the hit reaches a caption /
 // role="window-caption" element without first passing an interactive control
 // (so the toolbar buttons and the min/max/close controls still click).
+fn hit_is_msgbox_overlay(doc: &Document, hit: NodeKey) -> bool {
+    let mut k = Some(hit);
+    while let Some(cur) = k {
+        let node = match doc.arena.get(cur) {
+            Some(n) => n,
+            None => return false,
+        };
+        if node.attr("id") == Some("msgbox-overlay") {
+            return true;
+        }
+        k = node.parent;
+    }
+    false
+}
+
 fn caption_drag_target(doc: &Document, hit: NodeKey) -> bool {
     let mut k = Some(hit);
     while let Some(cur) = k {
@@ -3874,7 +3889,11 @@ pub fn run_window_source(
                                 // (that's how menus dismiss), not start a window drag.
                                 let e = engine.borrow();
                                 match hit {
-                                    Some(t) => caption_drag_target(&e.doc, t),
+                                    Some(t) => {
+                                        caption_drag_target(&e.doc, t)
+                                            || (hit_is_msgbox_overlay(&e.doc, t)
+                                                && point_in_caption_region(&e, cursor.0, cursor.1))
+                                    }
                                     None => point_in_caption_region(&e, cursor.0, cursor.1),
                                 }
                             } {

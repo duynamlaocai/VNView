@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Režimas 2"),
         ("Privacy Mode started.", "Privatumo režimas pradėtas."),
         ("Privacy Mode turned off.", "Privatumo režimas išjungtas"),
-        ("idd_not_support_under_win10_2004_tip", "Netiesioginis ekrano tvarkyklė nepalaikoma. Reikalinga Windows 10, versija 2004 arba naujesnė."),
+        ("idd_not_support_under_win10_1809_tip", "Netiesioginis ekrano tvarkyklė nepalaikoma. Reikalinga Windows 10, versija 1809 arba naujesnė."),
         ("input_source_1_tip", "Įvesties šaltinis 1"),
         ("input_source_2_tip", "Įvesties šaltinis 2"),
         ("Swap control-command key", ""),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Rodomas vardas"),
         ("Not set", "Nenustatyta"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Vardas, rodomas nuotoliniame įrenginyje prisijungiant. Palikite tuščią, kad būtų naudojamas kompiuterio prisijungimo vardas."),
+        ("Unattended Wayland Access", "Wayland prieiga be priežiūros"),
+        ("drm_unattended_tip", "Leidžia peržiūrėti ir valdyti šį įrenginį be Wayland ekrano bendrinimo užklausos, įskaitant prisijungimo ekraną, kol niekas neprisijungęs. Įjunkite tai tik kompiuteriuose, kuriuos administruojate. Reikalinga įdiegta tarnyba."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland ekrano fiksavimas nepavyko. XDG Desktop Portal galėjo užstrigti arba yra nepasiekiamas. Pabandykite jį paleisti iš naujo komanda `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

@@ -342,9 +342,19 @@ pub fn get_exe_time() -> SystemTime {
 
 pub fn get_uuid() -> Vec<u8> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    if let Ok(id) = machine_uid::get() {
+    if let Some(id) = machine_uid::get().ok().filter(|v| !v.trim().is_empty()) {
 		return id.into();
     } else {
+		#[cfg(target_os = "linux")]
+		{
+			if let Some(id) = std::fs::read_to_string("/etc/machine-id")
+				.ok()
+				.map(|v| v.trim().to_owned())
+				.filter(|v| !v.is_empty())
+			{
+				return id.into();
+			}
+		}
 		#[cfg(target_os = "windows")]
 	    {
 	    	if cfg!(not(target_pointer_width = "64")) {

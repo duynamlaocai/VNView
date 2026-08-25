@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Tryb 2"),
         ("Privacy Mode started.", "Wejdź w tryb prywatności"),
         ("Privacy Mode turned off.", "Wyjdź z trybu prywatności"),
-        ("idd_not_support_under_win10_2004_tip", "Pośredni sterownik ekranu nie jest obsługiwany. Wymagany jest system Windows 10 w wersji 2004 lub nowszej."),
+        ("idd_not_support_under_win10_1809_tip", "Pośredni sterownik ekranu nie jest obsługiwany. Wymagany jest system Windows 10 w wersji 1809 lub nowszej."),
         ("input_source_1_tip", "Wejście źródła 1"),
         ("input_source_2_tip", "Wejście źródła 2"),
         ("Swap control-command key", "Zamiana przycisków sterujących myszki"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nazwa wyświetlana"),
         ("Not set", "Nie ustawiono"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Nazwa pokazywana na zdalnym urządzeniu podczas połączenia. Pozostaw puste, aby użyć nazwy logowania komputera."),
+        ("Unattended Wayland Access", "Nienadzorowany dostęp Wayland"),
+        ("drm_unattended_tip", "Pozwala wyświetlać i kontrolować to urządzenie bez monitu udostępniania ekranu Wayland, także na ekranie logowania, zanim ktokolwiek się zaloguje. Włączaj to tylko na komputerach, którymi administrujesz. Wymaga zainstalowanej usługi."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Przechwytywanie ekranu Wayland nie powiodło się. XDG Desktop Portal mógł ulec awarii lub jest niedostępny. Spróbuj uruchomić go ponownie poleceniem `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

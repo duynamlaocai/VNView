@@ -915,19 +915,17 @@ pub fn start_os_service() {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
 
-    #[cfg(feature = "drm")]
-    if crate::server::drm_capturer::drm_capture_enabled() {
-        if let Err(err) = std::thread::Builder::new()
-            .name("drm-producer".into())
-            .spawn(|| {
-                crate::ipc::start_drm();
-            })
-        {
-            log::warn!(
-                "failed to spawn the drm capture producer thread: {err}; DRM capture is off for \
-                 this boot and the consumer falls back to PipeWire/X11"
-            );
-        }
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    if let Err(err) = std::thread::Builder::new()
+        .name("drm-producer".into())
+        .spawn(|| {
+            crate::ipc::start_drm();
+        })
+    {
+        log::warn!(
+            "failed to spawn the drm capture producer thread: {err}; DRM capture is off for \
+             this boot and the consumer falls back to PipeWire/X11"
+        );
     }
 
     let running = Arc::new(AtomicBool::new(true));
@@ -1746,8 +1744,23 @@ pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> Re
 
 #[inline]
 pub fn is_xwayland_running() -> bool {
-    if let Ok(output) = run_cmds("pgrep -a Xwayland") {
-        return output.contains("Xwayland");
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(pid_str) = file_name.to_str() else {
+            continue;
+        };
+        if !pid_str.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
+            continue;
+        };
+        if comm.contains("Xwayland") {
+            return true;
+        }
     }
     false
 }
@@ -1843,10 +1856,22 @@ mod desktop {
                     tray.as_str(),
                 ];
                 for proc in display_proc {
-                    self.display = get_env(ENV_KEY_DISPLAY, &self.uid, proc);
-                    self.xauth = get_env(ENV_KEY_XAUTHORITY, &self.uid, proc);
-                    self.wl_display = get_env(ENV_KEY_WAYLAND_DISPLAY, &self.uid, proc);
-                    self.dbus = get_env(ENV_KEY_DBUS_SESSION_BUS_ADDRESS, &self.uid, proc);
+                    let mut envs = get_envs(
+                        &self.uid,
+                        proc,
+                        &[
+                            ENV_KEY_DISPLAY,
+                            ENV_KEY_XAUTHORITY,
+                            ENV_KEY_WAYLAND_DISPLAY,
+                            ENV_KEY_DBUS_SESSION_BUS_ADDRESS,
+                        ],
+                    );
+                    self.display = envs.remove(ENV_KEY_DISPLAY).unwrap_or_default();
+                    self.xauth = envs.remove(ENV_KEY_XAUTHORITY).unwrap_or_default();
+                    self.wl_display = envs.remove(ENV_KEY_WAYLAND_DISPLAY).unwrap_or_default();
+                    self.dbus = envs
+                        .remove(ENV_KEY_DBUS_SESSION_BUS_ADDRESS)
+                        .unwrap_or_default();
                     if !self.display.is_empty() && !self.xauth.is_empty() {
                         return;
                     }
@@ -1878,6 +1903,15 @@ mod desktop {
             }
 
             if self.display.is_empty() {
+                let display = Self::get_display_from_session(&self.sid)
+                    .replace(&hbb_common::whoami::hostname(), "");
+                if display.strip_prefix(':').map_or(false, |number| {
+                    number.starts_with(|c: char| c.is_ascii_digit())
+                }) {
+                    self.display = display;
+                }
+            }
+            if self.display.is_empty() {
                 self.display = Self::get_display_by_user(&self.username);
             }
             if self.display.is_empty() {
@@ -1887,6 +1921,34 @@ mod desktop {
                 .display
                 .replace(&hbb_common::whoami::hostname(), "")
                 .replace("localhost", "");
+        }
+
+        fn get_display_from_session(session: &str) -> String {
+            if session.is_empty() {
+                return String::new();
+            }
+
+            match Command::new(CMD_LOGINCTL.as_str())
+                .args(["show-session", "-p", "Display", session])
+                .output()
+            {
+                Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .strip_prefix("Display=")
+                    .unwrap_or_default()
+                    .to_owned(),
+                Ok(output) => {
+                    log::debug!(
+                        "Failed to get display for session {session}: {}",
+                        output.status
+                    );
+                    String::new()
+                }
+                Err(err) => {
+                    log::debug!("Failed to get display for session {session}: {err}");
+                    String::new()
+                }
+            }
         }
 
         fn get_home(&mut self) {

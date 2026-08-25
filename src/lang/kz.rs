@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "2-режим"),
         ("Privacy Mode started.", "Құпиялық режимі басталды."),
         ("Privacy Mode turned off.", "Құпиялық режимі өшірілген"),
-        ("idd_not_support_under_win10_2004_tip", "Жанама дисплей драйвері қолдау көрсетілмейді. Windows 10, 2004 нұсқасы немесе одан жаңасы қажет."),
+        ("idd_not_support_under_win10_1809_tip", "Жанама дисплей драйвері қолдау көрсетілмейді. Windows 10, 1809 нұсқасы немесе одан жаңасы қажет."),
         ("input_source_1_tip", "Енгізу көзі 1"),
         ("input_source_2_tip", "Енгізу көзі 2"),
         ("Swap control-command key", ""),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Көрсетілетін атау"),
         ("Not set", "Орнатылмаған"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Қосылған кезде қашықтағы құрылғыда көрсетілетін атау. Компьютерге кіру атауын пайдалану үшін бос қалдырыңыз."),
+        ("Unattended Wayland Access", "Қатысусыз Wayland кіруі"),
+        ("drm_unattended_tip", "Бұл құрылғыны Wayland экранды бөлісу сұрауынсыз көруге және басқаруға мүмкіндік береді, соның ішінде ешкім кірмей тұрғанда кіру экранында да. Мұны тек өзіңіз басқаратын компьютерлерде қосыңыз. Орнатылған қызмет қажет."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland экранын түсіру сәтсіз аяқталды. XDG Desktop Portal істен шыққан немесе қолжетімсіз болуы мүмкін. Оны `systemctl --user restart xdg-desktop-portal` командасымен қайта іске қосып көріңіз."),
     ].iter().cloned().collect();
 }

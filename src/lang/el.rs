@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mode 2"),
         ("Privacy Mode started.", "Ενεργοποίηση λειτουργίας απορρήτου"),
         ("Privacy Mode turned off.", "Διακοπή λειτουργίας απορρήτου"),
-        ("idd_not_support_under_win10_2004_tip", "Το πρόγραμμα οδήγησης έμμεσης οθόνης δεν υποστηρίζεται. Απαιτείτε λειτουργικό σύστημα Windows 10 έκδοση 2004 ή νεότερο."),
+        ("idd_not_support_under_win10_1809_tip", "Το πρόγραμμα οδήγησης έμμεσης οθόνης δεν υποστηρίζεται. Απαιτείτε λειτουργικό σύστημα Windows 10 έκδοση 1809 ή νεότερο."),
         ("input_source_1_tip", "Πηγή εισόδου 1"),
         ("input_source_2_tip", "Πηγή εισόδου 2"),
         ("Swap control-command key", "Εναλλαγή κουμπιών Control-Command"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Εμφανιζόμενο όνομα"),
         ("Not set", "Δεν έχει οριστεί"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Το όνομα που εμφανίζεται στην απομακρυσμένη συσκευή όταν συνδέεστε. Αφήστε κενό για να χρησιμοποιηθεί το όνομα σύνδεσης του υπολογιστή σας."),
+        ("Unattended Wayland Access", "Πρόσβαση Wayland χωρίς επιτήρηση"),
+        ("drm_unattended_tip", "Επιτρέπει την προβολή και τον έλεγχο αυτής της συσκευής χωρίς το μήνυμα κοινής χρήσης οθόνης του Wayland, ακόμη και στην οθόνη σύνδεσης πριν συνδεθεί κάποιος. Ενεργοποιήστε το μόνο σε υπολογιστές που διαχειρίζεστε. Απαιτεί την εγκατεστημένη υπηρεσία."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Η καταγραφή οθόνης Wayland απέτυχε. Το XDG Desktop Portal ενδέχεται να κατέρρευσε ή να μην είναι διαθέσιμο. Δοκιμάστε να το επανεκκινήσετε με `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

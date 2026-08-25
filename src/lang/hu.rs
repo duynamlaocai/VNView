@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "2. mód"),
         ("Privacy Mode started.", "Adatvédelmi mód elindult."),
         ("Privacy Mode turned off.", "Adatvédelmi mód kikapcsolva"),
-        ("idd_not_support_under_win10_2004_tip", "A közvetett grafikus illesztőprogram nem támogatott. Windows 10, 2004-es vagy újabb verzió szükséges."),
+        ("idd_not_support_under_win10_1809_tip", "A közvetett grafikus illesztőprogram nem támogatott. Windows 10, 1809-es vagy újabb verzió szükséges."),
         ("input_source_1_tip", "1. bemeneti forrás"),
         ("input_source_2_tip", "2. bemeneti forrás"),
         ("Swap control-command key", "Vezérlő- és parancsgombok cseréje"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Megjelenített név"),
         ("Not set", "Nincs beállítva"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "A távoli eszközön megjelenő név csatlakozáskor. Hagyja üresen a számítógépes bejelentkezési név használatához."),
+        ("Unattended Wayland Access", "Felügyelet nélküli Wayland-hozzáférés"),
+        ("drm_unattended_tip", "Lehetővé teszi az eszköz megtekintését és vezérlését a Wayland képernyőmegosztási kérdése nélkül, a bejelentkezési képernyőn is, mielőtt bárki bejelentkezne. Csak olyan számítógépeken kapcsolja be, amelyeket Ön felügyel. A telepített szolgáltatást igényli."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "A Wayland képernyőrögzítés sikertelen. Az XDG Desktop Portal összeomolhatott vagy nem érhető el. Próbálja újraindítani a `systemctl --user restart xdg-desktop-portal` paranccsal."),
     ].iter().cloned().collect();
 }

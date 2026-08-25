@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Način 2"),
         ("Privacy Mode started.", "Začel se je način zasebnosti."),
         ("Privacy Mode turned off.", "Način zasebnosti je izključen"),
-        ("idd_not_support_under_win10_2004_tip", "Posredni gonilnik ni podprt. Za uporabo rabite Windows 10 2004 ali novejšo različico."),
+        ("idd_not_support_under_win10_1809_tip", "Posredni gonilnik ni podprt. Za uporabo rabite Windows 10 1809 ali novejšo različico."),
         ("input_source_1_tip", "Vir vnosa 1"),
         ("input_source_2_tip", "Vir vnosa 2"),
         ("Swap control-command key", "Zamenjaj tipki Ctrl-Command"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Prikazno ime"),
         ("Not set", "Ni nastavljeno"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Ime, prikazano oddaljeni napravi ob povezavi. Pustite prazno za uporabo prijavnega imena računalnika."),
+        ("Unattended Wayland Access", "Nenadzorovan dostop Wayland"),
+        ("drm_unattended_tip", "Omogoča ogled in upravljanje te naprave brez Waylandovega poziva za deljenje zaslona, tudi na prijavnem zaslonu, preden se kdo prijavi. Vklopite to samo na računalnikih, ki jih upravljate. Zahteva nameščeno storitev."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Zajem zaslona Wayland ni uspel. XDG Desktop Portal se je morda sesul ali ni na voljo. Poskusite ga znova zagnati z ukazom `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

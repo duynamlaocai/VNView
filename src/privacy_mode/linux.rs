@@ -1,6 +1,10 @@
 use super::{PrivacyMode, PrivacyModeState};
+#[cfg(target_os = "linux")]
+use hbb_common::tokio;
 use hbb_common::{bail, ResultType};
 use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "linux")]
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 
 pub const PRIVACY_MODE_IMPL: &str = "privacy_mode_impl_linux";
 
@@ -19,7 +23,101 @@ const VIRTUAL_GPU_DRIVERS: &[&str] = &[
 ];
 
 pub fn is_supported() -> bool {
-    crate::platform::is_x11() && has_gamma_capable_gpu() && has_cmd("xrandr") && has_cmd("xinput")
+    if crate::platform::is_x11() {
+        return has_gamma_capable_gpu() && has_cmd("xrandr") && has_cmd("xinput");
+    }
+    let supported;
+    #[cfg(target_os = "linux")]
+    {
+        supported = !super::linux_backlight::backlight_devices().is_empty();
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        supported = false;
+    }
+    supported
+}
+
+#[cfg(target_os = "linux")]
+struct BacklightSession {
+    stop_tx: Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "current_thread")]
+async fn run_backlight_session(ready_tx: Sender<bool>, stop_rx: Receiver<()>) {
+    let mut stream = match crate::ipc::connect(1000, crate::POSTFIX_SERVICE).await {
+        Ok(stream) => stream,
+        Err(_) => {
+            let _ = ready_tx.send(false);
+            return;
+        }
+    };
+    if stream
+        .send(&crate::ipc::Data::PrivacyBacklight {
+            blank: true,
+            block_input: true,
+        })
+        .await
+        .is_err()
+    {
+        let _ = ready_tx.send(false);
+        return;
+    }
+    let on = matches!(
+        stream.next_timeout(2_000).await,
+        Ok(Some(crate::ipc::Data::PrivacyBacklight { blank: true, .. }))
+    );
+    let _ = ready_tx.send(on);
+    if !on {
+        return;
+    }
+    while let Err(RecvTimeoutError::Timeout) =
+        stop_rx.recv_timeout(std::time::Duration::from_millis(300))
+    {}
+    let _ = stream
+        .send(&crate::ipc::Data::PrivacyBacklight {
+            blank: false,
+            block_input: false,
+        })
+        .await;
+    let _ = stream.next_timeout(1_000).await;
+}
+
+#[cfg(target_os = "linux")]
+fn start_backlight_session() -> ResultType<BacklightSession> {
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || run_backlight_session(ready_tx, stop_rx));
+    match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(true) => Ok(BacklightSession { stop_tx, thread }),
+        _ => {
+            let _ = stop_tx.send(());
+            let _ = thread.join();
+            bail!("Failed to turn on privacy mode");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stop_backlight_session(session: BacklightSession) {
+    let _ = session.stop_tx.send(());
+    let _ = session.thread.join();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "current_thread")]
+async fn request_backlight_off() -> ResultType<()> {
+    let mut stream = crate::ipc::connect(1000, crate::POSTFIX_SERVICE).await?;
+    stream
+        .send(&crate::ipc::Data::PrivacyBacklight {
+            blank: false,
+            block_input: false,
+        })
+        .await?;
+    let _ = stream.next_timeout(1_000).await;
+    Ok(())
 }
 
 fn has_gamma_capable_gpu() -> bool {
@@ -151,6 +249,8 @@ pub struct PrivacyModeImpl {
     saved_brightness: Vec<(String, String)>,
     disabled_inputs: Vec<String>,
     watchdog: Option<Child>,
+    #[cfg(target_os = "linux")]
+    backlight_session: Option<BacklightSession>,
 }
 
 impl PrivacyModeImpl {
@@ -161,10 +261,22 @@ impl PrivacyModeImpl {
             saved_brightness: Vec::new(),
             disabled_inputs: Vec::new(),
             watchdog: None,
+            #[cfg(target_os = "linux")]
+            backlight_session: None,
         }
     }
 
     fn restore(&mut self) {
+        if !crate::platform::is_x11() {
+            #[cfg(target_os = "linux")]
+            match self.backlight_session.take() {
+                Some(session) => stop_backlight_session(session),
+                None => {
+                    let _ = request_backlight_off();
+                }
+            }
+            return;
+        }
         for (output, brightness) in &self.saved_brightness {
             let _ = Command::new("xrandr")
                 .args(["--output", output, "--brightness", brightness])
@@ -199,6 +311,16 @@ impl PrivacyMode for PrivacyModeImpl {
     fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
         if self.check_on_conn_id(conn_id)? {
             return Ok(true);
+        }
+        if !crate::platform::is_x11() {
+            #[cfg(target_os = "linux")]
+            {
+                self.backlight_session = Some(start_backlight_session()?);
+                self.conn_id = conn_id;
+                return Ok(true);
+            }
+            #[cfg(not(target_os = "linux"))]
+            bail!("Privacy mode is not supported here");
         }
         let outputs = connected_outputs_with_brightness()?;
         if outputs.is_empty() {

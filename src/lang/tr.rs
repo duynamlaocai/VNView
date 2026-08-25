@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mod 2"),
         ("Privacy Mode started.", "Gizlilik Modu başlatıldı."),
         ("Privacy Mode turned off.", "Gizlilik Modu kapalı"),
-        ("idd_not_support_under_win10_2004_tip", "Dolaylı ekran sürücüsü desteklenmiyor. Windows 10, sürüm 2004 veya daha yenisi gereklidir."),
+        ("idd_not_support_under_win10_1809_tip", "Dolaylı ekran sürücüsü desteklenmiyor. Windows 10, sürüm 1809 veya daha yenisi gereklidir."),
         ("input_source_1_tip", "Giriş kaynağı 1"),
         ("input_source_2_tip", "Giriş kaynağı 2"),
         ("Swap control-command key", "Kontrol-komut tuşunu değiştir"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Görünen ad"),
         ("Not set", "Ayarlanmadı"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Bağlandığınızda uzak cihazda görünen ad. Bilgisayar oturum açma adınızı kullanmak için boş bırakın."),
+        ("Unattended Wayland Access", "Gözetimsiz Wayland Erişimi"),
+        ("drm_unattended_tip", "Bu cihazın Wayland ekran paylaşımı istemi olmadan görüntülenmesine ve kontrol edilmesine izin verir; kimse oturum açmadan önce oturum açma ekranında da geçerlidir. Bunu yalnızca yönettiğiniz bilgisayarlarda açın. Yüklü hizmeti gerektirir."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland ekran yakalama başarısız oldu. XDG Desktop Portal çökmüş veya kullanılamıyor olabilir. `systemctl --user restart xdg-desktop-portal` komutuyla yeniden başlatmayı deneyin."),
     ].iter().cloned().collect();
 }

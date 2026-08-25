@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Режим 2"),
         ("Privacy Mode started.", "Включить режим конфиденциальности"),
         ("Privacy Mode turned off.", "Отключить режим конфиденциальности"),
-        ("idd_not_support_under_win10_2004_tip", "Драйвер непрямого отображения не поддерживается. Требуется Windows 10 версии 2004 или новее."),
+        ("idd_not_support_under_win10_1809_tip", "Драйвер непрямого отображения не поддерживается. Требуется Windows 10 версии 1809 или новее."),
         ("input_source_1_tip", "Источник ввода 1"),
         ("input_source_2_tip", "Источник ввода 2"),
         ("Swap control-command key", "Поменять кнопки управления и команд"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Отображаемое имя"),
         ("Not set", "Не задано"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Имя, отображаемое на удалённом устройстве при подключении. Оставьте пустым, чтобы использовать имя входа на компьютере."),
+        ("Unattended Wayland Access", "Автоматический доступ Wayland"),
+        ("drm_unattended_tip", "Разрешает просматривать это устройство и управлять им без запроса демонстрации экрана Wayland, в том числе на экране входа до входа пользователя. Включайте только на компьютерах, которые вы администрируете. Требуется установленная служба."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Сбой захвата экрана Wayland. Возможно, XDG Desktop Portal аварийно завершился или недоступен. Попробуйте перезапустить его командой `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

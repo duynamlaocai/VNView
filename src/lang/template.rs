@@ -571,7 +571,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", ""),
         ("Privacy Mode started.", ""),
         ("Privacy Mode turned off.", ""),
-        ("idd_not_support_under_win10_2004_tip", ""),
+        ("idd_not_support_under_win10_1809_tip", ""),
         ("input_source_1_tip", ""),
         ("input_source_2_tip", ""),
         ("Swap control-command key", ""),
@@ -997,6 +997,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", ""),
         ("Not set", ""),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", ""),
+        ("Unattended Wayland Access", ""),
+        ("drm_unattended_tip", ""),
     ].iter().cloned().collect();
 }
 

@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mẹo chế độ riêng tư với màn hình ảo"),
         ("Privacy Mode started.", "Chế độ riêng tư đã được bắt đầu."),
         ("Privacy Mode turned off.", "Chế độ riêng tư đã tắt"),
-        ("idd_not_support_under_win10_2004_tip", "Không hỗ trợ dưới Windows 10 phiên bản 2004"),
+        ("idd_not_support_under_win10_1809_tip", "Không hỗ trợ dưới Windows 10 phiên bản 1809"),
         ("input_source_1_tip", "Nguồn đầu vào 1"),
         ("input_source_2_tip", "Nguồn đầu vào 2"),
         ("Swap control-command key", "Hoán đổi phím điều khiển-lệnh"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Tên hiển thị"),
         ("Not set", "Chưa đặt"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Tên hiển thị trên thiết bị từ xa khi bạn kết nối. Để trống để dùng tên đăng nhập máy tính của bạn."),
+        ("Unattended Wayland Access", "Truy cập Wayland không cần giám sát"),
+        ("drm_unattended_tip", "Cho phép xem và điều khiển thiết bị này mà không có lời nhắc chia sẻ màn hình của Wayland, kể cả ở màn hình đăng nhập trước khi có ai đăng nhập. Chỉ bật tùy chọn này cho những máy tính bạn quản trị. Yêu cầu dịch vụ đã cài đặt."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Chụp màn hình Wayland thất bại. XDG Desktop Portal có thể đã gặp sự cố hoặc không khả dụng. Hãy thử khởi động lại bằng lệnh `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

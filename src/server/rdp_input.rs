@@ -1,4 +1,6 @@
-use super::input_service::set_clipboard_for_paste_sync;
+use super::input_service::{
+    restore_clipboard_after_paste, save_clipboard_text_for_restore, set_clipboard_for_paste_sync,
+};
 use crate::uinput::service::{can_input_via_keysym, char_to_keysym, map_key};
 use dbus::{blocking::SyncConnection, Path};
 use enigo::{Key, KeyboardControllable, MouseButton, MouseControllable};
@@ -201,6 +203,7 @@ pub mod client {
         if text.is_empty() {
             return;
         }
+        let previous = save_clipboard_text_for_restore();
         if !set_clipboard_for_paste_sync(text) {
             return;
         }
@@ -217,6 +220,7 @@ pub mod client {
             PRESSED_DOWN_STATE,
         ) {
             log::error!("input_text_via_clipboard: failed to press Shift: {:?}", e);
+            restore_clipboard_after_paste(previous, text);
             return;
         }
 
@@ -235,6 +239,7 @@ pub mod client {
                 shift_keycode,
                 PRESSED_UP_STATE,
             );
+            restore_clipboard_after_paste(previous, text);
             return;
         }
 
@@ -260,6 +265,7 @@ pub mod client {
         ) {
             log::error!("input_text_via_clipboard: failed to release Shift: {:?}", e);
         }
+        restore_clipboard_after_paste(previous, text);
     }
 
     fn desktop_is_niri(desktop: &str) -> bool {

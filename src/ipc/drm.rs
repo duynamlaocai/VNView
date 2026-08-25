@@ -317,7 +317,7 @@ fn drm_wake_displays(reason: &str) -> bool {
     let mut keys = evdev::AttributeSet::<evdev::Key>::new();
     keys.insert(evdev::Key::BTN_LEFT);
     let built = evdev::uinput::VirtualDeviceBuilder::new()
-        .and_then(|b| b.name("RustDesk DRM display wake").with_relative_axes(&axes))
+        .and_then(|b| b.name("HopToDesk DRM display wake").with_relative_axes(&axes))
         .and_then(|b| b.with_keys(&keys))
         .and_then(|b| b.build());
     let mut dev = match built {
@@ -636,20 +636,24 @@ fn drm_prewarm() {
 pub async fn start_drm() {
     match new_drm_listener() {
         Ok(incoming) => {
-            if let Err(err) = std::thread::Builder::new()
-                .name("drm-prewarm".into())
-                .spawn(drm_prewarm)
-            {
-                log::warn!("drm: could not spawn the pre-warm thread ({err}); skipping the warmup");
-            }
-            if let Err(err) = std::thread::Builder::new()
-                .name("drm-udev".into())
-                .spawn(drm_udev_listener)
-            {
-                log::warn!(
-                    "drm: could not spawn the udev listener ({err}); a mid-session topology change \
-                     will not be pushed, and consumers pick it up on their next handshake"
-                );
+            if crate::server::drm_capturer::drm_capture_enabled() {
+                if let Err(err) = std::thread::Builder::new()
+                    .name("drm-prewarm".into())
+                    .spawn(drm_prewarm)
+                {
+                    log::warn!(
+                        "drm: could not spawn the pre-warm thread ({err}); skipping the warmup"
+                    );
+                }
+                if let Err(err) = std::thread::Builder::new()
+                    .name("drm-udev".into())
+                    .spawn(drm_udev_listener)
+                {
+                    log::warn!(
+                        "drm: could not spawn the udev listener ({err}); a mid-session topology change \
+                         will not be pushed, and consumers pick it up on their next handshake"
+                    );
+                }
             }
             loop {
                 match incoming.accept().await {

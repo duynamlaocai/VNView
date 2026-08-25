@@ -781,6 +781,7 @@ class App: Reactor.Component
                         <div .section-label>{translate("Security")}</div>
                         {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
+                        {handler.is_drm_capture_supported() ? <div .setting-row tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
                         {handler.get_option("dashboard_user_id") != ""
                             ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
                             : <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + translate("Enter your invite code to link this device to a dashboard.")}><span .setting-name style="opacity:0.5;">{translate("Easy Access")}</span><div class="toggle-switch toggle-off" style="opacity:0.5;"><div .toggle-knob /></div></div>}
@@ -1477,6 +1478,16 @@ function closeSettingsPanel() {
     app.update();
 }
 
+function confirmUnattendedWayland() {
+    msgbox("custom-nocancel-nook-hasyes-hasno", translate("Unattended Wayland Access"),
+        "<div .form><div>" + translate("drm_unattended_tip") + "</div></div>", "", function(el) {
+            if (el && el.type === "custom-nocancel-nook-hasyes-hasno") {
+                handler.set_option("enable-drm-capture", "Y");
+                app.update();
+            }
+        }, 180);
+}
+
 function handleSettingsToggle(id) {
     var optionId = id.replace("toggle-", "");
     var protectedSettings = ["enable-keyboard", "enable-clipboard", "enable-file-transfer", "enable-remote-restart"];
@@ -1518,6 +1529,14 @@ function handleSettingsToggle(id) {
         if (!eaWasOn) {
             closeSettingsPanel();
             self.timer(100ms, showEasyAccessInfo);
+        }
+    } else if (optionId == "enable-drm-capture") {
+        if (handler.get_option("enable-drm-capture") == "Y") {
+            handler.set_option("enable-drm-capture", "");
+        } else {
+            closeSettingsPanel();
+            self.timer(100ms, confirmUnattendedWayland);
+            return;
         }
     } else if (optionId == "allow-auto-record-outgoing") {
         handler.set_local_option(optionId, handler.get_local_option(optionId) == "Y" ? "" : "Y");

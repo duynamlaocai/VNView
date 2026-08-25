@@ -580,6 +580,11 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
+            #[cfg(target_os = "macos")]
+            if crate::platform::is_root() && !crate::platform::sync_prelogin_identity() {
+                log::info!("exit --server, another server holds the ipc socket");
+                return None;
+            }
             // Start dashboard WebSocket alongside the signal server
             std::thread::spawn(|| crate::dashboard::start());
             // Start local MCP WebSocket server (same as portable mode)

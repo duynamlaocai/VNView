@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "حالت 2"),
         ("Privacy Mode started.", "ورود به حالت حریم خصوصی"),
         ("Privacy Mode turned off.", "خروج از حالت حریم خصوصی"),
-        ("idd_not_support_under_win10_2004_tip", "درایور نمایش غیر مستقیم پشتیبانی نمی شود. ویندوز 10، نسخه 2004 یا جدیدتر مورد نیاز است"),
+        ("idd_not_support_under_win10_1809_tip", "درایور نمایش غیر مستقیم پشتیبانی نمی شود. ویندوز 10، نسخه 1809 یا جدیدتر مورد نیاز است"),
         ("input_source_1_tip", "منبع ورودی 1"),
         ("input_source_2_tip", "منبع ورودی 2"),
         ("Swap control-command key", "گرفتن چندین نمایشگر در حالت کاربر زیاد پشتیبانی نمی شود. اگر می‌خواهید چند نمایشگر را کنترل کنید، لطفاً پس از نصب دوباره امتحان کنید."),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "نام نمایشی"),
         ("Not set", "تنظیم نشده"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "نامی که هنگام اتصال روی دستگاه راه دور نمایش داده می‌شود. برای استفاده از نام ورود رایانه، خالی بگذارید."),
+        ("Unattended Wayland Access", "دسترسی بدون مراقبت Wayland"),
+        ("drm_unattended_tip", "اجازه می‌دهد این دستگاه بدون اعلان اشتراک‌گذاری صفحه Wayland مشاهده و کنترل شود، از جمله در صفحه ورود پیش از ورود هر کاربر. این گزینه را فقط برای رایانه‌هایی که مدیریت می‌کنید فعال کنید. به سرویس نصب‌شده نیاز دارد."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "ضبط صفحه Wayland ناموفق بود. ممکن است XDG Desktop Portal از کار افتاده یا در دسترس نباشد. با دستور `systemctl --user restart xdg-desktop-portal` آن را دوباره راه‌اندازی کنید."),
     ].iter().cloned().collect();
 }

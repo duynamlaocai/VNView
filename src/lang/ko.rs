@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "모드 2"),
         ("Privacy Mode started.", "개인정보 보호 모드 사용"),
         ("Privacy Mode turned off.", "개인정보 보호 모드 종료"),
-        ("idd_not_support_under_win10_2004_tip", "간접 디스플레이 드라이버는 지원되지 않습니다. Windows 10 버전 2004 이상이 필요합니다."),
+        ("idd_not_support_under_win10_1809_tip", "간접 디스플레이 드라이버는 지원되지 않습니다. Windows 10 버전 1809 이상이 필요합니다."),
         ("input_source_1_tip", "입력소스 1"),
         ("input_source_2_tip", "입력소스 2"),
         ("Swap control-command key", "Control 및 Command 키 교체"),
@@ -1009,5 +1009,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "표시 이름"),
         ("Not set", "설정되지 않음"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "연결할 때 원격 기기에 표시되는 이름입니다. 비워 두면 컴퓨터 로그인 이름을 사용합니다."),
+        ("Unattended Wayland Access", "무인 Wayland 액세스"),
+        ("drm_unattended_tip", "Wayland 화면 공유 프롬프트 없이 이 기기를 보고 제어할 수 있도록 허용합니다. 누군가 로그인하기 전의 로그인 화면에서도 가능합니다. 관리하는 컴퓨터에서만 켜십시오. 설치된 서비스가 필요합니다."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland 화면 캡처에 실패했습니다. XDG Desktop Portal이 충돌했거나 사용할 수 없는 상태일 수 있습니다. `systemctl --user restart xdg-desktop-portal` 명령으로 다시 시작해 보십시오."),
     ].iter().cloned().collect();
 }

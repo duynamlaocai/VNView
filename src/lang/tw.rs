@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "模式 2"),
         ("Privacy Mode started.", "進入隱私模式"),
         ("Privacy Mode turned off.", "退出隱私模式"),
-        ("idd_not_support_under_win10_2004_tip", "不支援 Indirect display driver。 需要 Windows 10 版本 2004 或更新的版本。"),
+        ("idd_not_support_under_win10_1809_tip", "不支援 Indirect display driver。 需要 Windows 10 版本 1809 或更新的版本。"),
         ("input_source_1_tip", "輸入源 1"),
         ("input_source_2_tip", "輸入源 2"),
         ("Swap control-command key", "交換 Control 和 Command 按鍵"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "顯示名稱"),
         ("Not set", "未設定"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "連線時在遠端裝置上顯示的名稱。留空則使用電腦登入名稱。"),
+        ("Unattended Wayland Access", "無人值守 Wayland 訪問"),
+        ("drm_unattended_tip", "允許在沒有 Wayland 螢幕共享提示的情況下檢視和控制此裝置，包括在任何人登入之前的登入畫面。請僅在您管理的電腦上開啟此選項。需要已安裝的服務。"),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland 螢幕擷取失敗。XDG Desktop Portal 可能已崩潰或無法使用。請嘗試使用 `systemctl --user restart xdg-desktop-portal` 重新啟動它。"),
     ].iter().cloned().collect();
 }

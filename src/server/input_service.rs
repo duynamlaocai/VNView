@@ -546,10 +546,21 @@ struct VirtualInputState {
 #[cfg(target_os = "macos")]
 impl VirtualInputState {
     fn new() -> Option<Self> {
-        VirtualInput::new(
-            CGEventSourceStateID::CombinedSessionState,
-            CGEventTapLocation::Session,
-        )
+        let (state_id, tap_loc) = if crate::platform::is_prelogin() {
+            (CGEventSourceStateID::HIDSystemState, CGEventTapLocation::HID)
+        } else {
+            (
+                CGEventSourceStateID::CombinedSessionState,
+                CGEventTapLocation::Session,
+            )
+        };
+        VirtualInput::new(state_id, tap_loc)
+            .or_else(|_| {
+                VirtualInput::new(
+                    CGEventSourceStateID::HIDSystemState,
+                    CGEventTapLocation::HID,
+                )
+            })
             .map(|virtual_input| Self {
                 virtual_input,
                 capslock_down: false,
@@ -710,6 +721,10 @@ pub fn handle_mouse(
 ) {
     #[cfg(target_os = "macos")]
     {
+        if is_prelogin_cached() {
+            prelogin_mouse(evt);
+            return;
+        }
         // having GUI (--server has tray, it is GUI too), run main GUI thread, otherwise crash
         let evt = evt.clone();
         QUEUE.exec_async(move || handle_mouse_(&evt, conn, username, argb, simulate, show_cursor));
@@ -1268,6 +1283,11 @@ pub fn handle_key(evt: &KeyEvent) {
 #[inline]
 #[cfg(target_os = "macos")]
 pub fn handle_key(evt: &KeyEvent) {
+    if is_prelogin_cached() {
+        handle_key_(evt);
+        key_sleep();
+        return;
+    }
     // having GUI, run main GUI thread, otherwise crash
     let evt = evt.clone();
     QUEUE.exec_async(move || handle_key_(&evt));
@@ -1329,6 +1349,17 @@ fn sim_rdev_rawkey_virtual(code: u32, keydown: bool) {
 #[inline]
 #[cfg(target_os = "macos")]
 fn simulate_(event_type: &EventType) {
+    if is_prelogin_cached() {
+        let (key, down) = match event_type {
+            EventType::KeyPress(k) => (k, true),
+            EventType::KeyRelease(k) => (k, false),
+            _ => return,
+        };
+        if let RdevKey::RawKey(rdev::RawKey::MacVirtualKeycode(code)) = key {
+            crate::server::prelogin_input_mac::key(*code as u16, down);
+        }
+        return;
+    }
     unsafe {
         let _lock = VIRTUAL_INPUT_MTX.lock();
         if let Some(input) = &VIRTUAL_INPUT_STATE {
@@ -1698,6 +1729,27 @@ pub(super) fn set_clipboard_for_paste_sync(text: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
+const CLIPBOARD_RESTORE_DELAY_MS: u64 = 100;
+
+#[cfg(target_os = "linux")]
+#[inline]
+pub(super) fn save_clipboard_text_for_restore() -> Option<String> {
+    crate::clipboard::get_clipboard_text_sync()
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn restore_clipboard_after_paste(previous: Option<String>, injected: &str) {
+    let Some(previous) = previous else {
+        return;
+    };
+    if previous == injected {
+        return;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(CLIPBOARD_RESTORE_DELAY_MS));
+    set_clipboard_for_paste_sync(&previous);
+}
+
+#[cfg(target_os = "linux")]
 #[inline]
 pub(super) fn is_ascii_printable(c: char) -> bool {
     c as u32 >= 0x20 && c as u32 <= 0x7E
@@ -1714,23 +1766,27 @@ fn input_text_via_clipboard_server(en: &mut Enigo, text: &str) {
     if text.is_empty() {
         return;
     }
+    let previous = save_clipboard_text_for_restore();
     if !set_clipboard_for_paste_sync(text) {
         return;
     }
 
     if en.key_down(Key::Shift).is_err() {
         log::error!("input_text_via_clipboard_server: failed to press Shift, skipping paste");
+        restore_clipboard_after_paste(previous, text);
         return;
     }
     if en.key_down(Key::Raw(XKB_KEY_INSERT)).is_err() {
         log::error!("input_text_via_clipboard_server: failed to press Insert, releasing Shift");
         en.key_up(Key::Shift);
+        restore_clipboard_after_paste(previous, text);
         return;
     }
     en.key_up(Key::Raw(XKB_KEY_INSERT));
     en.key_up(Key::Shift);
 
     std::thread::sleep(std::time::Duration::from_millis(20));
+    restore_clipboard_after_paste(previous, text);
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -2273,3 +2329,63 @@ lazy_static::lazy_static! {
         (ControlKey::RShift, Key::RightShift),
     ].iter().map(|(a, b)| (a.value(), b.clone())).collect();
 }
+
+#[cfg(target_os = "macos")]
+fn is_prelogin_cached() -> bool {
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    static CACHED: AtomicBool = AtomicBool::new(false);
+    static CHECKED_AT: AtomicI64 = AtomicI64::new(0);
+    let now = get_time();
+    if now - CHECKED_AT.load(Ordering::Relaxed) > 1000 {
+        CACHED.store(crate::platform::is_prelogin(), Ordering::Relaxed);
+        CHECKED_AT.store(now, Ordering::Relaxed);
+    }
+    CACHED.load(Ordering::Relaxed)
+}
+
+#[cfg(target_os = "macos")]
+static PRELOGIN_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(target_os = "macos")]
+fn prelogin_mouse(evt: &MouseEvent) {
+    use crate::server::prelogin_input_mac as cgpost;
+    use std::sync::atomic::Ordering;
+
+    let buttons = evt.mask >> 3;
+    let evt_type = evt.mask & 0x7;
+    let flags = PRELOGIN_BUTTONS.load(Ordering::SeqCst);
+    let left_bit = MOUSE_BUTTON_LEFT as u32;
+    let right_bit = MOUSE_BUTTON_RIGHT as u32;
+
+    match evt_type {
+        MOUSE_TYPE_MOVE => {
+            let (x, y) = (evt.x, evt.y);
+            *LATEST_PEER_INPUT_CURSOR.lock().unwrap() = Input {
+                conn: 0,
+                time: get_time(),
+                x,
+                y,
+            };
+            cgpost::mouse(x, y, flags & left_bit > 0, flags & right_bit > 0, true);
+        }
+        MOUSE_TYPE_DOWN | MOUSE_TYPE_UP => {
+            let bit = match buttons as i32 {
+                MOUSE_BUTTON_LEFT => left_bit,
+                MOUSE_BUTTON_RIGHT => right_bit,
+                _ => return,
+            };
+            let flags = if evt_type == MOUSE_TYPE_DOWN {
+                flags | bit
+            } else {
+                flags & !bit
+            };
+            PRELOGIN_BUTTONS.store(flags, Ordering::SeqCst);
+            let cursor = LATEST_PEER_INPUT_CURSOR.lock().unwrap();
+            let (x, y) = (cursor.x, cursor.y);
+            drop(cursor);
+            cgpost::mouse(x, y, flags & left_bit > 0, flags & right_bit > 0, false);
+        }
+        _ => {}
+    }
+}
+

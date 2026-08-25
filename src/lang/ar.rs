@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "وضع الخصوصية مفعل. يتم استخدام شاشة افتراضية."),
         ("Privacy Mode started.", "بدأ وضع الخصوصية."),
         ("Privacy Mode turned off.", "تم إيقاف وضع الخصوصية"),
-        ("idd_not_support_under_win10_2004_tip", "الإصدار الحالي لا يدعم ويندوز 10 تحت الإصدار 2004"),
+        ("idd_not_support_under_win10_1809_tip", "الإصدار الحالي لا يدعم ويندوز 10 تحت الإصدار 1809"),
         ("input_source_1_tip", "مصدر الإدخال 1"),
         ("input_source_2_tip", "مصدر الإدخال 2"),
         ("Swap control-command key", "تبديل مفتاح التحكم والأوامر"),
@@ -1007,6 +1007,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "الاسم المعروض"),
         ("Not set", "غير محدد"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "الاسم الذي يظهر على الجهاز البعيد عند الاتصال. اتركه فارغاً لاستخدام اسم تسجيل الدخول إلى الحاسوب."),
+        ("Unattended Wayland Access", "وصول Wayland غير المراقب"),
+        ("drm_unattended_tip", "يسمح بعرض هذا الجهاز والتحكم فيه دون مطالبة مشاركة الشاشة في Wayland، بما في ذلك شاشة تسجيل الدخول قبل تسجيل دخول أي شخص. فعّل هذا الخيار فقط على أجهزة الكمبيوتر التي تديرها. يتطلب الخدمة المثبتة."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "فشل التقاط شاشة Wayland. ربما تعطل XDG Desktop Portal أو أنه غير متاح. جرّب إعادة تشغيله باستخدام `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }
 

@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Yksityisyystila käyttää virtuaalinäyttöä tietosuojan takaamiseksi."),
         ("Privacy Mode started.", "Siirry yksityisyystilaan"),
         ("Privacy Mode turned off.", "Poistu yksityisyystilasta"),
-        ("idd_not_support_under_win10_2004_tip", "Virtuaalinäyttöä ei tueta Windows 10 2004  versiota vanhemmissa järjestelmissä."),
+        ("idd_not_support_under_win10_1809_tip", "Virtuaalinäyttöä ei tueta Windows 10 1809  versiota vanhemmissa järjestelmissä."),
         ("input_source_1_tip", "Valitse syöte 1: fyysinen näppäimistö tai hiiri"),
         ("input_source_2_tip", "Valitse syöte 2: virtuaalinen syöte"),
         ("Swap control-command key", "Vaihda Ctrl  ja Command näppäinten paikkaa"),
@@ -1007,6 +1007,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Näyttönimi"),
         ("Not set", "Ei asetettu"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Nimi, joka näytetään etälaitteessa, kun muodostat yhteyden. Jätä tyhjäksi käyttääksesi tietokoneen kirjautumisnimeä."),
+        ("Unattended Wayland Access", "Valvomaton Wayland-käyttö"),
+        ("drm_unattended_tip", "Sallii tämän laitteen katselun ja hallinnan ilman Waylandin näytönjakokehotetta, myös kirjautumisnäytöllä ennen kuin kukaan on kirjautunut sisään. Ota tämä käyttöön vain tietokoneilla, joita hallinnoit. Vaatii asennetun palvelun."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Waylandin näytönkaappaus epäonnistui. XDG Desktop Portal on voinut kaatua tai ei ole käytettävissä. Yritä käynnistää se uudelleen komennolla `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }
 

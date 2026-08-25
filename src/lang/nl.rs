@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Modus 2"),
         ("Privacy Mode started.", "Privacymodus openen"),
         ("Privacy Mode turned off.", "Privacymodus afsluiten"),
-        ("idd_not_support_under_win10_2004_tip", "Het indirecte displaystuurprogramma wordt niet ondersteund. Windows 10 versie 2004 of later is vereist."),
+        ("idd_not_support_under_win10_1809_tip", "Het indirecte displaystuurprogramma wordt niet ondersteund. Windows 10 versie 1809 of later is vereist."),
         ("input_source_1_tip", "Invoerbron 1"),
         ("input_source_2_tip", "Invoerbron 2"),
         ("Swap control-command key", "Wissel controle-commando toets"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Weergavenaam"),
         ("Not set", "Niet ingesteld"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "De naam die op het externe apparaat wordt weergegeven wanneer u verbinding maakt. Laat leeg om uw computeraanmeldingsnaam te gebruiken."),
+        ("Unattended Wayland Access", "Onbeheerde Wayland-toegang"),
+        ("drm_unattended_tip", "Sta toe dat dit apparaat wordt bekeken en bestuurd zonder de Wayland-schermdeelprompt, ook op het aanmeldscherm voordat iemand zich aanmeldt. Schakel dit alleen in voor computers die u beheert. Vereist de geïnstalleerde service."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland-schermopname mislukt. De XDG Desktop Portal is mogelijk vastgelopen of niet beschikbaar. Probeer deze opnieuw te starten met `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

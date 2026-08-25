@@ -230,7 +230,7 @@ pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(St
                 "file_name": file_name,
                 "file_path": path,
                 "file_size": size,
-                "transfer_status": "completed",
+                "transfer_status": "started",
             });
             if let Err(e) = client.post(&base).json(&body).send().await {
                 log::debug!("Dashboard: file transfer log failed: {}", e);
@@ -276,21 +276,45 @@ fn apply_device_policy(data: &serde_json::Value) {
         }
     }
 
+    let was_forced_recording = Config::get_option(POLICY_FORCED_RECORDING) == "Y";
     let force_recording = data["recording"].as_bool() == Some(true);
     set_policy_option(POLICY_FORCED_RECORDING, if force_recording { "Y" } else { "" });
     if force_recording {
-        set_policy_option("allow-auto-record-incoming", "Y");
+        force_user_option("allow-auto-record-incoming", "Y", was_forced_recording);
+    } else if was_forced_recording {
+        restore_user_option("allow-auto-record-incoming");
     }
 
+    let had_timeout = !Config::get_option(POLICY_SESSION_TIMEOUT).is_empty();
     let timeout = data["session_timeout"].as_u64().unwrap_or(0);
     set_policy_option(
         POLICY_SESSION_TIMEOUT,
         &if timeout > 0 { timeout.to_string() } else { String::new() },
     );
     if timeout > 0 {
-        set_policy_option("allow-auto-disconnect", "Y");
-        set_policy_option("auto-disconnect-timeout", &timeout.to_string());
+        force_user_option("allow-auto-disconnect", "Y", had_timeout);
+        force_user_option("auto-disconnect-timeout", &timeout.to_string(), had_timeout);
+    } else if had_timeout {
+        restore_user_option("allow-auto-disconnect");
+        restore_user_option("auto-disconnect-timeout");
     }
+}
+
+fn saved_option_key(option: &str) -> String {
+    format!("policy-saved-{}", option)
+}
+
+fn force_user_option(option: &str, value: &str, was_forced: bool) {
+    if !was_forced {
+        Config::set_option(saved_option_key(option), Config::get_option(option));
+    }
+    set_policy_option(option, value);
+}
+
+fn restore_user_option(option: &str) {
+    let saved_key = saved_option_key(option);
+    set_policy_option(option, &Config::get_option(&saved_key));
+    Config::set_option(saved_key, String::new());
 }
 
 pub async fn verify_easy_access(token: &str) -> Option<String> {

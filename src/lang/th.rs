@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "เคล็ดลับการใช้โหมดความเป็นส่วนตัวสำหรับการแสดงผลเสมือน"),
         ("Privacy Mode started.", "เริ่มโหมดความเป็นส่วนตัวแล้ว"),
         ("Privacy Mode turned off.", "ปิดโหมดความเป็นส่วนตัวแล้ว"),
-        ("idd_not_support_under_win10_2004_tip", "ไม่รองรับภายใต้ Win10 2004"),
+        ("idd_not_support_under_win10_1809_tip", "ไม่รองรับภายใต้ Win10 1809"),
         ("input_source_1_tip", "แหล่งที่มาของอินพุต 1"),
         ("input_source_2_tip", "แหล่งที่มาของอินพุต 2"),
         ("Swap control-command key", "สลับปุ่มควบคุม-คำสั่ง"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "ชื่อที่แสดง"),
         ("Not set", "ยังไม่ได้ตั้ง"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "ชื่อที่แสดงบนอุปกรณ์ระยะไกลเมื่อคุณเชื่อมต่อ เว้นว่างเพื่อใช้ชื่อผู้ใช้ของคอมพิวเตอร์"),
+        ("Unattended Wayland Access", "การเข้าถึง Wayland แบบไม่ต้องดูแล"),
+        ("drm_unattended_tip", "อนุญาตให้ดูและควบคุมอุปกรณ์นี้โดยไม่มีหน้าต่างขอแชร์หน้าจอของ Wayland รวมถึงที่หน้าจอเข้าสู่ระบบก่อนที่จะมีผู้ใช้เข้าสู่ระบบ เปิดใช้งานเฉพาะกับคอมพิวเตอร์ที่คุณดูแลเท่านั้น ต้องติดตั้งบริการไว้แล้ว"),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "การจับภาพหน้าจอ Wayland ล้มเหลว XDG Desktop Portal อาจขัดข้องหรือไม่พร้อมใช้งาน ลองรีสตาร์ทด้วยคำสั่ง `systemctl --user restart xdg-desktop-portal`"),
     ].iter().cloned().collect();
 }

@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "2 modua"),
         ("Privacy Mode started.", "Sartu modu pribatuan"),
         ("Privacy Mode turned off.", "Irten modu pribatutik"),
-        ("idd_not_support_under_win10_2004_tip", "Zeharkako pantaila kudeatzailea ez dago onartuta. Windows 10, 2004 bertsioa edo berriagoa behar da."),
+        ("idd_not_support_under_win10_1809_tip", "Zeharkako pantaila kudeatzailea ez dago onartuta. Windows 10, 1809 bertsioa edo berriagoa behar da."),
         ("input_source_1_tip", "Sarrera-iturri 1"),
         ("input_source_2_tip", "Sarrera-iturri 2"),
         ("Swap control-command key", "Aldatu kontrol-komando teklak"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Bistaratze-izena"),
         ("Not set", "Ezarri gabe"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Konektatzean urruneko gailuan erakusten den izena. Utzi hutsik ordenagailuko saio-hasierako izena erabiltzeko."),
+        ("Unattended Wayland Access", "Zaintzarik gabeko Wayland sarbidea"),
+        ("drm_unattended_tip", "Gailu hau Wayland pantaila partekatzeko abisurik gabe ikusi eta kontrolatzea baimentzen du, saioa hasteko pantailan ere, inork saioa hasi aurretik. Aktibatu hau administratzen dituzun ordenagailuetan bakarrik. Instalatutako zerbitzua behar du."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland pantaila-kapturak huts egin du. Baliteke XDG Desktop Portal huts egin izana edo erabilgarri ez egotea. Saiatu berrabiarazten `systemctl --user restart xdg-desktop-portal` komandoarekin."),
     ].iter().cloned().collect();
 }

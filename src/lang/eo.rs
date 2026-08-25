@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Reĝimo 2"),
         ("Privacy Mode started.", "Reĝimo de Privateco komencis."),
         ("Privacy Mode turned off.", "Privateca reĝimo estis malŝaltita"),
-        ("idd_not_support_under_win10_2004_tip", "Nerekta ekran-pelilo ne estas subtenata. Windows 10, versio 2004 aŭ pli nova estas bezonata."),
+        ("idd_not_support_under_win10_1809_tip", "Nerekta ekran-pelilo ne estas subtenata. Windows 10, versio 1809 aŭ pli nova estas bezonata."),
         ("input_source_1_tip", "Eniga fonto 1"),
         ("input_source_2_tip", "Eniga fonto 2"),
         ("Swap control-command key", ""),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Montrata nomo"),
         ("Not set", "Ne agordita"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "La nomo montrata al la fora aparato kiam vi konektiĝas. Lasu malplena por uzi vian komputilan ensalutnomon."),
+        ("Unattended Wayland Access", "Sengardata Wayland-Aliro"),
+        ("drm_unattended_tip", "Permesas vidi kaj regi ĉi tiun aparaton sen la Wayland-ekrankunhava demando, inkluzive ĉe la ensaluta ekrano antaŭ ol iu ensalutas. Ŝaltu tion nur por komputiloj, kiujn vi administras. Postulas la instalitan servon."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland-ekrankaptado malsukcesis. La XDG Desktop Portal eble paneis aŭ ne disponeblas. Provu restartigi ĝin per `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

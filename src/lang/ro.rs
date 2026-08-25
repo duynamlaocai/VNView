@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Modul 2"),
         ("Privacy Mode started.", "Modul de confidențialitate a început."),
         ("Privacy Mode turned off.", "Modul de confidențialitate este oprit"),
-        ("idd_not_support_under_win10_2004_tip", "Driverul de afișaj indirect nu este acceptat. Este necesară versiunea Windows 10, versiunea 2004 sau mai nouă."),
+        ("idd_not_support_under_win10_1809_tip", "Driverul de afișaj indirect nu este acceptat. Este necesară versiunea Windows 10, versiunea 1809 sau mai nouă."),
         ("input_source_1_tip", "Sursa de intrare 1"),
         ("input_source_2_tip", "Sursa de intrare 2"),
         ("Swap control-command key", ""),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nume afișat"),
         ("Not set", "Nesetat"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "Numele afișat pe dispozitivul remote când vă conectați. Lăsați gol pentru a folosi numele de conectare al computerului."),
+        ("Unattended Wayland Access", "Acces Wayland fără supraveghere"),
+        ("drm_unattended_tip", "Permite vizualizarea și controlul acestui dispozitiv fără solicitarea de partajare a ecranului Wayland, inclusiv pe ecranul de autentificare înainte ca cineva să se conecteze. Activați aceasta doar pe computerele pe care le administrați. Necesită serviciul instalat."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Capturarea ecranului Wayland a eșuat. Este posibil ca XDG Desktop Portal să se fi blocat sau să nu fie disponibil. Încercați să îl reporniți cu `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

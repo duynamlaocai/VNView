@@ -574,7 +574,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "Mode 2"),
         ("Privacy Mode started.", "Mode Privadesa iniciat."),
         ("Privacy Mode turned off.", "Mode Privadesa desactivat."),
-        ("idd_not_support_under_win10_2004_tip", "El controlador indirecte de pantalla no està suportat; es requereix Windows 10 versió 2004 o superior."),
+        ("idd_not_support_under_win10_1809_tip", "El controlador indirecte de pantalla no està suportat; es requereix Windows 10 versió 1809 o superior."),
         ("input_source_1_tip", "Font d'entrada 1"),
         ("input_source_2_tip", "Font d'entrada 2"),
         ("Swap control-command key", "Intercanviar la tecla de control-comandament"),
@@ -1007,5 +1007,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nom visible"),
         ("Not set", "Sense definir"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "El nom que es mostra al dispositiu remot quan us connecteu. Deixeu-ho buit per utilitzar el nom d'inici de sessió de l'ordinador."),
+        ("Unattended Wayland Access", "Accés Wayland Sense Vigilància"),
+        ("drm_unattended_tip", "Permet veure i controlar aquest dispositiu sense l'avís de compartició de pantalla de Wayland, fins i tot a la pantalla d'inici de sessió abans que ningú iniciï sessió. Activeu-ho només en ordinadors que administreu. Requereix el servei instal·lat."),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Ha fallat la captura de pantalla de Wayland. És possible que l'XDG Desktop Portal hagi fallat o no estigui disponible. Proveu de reiniciar-lo amb `systemctl --user restart xdg-desktop-portal`."),
     ].iter().cloned().collect();
 }

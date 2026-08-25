@@ -6,6 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub fn start_tray() {
+    #[cfg(target_os = "macos")]
+    if crate::platform::is_prelogin() {
+        run_main_loop_for_input();
+        return;
+    }
     if crate::ui_interface::get_builtin_option(hbb_common::config::keys::OPTION_HIDE_TRAY) == "Y" {
         #[cfg(not(target_os = "macos"))]
         {
@@ -18,6 +23,19 @@ pub fn start_tray() {
     
     if let Err(e) = make_tray() {
         log::error!("Failed to start the tray icon: {}", e);
+        #[cfg(target_os = "macos")]
+        run_main_loop_for_input();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_main_loop_for_input() {
+    use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoopRunInMode};
+    loop {
+        unsafe {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 3600.0, 0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 

@@ -214,7 +214,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("selinux_tip", "SELinux is enabled on your device, which may prevent HopToDesk from running properly as controlled side."),
         ("privacy_mode_impl_mag_tip", "Mode 1"),
         ("privacy_mode_impl_virtual_display_tip", "Mode 2"),
-        ("idd_not_support_under_win10_2004_tip", "Indirect display driver is not supported. Windows 10, version 2004 or newer is required."),
+        ("idd_not_support_under_win10_1809_tip", "Indirect display driver is not supported. Windows 10, version 1809 or newer is required."),
         ("input_source_1_tip", "Input source 1"),
         ("input_source_2_tip", "Input source 2"),
         ("swap-left-right-mouse", "Swap left-right mouse button"),
@@ -450,5 +450,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No results", "No results"),
         ("search_unsupported_tip", "The remote device does not support search."),
         ("session_issue_placeholder", "Describe your issue (optional)"),
+        ("Unattended Wayland Access", "Unattended Wayland Access"),
+        ("drm_unattended_tip", "Allow this device to be viewed and controlled without the Wayland screen-sharing prompt, including at the login screen before anyone signs in. Turn this on only for computers you administer. Requires the installed service."),
     ].iter().cloned().collect();
 }

@@ -581,7 +581,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("privacy_mode_impl_virtual_display_tip", "モード 2"),
         ("Privacy Mode started.", "プライバシーモードが開始されました。"),
         ("Privacy Mode turned off.", "プライバシーモードがオフになっています"),
-        ("idd_not_support_under_win10_2004_tip", "Indirect display driverには対応していません。Windows 10 バージョン2004以降が必要です。"),
+        ("idd_not_support_under_win10_1809_tip", "Indirect display driverには対応していません。Windows 10 バージョン1809以降が必要です。"),
         ("input_source_1_tip", "入力ソース 1"),
         ("input_source_2_tip", "入力ソース 2"),
         ("Swap control-command key", "ctrlとcommandキーを入れ替える"),
@@ -1005,5 +1005,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "表示名"),
         ("Not set", "未設定"),
         ("The name shown to the remote device when you connect. Leave empty to use your computer login name.", "接続時にリモート デバイスに表示される名前です。空欄にするとコンピューターのログイン名が使われます。"),
+        ("Unattended Wayland Access", "無人 Wayland アクセス"),
+        ("drm_unattended_tip", "Wayland の画面共有プロンプトなしで、このデバイスの表示と操作を許可します。誰もサインインする前のログイン画面でも有効です。管理しているコンピューターでのみオンにしてください。インストール済みサービスが必要です。"),
+        ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland の画面キャプチャに失敗しました。XDG Desktop Portal がクラッシュしたか、利用できない可能性があります。`systemctl --user restart xdg-desktop-portal` で再起動をお試しください。"),
     ].iter().cloned().collect();
 }

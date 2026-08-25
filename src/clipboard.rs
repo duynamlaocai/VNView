@@ -357,6 +357,15 @@ pub fn set_text_clipboard_with_owner_sync(text: &str, side: ClipboardSide) -> Re
     clipboard_ctx.set_with_owner_marker_for_linux(&data)
 }
 
+#[cfg(target_os = "linux")]
+pub fn get_clipboard_text_sync() -> Option<String> {
+    let mut ctx = CLIPBOARD_CTX.lock().unwrap();
+    if ctx.is_none() {
+        *ctx = ClipboardContext::new().ok();
+    }
+    ctx.as_mut()?.inner.get_text().ok()
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn update_clipboard(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) {
     std::thread::spawn(move || {
