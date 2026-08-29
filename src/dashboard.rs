@@ -11,6 +11,7 @@ use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex};
 const DASHBOARD_API_URL: &str = "https://dashboard.hoptodesk.com/api";
 const DASHBOARD_WS_URL: &str = "wss://dashboard.hoptodesk.com/socket.io/";
 const HEARTBEAT_INTERVAL_SECS: u64 = 120;
+const OUTBOX_DRAIN_INTERVAL_SECS: u64 = 10;
 const RECONNECT_DELAY_BASE_SECS: u64 = 1;
 const RECONNECT_DELAY_MAX_SECS: u64 = 30;
 const RECONNECT_HEALTHY_RESET_SECS: u64 = 60;
@@ -28,6 +29,37 @@ static TICKET_STATUS_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 lazy_static::lazy_static! {
     static ref SESSION_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::new();
+    static ref NETWORK_APPLY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
+}
+
+type NetworkSettingsEvent = (String, serde_json::Value);
+lazy_static::lazy_static! {
+    static ref NETWORK_APPLY_TX: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<NetworkSettingsEvent>>> =
+        std::sync::Mutex::new(None);
+}
+
+fn start_network_apply_worker() {
+    let mut slot = NETWORK_APPLY_TX.lock().unwrap();
+    if slot.as_ref().map_or(false, |tx| !tx.is_closed()) {
+        return;
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<NetworkSettingsEvent>();
+    *slot = Some(tx);
+    tokio::spawn(async move {
+        while let Some((network_type, api_json)) = rx.recv().await {
+            if let Err(e) = apply_network_settings(&network_type, &api_json).await {
+                log::warn!("Failed to apply network settings: {}", e);
+            }
+        }
+    });
+}
+
+fn queue_network_settings(event: NetworkSettingsEvent) {
+    let slot = NETWORK_APPLY_TX.lock().unwrap();
+    match slot.as_ref() {
+        Some(tx) if tx.send(event).is_ok() => {}
+        _ => log::warn!("Network settings apply worker is not running"),
+    }
 }
 
 pub fn is_linked() -> bool {
@@ -118,6 +150,16 @@ async fn refresh_dashboard_endpoints() {
     apply_dashboard_endpoint("dashboard-api-url", &map["dashboardapi"], "https", "/api");
 }
 
+fn apply_region_from_response(resp: &serde_json::Value) {
+    let region = &resp["dashboard_region"];
+    if let (Some(api), Some(ws)) = (region["api"].as_str(), region["ws"].as_str()) {
+        if api.starts_with("https://") && ws.starts_with("wss://") {
+            Config::set_option("dashboard-api-url".to_owned(), api.to_owned());
+            Config::set_option("dashboard-ws-url".to_owned(), ws.to_owned());
+        }
+    }
+}
+
 pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, String, String)> {
     refresh_dashboard_endpoints().await;
     let client = crate::common::make_http_client();
@@ -129,6 +171,7 @@ pub async fn validate_invite(invite_code: &str) -> ResultType<(String, String, S
     if resp["success"].as_bool() != Some(true) {
         hbb_common::bail!("validateInvite failed: {}", resp);
     }
+    apply_region_from_response(&resp);
     let invite = &resp["invite"];
     let enrollment_token = invite["enrollment_token"]
         .as_str()
@@ -186,6 +229,14 @@ fn apply_access_lock(locked: bool) {
     if Config::get_option("account-access-only") != value {
         Config::set_option("account-access-only".to_owned(), value.to_owned());
         log::info!("Dashboard: account access only set to {}", locked);
+    }
+}
+
+fn apply_session_notes(enabled: bool) {
+    let value = if enabled { "Y" } else { "" };
+    if Config::get_option("session-notes-enabled") != value {
+        Config::set_option("session-notes-enabled".to_owned(), value.to_owned());
+        log::info!("Dashboard: session notes set to {}", enabled);
     }
 }
 
@@ -397,6 +448,7 @@ pub fn check_invite_code(invite_code: &str) -> ResultType<()> {
             .to_string();
         hbb_common::bail!("{}", reason);
     }
+    apply_region_from_response(&resp);
     Ok(())
 }
 
@@ -465,6 +517,14 @@ pub async fn register_device(
         }
     }
 
+    if let Some(network) = resp.get("network") {
+        if let Some((network_type, api_json)) = network_settings_from_event(network) {
+            if let Err(e) = apply_network_settings(&network_type, &api_json).await {
+                log::warn!("Failed to apply network settings from registration: {}", e);
+            }
+        }
+    }
+
     Ok(dashboard_user_id)
 }
 
@@ -480,53 +540,108 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
         return Ok(());
     }
     let network_type = resp["network_type"].as_str().unwrap_or("hoptodesk");
-    if network_type == "custom" {
-        let api_json = if resp["api_json"].is_object() {
-            resp["api_json"].clone()
-        } else {
-            let mut api_map = serde_json::Map::new();
-            api_map.insert("none".to_owned(), serde_json::json!("none"));
-            let turn_host = resp["turn_host"].as_str().unwrap_or("");
-            if !turn_host.is_empty() {
-                let turn_protocol = resp["turn_protocol"].as_str().filter(|s| !s.is_empty()).unwrap_or("turn");
-                api_map.insert("turnservers".to_owned(), serde_json::json!([{
-                    "protocol": turn_protocol,
-                    "host": turn_host,
-                    "port": resp["turn_port"].as_str().unwrap_or(""),
-                    "username": resp["turn_username"].as_str().unwrap_or(""),
-                    "password": resp["turn_password"].as_str().unwrap_or("")
-                }]));
-            }
-            let rendezvous_host = resp["rendezvous_host"].as_str().unwrap_or("");
-            if !rendezvous_host.is_empty() {
-                api_map.insert("rendezvous".to_owned(), serde_json::json!({
-                    "host": rendezvous_host,
-                    "port": resp["rendezvous_port"].as_str().unwrap_or("")
-                }));
-            }
-            let rendezvousssl_host = resp["rendezvousssl_host"].as_str().unwrap_or("");
-            if !rendezvousssl_host.is_empty() {
-                api_map.insert("rendezvousssl".to_owned(), serde_json::json!({
-                    "host": rendezvousssl_host,
-                    "port": resp["rendezvousssl_port"].as_str().unwrap_or("")
-                }));
-            }
-            serde_json::Value::Object(api_map)
-        };
-        let api_json_path = Config::path("api.json");
+    let api_json = if network_type != "custom" {
+        serde_json::Value::Null
+    } else if resp["api_json"].is_object() {
+        resp["api_json"].clone()
+    } else {
+        let mut api_map = serde_json::Map::new();
+        api_map.insert("none".to_owned(), serde_json::json!("none"));
+        let turn_host = resp["turn_host"].as_str().unwrap_or("");
+        if !turn_host.is_empty() {
+            let turn_protocol = resp["turn_protocol"].as_str().filter(|s| !s.is_empty()).unwrap_or("turn");
+            api_map.insert("turnservers".to_owned(), serde_json::json!([{
+                "protocol": turn_protocol,
+                "host": turn_host,
+                "port": resp["turn_port"].as_str().unwrap_or(""),
+                "username": resp["turn_username"].as_str().unwrap_or(""),
+                "password": resp["turn_password"].as_str().unwrap_or("")
+            }]));
+        }
+        let rendezvous_host = resp["rendezvous_host"].as_str().unwrap_or("");
+        if !rendezvous_host.is_empty() {
+            api_map.insert("rendezvous".to_owned(), serde_json::json!({
+                "host": rendezvous_host,
+                "port": resp["rendezvous_port"].as_str().unwrap_or("")
+            }));
+        }
+        let rendezvousssl_host = resp["rendezvousssl_host"].as_str().unwrap_or("");
+        if !rendezvousssl_host.is_empty() {
+            api_map.insert("rendezvousssl".to_owned(), serde_json::json!({
+                "host": rendezvousssl_host,
+                "port": resp["rendezvousssl_port"].as_str().unwrap_or("")
+            }));
+        }
+        serde_json::Value::Object(api_map)
+    };
+    apply_network_settings(network_type, &api_json).await
+}
+
+const API_JSON_MANAGED_KEY: &str = "managed_by";
+const API_JSON_MANAGED_VALUE: &str = "dashboard";
+
+pub async fn apply_network_settings(
+    network_type: &str,
+    api_json: &serde_json::Value,
+) -> ResultType<()> {
+    let custom = network_type == "custom";
+    if custom && !api_json.is_object() {
+        log::warn!("Ignoring custom network settings without an api_json object");
+        return Ok(());
+    }
+
+    let _guard = NETWORK_APPLY_LOCK.lock().await;
+    let api_json_path = Config::path("api.json");
+
+    if custom {
+        let mut managed = api_json.clone();
+        if let Some(obj) = managed.as_object_mut() {
+            obj.insert(
+                API_JSON_MANAGED_KEY.to_owned(),
+                serde_json::json!(API_JSON_MANAGED_VALUE),
+            );
+        }
+        let new_content = serde_json::to_string_pretty(&managed)?;
+        if std::fs::read_to_string(&api_json_path).ok().as_deref() == Some(new_content.as_str()) {
+            return Ok(());
+        }
         if let Some(parent) = api_json_path.parent() {
             if !parent.exists() {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        std::fs::write(&api_json_path, serde_json::to_string_pretty(&api_json)?)?;
+        std::fs::write(&api_json_path, new_content)?;
         log::info!("Wrote custom network config to {:?}", api_json_path);
-        Config::set_option("api-cache".to_owned(), String::new());
-        hbb_common::api::erase_api().await;
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        crate::rendezvous_mediator::RendezvousMediator::restart();
+    } else {
+        let managed_existing = std::fs::read_to_string(&api_json_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .map(|v| v[API_JSON_MANAGED_KEY] == API_JSON_MANAGED_VALUE)
+            .unwrap_or(false);
+        if !managed_existing {
+            return Ok(());
+        }
+        if let Err(e) = std::fs::remove_file(&api_json_path) {
+            log::warn!("Failed to remove network config {:?}: {}", api_json_path, e);
+            return Ok(());
+        }
+        log::info!("Removed dashboard-managed network config {:?}", api_json_path);
     }
+
+    Config::set_option("api-cache".to_owned(), String::new());
+    hbb_common::api::reset_local_pin().await;
+    hbb_common::api::erase_api().await;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::rendezvous_mediator::RendezvousMediator::restart();
     Ok(())
+}
+
+fn network_settings_from_event(data: &serde_json::Value) -> Option<(String, serde_json::Value)> {
+    let network_type = data["network_type"].as_str().unwrap_or("").to_string();
+    if network_type.is_empty() {
+        return None;
+    }
+    Some((network_type, data["api_json"].clone()))
 }
 
 pub fn get_prefilled_enrollment_token() -> String {
@@ -897,6 +1012,22 @@ pub async fn start() {
         crate::rendezvous_mediator::RendezvousMediator::restart();
     }
 
+    start_network_apply_worker();
+
+    let enrolled_code = Config::get_option("last_enrolled_invite_code");
+    if !enrolled_code.is_empty() {
+        match tokio::time::timeout(
+            Duration::from_secs(20),
+            get_network_settings(&enrolled_code),
+        )
+        .await
+        {
+            Ok(Err(e)) => log::warn!("Startup network settings refresh failed: {}", e),
+            Err(_) => log::warn!("Startup network settings refresh timed out"),
+            Ok(Ok(())) => {}
+        }
+    }
+
     log::info!("Starting dashboard WebSocket connection");
     let mut reconnect_delay = RECONNECT_DELAY_BASE_SECS;
 
@@ -999,6 +1130,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         "device_id": device_id,
         "dashboard_user_id": dashboard_user_id,
         "timezone": timezone,
+        "requested_name": Config::get_option("pending-device-name"),
         "computer_name": computer_name,
         "os": os_name,
         "mac_address": mac,
@@ -1011,6 +1143,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let mut heartbeat_timer =
         crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS)));
+    let mut outbox_timer =
+        crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(OUTBOX_DRAIN_INTERVAL_SECS)));
     let mut liveness_timer =
         crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(WS_LIVENESS_CHECK_SECS)));
     let mut was_in_session = false;
@@ -1085,13 +1219,18 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
 
-                let (outbox_content, outbox_entries) = take_recording_outbox();
-                for entry in outbox_entries {
-                    let mut payload = entry;
-                    payload["device_id"] = serde_json::json!(device_id);
-                    send_socketio_event(&mut sender, "recording", &payload).await?;
+                let pending_name = Config::get_option("pending-device-name");
+                if !pending_name.is_empty() {
+                    send_socketio_event(&mut sender, "device:set_name", &serde_json::json!({
+                        "device_id": device_id,
+                        "name": pending_name
+                    })).await?;
                 }
-                clear_recording_outbox(&outbox_content);
+
+                drain_note_and_recording_outboxes(&mut sender, &device_id).await?;
+            }
+            _ = outbox_timer.tick() => {
+                drain_note_and_recording_outboxes(&mut sender, &device_id).await?;
             }
             Some((mcp_event, mcp_data)) = mcp_rx.recv() => {
                 send_socketio_event(&mut sender, &mcp_event, &mcp_data).await?;
@@ -1190,6 +1329,36 @@ where
     }
 }
 
+async fn drain_note_and_recording_outboxes<S>(sender: &mut S, device_id: &str) -> ResultType<()>
+where
+    S: futures::Sink<tokio_tungstenite::tungstenite::Message, Error = tokio_tungstenite::tungstenite::Error>
+        + Unpin,
+{
+    let (note_content, note_entries) = take_session_notes();
+    if !note_content.is_empty() {
+        for (note, billable, noted_at) in note_entries {
+            send_socketio_event(sender, "session:note", &serde_json::json!({
+                "device_id": device_id,
+                "note": note,
+                "billable": billable,
+                "noted_at": noted_at
+            })).await?;
+        }
+        clear_session_notes(&note_content);
+    }
+
+    let (outbox_content, outbox_entries) = take_recording_outbox();
+    if !outbox_content.is_empty() {
+        for entry in outbox_entries {
+            let mut payload = entry;
+            payload["device_id"] = serde_json::json!(device_id);
+            send_socketio_event(sender, "recording", &payload).await?;
+        }
+        clear_recording_outbox(&outbox_content);
+    }
+    Ok(())
+}
+
 async fn report_session_transition<S>(
     sender: &mut S,
     device_id: &str,
@@ -1263,12 +1432,26 @@ fn handle_incoming_message(
                             if !data["device_policy"].is_null() {
                                 apply_device_policy(&data["device_policy"]);
                             }
+                            if let Some(name) = data["device_name"].as_str() {
+                                if !name.is_empty() {
+                                    Config::set_option("dashboard_device_name".to_owned(), name.to_string());
+                                    if Config::get_option("pending-device-name") == name {
+                                        Config::set_option("pending-device-name".to_owned(), String::new());
+                                    }
+                                }
+                            }
+                            if !data["session_notes"].is_null() {
+                                let enabled = data["session_notes"].as_i64() == Some(1)
+                                    || data["session_notes"].as_bool() == Some(true);
+                                apply_session_notes(enabled);
+                            }
                         }
                     }
                     "heartbeat_ack" | "recording:ack" => {}
                     "unlinked" => {
                         log::warn!("Dashboard: device has been permanently deleted, unlinking");
                         Config::set_option("dashboard_user_id".to_owned(), String::new());
+                        Config::set_option("dashboard_device_name".to_owned(), String::new());
                         Config::set_option("invite_code".to_owned(), String::new());
                         remove_enrollment_artifacts();
                         hbb_common::bail!("Device unlinked from dashboard");
@@ -1279,9 +1462,31 @@ fn handle_incoming_message(
                             apply_access_lock(locked);
                         }
                     }
+                    "settings:session_notes" => {
+                        if let Some(data) = arr.get(1) {
+                            apply_session_notes(data["enabled"].as_bool() == Some(true));
+                        }
+                    }
+                    "settings:device_name" => {
+                        if let Some(data) = arr.get(1) {
+                            if let Some(name) = data["name"].as_str() {
+                                Config::set_option("dashboard_device_name".to_owned(), name.to_string());
+                                if Config::get_option("pending-device-name") == name {
+                                    Config::set_option("pending-device-name".to_owned(), String::new());
+                                }
+                            }
+                        }
+                    }
                     "settings:device_policy" => {
                         if let Some(data) = arr.get(1) {
                             apply_device_policy(data);
+                        }
+                    }
+                    "settings:network" => {
+                        if let Some(data) = arr.get(1) {
+                            if let Some(event) = network_settings_from_event(data) {
+                                queue_network_settings(event);
+                            }
                         }
                     }
                     "ticket:reply" => {
@@ -1634,6 +1839,57 @@ static AVATAR_CACHE: Mutex<Vec<(String, std::time::Instant, AvatarIdentity)>> = 
 const AVATAR_CACHE_TTL_SECS: u64 = 900;
 const AVATAR_FETCH_TIMEOUT_SECS: u64 = 3;
 const AVATAR_PNG_MAX_LEN: usize = 400_000;
+
+fn session_note_outbox_path() -> std::path::PathBuf {
+    Config::path("session-notes-outbox.jsonl")
+}
+
+pub fn queue_session_note(note: String, billable: bool) {
+    let trimmed = note.trim().to_string();
+    let noted_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let line = serde_json::json!({ "note": trimmed, "billable": billable, "noted_at": noted_at_ms })
+        .to_string();
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(session_note_outbox_path())
+    {
+        let _ = writeln!(f, "{}", line);
+    }
+}
+
+fn take_session_notes() -> (String, Vec<(String, bool, u64)>) {
+    let Ok(content) = std::fs::read_to_string(session_note_outbox_path()) else {
+        return (String::new(), Vec::new());
+    };
+    let entries = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .map(|v| (
+            v["note"].as_str().unwrap_or("").to_string(),
+            v["billable"].as_bool().unwrap_or(true),
+            v["noted_at"].as_u64().unwrap_or(0),
+        ))
+        .collect();
+    (content, entries)
+}
+
+fn clear_session_notes(sent_content: &str) {
+    if sent_content.is_empty() {
+        return;
+    }
+    if std::fs::read_to_string(session_note_outbox_path())
+        .map(|c| c == sent_content)
+        .unwrap_or(false)
+    {
+        std::fs::remove_file(session_note_outbox_path()).ok();
+    }
+}
 
 fn take_recording_outbox() -> (String, Vec<serde_json::Value>) {
     let path = scrap::record::recording_outbox_path();

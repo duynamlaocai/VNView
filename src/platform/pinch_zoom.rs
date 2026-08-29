@@ -234,7 +234,7 @@ mod windows_impl {
                 std::mem::size_of::<GESTURECONFIG>() as u32,
             );
 
-            let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wnd_proc as usize as _);
+            let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wnd_proc as *const () as usize as _);
             if prev == 0 {
                 return;
             }

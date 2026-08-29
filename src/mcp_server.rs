@@ -2684,7 +2684,7 @@ fn get_window_list_platform() -> Result<Value, String> {
             }
             let mut rect = [0i32; 4];
             GetWindowRect(hwnd, &mut rect);
-            WINDOWS.push(json!({
+            (*std::ptr::addr_of_mut!(WINDOWS)).push(json!({
                 "title": title,
                 "x": rect[0],
                 "y": rect[1],
@@ -2698,7 +2698,7 @@ fn get_window_list_platform() -> Result<Value, String> {
     unsafe {
         WINDOWS = Vec::new();
         EnumWindows(enum_cb, 0);
-        Ok(json!(WINDOWS.clone()))
+        Ok(json!((*std::ptr::addr_of!(WINDOWS)).clone()))
     }
 }
 

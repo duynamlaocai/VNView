@@ -159,7 +159,7 @@ impl PrivacyMode for PrivacyModeImpl {
 				SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
 			}
 
-			#[cfg(target_arch = "x86_64")]
+			#[cfg(not(target_arch = "x86"))]
 			{
 				let ex_style = GetWindowLongPtrW(hwnd as HWND, GWL_EXSTYLE) as isize;
 				let new_ex_style = ex_style | (WS_EX_LAYERED as isize) | (WS_EX_TRANSPARENT as isize);

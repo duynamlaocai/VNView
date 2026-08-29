@@ -484,7 +484,7 @@ fn compute_recursive(
         if node.tag == "button" && node.attr("type") == Some("checkbox") {
             c.checkbox = true;
             c.checked = node.states.checked;
-            c.padding[3] = Length::Px(22.0);
+            c.padding[3] = Length::Px(18.0);
             c.text_align = TextAlign::Left;
         }
         if node.tag == "input" && node.attr("type") == Some("hslider") {

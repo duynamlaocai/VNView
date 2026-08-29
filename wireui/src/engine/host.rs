@@ -540,8 +540,7 @@ impl NativeObj for StyleNative {
             }
         }
         // Fall back to the CSS-file computed value for the properties scripts
-        // actually probe (showPopupMenu's overflow-ancestor walk reads
-        // style#overflow on elements styled from stylesheets, not inline).
+        // probe on elements styled from stylesheets rather than inline.
         match name {
             "overflow" | "overflow-y" | "overflow-x" => {
                 let styles = cached_computed_styles(&self.engine);

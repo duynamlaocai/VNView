@@ -40,9 +40,26 @@ lazy_static::lazy_static! {
 }
 
 pub static LAUNCH_DISPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+pub static DISPLAY_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub static DISPLAY_CHILD_START_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 pub fn set_launch_display(display: i32) {
     LAUNCH_DISPLAY.store(display, Ordering::SeqCst);
+    DISPLAY_CHILD.store(true, Ordering::SeqCst);
+    DISPLAY_CHILD_START_MS.store(unix_millis(), Ordering::SeqCst);
+}
+
+fn peer_close_signal_path(id: &str) -> std::path::PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    hbb_common::config::Config::path(format!("close-peer-{}.flag", safe))
 }
 
 lazy_static::lazy_static! {
@@ -491,6 +508,14 @@ impl InvokeUiSession for RemoteUiHandler {
         pi_value.set_item("current_display", pi.current_display);
         pi_value.set_item("version", pi.version.clone());
         pi_value.set_item("dashboard_linked", pi.dashboard_linked);
+        if let Ok(additions) = serde_json::from_str::<serde_json::Value>(&pi.platform_additions) {
+            if let Some(name) = additions["dashboard_device_name"].as_str() {
+                pi_value.set_item("dashboard_device_name", name.to_string());
+            }
+            if additions["session_notes"].as_bool() == Some(true) {
+                pi_value.set_item("session_notes", true);
+            }
+        }
         self.call("updatePi", &make_args!(pi_value));
     }
 
@@ -767,6 +792,10 @@ impl wireui::EventHandler for RemoteSession {
     wireui::dispatch_script_call! {
         //fn get_audit_server();
         fn send_note(String);
+        fn send_session_note(String, bool);
+        fn is_display_child();
+        fn signal_close_peer_windows();
+        fn check_peer_close_signal();
         fn is_xfce();
         fn get_id();
         fn get_default_pi();
@@ -1372,7 +1401,11 @@ impl RemoteSession {
 
     fn transfer_file(&mut self) {
         let id = self.get_id();
-        let args = vec!["--file-transfer", &id, &self.password];
+        let mut args = vec!["--file-transfer", &id, &self.password];
+        if !self.tokenexp.is_empty() {
+            args.push("--tokenex");
+            args.push(&self.tokenexp);
+        }
         if let Err(err) = crate::run_me(args) {
             log::error!("Failed to spawn file transfer: {}", err);
         }
@@ -1382,6 +1415,30 @@ impl RemoteSession {
         LAUNCH_DISPLAY.swap(-1, Ordering::SeqCst)
     }
 
+    fn is_display_child(&self) -> bool {
+        DISPLAY_CHILD.load(Ordering::SeqCst)
+    }
+
+    fn signal_close_peer_windows(&self) {
+        let _ = std::fs::write(
+            peer_close_signal_path(&self.get_id()),
+            format!("{} {}", std::process::id(), unix_millis()),
+        );
+    }
+
+    fn check_peer_close_signal(&self) -> bool {
+        let Ok(content) = std::fs::read_to_string(peer_close_signal_path(&self.get_id())) else {
+            return false;
+        };
+        let mut parts = content.split_whitespace();
+        let pid: u32 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let signalled_ms: u64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let started_ms = DISPLAY_CHILD_START_MS.load(Ordering::SeqCst);
+        pid != std::process::id()
+            && signalled_ms > started_ms
+            && unix_millis().saturating_sub(signalled_ms) < 10_000
+    }
+
     fn open_display_window(&self, display: i32) {
         let id = self.get_id();
         let display = display.to_string();
@@ -1389,6 +1446,10 @@ impl RemoteSession {
         if !self.password.is_empty() {
             args.push("--password");
             args.push(&self.password);
+        }
+        if !self.tokenexp.is_empty() {
+            args.push("--tokenex");
+            args.push(&self.tokenexp);
         }
         args.push("--display");
         args.push(&display);
@@ -1403,7 +1464,11 @@ impl RemoteSession {
     
     fn tunnel(&mut self) {
         let id = self.get_id();
-        let args = vec!["--port-forward", &id, &self.password];
+        let mut args = vec!["--port-forward", &id, &self.password];
+        if !self.tokenexp.is_empty() {
+            args.push("--tokenex");
+            args.push(&self.tokenexp);
+        }
         if let Err(err) = crate::run_me(args) {
             log::error!("Failed to spawn IP tunneling: {}", err);
         }

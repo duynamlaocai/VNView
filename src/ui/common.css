@@ -447,7 +447,7 @@ menu li:not(.toggle-option):not(.display-item) span {
   opacity: 0.5;
 }
 
-menu li:hover {
+menu li:hover, menu li:focus {
   background: color(menu-hover);
   color: color(text);
 }

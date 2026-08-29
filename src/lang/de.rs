@@ -1010,5 +1010,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Unbeaufsichtigter Wayland-Zugriff"),
         ("drm_unattended_tip", "Erlaubt, dieses Gerät ohne die Wayland-Bildschirmfreigabe-Abfrage anzuzeigen und zu steuern, auch am Anmeldebildschirm, bevor sich jemand anmeldet. Aktivieren Sie dies nur für Computer, die Sie verwalten. Erfordert den installierten Dienst."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland-Bildschirmaufnahme fehlgeschlagen. Das XDG Desktop Portal ist möglicherweise abgestürzt oder nicht verfügbar. Versuchen Sie, es mit `systemctl --user restart xdg-desktop-portal` neu zu starten."),
+        ("Device Name", "Gerätename"),
+        ("Enter a name for this device. Your support provider will see it in their dashboard.", "Geben Sie einen Namen für dieses Gerät ein. Ihr Support-Anbieter sieht ihn in seinem Dashboard."),
+        ("Company (optional)", "Firma (optional)"),
+        ("Session Note", "Sitzungsnotiz"),
+        ("Add a note for this session. It appears in the session log and export.", "Fügen Sie eine Notiz zu dieser Sitzung hinzu. Sie erscheint im Sitzungsprotokoll und im Export."),
+        ("Billable", "Abrechenbar"),
     ].iter().cloned().collect();
 }

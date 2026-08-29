@@ -1,5 +1,3 @@
-pub struct RAIIHandle(HANDLE);
-
 use super::{CursorData, ResultType};
 use crate::{
     ipc,
@@ -2721,6 +2719,7 @@ pub fn get_unicode_from_vk(vk: u32) -> Option<u16> {
 }
 
 pub fn is_process_consent_running() -> ResultType<bool> {
+    use hbb_common::platform::windows::RAIIHandle;
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot.is_null() {
@@ -2749,6 +2748,7 @@ pub fn is_process_consent_running() -> ResultType<bool> {
 }
 
 pub fn is_exe_running(exe_name: &str) -> ResultType<bool> {
+    use hbb_common::platform::windows::RAIIHandle;
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot.is_null() {

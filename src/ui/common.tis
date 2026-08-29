@@ -351,6 +351,12 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
         };
     }
 	
+    if (type.indexOf("custom") < 0) {
+        var needs_local_typing = type.indexOf("input-password") >= 0 || type.indexOf("input-2fa") >= 0
+            || type.indexOf("session-login") >= 0 || type == "session-re-login";
+        try { handler.set_dialog_key_pause(needs_local_typing); } catch (e) {}
+    }
+
     last_msgbox_tag = type + "-" + title + "-" + content + "-" + link;
     $(#msgbox).content(<MsgboxComponent width={width} height={height} autoLogin={autoLogin} type={type} title={title} content={content} link={link} remember={remember} callback={callback} contentStyle={contentStyle} hasRetry={hasRetry} />);
 }
@@ -360,6 +366,9 @@ function connecting() {
 }
 
 handler.msgbox = function(type, title, text, link = "", hasRetry=false) {
+    if (type == "connecting" && (title == "Connecting..." || title == "Reconnecting")) {
+        multi_monitor_preference_applied = false;
+    }
     // crash somehow (when input wrong password), even with small time, for example, 1ms
     self.timer(60ms, function() { msgbox(type, title, text, link, null, 180, 500, hasRetry); });
 }
@@ -371,6 +380,7 @@ handler.cancel_msgbox = function(tag) {
 }
 
 var reconnectTimeout = 3000;
+var multi_monitor_preference_applied = false;
 handler.msgbox_retry = function(type, title, text, link, hasRetry) {
     handler.msgbox(type, title, text, link, hasRetry);
     if (hasRetry) {
@@ -379,6 +389,7 @@ handler.msgbox_retry = function(type, title, text, link, hasRetry) {
         reconnectTimeout *= 2;
         if (reconnectTimeout > 30000) reconnectTimeout = 30000;
     } else {
+        self.timer(0, retryConnect);
         reconnectTimeout = 3000;
     }
 }
@@ -529,34 +540,42 @@ class MultipleSessionComponent extends Reactor.Component {
 
 /******************** start of popup menu overlay ************************/
 var _activePopup = null;
-var _overflowOverrides = [];
+var _popupAnchor = null;
+
+function popupMenuItems() {
+    var items = [];
+    if (!_activePopup) return items;
+    for (var el in _activePopup.$$(li)) {
+        if (el.box(#height, #border) > 0) items.push(el);
+    }
+    return items;
+}
+
+function popupFocusedIndex() {
+    var items = popupMenuItems();
+    var cur = view.focus;
+    for (var i = 0; i < items.length; i++) {
+        if (items[i] === cur) return i;
+    }
+    return -1;
+}
+
+function focusPopupItem(idx) {
+    var items = popupMenuItems();
+    if (items.length == 0) return;
+    if (idx < 0) idx = items.length - 1;
+    if (idx >= items.length) idx = 0;
+    items[idx].state.focus = true;
+}
 
 function showPopupMenu(anchor, menu) {
     closePopupMenu();
     if (!menu) return;
 
     _activePopup = menu;
+    _popupAnchor = anchor;
 
     var (ax, ay, aw, ah) = anchor.box(#rectw, #border, #view);
-
-    _overflowOverrides = [];
-    var el = menu.parent;
-    while (el && el.tag != "body") {
-        var ov = el.style#overflow;
-        var ovx = el.style#overflow-x;
-        var ovy = el.style#overflow-y;
-        if (ov == "hidden" || ov == "auto" || ov == "scroll" ||
-            ovx == "hidden" || ovx == "auto" || ovx == "scroll" ||
-            ovy == "hidden" || ovy == "auto" || ovy == "scroll") {
-            _overflowOverrides.push(el);
-            el.style.set {
-                overflow: "visible",
-                "overflow-x": "visible",
-                "overflow-y": "visible",
-            };
-        }
-        el = el.parent;
-    }
 
     menu.attributes.addClass("osx-popup-active");
     menu.style.set { visibility: "hidden" };
@@ -587,13 +606,18 @@ function showPopupMenu(anchor, menu) {
         left: (left / scaleFactor) + "px",
         top: (top / scaleFactor) + "px",
     };
+
+    for (var el in menu.$$(li)) el.attributes["tabindex"] = "0";
+    self.timer(1ms, function() { if (_activePopup === menu) focusPopupItem(0); });
 }
 
 function closePopupMenu() {
     var backdrop = $(.osx-popup-backdrop);
     if (backdrop) try { backdrop.detach(); } catch(e) {}
     if (_activePopup) {
+        var hadFocus = popupFocusedIndex() >= 0;
         try {
+            for (var el in _activePopup.$$(li)) el.attributes["tabindex"] = undefined;
             _activePopup.attributes.removeClass("osx-popup-active");
             _activePopup.style.set {
                 visibility: undefined,
@@ -602,17 +626,11 @@ function closePopupMenu() {
             };
         } catch(e) {}
         _activePopup = null;
+        if (hadFocus && _popupAnchor) {
+            try { _popupAnchor.state.focus = true; } catch(e) {}
+        }
     }
-    for (var el in _overflowOverrides) {
-        try {
-            el.style.set {
-                overflow: undefined,
-                "overflow-x": undefined,
-                "overflow-y": undefined,
-            };
-        } catch(e) {}
-    }
-    _overflowOverrides = [];
+    _popupAnchor = null;
 }
 
 function popupMenuOpen() {
@@ -629,6 +647,35 @@ function popupMenuOpen() {
 self.on("click", "menu.context.osx-popup-active li", function() {
     self.timer(1ms, closePopupMenu);
 });
+
+self << event keydown (evt) {
+    if (!popupMenuOpen()) return;
+    if (evt.keyCode == Event.VK_ESCAPE) {
+        closePopupMenu();
+        return true;
+    }
+    var items = popupMenuItems();
+    if (items.length == 0) return;
+    var idx = popupFocusedIndex();
+    var forward = evt.keyCode == Event.VK_DOWN || (evt.keyCode == Event.VK_TAB && !evt.shiftKey);
+    var back = evt.keyCode == Event.VK_UP || (evt.keyCode == Event.VK_TAB && evt.shiftKey);
+    if (forward) {
+        focusPopupItem(idx + 1);
+        return true;
+    }
+    if (back) {
+        focusPopupItem(idx <= 0 ? items.length - 1 : idx - 1);
+        return true;
+    }
+    if (evt.keyCode == Event.VK_HOME) {
+        focusPopupItem(0);
+        return true;
+    }
+    if (evt.keyCode == Event.VK_END) {
+        focusPopupItem(items.length - 1);
+        return true;
+    }
+}
 
 function isDarkTheme() {
     return (self.attributes["class"] || "").indexOf("darktheme") >= 0;

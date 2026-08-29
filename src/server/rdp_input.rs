@@ -480,18 +480,41 @@ pub mod client {
                 )?;
             }
             _ => {
-                if let Ok((key, is_shift)) = map_key(&key) {
-                    let shift_keycode = evdev::Key::KEY_LEFTSHIFT.code() as i32;
-                    if down {
-                        if is_shift {
+                if let Ok((key, is_shift, is_altgr)) = map_key(&key) {
+                    let mut modifier_keycodes = Vec::new();
+                    if is_shift {
+                        modifier_keycodes.push(evdev::Key::KEY_LEFTSHIFT.code() as i32);
+                    }
+                    if is_altgr {
+                        modifier_keycodes.push(evdev::Key::KEY_RIGHTALT.code() as i32);
+                    }
+                    let release_modifiers = |pressed: &[i32]| {
+                        for keycode in pressed.iter().rev() {
                             if let Err(e) = remote_desktop_portal::notify_keyboard_keycode(
                                 &portal,
                                 &session,
                                 HashMap::new(),
-                                shift_keycode,
+                                *keycode,
+                                PRESSED_UP_STATE,
+                            ) {
+                                log::warn!(
+                                    "handle_key: best-effort modifier release failed: {:?}",
+                                    e
+                                );
+                            }
+                        }
+                    };
+                    if down {
+                        for (i, keycode) in modifier_keycodes.iter().enumerate() {
+                            if let Err(e) = remote_desktop_portal::notify_keyboard_keycode(
+                                &portal,
+                                &session,
+                                HashMap::new(),
+                                *keycode,
                                 state,
                             ) {
-                                log::error!("handle_key: failed to press Shift: {:?}", e);
+                                log::error!("handle_key: failed to press modifier: {:?}", e);
+                                release_modifiers(&modifier_keycodes[..i]);
                                 return Err(e.into());
                             }
                         }
@@ -503,20 +526,7 @@ pub mod client {
                             state,
                         ) {
                             log::error!("handle_key: failed to press key: {:?}", e);
-                            if is_shift {
-                                if let Err(e) = remote_desktop_portal::notify_keyboard_keycode(
-                                    &portal,
-                                    &session,
-                                    HashMap::new(),
-                                    shift_keycode,
-                                    PRESSED_UP_STATE,
-                                ) {
-                                    log::warn!(
-                                        "handle_key: best-effort Shift release also failed: {:?}",
-                                        e
-                                    );
-                                }
-                            }
+                            release_modifiers(&modifier_keycodes);
                             return Err(e.into());
                         }
                     } else {
@@ -528,31 +538,18 @@ pub mod client {
                             PRESSED_UP_STATE,
                         ) {
                             log::error!("handle_key: failed to release key: {:?}", e);
-                            if is_shift {
-                                if let Err(e) = remote_desktop_portal::notify_keyboard_keycode(
-                                    &portal,
-                                    &session,
-                                    HashMap::new(),
-                                    shift_keycode,
-                                    PRESSED_UP_STATE,
-                                ) {
-                                    log::warn!(
-                                        "handle_key: best-effort Shift release also failed: {:?}",
-                                        e
-                                    );
-                                }
-                            }
+                            release_modifiers(&modifier_keycodes);
                             return Err(e.into());
                         }
-                        if is_shift {
+                        for keycode in modifier_keycodes.iter().rev() {
                             if let Err(e) = remote_desktop_portal::notify_keyboard_keycode(
                                 &portal,
                                 &session,
                                 HashMap::new(),
-                                shift_keycode,
+                                *keycode,
                                 PRESSED_UP_STATE,
                             ) {
-                                log::error!("handle_key: failed to release Shift: {:?}", e);
+                                log::error!("handle_key: failed to release modifier: {:?}", e);
                                 return Err(e.into());
                             }
                         }

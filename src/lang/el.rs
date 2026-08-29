@@ -1010,5 +1010,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Πρόσβαση Wayland χωρίς επιτήρηση"),
         ("drm_unattended_tip", "Επιτρέπει την προβολή και τον έλεγχο αυτής της συσκευής χωρίς το μήνυμα κοινής χρήσης οθόνης του Wayland, ακόμη και στην οθόνη σύνδεσης πριν συνδεθεί κάποιος. Ενεργοποιήστε το μόνο σε υπολογιστές που διαχειρίζεστε. Απαιτεί την εγκατεστημένη υπηρεσία."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Η καταγραφή οθόνης Wayland απέτυχε. Το XDG Desktop Portal ενδέχεται να κατέρρευσε ή να μην είναι διαθέσιμο. Δοκιμάστε να το επανεκκινήσετε με `systemctl --user restart xdg-desktop-portal`."),
+        ("Device Name", "Όνομα συσκευής"),
+        ("Enter a name for this device. Your support provider will see it in their dashboard.", "Εισαγάγετε ένα όνομα για αυτήν τη συσκευή. Ο πάροχος υποστήριξής σας θα το βλέπει στον πίνακά του."),
+        ("Company (optional)", "Εταιρεία (προαιρετικό)"),
+        ("Session Note", "Σημείωση συνεδρίας"),
+        ("Add a note for this session. It appears in the session log and export.", "Προσθέστε μια σημείωση για αυτήν τη συνεδρία. Εμφανίζεται στο αρχείο συνεδριών και στην εξαγωγή."),
+        ("Billable", "Χρεώσιμη"),
     ].iter().cloned().collect();
 }

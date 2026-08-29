@@ -658,7 +658,8 @@ impl MenuChild {
                 unsafe { GetMenuItemInfoW(*hmenu, self.internal_id(), false.into(), &mut info) };
 
                 info.cch += 1;
-                info.dwTypeData = Vec::with_capacity(info.cch as usize).as_mut_ptr();
+                let mut buffer = vec![0u16; info.cch as usize];
+                info.dwTypeData = buffer.as_mut_ptr();
 
                 unsafe { GetMenuItemInfoW(*hmenu, self.internal_id(), false.into(), &mut info) };
 

@@ -571,7 +571,7 @@ class App: Reactor.Component
                                     <div .connect-buttons>
                                         <button .button #connect title={translate('Start a remote desktop session with the partner device')}>{translate('Connect')}</button>
                                         <button .button .outline #file-transfer title={translate('Open a file transfer session to send or receive files')}>{translate('Transfer File')}</button>
-                                        <button .button .outline #connect-more title={translate('Menu')}>&#x22EE;</button>
+                                        <button .button .outline #connect-more title={translate('Menu')}>&#x2022;&#x2022;&#x2022;</button>
                                     </div>
                                     <menu.context #connect-more-menu>
                                         <li #more-viewcamera>{translate('View Camera')}</li>
@@ -633,13 +633,13 @@ class App: Reactor.Component
                     <div .pw-modal-section>
                         <div .pw-section-title>{translate('Permanent Password')}</div>
                         <div .pw-field-label>{translate('Password')}</div>
-                        <input|password #pw-input-password .pw-input value={pw} />
+                        <input|password #pw-input-password .pw-input tabindex="0" value={pw} />
                         <div .pw-field-label>{translate('Confirm')}</div>
-                        <input|password #pw-input-confirm .pw-input value={pw} />
+                        <input|password #pw-input-confirm .pw-input tabindex="0" value={pw} />
                         <div .pw-field-actions>
                             <span #pw-set-error .pw-error />
                             <div style="width:*;" />
-                            <button .pw-btn .pw-btn-primary #pw-save-password>{translate('Save')}</button>
+                            <button .pw-btn .pw-btn-primary #pw-save-password tabindex="0">{translate('Save')}</button>
                         </div>
                     </div>
 
@@ -650,7 +650,7 @@ class App: Reactor.Component
                         <div .pw-random-row>
                             <span #pw-random-display .pw-random-display>{tempPw}</span>
                             <div style="width:*;" />
-                            <button .pw-btn .pw-btn-outline #pw-refresh>{translate('Refresh')}</button>
+                            <button .pw-btn .pw-btn-outline #pw-refresh tabindex="0">{translate('Refresh')}</button>
                         </div>
                         <div .pw-length-row>
                             <span .pw-field-label>{translate('Length')}:</span>
@@ -732,6 +732,8 @@ class App: Reactor.Component
             if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
             if (id == "enable-terminal") return handler.get_option(id) == "Y";
+            if (id == "enable-drm-capture") return handler.get_option(id) == "Y";
+            if (id == "enable-drm-display-wake") return handler.get_option(id) == "Y";
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
@@ -1840,6 +1842,23 @@ self << event keydown (evt) {
         if (settingsPanelOpen) { closeSettingsPanel(); return true; }
     }
     if (evt.keyCode == Event.VK_TAB && passwordSettingsOpen) {
+        var modal = $(.pw-modal);
+        if (modal) {
+            var rows = modal.$$([tabindex]);
+            if (rows.length > 0) {
+                var cur = view.focus;
+                var idx = -1;
+                for (var i = 0; i < rows.length; i++) {
+                    if (rows[i] === cur) { idx = i; break; }
+                }
+                if (evt.shiftKey) {
+                    idx = idx <= 0 ? rows.length - 1 : idx - 1;
+                } else {
+                    idx = idx >= rows.length - 1 ? 0 : idx + 1;
+                }
+                rows[idx].state.focus = true;
+            }
+        }
         return true;
     }
     if (settingsPanelOpen && (evt.keyCode == Event.VK_TAB || evt.keyCode == Event.VK_UP || evt.keyCode == Event.VK_DOWN)) {
@@ -1924,6 +1943,28 @@ function updateCheck() {
     });		
 }
 updateCheck();
+
+function deviceNamePromptCheck() {
+    if (!handler.is_prompt_device_name()) return;
+    if (handler.get_option("device-name-prompt-done") === "Y") return;
+    self.timer(1500ms, function() {
+        if (handler.get_option("device-name-prompt-done") === "Y") return;
+        msgbox("custom", translate("Device Name"), "<div .form> \
+            <div>" + translate("Enter a name for this device. Your support provider will see it in their dashboard.") + "</div> \
+            <input|text .outline-focus name='company' maxlength='20' placeholder='" + translate("Company (optional)") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
+            <input|text name='pcname' maxlength='30' value='" + handler.get_hostname() + "' placeholder='" + translate("Device Name") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
+            </div>", "", function(res=null) {
+            handler.set_option("device-name-prompt-done", "Y");
+            if (!res) return;
+            var company = (res.company || "").trim();
+            var pcname = (res.pcname || "").trim();
+            if (!pcname) pcname = handler.get_hostname();
+            var name = company ? company + "-" + pcname : pcname;
+            handler.set_option("pending-device-name", name);
+        }, 320);
+    });
+}
+deviceNamePromptCheck();
 
 function checkConnectStatus() {
     //handler.check_mouse_time(); // trigger connection status updater

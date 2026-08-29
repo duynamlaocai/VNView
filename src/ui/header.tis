@@ -48,7 +48,8 @@ if (is_linux) {
 }
 
 function get_id() {
-    return handler.get_option('alias') || handler.get_id()
+    if (!pi) return handler.get_option('alias') || handler.get_id();
+    return handler.get_option('alias') || pi.dashboard_device_name || pi.hostname || handler.get_id();
 }
 
 function stateChanged() {
@@ -180,8 +181,7 @@ class Header: Reactor.Component {
 		self.timer(1ms, updatePrivacyMode);
         self.timer(1ms, toggleMenuState);
 		privacyon = handler.get_toggle_option("privacy-mode");
-        var alias = handler.get_option('alias');
-        var remoteIdTooltip = alias ? handler.get_id() : "";
+        var remoteIdTooltip = get_id() != handler.get_id() ? handler.get_id() : "";
         return <div style={style}>
             {is_osx || is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
@@ -244,7 +244,7 @@ class Header: Reactor.Component {
                 <li #zoom-reset type="zoom" title={translate("Reset Zoom")}>{translate("Reset Zoom")}</li>
                 {(pi.displays || []).length > 1 ? <div>
                 <div .separator />
-                <li #open-monitor-windows title={translate("Each monitor in its own window")}>{translate('Each monitor in its own window')}</li>
+                <li #all-one-window title={translate("All Displays")}>{translate('All Displays')}</li>
                 </div> : ""}
                 {!cursor_embedded ? <div>
                 <div .separator />
@@ -301,7 +301,7 @@ class Header: Reactor.Component {
         var tiles = pi.displays.map(function(d, i) {
             return <div .screen-tile tabindex="0" title={translate("Display") + " " + (i+1)} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
         });
-        tiles.push(<div .screen-tile tabindex="0" #screen-all title={translate("All Displays")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
+        tiles.push(<div .screen-tile tabindex="0" #screen-all title={translate("Each monitor in its own window")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
         return <div #screen-switcher>{tiles}</div>;
     }
 
@@ -366,10 +366,7 @@ class Header: Reactor.Component {
 
     event click $(#screen-switcher > .screen-tile) (_, me) {
         if (me.id == "screen-all") {
-            if (pi.current_display == -1) return;
-            pi.current_display = -1;
-            enterAllDisplays();
-            header.update();
+            openMonitorWindows();
             return;
         }
         if (pi.current_display == me.index) return;
@@ -435,8 +432,9 @@ class Header: Reactor.Component {
             "",
             function(res=null) {
                 if (res != null) {
+                    session_note_asked = true;
                     handler.switch_sides_handler();
-                    view.close();
+                    self.timer(400ms, function() { view.close(); });
                 }
             }
         );
@@ -564,8 +562,12 @@ class Header: Reactor.Component {
     event click $(menu#display-options li) (_, me) {
         if (me.id == "custom") {
             handle_custom_image_quality();
-        } else if (me.id == "open-monitor-windows") {
-            openMonitorWindows();
+        } else if (me.id == "all-one-window") {
+            if (pi.current_display != -1) {
+                pi.current_display = -1;
+                enterAllDisplays();
+                header.update();
+            }
         } else if (me.id == "privacy-mode") {
             togglePrivacyMode(me.id);
         } else if (me.id == "show-quality-monitor") {
@@ -962,6 +964,10 @@ handler.updatePi = function(v) {
     pi = v;
     recording = handler.is_recording();
     header.update();
+    var caption = get_id();
+    if (caption && caption != handler.get_id()) {
+        try { view.windowCaption = caption; } catch (e) {}
+    }
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
     }
@@ -972,8 +978,6 @@ handler.updatePi = function(v) {
     }
     applyMultiMonitorPreference();
 }
-
-var multi_monitor_preference_applied = false;
 
 function applyMultiMonitorPreference() {
     if (multi_monitor_preference_applied) return;

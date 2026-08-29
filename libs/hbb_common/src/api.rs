@@ -274,6 +274,10 @@ impl OnceAPI {
         }
         self.force_refresh.store(true, Ordering::SeqCst);
     }
+
+    fn reset_local_pin(&self) {
+        self.from_local.store(false, Ordering::SeqCst);
+    }
 }
 
 lazy_static! {
@@ -286,6 +290,10 @@ pub async fn call_api() -> Result<serde_json::Value, ApiError> {
 
 pub async fn erase_api() {
     (*ONCE).erase().await
+}
+
+pub async fn reset_local_pin() {
+    (*ONCE).reset_local_pin()
 }
 
 pub async fn force_refresh_on_connect_failure() -> bool {

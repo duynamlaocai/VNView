@@ -498,6 +498,23 @@ pub fn input_display_text(
     }
 }
 
+fn star_column_yields_to_inner_scroll(
+    doc: &Document,
+    styles: &HashMap<NodeKey, Computed>,
+    key: NodeKey,
+) -> bool {
+    let mut cur = doc.arena.get(key).and_then(|n| n.parent);
+    while let Some(k) = cur {
+        if styles.get(&k).map_or(false, |s| s.scroll_y) {
+            return false;
+        }
+        cur = doc.arena.get(k).and_then(|n| n.parent);
+    }
+    doc.descendants(key)
+        .into_iter()
+        .any(|d| d != key && styles.get(&d).map_or(false, |s| s.scroll_y))
+}
+
 fn axis_is_row(flow: Flow, children_inline: bool) -> bool {
     match flow {
         Flow::Horizontal | Flow::HorizontalWrap => true,
@@ -807,6 +824,15 @@ fn build_node(
         && matches!(style.min_width, Length::Auto)
     {
         ts.min_size.width = Dimension::Length(0.0);
+    }
+    if !is_absolute
+        && !parent_row
+        && matches!(style.height, Length::Star(_))
+        && matches!(style.min_height, Length::Auto)
+        && !style.scroll_y
+        && star_column_yields_to_inner_scroll(doc, styles, key)
+    {
+        ts.min_size.height = Dimension::Length(0.0);
     }
     ts.max_size = Size {
         width: to_dimension_simple(style.max_width),

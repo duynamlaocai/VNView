@@ -644,6 +644,12 @@ html.darktheme .toggle-switch input:checked + .toggle-slider {
     width: 36px;
     max-width: 36px;
     font-weight: bold;
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+    text-overflow: clip;
+    font-size: 1.5em;
+    height: 1.61em;
 }
 
 menu#connect-more-menu {

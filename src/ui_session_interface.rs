@@ -709,12 +709,19 @@ impl<T: InvokeUiSession> Session<T> {
     }
  
     pub fn send_note(&self, note: String) {
-        let url = self.get_audit_server("conn".to_string());
-        let id = self.id.clone();
-        let session_id = self.lc.read().unwrap().session_id;
-        std::thread::spawn(move || {
-            send_note(url, id, session_id, note);
+        self.send_session_note(note, true);
+    }
+
+    pub fn send_session_note(&self, note: String, billable: bool) {
+        let mut misc = Misc::new();
+        misc.set_session_note(SessionNote {
+            note,
+            billable,
+            ..Default::default()
         });
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        self.send(Data::Message(msg_out));
     }
 
     #[cfg(not(feature = "flutter"))]
@@ -1413,7 +1420,6 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn reconnect(&self) {
-		self.send(Data::Close);
         // 1. If current session is connecting, do not reconnect.
         // 2. If the connection is established, send `Data::Close`.
         // 3. If the connection is disconnected, do nothing.
@@ -1680,10 +1686,7 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn switch_sides(&self) {
-        
-        //self.send(Data::Close);
-		
-		match crate::ipc::connect(1000, "").await {
+        match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {
                 if conn
                     .send(&crate::ipc::Data::SwitchSidesRequest(self.get_id()))
@@ -1701,9 +1704,9 @@ impl<T: InvokeUiSession> Session<T> {
                                     });
                                     let mut msg_out = Message::new();
                                     msg_out.set_misc(misc);
+                                    self.connection_round_state.lock().unwrap().set_closed();
                                     self.send(Data::Message(msg_out));
-									std::thread::sleep(std::time::Duration::from_millis(2_000));
-									self.send(Data::Close);
+                                    self.send(Data::Close);
                                 }
                             }
                             _ => {}
@@ -1969,11 +1972,13 @@ impl<T: InvokeUiSession> Interface for Session<T> {
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
         let retry = check_if_retry(msgtype, title, text);
-        let ever_connected = self
-            .connection_round_state
-            .lock()
-            .unwrap()
-            .ever_connected;
+        let (ever_connected, closed) = {
+            let state = self.connection_round_state.lock().unwrap();
+            (state.ever_connected, state.is_closed())
+        };
+        if closed && title == "Connection Error" {
+            return;
+        }
         if retry
             && msgtype == "error"
             && title == "Connection Error"
@@ -2326,8 +2331,3 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     log::info!("port forward (:{}) exit", port);
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn send_note(url: String, id: String, sid: u64, note: String) {
-    let body = serde_json::json!({ "id": id, "session_id": sid, "note": note });
-    allow_err!(crate::post_request(url, body.to_string(), "").await);
-}

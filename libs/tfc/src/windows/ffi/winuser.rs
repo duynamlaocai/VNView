@@ -283,7 +283,7 @@ pub const SM_CXSCREEN: c_int = 0;
 pub const SM_CYSCREEN: c_int = 1;
 
 #[link(name = "user32")]
-extern "stdcall" {
+extern "system" {
     // https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
     #[allow(non_snake_case)]
     pub fn SendInput(cInputs: UINT, pInputs: LPINPUT, cbSize: c_int) -> UINT;

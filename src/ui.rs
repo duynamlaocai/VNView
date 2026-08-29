@@ -267,9 +267,12 @@ pub fn start(args: &mut [String]) {
 						}
 					}
 				} else {
-					tokenexp = args.get(2).cloned().unwrap_or_default();
-					if pass.is_empty() && !tokenexp.is_empty() && !tokenexp.starts_with("--") {
-						pass = tokenexp.clone();
+					let positional_token = args.get(2).cloned().unwrap_or_default();
+					if !positional_token.is_empty() && !positional_token.starts_with("--") {
+						tokenexp = positional_token;
+						if pass.is_empty() {
+							pass = tokenexp.clone();
+						}
 					}
 				}
 			}
@@ -580,6 +583,14 @@ impl UI {
 
 	fn is_close_protected(&self) -> bool {
 		hbb_common::config::is_close_protected()
+	}
+
+	fn is_prompt_device_name(&self) -> bool {
+		hbb_common::config::is_prompt_device_name()
+	}
+
+	fn get_hostname(&self) -> String {
+		crate::common::hostname()
 	}
 
 	fn get_dashboard_url(&self) -> String {
@@ -1304,6 +1315,8 @@ impl wireui::EventHandler for UI {
         fn running_qs();
         fn is_incoming_only();
         fn is_close_protected();
+        fn is_prompt_device_name();
+        fn get_hostname();
         fn get_dashboard_url();
 		fn set_version_sync();
 		fn copy_text(String);

@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "hoptodesk"
-version = "1.46.38"
+version = "1.46.40"
 dependencies = [
  "android-wakelock",
  "android_logger",
@@ -4135,6 +4135,7 @@ dependencies = [
  "wireui",
  "wol-rs",
  "x11-clipboard 0.8.1",
+ "xkbcommon-dl",
  "xrandr-parser",
 ]
 

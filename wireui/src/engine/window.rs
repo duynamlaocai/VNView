@@ -850,6 +850,79 @@ fn keep_queue_alive() {
 #[cfg(not(target_os = "windows"))]
 fn keep_queue_alive() {}
 
+#[cfg(target_os = "windows")]
+fn heal_fullscreen_taskbar(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::cell::Cell;
+    use winapi::shared::windef::{HWND, RECT};
+    use winapi::um::winuser::{
+        FindWindowW, GetForegroundWindow, GetWindow, GetWindowRect, IntersectRect, GW_HWNDPREV,
+    };
+
+    thread_local! {
+        static LAST_HEAL_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    let due = LAST_HEAL_CHECK.with(|c| match c.get() {
+        Some(t) if t.elapsed().as_millis() < 1000 => false,
+        _ => {
+            c.set(Some(Instant::now()));
+            true
+        }
+    });
+    if !due {
+        return;
+    }
+
+    let hwnd: HWND = match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(w)) => w.hwnd.get() as HWND,
+        _ => return,
+    };
+
+    let tray_above = unsafe {
+        if GetForegroundWindow() != hwnd {
+            return;
+        }
+        let mut wr: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut wr) == 0 {
+            return;
+        }
+        let overlapping_tray = |tray: HWND| {
+            if tray.is_null() {
+                return false;
+            }
+            let mut tr: RECT = std::mem::zeroed();
+            let mut out: RECT = std::mem::zeroed();
+            GetWindowRect(tray, &mut tr) != 0 && IntersectRect(&mut out, &wr, &tr) != 0
+        };
+        let tray_class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain(Some(0)).collect();
+        let tray2_class: Vec<u16> = "Shell_SecondaryTrayWnd"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let tray = FindWindowW(tray_class.as_ptr(), std::ptr::null());
+        let tray2 = FindWindowW(tray2_class.as_ptr(), std::ptr::null());
+        let mut found = false;
+        let mut above = GetWindow(hwnd, GW_HWNDPREV);
+        let mut steps = 0;
+        while !above.is_null() && steps < 512 {
+            if (above == tray || above == tray2) && overlapping_tray(above) {
+                found = true;
+                break;
+            }
+            above = GetWindow(above, GW_HWNDPREV);
+            steps += 1;
+        }
+        found
+    };
+    if !tray_above {
+        return;
+    }
+
+    window.set_fullscreen(None);
+    window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+}
+
 fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
     match cmd {
         // Publish the target state immediately: script sequences read
@@ -3510,6 +3583,10 @@ pub fn run_window_source(
                         window.request_redraw();
                     }
                     WindowEvent::CursorMoved { position, .. } => {
+                        #[cfg(target_os = "windows")]
+                        if window.fullscreen().is_some() {
+                            heal_fullscreen_taskbar(&window);
+                        }
                         cursor = (position.x as f32 / scale as f64 as f32, position.y as f32 / scale);
                         if let Some(d) = &col_drag {
                             host::column_resize_apply(&engine, d, cursor.0);

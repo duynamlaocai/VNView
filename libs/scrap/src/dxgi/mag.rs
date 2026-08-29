@@ -91,9 +91,9 @@ pub type MagSetWindowSourceFunc =
 pub type MagSetWindowFilterListFunc = ::std::option::Option<
     unsafe extern "C" fn(
         hwnd: HWND,
-        dwFilterMode: DWORD,
+        dw_filter_mode: DWORD,
         count: ::std::os::raw::c_int,
-        pHWND: *mut HWND,
+        p_hwnd: *mut HWND,
     ) -> BOOL,
 >;
 pub type MagSetImageScalingCallbackFunc = ::std::option::Option<

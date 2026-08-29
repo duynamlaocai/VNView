@@ -282,13 +282,6 @@ function adaptDisplay() {
             el.style.set{ display: "block" };
             el = $(li#adjust-window);
             el.style.set{ display: "block" };
-            el.onClick = function() {
-                view.windowState == View.WINDOW_SHOWN;
-                var (x, y) = view.box(#position, #border, #screen);
-                // extra for border
-                var extra = is_win ? 4 : 2;
-                view.move(x, y, (w + extra).toInteger(), (h + hh + extra).toInteger());
-            }
         }
     }
     if (style != "original") {
@@ -320,6 +313,17 @@ function adaptDisplay() {
         width: w / scaleFactor + "px",
         height: h / scaleFactor + "px",
     };
+}
+
+event click $(li#adjust-window) {
+    var w = display_width * display_scale;
+    var h = display_height * display_scale;
+    if (!w || !h) return;
+    var hh = $(header).box(#height, #border);
+    view.windowState = View.WINDOW_SHOWN;
+    var (x, y) = view.box(#position, #border, #screen);
+    var extra = is_win ? 4 : 2;
+    view.move(x, y, (w + extra).toInteger(), (h + hh + extra).toInteger());
 }
 
 handler.applyZoomDelta = function(factor) {
@@ -1165,10 +1169,50 @@ handler.adaptSize = function() {
     }
 }
 
+var session_note_asked = false;
+
+function showSessionNoteDialog() {
+    handler.set_dialog_key_pause(true);
+    msgbox("custom", translate("Session Note"), "<div .form> \
+        <div>" + translate("Add a note for this session. It appears in the session log and export.") + "</div> \
+        <textarea .outline-focus spellcheck=\"false\" name=\"text\" style=\"overflow: scroll-indicator; width:*; height: 100px; font-size: 1.2em; padding: 0.5em; margin-top: 8px;\"></textarea> \
+        <div style=\"margin-top: 10px;\"><button|checkbox(billable) #billable checked=\"true\">" + translate("Billable") + "</button></div> \
+        </div>", "", function(res=null) {
+        handler.set_dialog_key_pause(false);
+        if (res) {
+            var text = (res.text || "").trim();
+            var billable = res.billable !== false;
+            handler.send_session_note(text, billable);
+            self.timer(150ms, function() { view.close(); });
+        } else {
+            session_note_asked = false;
+        }
+    }, 320);
+}
+
+function peerCloseWatch() {
+    if (handler.check_peer_close_signal()) {
+        session_note_asked = true;
+        view.close();
+        return;
+    }
+    self.timer(800ms, peerCloseWatch);
+}
+if (handler.is_display_child()) self.timer(800ms, peerCloseWatch);
+
 function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
     if (is_file_transfer) save_file_transfer_close_state();
     if (is_file_transfer || is_port_forward || is_terminal || size_adapted) handler.save_size(x, y, w, h);
+    if (!session_note_asked && !handler.is_display_child() && pi && pi.session_notes && (pi.displays || []).length > 0
+        && !is_file_transfer && !is_port_forward && !is_terminal && !is_view_camera) {
+        session_note_asked = true;
+        showSessionNoteDialog();
+        return false;
+    }
+    if (!handler.is_display_child() && !is_file_transfer && !is_port_forward && !is_terminal && !is_view_camera) {
+        handler.signal_close_peer_windows();
+    }
     if (recording) handler.record_screen(false, 0, display_width, display_height);
     if (is_terminal && terminal_opened) handler.send_terminal_close(terminal_id);
 }

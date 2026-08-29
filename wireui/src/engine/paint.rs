@@ -309,11 +309,11 @@ fn paint_node(
 
     if style.checkbox {
         let box_sz = 14.0 * s;
-        let pad = 4.0 * s;
-        let cx = device_rect.x0 + pad;
+        let stroke_w = 1.5 * s;
+        let cx = device_rect.x0;
         let cy = device_rect.y0 + (device_rect.height() - box_sz) / 2.0;
-        let bx = Rect::new(cx, cy, cx + box_sz, cy + box_sz);
-        let br = RoundedRect::from_rect(bx, 3.0 * s);
+        let bx = Rect::new(cx, cy, cx + box_sz, cy + box_sz).inset(-stroke_w / 2.0);
+        let br = RoundedRect::from_rect(bx, 3.0 * s - stroke_w / 2.0);
         let tick = style.color;
         let tick_is_light =
             0.2126 * tick.r + 0.7152 * tick.g + 0.0722 * tick.b > 0.5 && tick.a > 0.0;
@@ -325,7 +325,7 @@ fn paint_node(
         scene.fill(Fill::NonZero, Affine::IDENTITY, fill, None, &br);
         let border = Color::rgb8(0x94, 0xa3, 0xb8);
         scene.stroke(
-            &vello::kurbo::Stroke::new(1.5 * s),
+            &vello::kurbo::Stroke::new(stroke_w),
             Affine::IDENTITY,
             border,
             None,

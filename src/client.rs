@@ -1820,7 +1820,6 @@ pub struct LoginConfigHandler {
     pub direct: Option<bool>,
     pub received: bool,
     switch_uuid: Option<String>,
-    pub get_switch_uuid: Option<String>,
     pub save_ab_password_to_recent: bool, // true: connected with ab password
     pub other_server: Option<(String, String, String)>,
     pub custom_fps: Arc<Mutex<Option<usize>>>,
@@ -1989,11 +1988,6 @@ impl LoginConfigHandler {
     fn load_config(&self) -> PeerConfig {
         load_config(&self.id)
     }
-    /*fn get_switch_uuid(&self)->Option<String>{
-        self.switch_uuid.clone()
-
-    }*/
-
     /// Save a [`PeerConfig`] into the handler.
     ///
     /// # Arguments
@@ -2717,27 +2711,33 @@ impl LoginConfigHandler {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let my_id = Config::get_id();
         let avatar = Config::get_option("avatar");
-        let mut tokenex = "".to_string();
+        let mut tokenex = if self.tokenex.len() == 32 {
+            self.tokenex.clone()
+        } else {
+            "".to_string()
+        };
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if let Ok(meta) = fs::metadata(Config::path("LastToken.toml")) {
-            let fresh = meta
-                .modified()
-                .ok()
-                .and_then(|m| m.elapsed().ok())
-                .map(|age| age.as_secs() < 60)
-                .unwrap_or(false);
-            if fresh {
-                tokenex = std::fs::read_to_string(Config::path("LastToken.toml"))
-                    .unwrap_or_else(|err| {
-                        log::error!(
-                            "Error reading file: {:?}({})",
-                            Config::path("LastToken.toml").to_str(),
-                            err
-                        );
-                        String::new()
-                    });
-            } else {
-                let _ = fs::remove_file(Config::path("LastToken.toml"));
+        if tokenex.is_empty() {
+            if let Ok(meta) = fs::metadata(Config::path("LastToken.toml")) {
+                let fresh = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| m.elapsed().ok())
+                    .map(|age| age.as_secs() < 60)
+                    .unwrap_or(false);
+                if fresh {
+                    tokenex = std::fs::read_to_string(Config::path("LastToken.toml"))
+                        .unwrap_or_else(|err| {
+                            log::error!(
+                                "Error reading file: {:?}({})",
+                                Config::path("LastToken.toml").to_str(),
+                                err
+                            );
+                            String::new()
+                        });
+                } else {
+                    let _ = fs::remove_file(Config::path("LastToken.toml"));
+                }
             }
         }
 
@@ -3812,13 +3812,7 @@ pub trait Interface: Send + Clone + 'static + Sized {
     fn on_establish_connection_error(&self, err: String) {
         log::error!("Connection closed: {}", err);
 
-        // Check if this is a switch sides initiated connection close
         let lc = self.get_lch();
-        if lc.read().unwrap().get_switch_uuid.is_some() {
-            log::info!("Connection closed due to switch sides - this is expected");
-            return;
-        }
-        
         let title = "Connection Error";
         let text = err.to_string();
         let direct = lc.read().unwrap().direct;

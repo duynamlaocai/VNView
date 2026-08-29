@@ -399,16 +399,22 @@ pub mod service {
         Ok(keyboard)
     }
 
-    pub fn map_key(key: &enigo::Key) -> ResultType<(evdev::Key, bool)> {
+    pub fn map_key(key: &enigo::Key) -> ResultType<(evdev::Key, bool, bool)> {
         if let Some(k) = KEY_MAP.get(&key) {
             log::trace!("mapkey {:?}, get {:?}", &key, &k);
-            return Ok((k.clone(), false));
+            return Ok((k.clone(), false, false));
         } else {
             match key {
                 enigo::Key::Layout(c) => {
-                    if let Some((k,is_shift)) = KEY_MAP_LAYOUT.get(&c) {
+                    if let Some(lk) = crate::server::xkb_layout::LAYOUT_MAP
+                        .as_ref()
+                        .and_then(|layout_map| layout_map.get(&c))
+                    {
+                        return Ok((lk.key, lk.shift, lk.altgr));
+                    }
+                    if let Some((k, is_shift)) = KEY_MAP_LAYOUT.get(&c) {
                         log::trace!("mapkey {:?}, get {:?}", &key, k);
-                        return Ok((k.clone(), is_shift.clone()));
+                        return Ok((k.clone(), is_shift.clone(), false));
                     }
                 }
                 // enigo::Key::Raw(c) => {
@@ -457,24 +463,33 @@ pub mod service {
                     }
                 }
                 let key = enigo::Key::Layout(c);
-                if let Ok((evdev_key, is_shift)) = map_key(&key) {
-                    let mut shift_pressed = false;
-                    if is_shift {
-                        let shift_down =
-                            InputEvent::new(EventType::KEY, evdev::Key::KEY_LEFTSHIFT.code(), 1);
-                        if keyboard.emit(&[shift_down]).is_ok() {
-                            shift_pressed = true;
-                        } else {
-                            log::warn!("input_text_wayland: failed to press Shift for '{}'", c);
+                if let Ok((evdev_key, is_shift, is_altgr)) = map_key(&key) {
+                    let mut pressed_modifiers = Vec::new();
+                    let wanted_modifiers = [
+                        (is_shift, evdev::Key::KEY_LEFTSHIFT),
+                        (is_altgr, evdev::Key::KEY_RIGHTALT),
+                    ];
+                    for (wanted, modifier) in wanted_modifiers {
+                        if wanted {
+                            let modifier_down =
+                                InputEvent::new(EventType::KEY, modifier.code(), 1);
+                            if keyboard.emit(&[modifier_down]).is_ok() {
+                                pressed_modifiers.push(modifier);
+                            } else {
+                                log::warn!(
+                                    "input_text_wayland: failed to press {:?} for '{}'",
+                                    modifier,
+                                    c
+                                );
+                            }
                         }
                     }
                     let key_down = InputEvent::new(EventType::KEY, evdev_key.code(), 1);
                     let key_up = InputEvent::new(EventType::KEY, evdev_key.code(), 0);
                     allow_err!(keyboard.emit(&[key_down, key_up]));
-                    if shift_pressed {
-                        let shift_up =
-                            InputEvent::new(EventType::KEY, evdev::Key::KEY_LEFTSHIFT.code(), 0);
-                        allow_err!(keyboard.emit(&[shift_up]));
+                    for modifier in pressed_modifiers.into_iter().rev() {
+                        let modifier_up = InputEvent::new(EventType::KEY, modifier.code(), 0);
+                        allow_err!(keyboard.emit(&[modifier_up]));
                     }
                 }
             } else {
@@ -504,13 +519,19 @@ pub mod service {
                 }
             }
             let key = enigo::Key::Layout(chr);
-            if let Ok((evdev_key, is_shift)) = map_key(&key) {
+            if let Ok((evdev_key, is_shift, is_altgr)) = map_key(&key) {
+                let wanted_modifiers = [
+                    (is_shift, evdev::Key::KEY_LEFTSHIFT),
+                    (is_altgr, evdev::Key::KEY_RIGHTALT),
+                ];
                 if down {
-                    if is_shift {
-                        let shift_down =
-                            InputEvent::new(EventType::KEY, evdev::Key::KEY_LEFTSHIFT.code(), 1);
-                        if let Err(e) = keyboard.emit(&[shift_down]) {
-                            log::warn!("input_char_wayland_key_event: failed to press Shift for '{}': {:?}", chr, e);
+                    for (wanted, modifier) in wanted_modifiers {
+                        if wanted {
+                            let modifier_down =
+                                InputEvent::new(EventType::KEY, modifier.code(), 1);
+                            if let Err(e) = keyboard.emit(&[modifier_down]) {
+                                log::warn!("input_char_wayland_key_event: failed to press {:?} for '{}': {:?}", modifier, chr, e);
+                            }
                         }
                     }
                     let key_down = InputEvent::new(EventType::KEY, evdev_key.code(), 1);
@@ -518,11 +539,13 @@ pub mod service {
                 } else {
                     let key_up = InputEvent::new(EventType::KEY, evdev_key.code(), 0);
                     allow_err!(keyboard.emit(&[key_up]));
-                    if is_shift {
-                        let shift_up =
-                            InputEvent::new(EventType::KEY, evdev::Key::KEY_LEFTSHIFT.code(), 0);
-                        if let Err(e) = keyboard.emit(&[shift_up]) {
-                            log::warn!("input_char_wayland_key_event: failed to release Shift for '{}': {:?}", chr, e);
+                    for (wanted, modifier) in wanted_modifiers.into_iter().rev() {
+                        if wanted {
+                            let modifier_up =
+                                InputEvent::new(EventType::KEY, modifier.code(), 0);
+                            if let Err(e) = keyboard.emit(&[modifier_up]) {
+                                log::warn!("input_char_wayland_key_event: failed to release {:?} for '{}': {:?}", modifier, chr, e);
+                            }
                         }
                     }
                 }
@@ -598,7 +621,7 @@ pub mod service {
                 if let Key::Layout(chr) = key {
                     input_char_wayland_key_event(*chr, true, keyboard);
                 } else {
-                    if let Ok((k, _is_shift)) = map_key(key) {
+                    if let Ok((k, _, _)) = map_key(key) {
                         let down_event = InputEvent::new(EventType::KEY, k.code(), 1);
                         allow_err!(keyboard.emit(&[down_event]));
                     }
@@ -608,7 +631,7 @@ pub mod service {
                 if let Key::Layout(chr) = key {
                     input_char_wayland_key_event(*chr, false, keyboard);
                 } else {
-                    if let Ok((k, _)) = map_key(key) {
+                    if let Ok((k, _, _)) = map_key(key) {
                         let up_event = InputEvent::new(EventType::KEY, k.code(), 0);
                         allow_err!(keyboard.emit(&[up_event]));
                     }
@@ -618,7 +641,7 @@ pub mod service {
                 if let Key::Layout(chr) = key {
                     input_text_wayland(&chr.to_string(), keyboard);
                 } else {
-                    if let Ok((k, _is_shift)) = map_key(key) {
+                    if let Ok((k, _, _)) = map_key(key) {
                         let down_event = InputEvent::new(EventType::KEY, k.code(), 1);
                         let up_event = InputEvent::new(EventType::KEY, k.code(), 0);
                         allow_err!(keyboard.emit(&[down_event, up_event]));

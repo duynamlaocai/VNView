@@ -225,7 +225,7 @@ class NewTicketForm: Reactor.Component {
                 if (upload_errors.length > 0) {
                     msgbox("custom-error", translate("Error"), translate("Ticket submitted but attachment upload failed: ") + upload_errors.join(", "));
                 } else {
-                    msgbox("custom-nocancel-success", translate("Success"), translate("Ticket submitted successfully!") + " (#" + ticket_id + ")");
+                    msgbox("custom-nocancel-success", translate("Success"), translate("Ticket submitted successfully!") + " (#" + (data.ticket_number || ticket_id) + ")");
                 }
                 if (ticket_app) {
                     has_new_reply = false;

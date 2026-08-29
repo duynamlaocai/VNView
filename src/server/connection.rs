@@ -343,6 +343,7 @@ const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
+const SWITCH_SIDES_VALID_DURATION: Duration = Duration::from_secs(60);
 
 #[cfg(all(target_os = "linux", feature = "drm"))]
 fn drm_can_serve_login_screen() -> bool {
@@ -1567,6 +1568,16 @@ impl Connection {
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
             );
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let dashboard_device_name = Config::get_option("dashboard_device_name");
+            if !dashboard_device_name.is_empty() {
+                platform_additions.insert("dashboard_device_name".into(), json!(dashboard_device_name));
+            }
+            if Config::get_option("session-notes-enabled") == "Y" {
+                platform_additions.insert("session_notes".into(), json!(true));
+            }
+        }
 
         #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
         {
@@ -2627,27 +2638,35 @@ impl Connection {
                 SWITCH_SIDES_UUID
                     .lock()
                     .unwrap()
-                    .retain(|_, v| v.0.elapsed() < Duration::from_secs(10));
+                    .retain(|_, v| v.0.elapsed() < SWITCH_SIDES_VALID_DURATION);
                 let uuid_old = SWITCH_SIDES_UUID.lock().unwrap().remove(&lr.my_id);
-                if let Ok(uuid) = uuid::Uuid::from_slice(_s.uuid.to_vec().as_ref()) {
-                    log::info!("[Connection.rs] uuid: {:?}", uuid);
-                    if let Some((_instant, uuid_old)) = uuid_old {
-                        log::info!("[Connection.rs] uuid_old: {:?}", uuid_old);
-                        if uuid == uuid_old {
-                            self.from_switch = true;
-                            log::info!("[on_message] Calling send_logon_response due to SwitchSidesResponse success.");
-                            self.send_logon_response().await;
-                            log::info!("[on_message] Called send_logon_response due to SwitchSidesResponse success.");
-                            self.try_start_cm(
-                                lr.my_id.clone(),
-                                lr.my_name.clone(),
-                                lr.avatar_image.clone(),
-                                true, // Authorized because UUID matched
-                            );
-                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                            self.try_start_cm_ipc();
-                        }
-                    }
+                let uuid_matched = match (
+                    uuid::Uuid::from_slice(_s.uuid.to_vec().as_ref()),
+                    uuid_old,
+                ) {
+                    (Ok(uuid), Some((_, uuid_old))) => uuid == uuid_old,
+                    _ => false,
+                };
+                if uuid_matched {
+                    self.from_switch = true;
+                    self.send_logon_response().await;
+                    self.try_start_cm(
+                        lr.my_id.clone(),
+                        lr.my_name.clone(),
+                        lr.avatar_image.clone(),
+                        true,
+                    );
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    self.try_start_cm_ipc();
+                } else {
+                    log::warn!(
+                        "#{} switch sides uuid unknown or expired for {}",
+                        self.inner.id(),
+                        lr.my_id
+                    );
+                    self.send_login_error("Connection failed").await;
+                    sleep(1.).await;
+                    return false;
                 }
             }
 
@@ -3300,6 +3319,10 @@ impl Connection {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
                         self.chat_unanswered = true;
                         self.update_auto_disconnect_timer();
+                    }
+                    Some(misc::Union::SessionNote(n)) => {
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        crate::dashboard::queue_session_note(n.note, n.billable);
                     }
                     Some(misc::Union::Option(o)) => {
                         self.update_options(&o).await;

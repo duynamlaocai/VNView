@@ -2395,6 +2395,11 @@ pub fn is_close_protected() -> bool {
 }
 
 #[inline]
+pub fn is_prompt_device_name() -> bool {
+    is_some_hard_opton("prompt-device-name")
+}
+
+#[inline]
 pub fn is_disable_settings() -> bool {
     is_some_hard_opton("disable-settings")
 }

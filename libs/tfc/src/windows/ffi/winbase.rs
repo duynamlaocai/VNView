@@ -3,7 +3,7 @@
 use super::types::*;
 
 #[link(name = "kernel32")]
-extern "stdcall" {
+extern "system" {
     // FormatMessageA - ANSI
     // FormatMessageW - Unicode
 

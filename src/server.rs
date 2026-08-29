@@ -65,6 +65,8 @@ pub(crate) mod drm_capturer;
 #[cfg(target_os = "linux")]
 pub mod uinput;
 #[cfg(target_os = "linux")]
+pub mod xkb_layout;
+#[cfg(target_os = "linux")]
 pub mod rdp_input;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod dbus;

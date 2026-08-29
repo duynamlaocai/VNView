@@ -78,10 +78,11 @@ fn background_brush() -> HBRUSH {
     const BACKGROUND_COLOR: u32 = 2829099;
     static mut BACKGROUND_BRUSH: Option<HBrush> = None;
     unsafe {
-        if BACKGROUND_BRUSH.is_none() {
-            BACKGROUND_BRUSH = Some(HBrush(CreateSolidBrush(BACKGROUND_COLOR)));
+        let brush = std::ptr::addr_of_mut!(BACKGROUND_BRUSH);
+        if (*brush).is_none() {
+            *brush = Some(HBrush(CreateSolidBrush(BACKGROUND_COLOR)));
         }
-        BACKGROUND_BRUSH.as_ref().unwrap().0
+        (*brush).as_ref().unwrap().0
     }
 }
 
@@ -89,10 +90,11 @@ fn selected_background_brush() -> HBRUSH {
     const SELECTED_BACKGROUND_COLOR: u32 = 4276545;
     static mut SELECTED_BACKGROUND_BRUSH: Option<HBrush> = None;
     unsafe {
-        if SELECTED_BACKGROUND_BRUSH.is_none() {
-            SELECTED_BACKGROUND_BRUSH = Some(HBrush(CreateSolidBrush(SELECTED_BACKGROUND_COLOR)));
+        let brush = std::ptr::addr_of_mut!(SELECTED_BACKGROUND_BRUSH);
+        if (*brush).is_none() {
+            *brush = Some(HBrush(CreateSolidBrush(SELECTED_BACKGROUND_COLOR)));
         }
-        SELECTED_BACKGROUND_BRUSH.as_ref().unwrap().0
+        (*brush).as_ref().unwrap().0
     }
 }
 

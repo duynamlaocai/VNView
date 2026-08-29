@@ -374,10 +374,6 @@ pub fn core_main() -> Option<Vec<String>> {
                 ));
                 return None;						
             } else if args[0] == "--extract" {
-                #[cfg(feature = "with_rc")]
-                if args.len() >= 2 {
-                    hbb_common::allow_err!(crate::rc::extract_resources(&args[1]));
-                }
                 return None;
             } else if args[0] == "--portable-service" {
                 crate::platform::elevate_or_run_as_system(

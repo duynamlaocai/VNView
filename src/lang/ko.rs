@@ -1012,5 +1012,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "무인 Wayland 액세스"),
         ("drm_unattended_tip", "Wayland 화면 공유 프롬프트 없이 이 기기를 보고 제어할 수 있도록 허용합니다. 누군가 로그인하기 전의 로그인 화면에서도 가능합니다. 관리하는 컴퓨터에서만 켜십시오. 설치된 서비스가 필요합니다."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland 화면 캡처에 실패했습니다. XDG Desktop Portal이 충돌했거나 사용할 수 없는 상태일 수 있습니다. `systemctl --user restart xdg-desktop-portal` 명령으로 다시 시작해 보십시오."),
+        ("Device Name", "장치 이름"),
+        ("Enter a name for this device. Your support provider will see it in their dashboard.", "이 장치의 이름을 입력하세요. 지원 제공자가 대시보드에서 이 이름을 보게 됩니다."),
+        ("Company (optional)", "회사 (선택 사항)"),
+        ("Session Note", "세션 메모"),
+        ("Add a note for this session. It appears in the session log and export.", "이 세션에 대한 메모를 추가하세요. 세션 로그와 내보내기에 표시됩니다."),
+        ("Billable", "청구 가능"),
     ].iter().cloned().collect();
 }
