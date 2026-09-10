@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "中"),
         ("Strong", "强"),
         ("Switch Sides", "反转访问方向"),
+        ("Show my screen", "共享我的屏幕"),
+        ("Firewall Mode", "防火墙模式"),
         ("Please confirm if you want to share your desktop?", "请确认是否要让对方访问你的桌面？"),
         ("Display", "显示"),
         ("Default View Style", "默认显示方式"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "同一网络上的另一台HopToDesk设备必须在线才能转发唤醒信号。"),
         ("Appearance", "外观"),
         ("Are you sure you want to switch sides", "确定要切换双方吗"),
+        ("Are you sure you want to show your screen", "确定要共享您的屏幕吗"),
         ("Attachment", "附件"),
         ("Attachments", "附件"),
         ("Brief description of the issue", "问题简述"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "您的唯一设备ID - 分享给他人以便他们连接到您"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "超过5MB限制。请选择较小的文件。"),
+        ("exceeds 30MB limit. Please choose a smaller file.", "超过30MB限制。请选择较小的文件。"),
         ("via", "通过"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "无人值守 Wayland 访问"),
         ("drm_unattended_tip", "允许在没有 Wayland 屏幕共享提示的情况下查看和控制此设备，包括在任何人登录之前的登录屏幕。请仅在您管理的计算机上开启此选项。需要已安装的服务。"),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland 屏幕捕获失败。XDG Desktop Portal 可能已崩溃或不可用。请尝试使用 `systemctl --user restart xdg-desktop-portal` 重新启动它。"),
+        ("Guest Access", "访客访问"),
+        ("Guest password", "访客密码"),
+        ("Wait before accepting a guest", "接受访客前的等待时间"),
+        ("30 seconds", "30 秒"),
+        ("1 minute", "1 分钟"),
+        ("{} minutes", "{} 分钟"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "访客连接需要等待批准。如果在规定时间内没有人拒绝请求，访客将被允许进入。"),
+        ("Guest connection", "访客连接"),
+        ("Accepted automatically in {} unless dismissed", "如未拒绝，将在 {} 后自动接受"),
+        ("The guest password must differ from the permanent password.", "访客密码必须与永久密码不同。"),
+        ("Remove guest password", "删除访客密码"),
+        ("View only", "仅查看"),
     ].iter().cloned().collect();
 }

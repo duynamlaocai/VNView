@@ -2065,6 +2065,19 @@ pub fn is_win_server() -> bool {
 pub fn is_win_10_or_greater() -> bool {
     unsafe { is_windows_10_or_greater() > 0 }
 }
+
+pub fn is_win7() -> bool {
+    !hbb_common::platform::windows::is_windows_version_or_greater(6, 2, 0, 0, 0)
+}
+
+pub fn is_dwm_composition_enabled() -> bool {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmIsCompositionEnabled(enabled: *mut BOOL) -> winapi::shared::ntdef::HRESULT;
+    }
+    let mut enabled: BOOL = FALSE;
+    unsafe { DwmIsCompositionEnabled(&mut enabled) == 0 && enabled != FALSE }
+}
 pub fn create_shortcut(id: &str) -> ResultType<()> {
     if !crate::common::is_valid_untrusted_peer_id(id) {
         bail!("Invalid peer id for shortcut");

@@ -36,8 +36,6 @@ static PRIVILEGES_SCRIPTS_DIR: Dir =
 static mut LATEST_SEED: i32 = 0;
 
 extern "C" {
-    fn CGPreflightPostEventAccess() -> bool;
-    fn CGRequestPostEventAccess() -> bool;
     fn CGSCurrentCursorSeed() -> i32;
     fn CGEventCreate(r: *const c_void) -> *const c_void;
     fn CGEventGetLocation(e: *const c_void) -> CGPoint;
@@ -46,6 +44,7 @@ extern "C" {
     fn InputMonitoringAuthStatus(_: BOOL) -> BOOL;
     fn IsCanScreenRecording(_: BOOL) -> BOOL;
     fn CanUseNewApiForScreenCaptureCheck() -> BOOL;
+    fn PostEventAuthStatus() -> BOOL;
     fn MacCheckAdminAuthorization() -> BOOL;
     fn MacGetModeNum(display: u32, numModes: *mut u32) -> BOOL;
     fn MacGetModes(
@@ -1145,7 +1144,7 @@ pub async fn sync_prelogin_identity() -> bool {
         break;
     }
     unsafe {
-        if !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
+        if PostEventAuthStatus() != YES {
             log::warn!("post event access denied, input will not work before login");
         }
     }

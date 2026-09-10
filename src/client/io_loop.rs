@@ -2076,9 +2076,13 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handler.set_platform_additions(&pi.platform_additions);
                 }
                 Some(message::Union::ScreenshotResponse(response)) => {
-                    crate::client::screenshot::set_screenshot(response.data);
-                    self.handler
-                        .handle_screenshot_resp(response.sid, response.msg);
+                    if let Some(msg) = crate::client::screenshot::set_screenshot(
+                        &response.sid,
+                        response.data,
+                        response.msg,
+                    ) {
+                        self.handler.handle_screenshot_resp(response.sid, msg);
+                    }
                 }
                 Some(message::Union::TerminalResponse(response)) => {
                     use hbb_common::message_proto::terminal_response::Union;

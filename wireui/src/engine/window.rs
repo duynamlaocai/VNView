@@ -1095,9 +1095,6 @@ fn macos_gpu_needs_cpu_backend() -> bool {
     if std::env::var("WIREUI_FORCE_GPU").map_or(false, |v| v == "1") {
         return false;
     }
-    if !macos_major_version().map_or(false, |v| v < 12) {
-        return false;
-    }
     let instance = wgpu::Instance::default();
     pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1106,8 +1103,19 @@ fn macos_gpu_needs_cpu_backend() -> bool {
     }))
     .map_or(false, |a| {
         let info = a.get_info();
-        matches!(info.device_type, wgpu::DeviceType::IntegratedGpu)
-            && info.name.to_lowercase().contains("intel")
+        let name = info.name.to_lowercase();
+        let intel_integrated_before_monterey =
+            matches!(info.device_type, wgpu::DeviceType::IntegratedGpu)
+                && name.contains("intel")
+                && macos_major_version().map_or(false, |v| v < 12);
+        let amd_discrete = matches!(info.device_type, wgpu::DeviceType::DiscreteGpu)
+            && (name.contains("amd") || name.contains("radeon"));
+        let needs_cpu = intel_integrated_before_monterey || amd_discrete;
+        boot_crumb(&format!(
+            "macos gpu: name={:?} type={:?} -> cpu={}",
+            info.name, info.device_type, needs_cpu
+        ));
+        needs_cpu
     })
 }
 

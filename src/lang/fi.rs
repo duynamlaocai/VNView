@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Keskitaso"),
         ("Strong", "Vahva"),
         ("Switch Sides", "Vaihda puolia"),
+        ("Show my screen", "Näytä näyttöni"),
+        ("Firewall Mode", "Palomuuritila"),
         ("Please confirm if you want to share your desktop?", "Haluatko varmasti jakaa työpöytäsi?"),
         ("Display", "Näyttö"),
         ("Default View Style", "Oletusnäkymän tyyli"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Toisen HopToDesk-laitteen samassa verkossa on oltava online välittääkseen herätyssignaalin."),
         ("Appearance", "Ulkoasu"),
         ("Are you sure you want to switch sides", "Haluatko varmasti vaihtaa puolta"),
+        ("Are you sure you want to show your screen", "Haluatko varmasti näyttää näyttösi"),
         ("Attachment", "Liite"),
         ("Attachments", "Liitteet"),
         ("Brief description of the issue", "Lyhyt kuvaus ongelmasta"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Ainutlaatuinen laitetunnuksesi - jaa tämä muille, jotta he voivat yhdistää sinuun"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "ylittää 5MB rajan. Valitse pienempi tiedosto."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "ylittää 30MB rajan. Valitse pienempi tiedosto."),
         ("via", "kautta"),
 
 
@@ -1010,6 +1013,18 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Valvomaton Wayland-käyttö"),
         ("drm_unattended_tip", "Sallii tämän laitteen katselun ja hallinnan ilman Waylandin näytönjakokehotetta, myös kirjautumisnäytöllä ennen kuin kukaan on kirjautunut sisään. Ota tämä käyttöön vain tietokoneilla, joita hallinnoit. Vaatii asennetun palvelun."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Waylandin näytönkaappaus epäonnistui. XDG Desktop Portal on voinut kaatua tai ei ole käytettävissä. Yritä käynnistää se uudelleen komennolla `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Vieraskäyttö"),
+        ("Guest password", "Vierassalasana"),
+        ("Wait before accepting a guest", "Odotusaika ennen vieraan hyväksymistä"),
+        ("30 seconds", "30 sekuntia"),
+        ("1 minute", "1 minuutti"),
+        ("{} minutes", "{} minuuttia"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Vierasyhteydet odottavat hyväksyntää. Jos kukaan ei hylkää pyyntöä ajoissa, vieras päästetään sisään."),
+        ("Guest connection", "Vierasyhteys"),
+        ("Accepted automatically in {} unless dismissed", "Hyväksytään automaattisesti {} kuluttua, ellei hylätä"),
+        ("The guest password must differ from the permanent password.", "Vierassalasanan on erottava pysyvästä salasanasta."),
+        ("Remove guest password", "Poista vierassalasana"),
+        ("View only", "Vain katselu"),
     ].iter().cloned().collect();
 }
 

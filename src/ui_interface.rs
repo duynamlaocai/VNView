@@ -695,6 +695,22 @@ pub fn set_permanent_password(password: String) {
 }
 
 #[inline]
+pub fn guest_password() -> String {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return Config::get_guest_password();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return ipc::get_guest_password();
+}
+
+#[inline]
+pub fn set_guest_password(password: String) {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    Config::set_guest_password(&password);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    allow_err!(ipc::set_guest_password(password));
+}
+
+#[inline]
 pub fn get_peer(id: String) -> PeerConfig {
     PeerConfig::load(&id)
 }

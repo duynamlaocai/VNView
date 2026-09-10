@@ -25,6 +25,17 @@ extern "C" uint32_t majorVersion() {
     return version.majorVersion;
 }
 
+extern "C" bool PostEventAuthStatus() {
+    #ifdef NO_InputMonitoringAuthStatus
+    return true;
+    #else
+    if (floor(NSAppKitVersionNumber) >= NSAppKitVersionNumber10_15) {
+        return CGPreflightPostEventAccess() || CGRequestPostEventAccess();
+    }
+    return true;
+    #endif
+}
+
 extern "C" bool IsCanScreenRecording(bool prompt) {
     #ifdef NO_InputMonitoringAuthStatus
     return false;

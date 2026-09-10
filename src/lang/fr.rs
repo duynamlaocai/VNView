@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Moyen"),
         ("Strong", "Fort"),
         ("Switch Sides", "Inverser la prise de contrôle"),
+        ("Show my screen", "Afficher mon écran"),
+        ("Firewall Mode", "Mode pare-feu"),
         ("Please confirm if you want to share your desktop?", "Veuillez confirmer le partager de votre bureau ?"),
         ("Display", "Affichage"),
         ("Default View Style", "Style de vue par défaut"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Un autre appareil HopToDesk sur le même réseau doit être en ligne pour relayer le signal de réveil."),
         ("Appearance", "Apparence"),
         ("Are you sure you want to switch sides", "Êtes-vous sûr de vouloir changer de côté"),
+        ("Are you sure you want to show your screen", "Voulez-vous vraiment afficher votre écran"),
         ("Attachment", "Pièce jointe"),
         ("Attachments", "Pièces jointes"),
         ("Brief description of the issue", "Brève description du problème"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Votre ID d'appareil unique - partagez-le pour que d'autres puissent se connecter"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "dépasse la limite de 5 Mo. Veuillez choisir un fichier plus petit."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "dépasse la limite de 30 Mo. Veuillez choisir un fichier plus petit."),
         ("via", "via"),
 
 
@@ -1016,5 +1019,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Session Note", "Note de session"),
         ("Add a note for this session. It appears in the session log and export.", "Ajoutez une note pour cette session. Elle apparaît dans le journal des sessions et dans l'export."),
         ("Billable", "Facturable"),
+        ("Guest Access", "Accès invité"),
+        ("Guest password", "Mot de passe invité"),
+        ("Wait before accepting a guest", "Attente avant d'accepter un invité"),
+        ("30 seconds", "30 secondes"),
+        ("1 minute", "1 minute"),
+        ("{} minutes", "{} minutes"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Les connexions invité attendent une approbation. Si personne ne refuse la demande à temps, l'invité est admis."),
+        ("Guest connection", "Connexion invité"),
+        ("Accepted automatically in {} unless dismissed", "Acceptée automatiquement dans {} sauf refus"),
+        ("The guest password must differ from the permanent password.", "Le mot de passe invité doit être différent du mot de passe permanent."),
+        ("Remove guest password", "Supprimer le mot de passe invité"),
+        ("View only", "Affichage seul"),
     ].iter().cloned().collect();
 }

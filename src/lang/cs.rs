@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Střední"),
         ("Strong", "Silné"),
         ("Switch Sides", "Přepínání stran"),
+        ("Show my screen", "Zobrazit mou obrazovku"),
+        ("Firewall Mode", "Režim firewallu"),
         ("Please confirm if you want to share your desktop?", "Potvrďte prosím, zda chcete sdílet svou plochu?"),
         ("Display", "Obrazovka"),
         ("Default View Style", "Výchozí styl zobrazení"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Jiné zařízení HopToDesk ve stejné síti musí být online pro předání signálu probuzení."),
         ("Appearance", "Vzhled"),
         ("Are you sure you want to switch sides", "Jste si jisti, že chcete prohodit strany"),
+        ("Are you sure you want to show your screen", "Opravdu chcete zobrazit svou obrazovku"),
         ("Attachment", "Příloha"),
         ("Attachments", "Přílohy"),
         ("Brief description of the issue", "Stručný popis problému"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Vaše jedinečné ID zařízení — sdílejte ho s ostatními, aby se k vám mohli připojit"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "překračuje limit 5MB. Vyberte prosím menší soubor."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "překračuje limit 30MB. Vyberte prosím menší soubor."),
         ("via", "přes"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Bezobslužný přístup Wayland"),
         ("drm_unattended_tip", "Umožňuje zobrazit a ovládat toto zařízení bez výzvy ke sdílení obrazovky Wayland, včetně přihlašovací obrazovky, než se někdo přihlásí. Zapínejte pouze na počítačích, které spravujete. Vyžaduje nainstalovanou službu."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Zachycení obrazovky Wayland se nezdařilo. XDG Desktop Portal mohl spadnout nebo je nedostupný. Zkuste jej restartovat příkazem `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Přístup hosta"),
+        ("Guest password", "Heslo hosta"),
+        ("Wait before accepting a guest", "Čekání před přijetím hosta"),
+        ("30 seconds", "30 sekund"),
+        ("1 minute", "1 minuta"),
+        ("{} minutes", "{} minut"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Připojení hostů čekají na schválení. Pokud nikdo požadavek včas nezamítne, host je vpuštěn."),
+        ("Guest connection", "Připojení hosta"),
+        ("Accepted automatically in {} unless dismissed", "Bude automaticky přijato za {}, pokud nebude zamítnuto"),
+        ("The guest password must differ from the permanent password.", "Heslo hosta se musí lišit od trvalého hesla."),
+        ("Remove guest password", "Odebrat heslo hosta"),
+        ("View only", "Pouze zobrazení"),
     ].iter().cloned().collect();
 }

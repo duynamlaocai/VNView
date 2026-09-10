@@ -74,7 +74,8 @@ lazy_static::lazy_static! {
     static ref SESSIONS: Arc::<Mutex<HashMap<SessionKey, Session>>> = Default::default();
     static ref ALIVE_CONNS: Arc::<Mutex<Vec<i32>>> = Default::default();
 	pub static ref AUTHED_CONNS: Arc::<Mutex<Vec<(i32, AuthConnType, SessionKey)>>> = Default::default();
-    static ref SWITCH_SIDES_UUID: Arc::<Mutex<HashMap<String, (Instant, uuid::Uuid)>>> = Default::default();
+    static ref SWITCH_SIDES_UUID: Arc::<Mutex<HashMap<String, (Instant, uuid::Uuid, bool)>>> = Default::default();
+    static ref OUTGOING_SWITCH: Arc::<Mutex<HashMap<String, Instant>>> = Default::default();
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -231,6 +232,8 @@ pub struct Connection {
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
     insecure_accepted: bool,
+    guest: bool,
+    guest_deadline: Option<Instant>,
     require_2fa: Option<totp_rs::TOTP>,
     keyboard: bool,
     clipboard: bool,
@@ -459,6 +462,8 @@ impl Connection {
             tx_to_cm,
             authorized: false,
             insecure_accepted: false,
+            guest: false,
+            guest_deadline: None,
             keyboard: Connection::permission("enable-keyboard"),
             clipboard: Connection::permission("enable-clipboard"),
             audio: Connection::permission("enable-audio"),
@@ -612,6 +617,7 @@ impl Connection {
                         ipc::Data::Authorize => {
                             conn.require_2fa.take();
                             conn.insecure_accepted = true;
+                            conn.guest_deadline = None;
                             conn.send_logon_response().await;
                             if conn.port_forward_socket.is_some() {
                                 break;
@@ -660,6 +666,7 @@ impl Connection {
 
                             // If not accepted, close the connection
                             if !accepted {
+                                conn.send_close_reason_no_retry("The invite was declined.").await;
                                 conn.on_close("Invite declined by user", false).await;
                                 break;
                             }
@@ -988,6 +995,24 @@ impl Connection {
                             conn.send_close_reason_no_retry("Connection failed due to inactivity").await;
                             conn.on_close("auto disconnect", true).await;
                             break;
+                        }
+                    }
+                    if let Some(deadline) = conn.guest_deadline {
+                        if Instant::now() >= deadline {
+                            conn.guest_deadline = None;
+                            if !conn.authorized {
+                                log::info!(
+                                    "#{} accepted automatically: the guest wait time passed with no answer",
+                                    conn.inner.id()
+                                );
+                                conn.send_logon_response().await;
+                                conn.try_start_cm(
+                                    conn.lr.my_id.clone(),
+                                    conn.lr.my_name.clone(),
+                                    conn.lr.avatar_image.clone(),
+                                    conn.authorized,
+                                );
+                            }
                         }
                     }
                     conn.maybe_timeout_pending_link_dashboard().await;
@@ -1665,10 +1690,11 @@ impl Connection {
         pi.username = username;
         pi.sas_enabled = sas_enabled;
         pi.features = Some(Features {
-            privacy_mode: privacy_mode::is_privacy_mode_supported(),
+            privacy_mode: privacy_mode::is_privacy_mode_available_now(),
             remote_printing: Self::is_remote_printing_supported(),
             annotation: cfg!(not(any(target_os = "android", target_os = "ios"))),
             voice_call: true,
+            switch_sides_disabled: !Connection::permission("enable-switch-sides"),
             ..Default::default()
         })
         .into();
@@ -1981,6 +2007,7 @@ impl Connection {
             security_numbers: self.security_numbers.clone(),
             secured: self.stream.is_secured(),
             avatar_image,
+            guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { 0 },
         };
         log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
         self.send_to_cm(login_data);
@@ -2216,6 +2243,11 @@ impl Connection {
             if self.validate_one_password(Config::get_permanent_password()) {
                 return true;
             }
+        }
+        let guest_password = password::guest_password();
+        if !guest_password.is_empty() && self.validate_one_password(guest_password) {
+            self.guest = true;
+            return true;
         }
         false
     }
@@ -2558,6 +2590,23 @@ impl Connection {
                     if err_msg.is_empty() {
                         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                         self.linux_headless_handle.wait_desktop_cm_ready().await;
+                        if self.guest {
+                            let wait_secs = password::guest_accept_timeout_secs();
+                            log::info!(
+                                "Guest password accepted for {}; waiting up to {}s for approval",
+                                lr.my_id,
+                                wait_secs
+                            );
+                            self.guest_deadline = Some(Instant::now() + Duration::from_secs(wait_secs as u64));
+                            self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
+                            if hbb_common::get_version_number(&lr.version)
+                                >= hbb_common::get_version_number("1.2.0")
+                            {
+                                self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS)
+                                    .await;
+                            }
+                            return true;
+                        }
                         self.send_logon_response().await;
                         self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, self.authorized);
                     } else {
@@ -2640,15 +2689,19 @@ impl Connection {
                     .unwrap()
                     .retain(|_, v| v.0.elapsed() < SWITCH_SIDES_VALID_DURATION);
                 let uuid_old = SWITCH_SIDES_UUID.lock().unwrap().remove(&lr.my_id);
-                let uuid_matched = match (
+                let switch_view_only = match (
                     uuid::Uuid::from_slice(_s.uuid.to_vec().as_ref()),
                     uuid_old,
                 ) {
-                    (Ok(uuid), Some((_, uuid_old))) => uuid == uuid_old,
-                    _ => false,
+                    (Ok(uuid), Some((_, uuid_old, view_only))) if uuid == uuid_old => Some(view_only),
+                    _ => None,
                 };
-                if uuid_matched {
+                if let Some(view_only) = switch_view_only {
                     self.from_switch = true;
+                    if view_only {
+                        self.keyboard = false;
+                        self.file = false;
+                    }
                     self.send_logon_response().await;
                     self.try_start_cm(
                         lr.my_id.clone(),
@@ -3322,7 +3375,7 @@ impl Connection {
                     }
                     Some(misc::Union::SessionNote(n)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                        crate::dashboard::queue_session_note(n.note, n.billable);
+                        crate::dashboard::queue_session_note(n.note, n.billable, "");
                     }
                     Some(misc::Union::Option(o)) => {
                         self.update_options(&o).await;
@@ -3403,12 +3456,16 @@ impl Connection {
                     // #[cfg(feature = "flutter")]
                     Some(misc::Union::SwitchSidesRequest(s)) => {
                         log::info!("[SwitchSides Peer] Received MISC SwitchSidesRequest with UUID: {:?}", s.uuid);
-                        if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
+                        if !Connection::permission("enable-switch-sides") {
+                            log::info!("[SwitchSides] refused, disabled for this client");
+                        } else if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
                             let peer_id = self.lr.my_id.clone();
                             let uuid_str = uuid.to_string();
+                            crate::server::authorize_outgoing_switch(peer_id.clone());
                             // Close old session FIRST so the remote server is free to accept
                             // the new incoming connection (fixes first-attempt failure)
                             log::info!("[SwitchSides] Closing old session before spawning new client");
+                            self.send_close_reason_no_retry("").await;
                             self.on_close("switch sides", false).await;
                             // Brief delay to let the remote side clean up
                             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -4296,7 +4353,7 @@ impl Connection {
     }
 
     async fn turn_on_privacy(&mut self, impl_key: String) {
-		let msg_out = if !privacy_mode::is_privacy_mode_supported() {
+		let msg_out = if !privacy_mode::is_privacy_mode_available_now() {
             crate::common::make_privacy_mode_msg_with_details(
                 back_notification::PrivacyModeState::PrvNotSupported,
                 "Unsupported. 1 Multi-screen is not supported. 2 Please confirm the license is activated.".to_string(),
@@ -4750,12 +4807,25 @@ impl Connection {
 
 }
 
-pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid) {
-    log::info!("insert_switch_sides_uuid, uuid: {}", uuid);
+pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid, view_only: bool) {
+    log::info!("insert_switch_sides_uuid, uuid: {}, view_only: {}", uuid, view_only);
     SWITCH_SIDES_UUID
         .lock()
         .unwrap()
-        .insert(id, (tokio::time::Instant::now(), uuid));
+        .insert(id, (tokio::time::Instant::now(), uuid, view_only));
+}
+
+pub fn authorize_outgoing_switch(peer_id: String) {
+    OUTGOING_SWITCH
+        .lock()
+        .unwrap()
+        .insert(peer_id, tokio::time::Instant::now());
+}
+
+pub fn outgoing_switch_allowed(peer_id: &str) -> bool {
+    let mut pending = OUTGOING_SWITCH.lock().unwrap();
+    pending.retain(|_, t| t.elapsed() < SWITCH_SIDES_VALID_DURATION);
+    pending.contains_key(peer_id)
 }
 
 

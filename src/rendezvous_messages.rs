@@ -35,6 +35,9 @@ pub struct Listening<'a> {
 
     #[serde(default)]
     pub lan_ipv4: Option<SocketAddr>,
+
+    #[serde(default)]
+    pub relay_443_only: bool,
 }
 
 impl<'a> Listening<'a> {
@@ -44,6 +47,7 @@ impl<'a> Listening<'a> {
         public_addr: SocketAddr,
         pk: Vec<u8>,
         nat_type: i32,
+        relay_443_only: bool,
     ) -> Self {
 		let lan_ipv4 = match socket_client::get_lan_ipv4() {
             Ok(ipv4) => Some(SocketAddr::new(ipv4, addr.port())),
@@ -57,6 +61,7 @@ impl<'a> Listening<'a> {
             pk: crate::encode64(pk),
             nat_type,
             lan_ipv4,
+            relay_443_only,
         }
     }
 
@@ -71,14 +76,17 @@ pub struct RelayConnection<'a> {
     protocol: &'a str,
     endpoint: &'a str,
     pub addr: SocketAddr,
+    #[serde(default)]
+    pub relay: Option<String>,
 }
 
 impl<'a> RelayConnection<'a> {
-    pub fn new(endpoint: &'a str, addr: SocketAddr) -> Self {
+    pub fn new(endpoint: &'a str, addr: SocketAddr, relay: Option<String>) -> Self {
         Self {
             protocol: PROTOCOL,
             endpoint,
             addr,
+            relay,
         }
     }
 }

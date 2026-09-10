@@ -28,6 +28,9 @@ lazy_static! {
     static ref DIFF_REFS: Mutex<HashMap<String, (Vec<u8>, u32, u32, Instant)>> =
         Mutex::new(HashMap::new());
 
+    static ref FILE_TRANSFERS: Mutex<HashMap<String, FileTransferStatus>> =
+        Mutex::new(HashMap::new());
+
     static ref WORKFLOW_STATE: Mutex<WorkflowState> =
         Mutex::new(WorkflowState {
             recording: false,
@@ -601,13 +604,13 @@ fn handle_tools_list() -> Value {
             "tools": [
                 {
                     "name": "screenshot",
-                    "description": "Capture the primary display (or a cropped region) and return as a PNG image. Use x/y/width/height to crop a specific area — useful for inspecting toolbar buttons, dialog text, or other small UI elements.",
+                    "description": "Capture one display (or a cropped region of it) and return as a PNG image. Pick the monitor with display; x/y/width/height crop relative to that display's top-left corner — useful for inspecting toolbar buttons, dialog text, or other small UI elements.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
                             "display": {
                                 "type": "integer",
-                                "description": "Display index (0 = primary). Default: 0"
+                                "description": "Display index in the order the client lists monitors (0 = first). Default: 0"
                             },
                             "x": { "type": "integer", "description": "Crop region left X coordinate in pixels" },
                             "y": { "type": "integer", "description": "Crop region top Y coordinate in pixels" },
@@ -791,7 +794,7 @@ fn handle_tools_list() -> Value {
                             },
                             "button_id": {
                                 "type": "string",
-                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate'"
+                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:view-only', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate'"
                             }
                         },
                         "required": ["peer_id", "button_id"]
@@ -983,6 +986,49 @@ fn handle_tools_list() -> Value {
                             "path": { "type": "string", "description": "Absolute path to the file to read" }
                         },
                         "required": ["path"]
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "upload_file_to_url",
+                    "description": "Upload a local file to a dashboard-issued https URL (used by the dashboard's pull_file_from_device flow). Returns immediately with a transfer id; the upload runs in the background. Poll get_file_transfer_status with the transfer_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": { "type": "string", "description": "Absolute path of the local file to upload" },
+                            "url": { "type": "string", "description": "The https destination URL to PUT the file to" },
+                            "transfer_id": { "type": "string", "description": "Transfer id to track this upload under" },
+                            "max_bytes": { "type": "integer", "description": "Reject files larger than this many bytes" }
+                        },
+                        "required": ["path", "url", "transfer_id"]
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "download_file_from_url",
+                    "description": "Download a file from an https URL to a local path (used by the dashboard's push_file_to_device flow). Returns immediately with a transfer id; the download runs in the background. Poll get_file_transfer_status with the transfer_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "url": { "type": "string", "description": "The https URL to download from" },
+                            "to": { "type": "string", "description": "Absolute destination path on this device, including the file name" },
+                            "transfer_id": { "type": "string", "description": "Transfer id to track this download under" },
+                            "overwrite": { "type": "boolean", "description": "Overwrite an existing destination file. Default false" },
+                            "max_bytes": { "type": "integer", "description": "Reject downloads larger than this many bytes" }
+                        },
+                        "required": ["url", "to", "transfer_id"]
+                    },
+                    "annotations": { "readOnlyHint": false, "destructiveHint": true }
+                },
+                {
+                    "name": "get_file_transfer_status",
+                    "description": "Get the status of an upload_file_to_url or download_file_from_url transfer by its transfer_id. Returns status (pending, complete, or failed), bytes transferred, and any error.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "transfer_id": { "type": "string", "description": "The transfer id returned by the transfer tool" }
+                        },
+                        "required": ["transfer_id"]
                     },
                     "annotations": { "readOnlyHint": true }
                 },
@@ -1248,6 +1294,9 @@ fn handle_tools_call(request: &Value) -> Value {
         "list_incoming_connections" => tool_list_incoming_connections(),
         "list_local_files" => tool_list_local_files(arguments),
         "read_local_file" => tool_read_local_file(arguments),
+        "upload_file_to_url" => tool_upload_file_to_url(arguments),
+        "download_file_from_url" => tool_download_file_from_url(arguments),
+        "get_file_transfer_status" => tool_get_file_transfer_status(arguments),
         "run_command" => tool_run_command(arguments),
         "scroll" => tool_scroll(arguments),
         "mouse_drag" => tool_mouse_drag(arguments),
@@ -1333,22 +1382,30 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
     const SM_CYSCREEN: i32 = 1;
     const SRCCOPY: u32 = 0x00CC0020;
 
+    let display_idx = args["display"].as_u64().unwrap_or(0) as usize;
     unsafe {
-        let screen_w = GetSystemMetrics(SM_CXSCREEN);
-        let screen_h = GetSystemMetrics(SM_CYSCREEN);
+        let (origin_x, origin_y, screen_w, screen_h) = match gdi_display_rect(display_idx) {
+            Some(rect) => rect,
+            None if display_idx == 0 => (
+                0,
+                0,
+                GetSystemMetrics(SM_CXSCREEN),
+                GetSystemMetrics(SM_CYSCREEN),
+            ),
+            None => return Err(format!("Display {} not found", display_idx)),
+        };
         if screen_w <= 0 || screen_h <= 0 {
             return Err("No display available".to_string());
         }
 
         let (src_x, src_y, cap_w, cap_h) = if let Some((cx, cy, cw, ch)) = parse_crop_region(args) {
-
             let cx = cx.max(0).min(screen_w);
             let cy = cy.max(0).min(screen_h);
             let cw = cw.min(screen_w - cx).max(1);
             let ch = ch.min(screen_h - cy).max(1);
-            (cx, cy, cw, ch)
+            (origin_x + cx, origin_y + cy, cw, ch)
         } else {
-            (0, 0, screen_w, screen_h)
+            (origin_x, origin_y, screen_w, screen_h)
         };
 
         let screen_dc = GetDC(0);
@@ -1400,6 +1457,13 @@ fn screenshot_gdi(args: &Value) -> Result<Value, String> {
             "mimeType": "image/png"
         }]))
     }
+}
+
+#[cfg(windows)]
+fn gdi_display_rect(display_idx: usize) -> Option<(i32, i32, i32, i32)> {
+    let display = scrap::Display::all().ok()?.into_iter().nth(display_idx)?;
+    let (x, y) = display.origin();
+    Some((x, y, display.width() as i32, display.height() as i32))
 }
 
 fn screenshot_scrap(args: &Value) -> Result<Value, String> {
@@ -2267,7 +2331,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
                               "restart_remote_device", "lock-screen", "block-input",
                               "take-screenshot", "refresh"];
     let valid_display_items = ["original", "shrink", "stretch", "adaptive", "best", "balanced",
-                               "low", "custom", "show-remote-cursor", "disable-audio",
+                               "low", "custom", "view-only", "show-remote-cursor", "disable-audio",
                                "disable-clipboard", "lock-after-session-end", "privacy-mode",
                                "show-quality-monitor"];
     let valid_keyboard_items = ["auto", "map", "translate"];
@@ -2620,6 +2684,7 @@ fn add_submenu_info(item: &mut Value, id: &str) {
                 {"id": "balanced", "label": "Balanced", "type": "image-quality"},
                 {"id": "low", "label": "Optimize reaction time", "type": "image-quality"},
                 {"id": "custom", "label": "Custom quality", "type": "image-quality"},
+                {"id": "view-only", "label": "View only", "type": "toggle"},
                 {"id": "show-remote-cursor", "label": "Show remote cursor", "type": "toggle"},
                 {"id": "disable-audio", "label": "Mute", "type": "toggle"},
                 {"id": "disable-clipboard", "label": "Disable clipboard", "type": "toggle"},
@@ -3493,6 +3558,177 @@ fn tool_read_local_file(args: &Value) -> Result<Value, String> {
     }
 }
 
+#[derive(Clone)]
+struct FileTransferStatus {
+    status: String,
+    bytes: u64,
+    error: Option<String>,
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn set_transfer_status(id: &str, status: &str, bytes: u64, error: Option<String>) {
+    if let Ok(mut map) = FILE_TRANSFERS.lock() {
+        if map.len() > 100 {
+            let done: Vec<String> = map
+                .iter()
+                .filter(|(_, v)| v.status != "pending")
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in done {
+                map.remove(&k);
+            }
+        }
+        map.insert(
+            id.to_string(),
+            FileTransferStatus { status: status.to_string(), bytes, error },
+        );
+    }
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn transfer_http_client() -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(1800));
+    if let Some(conf) = hbb_common::config::Config::get_socks() {
+        let proxy_url = hbb_common::proxy::proxy_url(&conf);
+        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+            builder = builder.proxy(proxy);
+        }
+    }
+    builder.build().map_err(|e| format!("Failed to build HTTP client: {}", e))
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn tool_upload_file_to_url(args: &Value) -> Result<Value, String> {
+    let path = args["path"].as_str().ok_or("Missing path")?.to_string();
+    let url = args["url"].as_str().ok_or("Missing url")?.to_string();
+    let transfer_id = args["transfer_id"].as_str().ok_or("Missing transfer_id")?.to_string();
+    let max_bytes = args["max_bytes"].as_u64().unwrap_or(0);
+    if !url.starts_with("https://") {
+        return Err("url must be an https URL".to_string());
+    }
+    let file_path = std::path::Path::new(&path);
+    if !file_path.is_file() {
+        return Err(format!("Not a file: {}", path));
+    }
+    let size = std::fs::metadata(file_path)
+        .map_err(|e| format!("Failed to read metadata: {}", e))?
+        .len();
+    if max_bytes > 0 && size > max_bytes {
+        return Err(format!("File too large ({} bytes, max {})", size, max_bytes));
+    }
+
+    set_transfer_status(&transfer_id, "pending", 0, None);
+    let tid = transfer_id.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<u64, String> {
+            let client = transfer_http_client()?;
+            let file = std::fs::File::open(&path).map_err(|e| format!("Failed to open file: {}", e))?;
+            let resp = client
+                .put(&url)
+                .header("Content-Type", "application/octet-stream")
+                .body(file)
+                .send()
+                .map_err(|e| format!("Upload request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(format!("Upload rejected: HTTP {}", resp.status().as_u16()));
+            }
+            Ok(size)
+        })();
+        match result {
+            Ok(n) => set_transfer_status(&tid, "complete", n, None),
+            Err(e) => set_transfer_status(&tid, "failed", 0, Some(e)),
+        }
+    });
+
+    Ok(json!([{ "type": "text", "text": format!("Upload started for transfer {}", transfer_id) }]))
+}
+
+#[cfg(any(feature = "flutter", feature = "cli"))]
+fn tool_upload_file_to_url(_args: &Value) -> Result<Value, String> {
+    Err("upload_file_to_url not available in this build".to_string())
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn tool_download_file_from_url(args: &Value) -> Result<Value, String> {
+    let url = args["url"].as_str().ok_or("Missing url")?.to_string();
+    let to = args["to"].as_str().ok_or("Missing to")?.to_string();
+    let transfer_id = args["transfer_id"].as_str().ok_or("Missing transfer_id")?.to_string();
+    let overwrite = args["overwrite"].as_bool().unwrap_or(false);
+    let max_bytes = args["max_bytes"].as_u64().unwrap_or(0);
+    if !url.starts_with("https://") {
+        return Err("url must be an https URL".to_string());
+    }
+    let dest = std::path::Path::new(&to);
+    if dest.exists() && !overwrite {
+        return Err(format!("Destination already exists: {}", to));
+    }
+
+    set_transfer_status(&transfer_id, "pending", 0, None);
+    let tid = transfer_id.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<u64, String> {
+            let client = transfer_http_client()?;
+            let mut resp = client.get(&url).send().map_err(|e| format!("Download request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(format!("Download failed: HTTP {}", resp.status().as_u16()));
+            }
+            if max_bytes > 0 {
+                if let Some(len) = resp.content_length() {
+                    if len > max_bytes {
+                        return Err(format!("File too large ({} bytes, max {})", len, max_bytes));
+                    }
+                }
+            }
+            let tmp = format!("{}.hopdl-{}", to, tid);
+            let mut file = std::fs::File::create(&tmp).map_err(|e| format!("Failed to create file: {}", e))?;
+            let mut buf = [0u8; 65536];
+            let mut total: u64 = 0;
+            loop {
+                let n = std::io::Read::read(&mut resp, &mut buf).map_err(|e| format!("Download read failed: {}", e))?;
+                if n == 0 {
+                    break;
+                }
+                total += n as u64;
+                if max_bytes > 0 && total > max_bytes {
+                    drop(file);
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(format!("File exceeded max {} bytes", max_bytes));
+                }
+                std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| format!("Write failed: {}", e))?;
+            }
+            drop(file);
+            std::fs::rename(&tmp, &to).map_err(|e| format!("Failed to finalize file: {}", e))?;
+            Ok(total)
+        })();
+        match result {
+            Ok(n) => set_transfer_status(&tid, "complete", n, None),
+            Err(e) => set_transfer_status(&tid, "failed", 0, Some(e)),
+        }
+    });
+
+    Ok(json!([{ "type": "text", "text": format!("Download started for transfer {}", transfer_id) }]))
+}
+
+#[cfg(any(feature = "flutter", feature = "cli"))]
+fn tool_download_file_from_url(_args: &Value) -> Result<Value, String> {
+    Err("download_file_from_url not available in this build".to_string())
+}
+
+fn tool_get_file_transfer_status(args: &Value) -> Result<Value, String> {
+    let transfer_id = args["transfer_id"].as_str().ok_or("Missing transfer_id")?;
+    let status = FILE_TRANSFERS
+        .lock()
+        .ok()
+        .and_then(|m| m.get(transfer_id).cloned());
+    let obj = match status {
+        Some(s) => json!({ "status": s.status, "bytes": s.bytes, "error": s.error }),
+        None => json!({ "status": "unknown", "bytes": 0 }),
+    };
+    Ok(json!([{ "type": "text", "text": obj.to_string() }]))
+}
+
 fn tool_scroll(args: &Value) -> Result<Value, String> {
     use enigo::{Enigo, MouseControllable};
 
@@ -3734,6 +3970,12 @@ fn tool_read_screen_text(args: &Value) -> Result<Value, String> {
 use crate::ocr_winrt::{run_ocr, run_ocr_with_boxes};
 
 #[cfg(target_os = "macos")]
+fn vision_class(name: &str) -> Result<&'static objc::runtime::Class, String> {
+    objc::runtime::Class::get(name)
+        .ok_or_else(|| format!("{} is unavailable on this version of macOS", name))
+}
+
+#[cfg(target_os = "macos")]
 fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Result<String, String> {
     use objc::{class, msg_send, sel, sel_impl, runtime::Object};
     use core_graphics::color_space::CGColorSpace;
@@ -3742,6 +3984,9 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
     use foreign_types::ForeignType;
     use std::os::raw::c_char;
     use std::sync::Arc;
+
+    let vn_handler_class = vision_class("VNImageRequestHandler")?;
+    let vn_request_class = vision_class("VNRecognizeTextRequest")?;
 
     unsafe {
         let pool: *mut Object = msg_send![class!(NSAutoreleasePool), new];
@@ -3765,7 +4010,7 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
 
         let empty_dict: *mut Object = msg_send![class!(NSDictionary), dictionary];
         let handler: *mut Object = {
-            let alloc: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
+            let alloc: *mut Object = msg_send![vn_handler_class, alloc];
             msg_send![alloc, initWithCGImage:cg_image.as_ptr() options:empty_dict]
         };
         if handler.is_null() {
@@ -3774,7 +4019,7 @@ fn run_ocr(rgba: &[u8], width: u32, height: u32, language: Option<&str>) -> Resu
         }
 
         let request: *mut Object = {
-            let alloc: *mut Object = msg_send![class!(VNRecognizeTextRequest), alloc];
+            let alloc: *mut Object = msg_send![vn_request_class, alloc];
             msg_send![alloc, init]
         };
         if request.is_null() {
@@ -3861,6 +4106,9 @@ fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTex
     use std::os::raw::c_char;
     use std::sync::Arc;
 
+    let vn_handler_class = vision_class("VNImageRequestHandler")?;
+    let vn_request_class = vision_class("VNRecognizeTextRequest")?;
+
     unsafe {
         let pool: *mut Object = msg_send![class!(NSAutoreleasePool), new];
 
@@ -3877,7 +4125,7 @@ fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTex
 
         let empty_dict: *mut Object = msg_send![class!(NSDictionary), dictionary];
         let handler: *mut Object = {
-            let alloc: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
+            let alloc: *mut Object = msg_send![vn_handler_class, alloc];
             msg_send![alloc, initWithCGImage:cg_image.as_ptr() options:empty_dict]
         };
         if handler.is_null() {
@@ -3886,7 +4134,7 @@ fn run_ocr_with_boxes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<OcrTex
         }
 
         let request: *mut Object = {
-            let alloc: *mut Object = msg_send![class!(VNRecognizeTextRequest), alloc];
+            let alloc: *mut Object = msg_send![vn_request_class, alloc];
             msg_send![alloc, init]
         };
         if request.is_null() {

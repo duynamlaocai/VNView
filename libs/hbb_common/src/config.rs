@@ -207,6 +207,8 @@ pub struct Config {
     #[serde(default, deserialize_with = "deserialize_string")]
     permanent_password: String,
     #[serde(default, deserialize_with = "deserialize_string")]
+    guest_password: String,
+    #[serde(default, deserialize_with = "deserialize_string")]
     salt: String,
     #[serde(default)]
     key_pair: (Vec<u8>, Vec<u8>), // sk, pk
@@ -621,6 +623,9 @@ impl Config {
         let (permanent_password, _, store1) = decrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION);
         config.permanent_password = permanent_password;
         store |= store1;
+        let (guest_password, _, store_guest) = decrypt_str_or_original(&config.guest_password, PASSWORD_ENC_VERSION);
+        config.guest_password = guest_password;
+        store |= store_guest;
         let mut id_valid = false;
         let (id, encrypted, store2) = decrypt_str_or_original(&config.enc_id, PASSWORD_ENC_VERSION);
 	    if encrypted {
@@ -667,6 +672,8 @@ impl Config {
         let (permanent_password, _, _) =
             decrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION);
         config.permanent_password = permanent_password;
+        let (guest_password, _, _) = decrypt_str_or_original(&config.guest_password, PASSWORD_ENC_VERSION);
+        config.guest_password = guest_password;
         let (id, encrypted, _) = decrypt_str_or_original(&config.enc_id, PASSWORD_ENC_VERSION);
         if encrypted {
             config.id = id;
@@ -689,6 +696,7 @@ impl Config {
         let mut config = self.clone();
         config.temporary_password = encrypt_str_or_original(&config.temporary_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         config.permanent_password = encrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
+        config.guest_password = encrypt_str_or_original(&config.guest_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         config.enc_id = encrypt_str_or_original(&config.id, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         config.id = "".to_owned();
         Config::store_(&config, "");
@@ -1150,6 +1158,19 @@ impl Config {
 
     pub fn get_permanent_password() -> String {
         CONFIG.read().unwrap().permanent_password.clone()
+    }
+
+    pub fn set_guest_password(password: &str) {
+        let mut config = CONFIG.write().unwrap();
+        if password == config.guest_password {
+            return;
+        }
+        config.guest_password = password.into();
+        config.store();
+    }
+
+    pub fn get_guest_password() -> String {
+        CONFIG.read().unwrap().guest_password.clone()
     }
 
     pub fn set_salt(salt: &str) {
@@ -2400,6 +2421,11 @@ pub fn is_prompt_device_name() -> bool {
 }
 
 #[inline]
+pub fn is_help_desk_hidden() -> bool {
+    is_some_hard_opton("hide-help-desk")
+}
+
+#[inline]
 pub fn is_disable_settings() -> bool {
     is_some_hard_opton("disable-settings")
 }
@@ -2434,6 +2460,7 @@ pub fn option2bool(option: &str, value: &str) -> bool {
         || option == "stop-service"
         || option == keys::OPTION_DIRECT_SERVER
         || option == "force-always-relay"
+        || option == "relay-443-only"
     {
         value == "Y"
     } else {
@@ -2514,6 +2541,7 @@ pub mod keys {
     pub const OPTION_ALLOW_LINUX_HEADLESS: &str = "allow-linux-headless";
     pub const OPTION_ENABLE_HWCODEC: &str = "enable-hwcodec";
     pub const OPTION_APPROVE_MODE: &str = "approve-mode";
+    pub const OPTION_GUEST_ACCEPT_TIMEOUT: &str = "guest-accept-timeout";
     pub const OPTION_VERIFICATION_METHOD: &str = "verification-method";
     pub const OPTION_CUSTOM_RENDEZVOUS_SERVER: &str = "custom-rendezvous-server";
     pub const OPTION_API_SERVER: &str = "api-server";
@@ -2674,6 +2702,7 @@ pub mod keys {
         OPTION_ALLOW_LINUX_HEADLESS,
         OPTION_ENABLE_HWCODEC,
         OPTION_APPROVE_MODE,
+        OPTION_GUEST_ACCEPT_TIMEOUT,
         OPTION_VERIFICATION_METHOD,
         OPTION_PROXY_URL,
         OPTION_PROXY_USERNAME,

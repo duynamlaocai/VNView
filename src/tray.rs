@@ -79,7 +79,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let tray_menu = Menu::new();
     let quit_i = MenuItem::new(translate("Exit".to_owned()), true, None);
     let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
-    let has_dashboard = crate::dashboard::is_linked();
+    let has_dashboard = crate::dashboard::is_linked() && !hbb_common::config::is_help_desk_hidden();
     let ticket_i = if has_dashboard {
         Some(MenuItem::new(translate("Submit Ticket".to_owned()), true, None))
     } else {

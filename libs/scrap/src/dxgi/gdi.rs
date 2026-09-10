@@ -1,4 +1,5 @@
 use std::mem::size_of;
+use std::sync::atomic::{AtomicBool, Ordering};
 use winapi::{
     shared::windef::{HBITMAP, HDC},
     um::wingdi::{
@@ -22,6 +23,12 @@ use winapi::{
 };
 
 const PIXEL_WIDTH: i32 = 4;
+
+static CAPTURE_LAYERED_WINDOWS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_capture_layered_windows(on: bool) {
+    CAPTURE_LAYERED_WINDOWS.store(on, Ordering::Relaxed);
+}
 
 pub struct CapturerGDI {
     screen_dc: HDC,
@@ -89,6 +96,11 @@ impl CapturerGDI {
 
     pub fn frame(&self, data: &mut Vec<u8>) -> Result<(), Box<dyn std::error::Error>> {
         unsafe {
+            let rop = if CAPTURE_LAYERED_WINDOWS.load(Ordering::Relaxed) {
+                SRCCOPY | CAPTUREBLT // CAPTUREBLT enable layered window but also make cursor blinking
+            } else {
+                SRCCOPY
+            };
             let res = BitBlt(
                 self.dc,
                 0,
@@ -98,7 +110,7 @@ impl CapturerGDI {
                 self.screen_dc,
                 0,
                 0,
-                SRCCOPY | CAPTUREBLT, // CAPTUREBLT enable layered window but also make cursor blinking
+                rop,
             );
             if res == 0 {
                 return Err("Failed to copy screen to Windows buffer".into());

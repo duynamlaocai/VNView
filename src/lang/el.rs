@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Μέτριο"),
         ("Strong", "Δυνατό"),
         ("Switch Sides", "Εναλλαγή πλευράς"),
+        ("Show my screen", "Εμφάνιση της οθόνης μου"),
+        ("Firewall Mode", "Λειτουργία τείχους προστασίας"),
         ("Please confirm if you want to share your desktop?", "Παρακαλώ επιβεβαιώστε αν επιθυμείτε την κοινή χρήση της επιφάνειας εργασίας;"),
         ("Display", "Εμφάνιση"),
         ("Default View Style", "Προκαθορισμένος τρόπος εμφάνισης"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Μια άλλη συσκευή HopToDesk στο ίδιο δίκτυο πρέπει να είναι συνδεδεμένη για να μεταδώσει το σήμα αφύπνισης."),
         ("Appearance", "Εμφάνιση"),
         ("Are you sure you want to switch sides", "Είστε σίγουροι ότι θέλετε να αλλάξετε πλευρές"),
+        ("Are you sure you want to show your screen", "Είστε βέβαιοι ότι θέλετε να εμφανίσετε την οθόνη σας"),
         ("Attachment", "Συνημμένο"),
         ("Attachments", "Συνημμένα"),
         ("Brief description of the issue", "Σύντομη περιγραφή του προβλήματος"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Το μοναδικό αναγνωριστικό συσκευής σας - μοιραστείτε το για να συνδεθούν μαζί σας"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "υπερβαίνει το όριο 5MB. Παρακαλώ επιλέξτε μικρότερο αρχείο."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "υπερβαίνει το όριο 30MB. Παρακαλώ επιλέξτε μικρότερο αρχείο."),
         ("via", "μέσω"),
 
 
@@ -1016,5 +1019,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Session Note", "Σημείωση συνεδρίας"),
         ("Add a note for this session. It appears in the session log and export.", "Προσθέστε μια σημείωση για αυτήν τη συνεδρία. Εμφανίζεται στο αρχείο συνεδριών και στην εξαγωγή."),
         ("Billable", "Χρεώσιμη"),
+        ("Guest Access", "Πρόσβαση επισκέπτη"),
+        ("Guest password", "Κωδικός επισκέπτη"),
+        ("Wait before accepting a guest", "Αναμονή πριν από την αποδοχή επισκέπτη"),
+        ("30 seconds", "30 δευτερόλεπτα"),
+        ("1 minute", "1 λεπτό"),
+        ("{} minutes", "{} λεπτά"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Οι συνδέσεις επισκεπτών περιμένουν έγκριση. Αν κανείς δεν απορρίψει το αίτημα εγκαίρως, ο επισκέπτης γίνεται δεκτός."),
+        ("Guest connection", "Σύνδεση επισκέπτη"),
+        ("Accepted automatically in {} unless dismissed", "Αυτόματη αποδοχή σε {} εκτός αν απορριφθεί"),
+        ("The guest password must differ from the permanent password.", "Ο κωδικός επισκέπτη πρέπει να διαφέρει από τον μόνιμο κωδικό."),
+        ("Remove guest password", "Αφαίρεση κωδικού επισκέπτη"),
+        ("View only", "Μόνο προβολή"),
     ].iter().cloned().collect();
 }

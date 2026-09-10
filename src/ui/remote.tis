@@ -210,6 +210,10 @@ function stopAutoPan() {
 
 var multi_display_mode = false;
 
+function screenshotDisplay() {
+    return multi_display_mode ? -1 : pi.current_display;
+}
+
 handler.setDisplay = function(x, y, w, h, cursor_embedded) {
     if (multi_display_mode) return;
     display_width = w;
@@ -254,6 +258,8 @@ function enterAllDisplays() {
         indices.push(i);
     }
     multi_display_mode = true;
+    pi.current_display = -1;
+    header.update();
     display_width = bbox_w;
     display_height = bbox_h;
     display_origin_x = x0;
@@ -275,15 +281,6 @@ function adaptDisplay() {
     var style = handler.get_view_style();
     display_scale = 1.;
     var (sx, sy, sw, sh) = view.screenBox(view.windowState == View.WINDOW_FULL_SCREEN ? #frame : #workarea, #rectw);
-    if (sw >= w && sh > h) {
-        var hh = $(header).box(#height, #border);
-        var el = $(div#adjust-window);
-        if (sh > h + hh && el) {
-            el.style.set{ display: "block" };
-            el = $(li#adjust-window);
-            el.style.set{ display: "block" };
-        }
-    }
     if (style != "original") {
         var bw = $(body).box(#width, #border);
         var bh = $(body).box(#height, #border);
@@ -321,9 +318,18 @@ event click $(li#adjust-window) {
     if (!w || !h) return;
     var hh = $(header).box(#height, #border);
     view.windowState = View.WINDOW_SHOWN;
-    var (x, y) = view.box(#position, #border, #screen);
-    var extra = is_win ? 4 : 2;
-    view.move(x, y, (w + extra).toInteger(), (h + hh + extra).toInteger());
+    self.timer(50ms, function() {
+        var (x, y) = view.box(#position, #border, #screen);
+        var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+        var extra = is_win ? 4 : 2;
+        var ww = (w + extra).toInteger();
+        var wh = (h + hh + extra).toInteger();
+        if (x + ww > sx + sw) x = sx + sw - ww;
+        if (y + wh > sy + sh) y = sy + sh - wh;
+        if (x < sx) x = sx;
+        if (y < sy) y = sy;
+        view.move(x, y, ww, wh);
+    });
 }
 
 handler.applyZoomDelta = function(factor) {
@@ -398,7 +404,7 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
                 case 0x53: // Ctrl+Shift+S = Screenshot
                     if (handler.is_screenshot_supported()) {
                         screenshot_auto_clipboard = true;
-                        handler.take_screenshot(pi.current_display, "");
+                        handler.take_screenshot(screenshotDisplay(), "");
                     }
                     return true;
                 case 0x52: // Ctrl+Shift+R = Toggle Recording
@@ -1171,7 +1177,7 @@ handler.adaptSize = function() {
 
 var session_note_asked = false;
 
-function showSessionNoteDialog() {
+function showSessionNoteDialog(then=null) {
     handler.set_dialog_key_pause(true);
     msgbox("custom", translate("Session Note"), "<div .form> \
         <div>" + translate("Add a note for this session. It appears in the session log and export.") + "</div> \
@@ -1183,7 +1189,8 @@ function showSessionNoteDialog() {
             var text = (res.text || "").trim();
             var billable = res.billable !== false;
             handler.send_session_note(text, billable);
-            self.timer(150ms, function() { view.close(); });
+            if (then) then();
+            else self.timer(150ms, function() { view.close(); });
         } else {
             session_note_asked = false;
         }
@@ -1192,13 +1199,14 @@ function showSessionNoteDialog() {
 
 function peerCloseWatch() {
     if (handler.check_peer_close_signal()) {
+        if (is_file_transfer && fileTransferRunning()) return;
         session_note_asked = true;
         view.close();
         return;
     }
     self.timer(800ms, peerCloseWatch);
 }
-if (handler.is_display_child()) self.timer(800ms, peerCloseWatch);
+if (handler.is_display_child() || is_file_transfer) self.timer(800ms, peerCloseWatch);
 
 function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);

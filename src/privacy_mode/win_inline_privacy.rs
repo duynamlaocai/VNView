@@ -1,12 +1,13 @@
 use super::{PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID};
 use hbb_common::{allow_err, bail, log, ResultType};
 use std::ffi::CString;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use winapi::{
     shared::{
         minwindef::{HINSTANCE, LPARAM, LRESULT, UINT, WPARAM},
         ntdef::NULL,
-        windef::HWND,
+        windef::{HWND, RECT},
     },
     um::{
         libloaderapi::{GetModuleHandleA, GetProcAddress},
@@ -21,6 +22,10 @@ const PRIVACY_WINDOW_CLASS: &str = "HopToDeskInlinePrivacyClass\0";
 const PRIVACY_WINDOW_TITLE: &str = "HopToDeskInlinePrivacy\0";
 const WDA_EXCLUDEFROMCAPTURE: u32 = 0x00000011;
 const WM_USER_DESTROY_PRIVACY: u32 = WM_USER + 100;
+const TOPMOST_TIMER_ID: usize = 1;
+const TOPMOST_TIMER_MS: u32 = 100;
+
+static LAYERED_MODE: AtomicBool = AtomicBool::new(false);
 
 static PRIVACY_PNG: &[u8] = include_bytes!("../../res/PrivacyMode.png");
 
@@ -134,11 +139,27 @@ unsafe extern "system" fn wnd_proc(
             EndPaint(hwnd, &ps);
             0
         }
+        WM_DWMCOMPOSITIONCHANGED => {
+            if LAYERED_MODE.load(Ordering::Relaxed)
+                && crate::platform::windows::is_dwm_composition_enabled()
+            {
+                log::warn!("Desktop composition came on, turning the layered privacy mode off");
+                std::thread::spawn(|| {
+                    if let Some(Err(e)) = super::turn_off_privacy(
+                        INVALID_PRIVACY_MODE_CONN_ID,
+                        Some(PrivacyModeState::OffUnknown),
+                    ) {
+                        log::error!("Failed to turn off privacy mode: {}", e);
+                    }
+                });
+            }
+            0
+        }
         _ => DefWindowProcA(hwnd, msg, w_param, l_param),
     }
 }
 
-unsafe fn create_privacy_window(bmp_data: *const BitmapData) -> ResultType<HWND> {
+unsafe fn create_privacy_window(bmp_data: *const BitmapData, layered_only: bool) -> ResultType<HWND> {
     let hinstance = GetModuleHandleA(NULL as _) as HINSTANCE;
 
     let wc = WNDCLASSEXA {
@@ -202,11 +223,13 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData) -> ResultType<HWND>
 
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
 
-    if let Err(e) = set_display_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
-        log::error!("set_display_affinity failed: {}", e);
-        DestroyWindow(hwnd);
-        UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance);
-        bail!("SetWindowDisplayAffinity failed: {}", e);
+    if !layered_only {
+        if let Err(e) = set_display_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
+            log::error!("set_display_affinity failed: {}", e);
+            DestroyWindow(hwnd);
+            UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance);
+            bail!("SetWindowDisplayAffinity failed: {}", e);
+        }
     }
 
     SetWindowPos(
@@ -223,11 +246,31 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData) -> ResultType<HWND>
     Ok(hwnd)
 }
 
+unsafe fn keep_covering(hwnd: HWND) {
+    let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    let cx = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    let cy = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    let mut rect: RECT = std::mem::zeroed();
+    GetWindowRect(hwnd, &mut rect);
+    let same_place = rect.left == x
+        && rect.top == y
+        && rect.right - rect.left == cx
+        && rect.bottom - rect.top == cy;
+    let flags = if same_place {
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+    } else {
+        SWP_NOACTIVATE | SWP_SHOWWINDOW
+    };
+    SetWindowPos(hwnd, HWND_TOPMOST, x, y, cx, cy, flags);
+}
+
 pub struct PrivacyModeImpl {
     impl_key: String,
     conn_id: i32,
     hwnd: u64,
     thread_id: u32,
+    layered_only: bool,
 }
 
 impl PrivacyModeImpl {
@@ -237,6 +280,7 @@ impl PrivacyModeImpl {
             conn_id: INVALID_PRIVACY_MODE_CONN_ID,
             hwnd: 0,
             thread_id: 0,
+            layered_only: !super::win_exclude_from_capture::has_exclude_from_capture(),
         }
     }
 }
@@ -265,6 +309,21 @@ impl PrivacyMode for PrivacyModeImpl {
             log::warn!("Failed to decode PrivacyMode.png, privacy window will show dark background only");
         }
 
+        let layered_only = self.layered_only;
+        if layered_only {
+            if crate::platform::windows::is_dwm_composition_enabled() {
+                bail!("Privacy mode is not available while desktop composition (Aero) is on");
+            }
+            scrap::dxgi::gdi::set_capture_layered_windows(false);
+            LAYERED_MODE.store(true, Ordering::Relaxed);
+        }
+        let restore_capture = move || {
+            if layered_only {
+                scrap::dxgi::gdi::set_capture_layered_windows(true);
+                LAYERED_MODE.store(false, Ordering::Relaxed);
+            }
+        };
+
         let (tx, rx) = channel::<Result<(u64, u32), String>>();
 
         std::thread::spawn(move || unsafe {
@@ -276,21 +335,30 @@ impl PrivacyMode for PrivacyModeImpl {
                 .map(|b| &**b as *const BitmapData)
                 .unwrap_or(std::ptr::null());
 
-            match create_privacy_window(bmp_ptr) {
+            match create_privacy_window(bmp_ptr, layered_only) {
                 Ok(hwnd) => {
                     let _ = tx.send(Ok((hwnd as u64, tid)));
+                    SetTimer(hwnd, TOPMOST_TIMER_ID, TOPMOST_TIMER_MS, None);
 
                     let mut msg: MSG = std::mem::zeroed();
                     while GetMessageA(&mut msg, NULL as _, 0, 0) != 0 {
                         if msg.message == WM_USER_DESTROY_PRIVACY {
                             break;
                         }
+                        if msg.message == WM_TIMER && msg.hwnd == hwnd {
+                            keep_covering(hwnd);
+                            continue;
+                        }
                         TranslateMessage(&msg);
                         DispatchMessageA(&msg);
                     }
+                    KillTimer(hwnd, TOPMOST_TIMER_ID);
 
                     if IsWindow(hwnd) != 0 {
                         DestroyWindow(hwnd);
+                    }
+                    if layered_only {
+                        scrap::dxgi::gdi::set_capture_layered_windows(true);
                     }
                     let hinstance = GetModuleHandleA(NULL as _);
                     UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance as _);
@@ -307,15 +375,25 @@ impl PrivacyMode for PrivacyModeImpl {
             Ok(Ok((hwnd_val, tid))) => {
                 self.hwnd = hwnd_val;
                 self.thread_id = tid;
-                super::win_input::hook()?;
+                if let Err(e) = super::win_input::hook() {
+                    unsafe {
+                        PostThreadMessageA(tid, WM_USER_DESTROY_PRIVACY, 0, 0);
+                    }
+                    self.hwnd = 0;
+                    self.thread_id = 0;
+                    LAYERED_MODE.store(false, Ordering::Relaxed);
+                    return Err(e);
+                }
                 self.conn_id = conn_id;
                 log::info!("Inline privacy mode enabled for conn {}", conn_id);
                 Ok(true)
             }
             Ok(Err(e)) => {
+                restore_capture();
                 bail!("Failed to create inline privacy window: {}", e);
             }
             Err(_) => {
+                restore_capture();
                 bail!("Timeout waiting for privacy window creation");
             }
         }
@@ -336,6 +414,7 @@ impl PrivacyMode for PrivacyModeImpl {
             self.hwnd = 0;
             self.thread_id = 0;
         }
+        LAYERED_MODE.store(false, Ordering::Relaxed);
 
         if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID {
             if let Some(state) = state {

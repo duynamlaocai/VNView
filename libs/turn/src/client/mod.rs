@@ -102,6 +102,8 @@ struct ClientInternal {
     conn: Arc<dyn Conn + Send + Sync>,
     stun_serv_addr: String,
     turn_serv_addr: String,
+    turn_serv_name: String,
+    no_retransmit: bool,
     username: Username,
     password: String,
     realm: Arc<std::sync::Mutex<Realm>>,
@@ -170,7 +172,7 @@ impl RelayConnObserver for ClientInternal {
 
         let conn2 = Arc::clone(&self.conn);
         let tr_map2 = Arc::clone(&self.tr_map);
-        {
+        if !self.no_retransmit {
             let mut tm = self.tr_map.lock().await;
             if let Some(tr) = tm.get(&tr_key) {
                 tr.start_rtx_timer(conn2, tr_map2).await;
@@ -218,6 +220,7 @@ impl ClientInternal {
             stun_serv.to_string()
         };
 
+        let turn_serv_name = config.turn_serv_addr.clone();
         let turn_serv_addr = if config.turn_serv_addr.is_empty() {
             String::new()
         } else {
@@ -234,6 +237,8 @@ impl ClientInternal {
             conn: Arc::clone(&config.conn),
             stun_serv_addr,
             turn_serv_addr,
+            turn_serv_name,
+            no_retransmit: false,
             username: Username::new(ATTR_USERNAME, config.username),
             password: config.password,
             realm: Arc::new(std::sync::Mutex::new(Realm::new(ATTR_REALM, config.realm))),
@@ -274,6 +279,7 @@ impl ClientInternal {
         let realm = self.realm.clone();
         let nonce = self.nonce.clone();
         let socks5_proxy = self.socks5_proxy.clone();
+        let proxy_target = self.turn_serv_name.clone();
         let (tx, rx) = mpsc::channel(1);
         self.on_connection_bound = Some(rx);
 
@@ -308,6 +314,7 @@ impl ClientInternal {
                     (*nonce.clone().lock().await).clone(),
                     tx.clone(),
                     socks5_proxy.clone(),
+                    proxy_target.clone(),
                 )
                 .await
                 {
@@ -345,6 +352,7 @@ impl ClientInternal {
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
         socks5_proxy: Option<Socks5ProxyConfig>,
+        proxy_target: String,
     ) -> Result<()> {
         // +-------------------+-------------------------------+
         // |   Return Values   |                               |
@@ -365,7 +373,7 @@ impl ClientInternal {
         //  - Non-STUN message from the STUN server
 
         if is_message(data) {
-            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound, socks5_proxy).await
+            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound, socks5_proxy, proxy_target).await
         } else if ChannelData::is_channel_data(data) {
             ClientInternal::handle_channel_data(binding_mgr, read_ch_tx, data).await
         } else if !stun_serv_str.is_empty() && from.to_string() == *stun_serv_str {
@@ -390,6 +398,7 @@ impl ClientInternal {
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
         socks5_proxy: Option<Socks5ProxyConfig>,
+        proxy_target: String,
     ) -> Result<()> {
         let mut msg = Message::new();
         msg.raw = data.to_vec();
@@ -419,127 +428,21 @@ impl ClientInternal {
                 let mut connection_id = ConnectionID::default();
                 connection_id.get_from(&msg)?;
 
-                let tcp_stream = if let Some(ref proxy) = socks5_proxy {
-                    let target = from.to_string();
-                    match proxy.proxy_type {
-                        ProxyType::Http => {
-                            let stream = TcpStream::connect(proxy.proxy.as_str()).await
-                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
-                            stream.set_nodelay(true).ok();
-                            let connect_req = if proxy.username.is_empty() {
-                                format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\n\r\n", target, target)
-                            } else {
-                                let creds = BASE64_STANDARD.encode(format!("{}:{}", proxy.username, proxy.password));
-                                format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\nProxy-Authorization: Basic {}\r\n\r\n", target, target, creds)
-                            };
-                            let (mut reader, mut writer) = stream.into_split();
-                            writer.write_all(connect_req.as_bytes()).await
-                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
-                            let mut buf = vec![0u8; 4096];
-                            let n = reader.read(&mut buf).await
-                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
-                            if n == 0 {
-                                return Err(io::Error::new(io::ErrorKind::Other, "HTTP CONNECT: proxy closed connection").into());
-                            }
-                            let response = String::from_utf8_lossy(&buf[..n]);
-                            let first_line = response.lines().next().unwrap_or("");
-                            if !first_line.contains("200") {
-                                return Err(io::Error::new(io::ErrorKind::Other, format!("HTTP CONNECT failed: {}", first_line)).into());
-                            }
-                            reader.reunite(writer)
-                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
-                        }
-                        ProxyType::Socks5 => {
-                            let socks_stream = if proxy.username.trim().is_empty() {
-                                Socks5Stream::connect(proxy.proxy.as_str(), target.as_str()).await
-                                    .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
-                            } else {
-                                Socks5Stream::connect_with_password(
-                                    proxy.proxy.as_str(),
-                                    target.as_str(),
-                                    &proxy.username,
-                                    &proxy.password,
-                                ).await
-                                    .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
-                            };
-                            socks_stream.into_inner()
-                        }
-                    }
-                } else {
-                    TcpStream::connect(from.clone()).await?
-                };
-                tcp_stream.set_nodelay(true).ok();
-                let mut tcp_turn = if let Some(tls) = tls_config.as_ref() {
-                    TcpTurn::new_tls(tls.client_config.clone(), tcp_stream, tls.domain.clone()).await?
-                } else {
-                    TcpTurn::from(tcp_stream)
-                };
-                if socks5_proxy.is_some() {
-                    tcp_turn.set_peer_addr(from);
+                let stream = ClientInternal::bind_connection(
+                    from,
+                    proxy_target,
+                    connection_id,
+                    username,
+                    password,
+                    realm,
+                    tls_config,
+                    nonce,
+                    socks5_proxy,
+                )
+                .await?;
+                if let Err(send_err) = on_connection_bound.send(stream).await {
+                    log::error!("Failed to send message: {:?}", send_err);
                 }
-                let tcp_turn = Arc::new(tcp_turn);
-                let cfg = ClientConfig {
-                    stun_serv_addr: from.to_string(),
-                    turn_serv_addr: from.to_string(),
-                    username: username,
-                    password: password,
-                    realm: realm,
-                    tls_config: tls_config,
-                    software: String::new(),
-                    rto_in_ms: 0,
-                    conn: tcp_turn.clone(),
-                    vnet: None,
-                    socks5_proxy: socks5_proxy,
-                };
-                let mut client = ClientInternal::new(cfg).await?;
-        
-                client.integrity = MessageIntegrity::new_long_term_integrity(
-                    client.username.text.clone(),
-                    client.realm.lock().unwrap().to_string(),
-                    client.password.clone(),
-                );
-                
-                let mut msg = Message::new();
-                // Trying to authorize.
-                msg.build(&[
-                    Box::new(TransactionId::new()),
-                    Box::new(MessageType::new(METHOD_CONNECTION_BIND, CLASS_REQUEST)),
-                    Box::new(connection_id),
-                    Box::new(client.username.clone()),
-                    Box::new(client.realm.lock().unwrap().clone()),
-                    Box::new(nonce.clone()),
-                    Box::new(client.integrity.clone()),
-                    Box::new(FINGERPRINT),
-                ])?;
-        
-                client.conn.send(&msg.raw).await?;
-                let mut buff = [0; MAX_DATA_BUFFER_SIZE];
-                client.conn.recv(&mut buff).await?;
-
-                let mut res = Message::new();
-                res.raw = buff.to_vec();
-                res.decode()?;
-                //Original code:
-				/*if res.typ.class == CLASS_SUCCESS_RESPONSE {
-                    on_connection_bound.send(tcp_turn.into_stream().await).await.unwrap();
-                }*/
-				////Fixed code:
-				if res.typ.class == CLASS_SUCCESS_RESPONSE {
-					let send_result = on_connection_bound.send(tcp_turn.into_stream().await).await;
-					match send_result {
-						Ok(_) => {
-							// Message was successfully sent
-							// You can add any additional logic here, if needed
-						}
-						Err(send_err) => {
-							// Handle the error
-							// For example, you could log the error or take corrective actions.
-							// For logging, you can use the `log` crate, and for corrective actions, it depends on your use case.
-							log::error!("Failed to send message: {:?}", send_err);
-						}
-					}
-				}
-				
             }
 
             return Ok(());
@@ -782,6 +685,182 @@ impl ClientInternal {
             read_ch_rx: Arc::new(Mutex::new(read_ch_rx)),
         })
     }
+
+    async fn bind_connection(
+        from: SocketAddr,
+        proxy_target: String,
+        connection_id: ConnectionID,
+        username: String,
+        password: String,
+        realm: String,
+        tls_config: Option<TlsConfig>,
+        nonce: TextAttribute,
+        socks5_proxy: Option<Socks5ProxyConfig>,
+    ) -> Result<MaybeTlsStream> {
+                let tcp_stream = if let Some(ref proxy) = socks5_proxy {
+                    let target = if proxy_target.is_empty() { from.to_string() } else { proxy_target.clone() };
+                    match proxy.proxy_type {
+                        ProxyType::Http => {
+                            let stream = TcpStream::connect(proxy.proxy.as_str()).await
+                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+                            stream.set_nodelay(true).ok();
+                            let connect_req = if proxy.username.is_empty() {
+                                format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\n\r\n", target, target)
+                            } else {
+                                let creds = BASE64_STANDARD.encode(format!("{}:{}", proxy.username, proxy.password));
+                                format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\nProxy-Authorization: Basic {}\r\n\r\n", target, target, creds)
+                            };
+                            let (mut reader, mut writer) = stream.into_split();
+                            writer.write_all(connect_req.as_bytes()).await
+                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+                            let mut buf = vec![0u8; 4096];
+                            let n = reader.read(&mut buf).await
+                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+                            if n == 0 {
+                                return Err(io::Error::new(io::ErrorKind::Other, "HTTP CONNECT: proxy closed connection").into());
+                            }
+                            let response = String::from_utf8_lossy(&buf[..n]);
+                            let first_line = response.lines().next().unwrap_or("");
+                            if !first_line.contains("200") {
+                                return Err(io::Error::new(io::ErrorKind::Other, format!("HTTP CONNECT failed: {}", first_line)).into());
+                            }
+                            reader.reunite(writer)
+                                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
+                        }
+                        ProxyType::Socks5 => {
+                            let socks_stream = if proxy.username.trim().is_empty() {
+                                Socks5Stream::connect(proxy.proxy.as_str(), target.as_str()).await
+                                    .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
+                            } else {
+                                Socks5Stream::connect_with_password(
+                                    proxy.proxy.as_str(),
+                                    target.as_str(),
+                                    &proxy.username,
+                                    &proxy.password,
+                                ).await
+                                    .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?
+                            };
+                            socks_stream.into_inner()
+                        }
+                    }
+                } else {
+                    TcpStream::connect(from.clone()).await?
+                };
+                tcp_stream.set_nodelay(true).ok();
+                let mut tcp_turn = if let Some(tls) = tls_config.as_ref() {
+                    TcpTurn::new_tls(tls.client_config.clone(), tcp_stream, tls.domain.clone()).await?
+                } else {
+                    TcpTurn::from(tcp_stream)
+                };
+                if socks5_proxy.is_some() {
+                    tcp_turn.set_peer_addr(from);
+                }
+                let tcp_turn = Arc::new(tcp_turn);
+                let cfg = ClientConfig {
+                    stun_serv_addr: from.to_string(),
+                    turn_serv_addr: from.to_string(),
+                    username: username,
+                    password: password,
+                    realm: realm,
+                    tls_config: tls_config,
+                    software: String::new(),
+                    rto_in_ms: 0,
+                    conn: tcp_turn.clone(),
+                    vnet: None,
+                    socks5_proxy: socks5_proxy,
+                };
+                let mut client = ClientInternal::new(cfg).await?;
+        
+                client.integrity = MessageIntegrity::new_long_term_integrity(
+                    client.username.text.clone(),
+                    client.realm.lock().unwrap().to_string(),
+                    client.password.clone(),
+                );
+                
+                let mut msg = Message::new();
+                msg.build(&[
+                    Box::new(TransactionId::new()),
+                    Box::new(MessageType::new(METHOD_CONNECTION_BIND, CLASS_REQUEST)),
+                    Box::new(connection_id),
+                    Box::new(client.username.clone()),
+                    Box::new(client.realm.lock().unwrap().clone()),
+                    Box::new(nonce.clone()),
+                    Box::new(client.integrity.clone()),
+                    Box::new(FINGERPRINT),
+                ])?;
+        
+                client.conn.send(&msg.raw).await?;
+                let mut buff = [0; MAX_DATA_BUFFER_SIZE];
+                client.conn.recv(&mut buff).await?;
+
+                let mut res = Message::new();
+                res.raw = buff.to_vec();
+                res.decode()?;
+                if res.typ.class == CLASS_SUCCESS_RESPONSE {
+                    return Ok(tcp_turn.into_stream().await);
+                }
+                Err(Error::Other(format!("ConnectionBind rejected: {}", res.typ)))
+    }
+
+    async fn connect(&mut self, peer: SocketAddr) -> Result<MaybeTlsStream> {
+        let turn_serv_addr = self.turn_serv_addr.clone();
+        let from = match self.conn.remote_addr() {
+            Some(addr) => addr,
+            None => SocketAddr::from_str(&turn_serv_addr)?,
+        };
+        let mut response = None;
+        for _ in 0..2 {
+            let realm = self.realm.lock().unwrap().clone();
+            let nonce = self.nonce.lock().await.clone();
+            let mut msg = Message::new();
+            msg.build(&[
+                Box::new(TransactionId::new()),
+                Box::new(MessageType::new(METHOD_CONNECT, CLASS_REQUEST)),
+                Box::new(PeerAddress {
+                    ip: peer.ip(),
+                    port: peer.port(),
+                }),
+                Box::new(self.username.clone()),
+                Box::new(realm),
+                Box::new(nonce),
+                Box::new(self.integrity.clone()),
+                Box::new(FINGERPRINT),
+            ])?;
+            self.no_retransmit = true;
+            let sent = self.perform_transaction(&msg, &turn_serv_addr, false).await;
+            self.no_retransmit = false;
+            let tr_res = sent?;
+            if tr_res.msg.typ.class == CLASS_ERROR_RESPONSE {
+                let mut code = ErrorCodeAttribute::default();
+                if code.get_from(&tr_res.msg).is_ok() && code.code == CODE_STALE_NONCE {
+                    if let Ok(fresh) = Nonce::get_from_as(&tr_res.msg, ATTR_NONCE) {
+                        *self.nonce.lock().await = fresh;
+                        continue;
+                    }
+                }
+                return Err(Error::Other(format!("{} (error {})", tr_res.msg.typ, code)));
+            }
+            response = Some(tr_res.msg);
+            break;
+        }
+        let res = response.ok_or(Error::ErrTryAgain)?;
+        let mut connection_id = ConnectionID::default();
+        connection_id.get_from(&res)?;
+        let realm = self.realm.lock().unwrap().to_string();
+        let nonce = self.nonce.lock().await.clone();
+        ClientInternal::bind_connection(
+            from,
+            self.turn_serv_name.clone(),
+            connection_id,
+            self.username.text.clone(),
+            self.password.clone(),
+            realm,
+            self.tls_config.clone(),
+            nonce,
+            self.socks5_proxy.clone(),
+        )
+        .await
+    }
 }
 
 // Client is a STUN server client
@@ -814,6 +893,11 @@ impl Client {
 
     pub async fn wait_new_connection(&self) -> Option<MaybeTlsStream> {
         self.client_internal.lock().await.wait_new_connection().await
+    }
+
+    pub async fn connect(&self, peer: SocketAddr) -> Result<MaybeTlsStream> {
+        let mut ci = self.client_internal.lock().await;
+        ci.connect(peer).await
     }
 
     pub async fn close(&self) -> Result<()> {

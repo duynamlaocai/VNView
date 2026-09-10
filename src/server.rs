@@ -20,6 +20,11 @@ use hbb_common::{
     message_proto::*,
     protobuf::{Enum, Message as _},
     sodiumoxide::crypto::{box_, secretbox, sign},
+};
+use ml_kem::{
+    kem::Decapsulate, Ciphertext, EncodedSizeUser, KemCore, MlKem768,
+};
+use hbb_common::{
     tokio::{self, net::TcpListener},
     timeout, ResultType, Stream,
 };
@@ -212,8 +217,14 @@ pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, dire
     Ok(())
 }
 
-fn process_client_public_key_message(pk_msg: PublicKey, our_sk_b: &box_::SecretKey, security_numbers: &mut String) 
-    -> ResultType<Option<secretbox::Key>> {
+type MlKemDecapsulationKey = <MlKem768 as KemCore>::DecapsulationKey;
+
+fn process_client_public_key_message(
+    pk_msg: PublicKey,
+    our_sk_b: &box_::SecretKey,
+    mlkem: &(MlKemDecapsulationKey, Vec<u8>),
+    security_numbers: &mut String,
+) -> ResultType<Option<(secretbox::Key, secretbox::Key)>> {
     if pk_msg.asymmetric_value.len() == box_::PUBLICKEYBYTES {
         let nonce = box_::Nonce([0u8; box_::NONCEBYTES]);
         let mut pk_ = [0u8; box_::PUBLICKEYBYTES];
@@ -230,7 +241,24 @@ fn process_client_public_key_message(pk_msg: PublicKey, our_sk_b: &box_::SecretK
         let mut key = [0u8; secretbox::KEYBYTES];
         key[..].copy_from_slice(&symmetric_key);
         *security_numbers = hbb_common::password_security::compute_security_code(&our_sk_b,&their_pk_b,);
-        Ok(Some(secretbox::Key(key)))
+        let base = secretbox::Key(key);
+        let base = match Ciphertext::<MlKem768>::try_from(&pk_msg.mlkem_ct[..]) {
+            Ok(ct) => match mlkem.0.decapsulate(&ct) {
+                Ok(shared) => {
+                    log::info!("Session key is hybrid X25519 + ML-KEM-768");
+                    hbb_common::tcp::derive_pq_base(&base, &shared, &mlkem.1, &pk_msg.mlkem_ct)
+                }
+                Err(_) => base,
+            },
+            Err(_) => base,
+        };
+        if pk_msg.dual_key {
+            let (h2v, v2h) = hbb_common::tcp::derive_dual_keys(&base);
+            log::info!("Session keys are per-direction");
+            Ok(Some((h2v, v2h)))
+        } else {
+            Ok(Some((base.clone(), base)))
+        }
     } else if pk_msg.asymmetric_value.is_empty() {
         log::info!("pk might mismatch in client, fall back to non-secure");
         log::info!("Force to update pk");
@@ -302,6 +330,8 @@ pub async fn create_tcp_connection(
         let sk = sign::SecretKey(sk_);
         let mut msg_out = Message::new();
         let (our_pk_b, our_sk_b) = box_::gen_keypair();
+        let (mlkem_dk, mlkem_ek) = MlKem768::generate(&mut hbb_common::rand::thread_rng());
+        let mlkem = (mlkem_dk, mlkem_ek.as_bytes().to_vec());
         let peer_id = if !direct {
             Config::get_id()
         } else {
@@ -317,6 +347,8 @@ pub async fn create_tcp_connection(
                 &IdPk {
                     id: peer_id,
                     pk: Bytes::from(our_pk_b.0.to_vec()),
+                    mlkem_ek: Bytes::from(mlkem.1.clone()),
+                    dual_key: true,
                     ..Default::default()
                 }
                 .write_to_bytes()
@@ -341,8 +373,8 @@ pub async fn create_tcp_connection(
             send_handshake_msg(&mut stream, &msg_out, "initial_pk_response").await?;
             let msg_in = next_message_for_handshake(&mut stream).await?;
             if let Some(message::Union::PublicKey(pk)) = msg_in.union {
-                match process_client_public_key_message(pk, &our_sk_b, &mut security_numbers)? {
-                    Some(key) => stream.set_key(key),
+                match process_client_public_key_message(pk, &our_sk_b, &mlkem, &mut security_numbers)? {
+                    Some((tx, rx)) => stream.set_key(tx, rx),
                     None => log::info!("Client sent empty PublicKey, continuing without encryption"),
                 }
             }
@@ -351,8 +383,8 @@ pub async fn create_tcp_connection(
             }
         }
         else if let Some(message::Union::PublicKey(pk)) = msg_in.union {
-            match process_client_public_key_message(pk, &our_sk_b, &mut security_numbers)? {
-                Some(key) => stream.set_key(key),
+            match process_client_public_key_message(pk, &our_sk_b, &mlkem, &mut security_numbers)? {
+                Some((tx, rx)) => stream.set_key(tx, rx),
                 None => log::info!("Client sent empty PublicKey, continuing without encryption"),
             }
         }

@@ -38,6 +38,8 @@ message VideoFrame {
 message IdPk {
   string id = 1;
   bytes pk = 2;
+  bytes mlkem_ek = 3;
+  bool dual_key = 4;
 }
 
 message DisplayInfo {
@@ -109,6 +111,7 @@ message Features {
   bool remote_printing = 3;
   bool annotation = 4;
   bool voice_call = 5;
+  bool switch_sides_disabled = 6;
 }
 
 message CodecAbility {
@@ -737,6 +740,8 @@ message TestDelay {
 message PublicKey {
   bytes asymmetric_value = 1;
   bytes symmetric_value = 2;
+  bytes mlkem_ct = 3;
+  bool dual_key = 4;
 }
 
 message SignedId { bytes id = 1; }

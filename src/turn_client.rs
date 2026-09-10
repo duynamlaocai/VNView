@@ -5,7 +5,7 @@ use hbb_common::{
     tokio::{self, net::TcpStream, sync::mpsc, time::timeout},
     ResultType,
 };
-use std::sync::Mutex;
+use std::sync::{atomic::Ordering, Mutex};
 use std::{
     net::{IpAddr, SocketAddr},
     sync::Arc,
@@ -22,6 +22,7 @@ use crate::rendezvous_messages::{self, ToJson};
 lazy_static::lazy_static! {
     static ref PUBLIC_IP: Arc<Mutex<Option<(IpAddr, SocketAddr, Instant)>>> = Default::default();
     static ref TURN_SERVERS_CACHE: Arc<Mutex<Option<(Vec<TurnConfig>, Instant)>>> = Default::default();
+    static ref OWNED_RELAY_IPS_CACHE: Arc<Mutex<Option<(Vec<SocketAddr>, Instant)>>> = Default::default();
 }
 
 #[derive(Debug, Clone)]
@@ -137,16 +138,101 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     None
 }
 
+pub fn relay_443_only() -> bool {
+    Config::get_option("relay-443-only") == "Y"
+}
+
+fn is_port_443(config: &TurnConfig) -> bool {
+    config.addr.rsplit(':').next() == Some("443")
+}
+
+fn is_owned_443(config: &TurnConfig) -> bool {
+    is_port_443(config)
+        && config
+            .addr
+            .rsplit_once(':')
+            .map_or(false, |(host, _)| host.ends_with(".hoptodesk.com"))
+}
+
+async fn resolve_relay_ips(servers: &[TurnConfig]) -> Vec<SocketAddr> {
+    let lookups = servers.iter().map(|config| async move {
+        match tokio::net::lookup_host(&config.addr).await {
+            Ok(addrs) => addrs
+                .filter(|a| a.is_ipv4())
+                .map(|a| SocketAddr::new(a.ip(), 1))
+                .collect(),
+            Err(e) => {
+                log::warn!("[turn] could not resolve relay {}: {}", config.addr, e);
+                Vec::new()
+            }
+        }
+    });
+    let mut ips = Vec::new();
+    for found in futures::future::join_all(lookups).await {
+        for ip in found {
+            if !ips.contains(&ip) {
+                ips.push(ip);
+            }
+        }
+    }
+    ips
+}
+
+pub async fn owned_relay_ips() -> Vec<SocketAddr> {
+    {
+        let cached = OWNED_RELAY_IPS_CACHE.lock().unwrap();
+        if let Some((ips, cached_at)) = cached.as_ref() {
+            if cached_at.elapsed() < Duration::from_secs(60) {
+                return ips.clone();
+            }
+        }
+    }
+    let owned: Vec<TurnConfig> = get_turn_servers()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(is_owned_443)
+        .collect();
+    let ips = timeout(Duration::from_millis(1000), resolve_relay_ips(&owned))
+        .await
+        .unwrap_or_default();
+    if !ips.is_empty() {
+        *OWNED_RELAY_IPS_CACHE.lock().unwrap() = Some((ips.clone(), Instant::now()));
+    }
+    ips
+}
+
+const HOST_RELAY_BUDGET: Duration = Duration::from_millis(4500);
+const HOST_CANDIDATE_MS: u64 = 2_000;
+const HOST_PLAIN_MS: u64 = 3_500;
+
 pub async fn connect_over_turn_servers(
     peer_id: &str,
     peer_addr: SocketAddr,
     sender: Arc<tokio::sync::Mutex<crate::client::WsSender>>,
+    relay_443_only: bool,
 ) -> ResultType<(Arc<impl Conn>, FramedStream)> {
     let mut forced_refresh_done = false;
     loop {
         let all_servers = match get_turn_servers().await {
             Some(servers) => servers,
             None => bail!("empty turn servers!"),
+        };
+        let all_servers: Vec<TurnConfig> = if relay_443_only {
+            let port_443: Vec<TurnConfig> = all_servers.iter().filter(|c| is_port_443(c)).cloned().collect();
+            if port_443.is_empty() {
+                log::warn!("[turn] peer wants port 443 only but no relay in the list listens on 443, using the full list");
+                all_servers
+            } else {
+                port_443
+            }
+        } else {
+            all_servers
+        };
+        let extra_peers = if relay_443_only {
+            resolve_relay_ips(&all_servers).await
+        } else {
+            Vec::new()
         };
         let total_servers = all_servers.len();
         if total_servers == 0 {
@@ -155,7 +241,7 @@ pub async fn connect_over_turn_servers(
 
         let max_attempts = total_servers.min(5);
         let alloc_timeout = tokio::time::Duration::from_secs(5);
-        let phase2_timeout = tokio::time::Duration::from_secs(5);
+        let phase2_timeout = tokio::time::Duration::from_secs(10);
         let mut excluded: Vec<String> = Vec::new();
         let mut last_err: Option<String> = None;
 
@@ -183,6 +269,7 @@ pub async fn connect_over_turn_servers(
 
             for config in candidates {
                 let tx = tx.clone();
+                let extra_peers = extra_peers.clone();
                 let handle = tokio::spawn(async move {
                     let server_addr = config.addr.clone();
                     let truncated_ip = server_addr
@@ -199,7 +286,7 @@ pub async fn connect_over_turn_servers(
                                 return None;
                             }
                         };
-                        match tc.create_relay_connection(peer_addr).await {
+                        match tc.create_relay_connection(peer_addr, &extra_peers).await {
                             Ok((conn, relay_addr)) => {
                                 Some((tc, conn, relay_addr, truncated_ip.clone(), server_addr.clone()))
                             }
@@ -242,7 +329,15 @@ pub async fn connect_over_turn_servers(
 
             match timeout(
                 phase2_timeout,
-                establish_over_relay(peer_id, turn_client, relay_addr, sender.clone()),
+                establish_over_relay(
+                    peer_id,
+                    turn_client,
+                    conn.clone(),
+                    relay_addr,
+                    sender.clone(),
+                    server_addr.clone(),
+                    !relay_443_only,
+                ),
             )
             .await
             {
@@ -292,15 +387,25 @@ pub async fn connect_over_turn_servers(
 async fn establish_over_relay(
     peer_id: &str,
     turn_client: TurnClient,
+    conn: Arc<impl Conn>,
     relay_addr: SocketAddr,
     sender: Arc<tokio::sync::Mutex<crate::client::WsSender>>,
+    server_addr: String,
+    permit_owned_relays: bool,
 ) -> ResultType<FramedStream> {
     let mut sender = sender.lock().await;
     sender
         .send(WsMessage::Text(
-            rendezvous_messages::RelayConnection::new(peer_id, relay_addr).to_json(),
+            rendezvous_messages::RelayConnection::new(peer_id, relay_addr, Some(server_addr)).to_json(),
         ))
         .await?;
+    if permit_owned_relays {
+        for ip in owned_relay_ips().await {
+            if let Err(e) = conn.send_to(b"init", ip).await {
+                log::warn!("[turn] permission for relay {} failed: {}", ip.ip(), e);
+            }
+        }
+    }
     match turn_client.wait_new_connection().await {
         Ok(stream) => {
             sender
@@ -436,15 +541,26 @@ impl TurnClient {
     pub async fn create_relay_connection(
         &self,
         peer_addr: SocketAddr,
+        extra_peers: &[SocketAddr],
     ) -> ResultType<(Arc<impl Conn>, SocketAddr)> {
         let relay_connection = self.client.allocate().await?;
-		relay_connection.send_to(b"init", peer_addr).await?;
+        relay_connection.send_to(b"init", peer_addr).await?;
+        for extra in extra_peers {
+            if let Err(e) = relay_connection.send_to(b"init", *extra).await {
+                log::warn!("[turn] permission for relay {} failed: {}", extra.ip(), e);
+            }
+        }
         let local_addr = relay_connection.local_addr()?;
-		
+
         Ok((
             Arc::new(relay_connection),
             local_addr,
         ))
+    }
+
+    pub async fn connect_to_peer(&self, peer: SocketAddr) -> ResultType<FramedStream> {
+        let stream = self.client.connect(peer).await?;
+        Ok(FramedStream::from(stream, self.local_addr))
     }
 
     pub async fn wait_new_connection(&self) -> ResultType<FramedStream> {
@@ -453,4 +569,117 @@ impl TurnClient {
             None => bail!("TURN connection closed while waiting for peer"),
         }
     }
+}
+
+pub async fn connect_via_relay(
+    peer_relay_addr: SocketAddr,
+    viewer_relay: Option<String>,
+    owned_only: bool,
+) -> ResultType<(Arc<impl Conn>, FramedStream)> {
+    let attempts = async {
+        let mut last_err = String::new();
+        for pass in 0..2 {
+            if pass > 0 {
+                if !hbb_common::api::force_refresh_on_connect_failure().await {
+                    break;
+                }
+                *TURN_SERVERS_CACHE.lock().unwrap() = None;
+                log::info!("[turn] host refreshed the relay list after a failed pass, retrying once");
+            }
+            let servers = match get_turn_servers().await {
+                Some(servers) => servers,
+                None => bail!("empty turn servers!"),
+            };
+            let candidates: Vec<TurnConfig> = servers
+                .into_iter()
+                .filter(|c| if owned_only { is_owned_443(c) } else { is_port_443(c) })
+                .collect();
+            if candidates.is_empty() {
+                bail!(
+                    "no {}port-443 relay in the server list",
+                    if owned_only { "owned " } else { "" }
+                );
+            }
+            let (tx, mut rx) = mpsc::channel(candidates.len());
+            let winner = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            for config in candidates {
+                let tx = tx.clone();
+                let winner = winner.clone();
+                let relay_name = config.addr.clone();
+                let same_relay = viewer_relay.as_deref() == Some(relay_name.as_str());
+                tokio::spawn(async move {
+                    let result = async {
+                        let (tc, conn) = match timeout(Duration::from_millis(HOST_CANDIDATE_MS), async {
+                            let tc = TurnClient::new(config).await?;
+                            let (conn, _) = tc.create_relay_connection(peer_relay_addr, &[]).await?;
+                            Ok::<_, hbb_common::anyhow::Error>((tc, conn))
+                        })
+                        .await
+                        {
+                            Ok(Ok(pair)) => pair,
+                            Ok(Err(e)) => return Err(e),
+                            Err(_) => bail!("allocation did not finish within {} ms", HOST_CANDIDATE_MS),
+                        };
+                        match timeout(Duration::from_millis(HOST_CANDIDATE_MS), tc.connect_to_peer(peer_relay_addr)).await {
+                            Ok(Ok(stream)) => Ok((conn, stream)),
+                            Ok(Err(e)) => {
+                                let _ = conn.close().await;
+                                Err(e)
+                            }
+                            Err(_) => {
+                                let _ = conn.close().await;
+                                bail!("connect did not finish within {} ms", HOST_CANDIDATE_MS)
+                            }
+                        }
+                    }
+                    .await;
+                    let result = match result {
+                        Ok((conn, stream)) => {
+                            if winner
+                                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                                .is_ok()
+                            {
+                                Ok((conn, stream))
+                            } else {
+                                let _ = conn.close().await;
+                                Err(hbb_common::anyhow::anyhow!("another relay answered first"))
+                            }
+                        }
+                        Err(e) => Err(e),
+                    };
+                    let _ = tx.send((relay_name, same_relay, result)).await;
+                });
+            }
+            drop(tx);
+            while let Some((relay_name, same_relay, result)) = rx.recv().await {
+                match result {
+                    Ok(result) => {
+                        log::info!(
+                            "[turn] host reached the viewer's relay slot through port 443 ({} relay: {})",
+                            if same_relay { "same" } else { "other" },
+                            relay_name
+                        );
+                        return Ok(result);
+                    }
+                    Err(e) => {
+                        last_err = format!("{}: {}", relay_name, e);
+                        log::warn!("[turn] port-443 relay connect failed: {}", last_err);
+                    }
+                }
+            }
+        }
+        bail!("port-443 relay connect failed ({})", last_err)
+    };
+    match timeout(HOST_RELAY_BUDGET, attempts).await {
+        Ok(result) => result,
+        Err(_) => bail!("port-443 relay connect did not finish within {} ms", HOST_RELAY_BUDGET.as_millis()),
+    }
+}
+
+pub async fn release_relay(relay: Arc<impl Conn>) {
+    let _ = relay.close().await;
+}
+
+pub fn host_plain_ms() -> u64 {
+    HOST_PLAIN_MS
 }

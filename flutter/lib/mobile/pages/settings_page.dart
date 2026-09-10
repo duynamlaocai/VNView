@@ -1363,6 +1363,7 @@ void showDashboardLink(
               dialogButton("Close", onPressed: close, isOutline: true),
               dialogButton("Unlink", onPressed: () async {
                 await bind.mainSetOption(key: "dashboard_user_id", value: "");
+                await bind.mainSetOption(key: "dashboard-device-key", value: "");
                 await bind.mainSetOption(key: "dashboard_device_id", value: "");
                 await bind.mainSetOption(key: "dashboard_account_name", value: "");
                 await bind.mainSetOption(key: "invite_code", value: "");

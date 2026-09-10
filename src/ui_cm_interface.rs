@@ -63,6 +63,7 @@ pub struct Client {
     pub block_input: bool,
     pub camera: bool,
     pub secured: bool,
+    pub guest_timeout: u32,
     pub from_switch: bool,
     pub is_invite: bool,
     pub in_voice_call: bool,
@@ -429,14 +430,14 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     match res {
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, secured, avatar_image} => {
+                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, secured, avatar_image, guest_timeout} => {
                                     // Create the client struct from the login data.
                                     let client = crate::ui_cm_interface::Client {
                                         id, authorized, disconnected: false, is_file_transfer, is_view_camera, is_terminal,
                                         port_forward: port_forward.clone(), name: name.clone(), peer_id: peer_id.clone(),
                                         keyboard, clipboard, audio, file, restart, recording, block_input,
                                         camera: is_view_camera,
-                                        secured,
+                                        secured, guest_timeout,
                                         from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
                                         incoming_link_dashboard: false, link_dashboard_account_name: String::new(),
                                         link_dashboard_existing_account_name: String::new(),
@@ -802,6 +803,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                 security_numbers,
                 secured,
                 avatar_image,
+                guest_timeout,
                 ..
             }) => {
                 current_id = id;
@@ -824,6 +826,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     block_input,
                     camera: is_view_camera,
                     secured,
+                    guest_timeout,
                     from_switch,
                     is_invite,
                     in_voice_call: false,
@@ -1115,13 +1118,18 @@ async fn read_dir(dir: &str, include_hidden: bool, tx: &UnboundedSender<Data>) {
             fs::get_path(dir)
         }
     };
-    if let Ok(Ok(fd)) = spawn_blocking(move || fs::read_dir(&path, include_hidden)).await {
-        let mut msg_out = Message::new();
-        let mut file_response = FileResponse::new();
-        file_response.set_dir(fd);
-        msg_out.set_file_response(file_response);
-        send_raw(msg_out, tx);
-    }
+    let msg_out = match spawn_blocking(move || fs::read_dir(&path, include_hidden)).await {
+        Ok(Ok(fd)) => {
+            let mut msg_out = Message::new();
+            let mut file_response = FileResponse::new();
+            file_response.set_dir(fd);
+            msg_out.set_file_response(file_response);
+            msg_out
+        }
+        Ok(Err(err)) => fs::new_error(0, err, -1),
+        Err(err) => fs::new_error(0, err, -1),
+    };
+    send_raw(msg_out, tx);
 }
 
 async fn search_dir(

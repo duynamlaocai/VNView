@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "متوسط"),
         ("Strong", "قوی"),
         ("Switch Sides", "طرفین را عوض کنید"),
+        ("Show my screen", "نمایش صفحه من"),
+        ("Firewall Mode", "حالت فایروال"),
         ("Please confirm if you want to share your desktop?", "لطفاً تأیید کنید که آیا می خواهید دسکتاپ خود را به اشتراک بگذارید؟"),
         ("Display", "نمایش دادن"),
         ("Default View Style", "سبک نمایش پیش فرض"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "یک دستگاه HopToDesk دیگر در همان شبکه باید آنلاین باشد تا سیگنال بیدارسازی را ارسال کند."),
         ("Appearance", "ظاهر"),
         ("Are you sure you want to switch sides", "آیا مطمئن هستید که می‌خواهید طرفین را عوض کنید"),
+        ("Are you sure you want to show your screen", "آیا مطمئن هستید که می‌خواهید صفحه خود را نمایش دهید"),
         ("Attachment", "پیوست"),
         ("Attachments", "پیوست‌ها"),
         ("Brief description of the issue", "شرح مختصر مشکل"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "شناسه منحصر به فرد دستگاه شما - آن را با دیگران به اشتراک بگذارید تا بتوانند به شما متصل شوند"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "از حد ۵ مگابایت بیشتر است. لطفاً فایل کوچک‌تری انتخاب کنید."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "از حد ۵ مگابایت بیشتر است. لطفاً فایل کوچک‌تری انتخاب کنید."),
         ("via", "از طریق"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "دسترسی بدون مراقبت Wayland"),
         ("drm_unattended_tip", "اجازه می‌دهد این دستگاه بدون اعلان اشتراک‌گذاری صفحه Wayland مشاهده و کنترل شود، از جمله در صفحه ورود پیش از ورود هر کاربر. این گزینه را فقط برای رایانه‌هایی که مدیریت می‌کنید فعال کنید. به سرویس نصب‌شده نیاز دارد."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "ضبط صفحه Wayland ناموفق بود. ممکن است XDG Desktop Portal از کار افتاده یا در دسترس نباشد. با دستور `systemctl --user restart xdg-desktop-portal` آن را دوباره راه‌اندازی کنید."),
+        ("Guest Access", "دسترسی مهمان"),
+        ("Guest password", "رمز عبور مهمان"),
+        ("Wait before accepting a guest", "انتظار پیش از پذیرش مهمان"),
+        ("30 seconds", "30 ثانیه"),
+        ("1 minute", "1 دقیقه"),
+        ("{} minutes", "{} دقیقه"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "اتصال‌های مهمان منتظر تأیید می‌مانند. اگر کسی درخواست را به‌موقع رد نکند، مهمان وارد می‌شود."),
+        ("Guest connection", "اتصال مهمان"),
+        ("Accepted automatically in {} unless dismissed", "در صورت رد نشدن، پس از {} به‌طور خودکار پذیرفته می‌شود"),
+        ("The guest password must differ from the permanent password.", "رمز عبور مهمان باید با رمز عبور دائمی متفاوت باشد."),
+        ("Remove guest password", "حذف رمز عبور مهمان"),
+        ("View only", "فقط مشاهده"),
     ].iter().cloned().collect();
 }

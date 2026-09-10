@@ -42,7 +42,7 @@ lazy_static::lazy_static! {
 pub static LAUNCH_DISPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 pub static DISPLAY_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub static DISPLAY_CHILD_START_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static PEER_WINDOW_START_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn unix_millis() -> u64 {
     std::time::SystemTime::now()
@@ -54,7 +54,7 @@ fn unix_millis() -> u64 {
 pub fn set_launch_display(display: i32) {
     LAUNCH_DISPLAY.store(display, Ordering::SeqCst);
     DISPLAY_CHILD.store(true, Ordering::SeqCst);
-    DISPLAY_CHILD_START_MS.store(unix_millis(), Ordering::SeqCst);
+    PEER_WINDOW_START_MS.store(unix_millis(), Ordering::SeqCst);
 }
 
 fn peer_close_signal_path(id: &str) -> std::path::PathBuf {
@@ -825,6 +825,7 @@ impl wireui::EventHandler for RemoteSession {
         fn ctrl_alt_del();
         fn transfer_file();
         fn switch_sides_handler();
+        fn show_my_screen_handler();
         fn remote_print();
         fn tunnel();
         fn lock_screen();
@@ -934,6 +935,9 @@ impl wireui::EventHandler for RemoteSession {
 impl RemoteSession {
     pub fn new(cmd: String, id: String, password: String, tokenexp: String, args: Vec<String>) -> Self {
         let force_relay = args.contains(&"--relay".to_string());
+        if PEER_WINDOW_START_MS.load(Ordering::SeqCst) == 0 {
+            PEER_WINDOW_START_MS.store(unix_millis(), Ordering::SeqCst);
+        }
         let handler = RemoteUiHandler {
             ..Default::default()
         };
@@ -996,6 +1000,30 @@ impl RemoteSession {
     fn switch_display(&self, display: i32) {
         *MULTI_LAYOUT.lock().unwrap() = None;
         self.session.switch_display(display);
+    }
+
+    fn take_screenshot(&self, display: i32, sid: String) {
+        let layout = MULTI_LAYOUT.lock().unwrap();
+        let slots: Vec<(usize, usize, usize)> = match layout.as_ref() {
+            Some(l) if display < 0 => l
+                .slots
+                .iter()
+                .map(|(&d, &(x, y, _, _))| (d, x, y))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let bbox = layout.as_ref().map(|l| (l.bbox_w, l.bbox_h));
+        drop(layout);
+        match bbox {
+            Some((w, h)) if !slots.is_empty() => {
+                crate::client::screenshot::begin_composite(w, h, slots.clone());
+                for (d, _, _) in slots {
+                    self.session
+                        .take_screenshot(d as i32, crate::client::screenshot::composite_sid(d));
+                }
+            }
+            _ => self.session.take_screenshot(display.max(0), sid),
+        }
     }
 
     fn switch_display_set(&self, displays: Value) {
@@ -1433,7 +1461,7 @@ impl RemoteSession {
         let mut parts = content.split_whitespace();
         let pid: u32 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
         let signalled_ms: u64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let started_ms = DISPLAY_CHILD_START_MS.load(Ordering::SeqCst);
+        let started_ms = PEER_WINDOW_START_MS.load(Ordering::SeqCst);
         pid != std::process::id()
             && signalled_ms > started_ms
             && unix_millis().saturating_sub(signalled_ms) < 10_000
@@ -1460,6 +1488,10 @@ impl RemoteSession {
 
     fn switch_sides_handler(&mut self) {
         self.switch_sides();
+    }
+
+    fn show_my_screen_handler(&mut self) {
+        self.show_my_screen();
     }
     
     fn tunnel(&mut self) {

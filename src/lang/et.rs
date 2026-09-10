@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Keskmine"),
         ("Strong", "Tugev"),
         ("Switch Sides", "Vaheta pooli"),
+        ("Show my screen", "Näita minu ekraani"),
+        ("Firewall Mode", "Tulemüüri režiim"),
         ("Please confirm if you want to share your desktop?", "Palun kinnita, kas soovid jagada oma töölauad?"),
         ("Display", "Kuva"),
         ("Default View Style", "Vaikimisi kuvastiil"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Teine HopToDesk seade samas võrgus peab olema võrgus, et äratussignaali edastada."),
         ("Appearance", "Välimus"),
         ("Are you sure you want to switch sides", "Kas olete kindel, et soovite pooli vahetada"),
+        ("Are you sure you want to show your screen", "Kas soovite kindlasti oma ekraani näidata"),
         ("Attachment", "Manus"),
         ("Attachments", "Manused"),
         ("Brief description of the issue", "Probleemi lühikirjeldus"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Teie unikaalne seadme ID - jagage seda teistega, et nad saaksid teiega ühendust võtta"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "ületab 5MB piirangu. Palun valige väiksem fail."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "ületab 30MB piirangu. Palun valige väiksem fail."),
         ("via", "kaudu"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Järelvalveta Wayland-juurdepääs"),
         ("drm_unattended_tip", "Lubab seda seadet vaadata ja juhtida ilma Waylandi ekraanijagamise viibata, sealhulgas sisselogimiskuval enne kellegi sisselogimist. Lülitage see sisse ainult arvutites, mida haldate. Nõuab paigaldatud teenust."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Waylandi ekraanihõive ebaõnnestus. XDG Desktop Portal võis kokku joosta või pole saadaval. Proovige see taaskäivitada käsuga `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Külalise juurdepääs"),
+        ("Guest password", "Külalise parool"),
+        ("Wait before accepting a guest", "Ooteaeg enne külalise vastuvõtmist"),
+        ("30 seconds", "30 sekundit"),
+        ("1 minute", "1 minut"),
+        ("{} minutes", "{} minutit"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Külaliste ühendused ootavad kinnitust. Kui keegi taotlust õigel ajal tagasi ei lükka, lastakse külaline sisse."),
+        ("Guest connection", "Külalise ühendus"),
+        ("Accepted automatically in {} unless dismissed", "Võetakse automaatselt vastu {} pärast, kui ei lükata tagasi"),
+        ("The guest password must differ from the permanent password.", "Külalise parool peab erinema püsivast paroolist."),
+        ("Remove guest password", "Eemalda külalise parool"),
+        ("View only", "Ainult vaatamine"),
     ].iter().cloned().collect();
 }

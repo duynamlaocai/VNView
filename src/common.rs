@@ -1531,6 +1531,12 @@ pub fn apply_builtin_custom_client() {
         #[cfg(target_os = "ios")]
         let _ = token;
     }
+    if let Some(network) = data.remove("network") {
+        #[cfg(not(target_os = "ios"))]
+        crate::dashboard::seed_builtin_network(&network);
+        #[cfg(target_os = "ios")]
+        let _ = network;
+    }
     for (k, v) in data {
         if let Some(s) = v.as_str() {
             config::HARD_SETTINGS

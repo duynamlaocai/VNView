@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Сярэдні"),
         ("Strong", "Моцны"),
         ("Switch Sides", "Пераключыць бакі"),
+        ("Show my screen", "Паказаць мой экран"),
+        ("Firewall Mode", "Рэжым файрвола"),
         ("Please confirm if you want to share your desktop?", "Пацвердзіце, калі хочаце дазволіць паказ вашага працоўнага стала?"),
         ("Display", "Адлюстраванне"),
         ("Default View Style", "Стыль адлюстравання па змаўчанні"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Іншая прылада HopToDesk у той жа сетцы павінна быць анлайн для перадачы сігналу абуджэння."),
         ("Appearance", "Знешні выгляд"),
         ("Are you sure you want to switch sides", "Вы ўпэўнены, што хочаце памяняцца бакамі"),
+        ("Are you sure you want to show your screen", "Вы сапраўды хочаце паказаць свой экран"),
         ("Attachment", "Укладанне"),
         ("Attachments", "Укладанні"),
         ("Brief description of the issue", "Кароткае апісанне праблемы"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Ваш унікальны ID прылады - падзяліцеся ім, каб іншыя маглі падключыцца да вас"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "перавышае ліміт 5MB. Калі ласка, выберыце меншы файл."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "перавышае ліміт 30MB. Калі ласка, выберыце меншы файл."),
         ("via", "праз"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Аўтаномны доступ Wayland"),
         ("drm_unattended_tip", "Дазваляе праглядаць гэту прыладу і кіраваць ёю без запыту дэманстрацыі экрана Wayland, у тым ліку на экране ўваходу, перш чым хтосьці ўвойдзе. Уключайце толькі на камп'ютарах, якімі вы кіруеце. Патрабуецца ўсталяваная служба."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Не ўдалося захапіць экран Wayland. Магчыма, XDG Desktop Portal аварыйна завяршыўся або недаступны. Паспрабуйце перазапусціць яго камандай `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Гасцявы доступ"),
+        ("Guest password", "Пароль госця"),
+        ("Wait before accepting a guest", "Чакаць перад прыняццем госця"),
+        ("30 seconds", "30 секунд"),
+        ("1 minute", "1 хвіліна"),
+        ("{} minutes", "{} хвілін"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Гасцявыя злучэнні чакаюць пацверджання. Калі ніхто не адхіліць запыт своечасова, госць будзе дапушчаны."),
+        ("Guest connection", "Гасцявое злучэнне"),
+        ("Accepted automatically in {} unless dismissed", "Будзе прынята аўтаматычна праз {}, калі не адхіліць"),
+        ("The guest password must differ from the permanent password.", "Пароль госця павінен адрознівацца ад пастаяннага пароля."),
+        ("Remove guest password", "Выдаліць пароль госця"),
+        ("View only", "Толькі прагляд"),
     ].iter().cloned().collect();
 }

@@ -104,6 +104,14 @@ class JobTable: Reactor.Component {
     </section>;
   }
 
+  function hasRunning() {
+    for (var i = 0; i < this.jobs.length; ++i) {
+      var job = this.jobs[i];
+      if (!job.finished && !job.err) return true;
+    }
+    return false;
+  }
+
   function hasClearable() {
     for (var i = 0; i < this.jobs.length; ++i) {
       if (this.jobs[i].finished || this.jobs[i].err) return true;
@@ -1141,8 +1149,23 @@ class FileTransfer: Reactor.Component {
     }
 }
 
+function raiseFileTransferWindow() {
+  if (view.windowState == View.WINDOW_MINIMIZED) view.windowState = View.WINDOW_SHOWN;
+  view.windowTopmost = true;
+  self.timer(400ms, function() { view.windowTopmost = false; });
+}
+
+function fileTransferRunning() {
+  return file_transfer && file_transfer.job_table && file_transfer.job_table.hasRunning();
+}
+
 function initializeFileTransfer() 
 {
+  var origUpdatePi = handler.updatePi;
+  handler.updatePi = function(v) {
+    if (origUpdatePi) origUpdatePi.call(handler, v);
+    raiseFileTransferWindow();
+  };
   $(#file-transfer-wrapper).content(<FileTransfer />);
   $(#video-wrapper).style.set { visibility: "hidden", position: "absolute" };
   $(#file-transfer-wrapper).style.set { display: "block" };

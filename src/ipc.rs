@@ -244,6 +244,7 @@ pub enum Data {
         security_numbers: String,
         secured: bool,
         avatar_image: String,
+        guest_timeout: u32,
     },
     ChatMessage {
         text: String,
@@ -307,6 +308,8 @@ pub enum Data {
     Disconnected,
     DataPortableService(DataPortableService),
     SwitchSidesRequest(String),
+    ShowMyScreenRequest(String),
+    SwitchSidesAuth(String),
     SwitchSidesBack,
     UrlLink(String),
     VoiceCallIncoming,
@@ -629,6 +632,8 @@ async fn handle(data: Data, stream: &mut Connection) {
 					value = Some(password::temporary_password());
                 } else if name == "permanent-password" {
                     value = Some(Config::get_permanent_password());
+                } else if name == "guest-password" {
+                    value = Some(Config::get_guest_password());
                 } else if name == "salt" {
                     value = Some(Config::get_salt());
                 } else if name == "password-file-transfer" {
@@ -663,6 +668,8 @@ async fn handle(data: Data, stream: &mut Connection) {
 					password::update_temporary_password();
                 } else if name == "permanent-password" {
                     Config::set_permanent_password(&value);
+                } else if name == "guest-password" {
+                    Config::set_guest_password(&value);
                 } else if name == "salt" {
                     Config::set_salt(&value);
                 } else if name == "voice-call-input" {
@@ -769,10 +776,31 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::SwitchSidesRequest(id) => {
             let uuid = uuid::Uuid::new_v4();
-            crate::server::insert_switch_sides_uuid(id, uuid.clone());
+            crate::server::insert_switch_sides_uuid(id, uuid.clone(), false);
             allow_err!(
                 stream
                     .send(&Data::SwitchSidesRequest(uuid.to_string()))
+                    .await
+            );
+        }
+        Data::ShowMyScreenRequest(id) => {
+            let uuid = uuid::Uuid::new_v4();
+            crate::server::insert_switch_sides_uuid(id, uuid.clone(), true);
+            allow_err!(
+                stream
+                    .send(&Data::ShowMyScreenRequest(uuid.to_string()))
+                    .await
+            );
+        }
+        Data::SwitchSidesAuth(peer_id) => {
+            let granted = crate::server::outgoing_switch_allowed(&peer_id);
+            allow_err!(
+                stream
+                    .send(&Data::SwitchSidesAuth(if granted {
+                        "1".to_owned()
+                    } else {
+                        String::new()
+                    }))
                     .await
             );
         }
@@ -1161,6 +1189,22 @@ pub fn get_fingerprint() -> String {
 pub fn set_permanent_password(v: String) -> ResultType<()> {
     Config::set_permanent_password(&v);
     set_config("permanent-password", v)
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn get_guest_password() -> String {
+    if let Ok(Some(v)) = get_config("guest-password") {
+        Config::set_guest_password(&v);
+        v
+    } else {
+        Config::get_guest_password()
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn set_guest_password(v: String) -> ResultType<()> {
+    Config::set_guest_password(&v);
+    set_config("guest-password", v)
 }
 
 #[cfg(not(target_os = "ios"))]

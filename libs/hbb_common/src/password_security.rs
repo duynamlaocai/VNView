@@ -78,6 +78,15 @@ pub fn has_valid_password() -> bool {
         || permanent_enabled() && !Config::get_permanent_password().is_empty()
 }
 
+pub fn guest_password() -> String {
+    Config::get_guest_password()
+}
+
+pub fn guest_accept_timeout_secs() -> u32 {
+    let secs: u32 = Config::get_option("guest-accept-timeout").parse().unwrap_or(180);
+    secs.clamp(30, 3600)
+}
+
 pub fn approve_mode() -> ApproveMode {
     let mode = Config::get_option("approve-mode");
     if mode == "password" {

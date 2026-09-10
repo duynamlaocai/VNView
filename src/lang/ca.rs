@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Mitjà"),
         ("Strong", "Fort"),
         ("Switch Sides", "Canviar costats"),
+        ("Show my screen", "Mostra la meva pantalla"),
+        ("Firewall Mode", "Mode tallafoc"),
         ("Please confirm if you want to share your desktop?", "Confirmeu si voleu compartir el vostre escriptori?"),
         ("Display", "Pantalla"),
         ("Default View Style", "Estil de visualització predeterminat"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Un altre dispositiu HopToDesk a la mateixa xarxa ha d'estar en línia per retransmetre el senyal de despertar."),
         ("Appearance", "Aparença"),
         ("Are you sure you want to switch sides", "Esteu segur que voleu canviar de costat"),
+        ("Are you sure you want to show your screen", "Segur que voleu mostrar la vostra pantalla"),
         ("Attachment", "Fitxer adjunt"),
         ("Attachments", "Fitxers adjunts"),
         ("Brief description of the issue", "Descripció breu del problema"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "El vostre ID de dispositiu únic - compartiu-lo perquè altres puguin connectar-se"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "supera el límit de 5MB. Si us plau, trieu un fitxer més petit."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "supera el límit de 30MB. Si us plau, trieu un fitxer més petit."),
         ("via", "via"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Accés Wayland Sense Vigilància"),
         ("drm_unattended_tip", "Permet veure i controlar aquest dispositiu sense l'avís de compartició de pantalla de Wayland, fins i tot a la pantalla d'inici de sessió abans que ningú iniciï sessió. Activeu-ho només en ordinadors que administreu. Requereix el servei instal·lat."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Ha fallat la captura de pantalla de Wayland. És possible que l'XDG Desktop Portal hagi fallat o no estigui disponible. Proveu de reiniciar-lo amb `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Accés de convidat"),
+        ("Guest password", "Contrasenya de convidat"),
+        ("Wait before accepting a guest", "Espera abans d'acceptar un convidat"),
+        ("30 seconds", "30 segons"),
+        ("1 minute", "1 minut"),
+        ("{} minutes", "{} minuts"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Les connexions de convidat esperen l'aprovació. Si ningú no rebutja la sol·licitud a temps, el convidat pot entrar."),
+        ("Guest connection", "Connexió de convidat"),
+        ("Accepted automatically in {} unless dismissed", "S'acceptarà automàticament d'aquí a {} si no es rebutja"),
+        ("The guest password must differ from the permanent password.", "La contrasenya de convidat ha de ser diferent de la contrasenya permanent."),
+        ("Remove guest password", "Elimina la contrasenya de convidat"),
+        ("View only", "Només visualització"),
     ].iter().cloned().collect();
 }

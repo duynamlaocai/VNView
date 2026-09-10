@@ -1060,20 +1060,13 @@ pub fn get_active_userid() -> String {
 }
 
 fn get_cm() -> bool {
-    // We use `CMD_PS` instead of `ps` to suppress some audit messages on some systems.
-    if let Ok(output) = Command::new(CMD_PS.as_str()).args(vec!["aux"]).output() {
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            if line.contains(&format!(
-                "{} --cm",
-                std::env::current_exe()
-                    .unwrap_or("".into())
-                    .to_string_lossy()
-            )) {
-                return true;
-            }
-        }
-    }
-    false
+    let cm = format!(
+        "{} --cm",
+        std::env::current_exe()
+            .unwrap_or_default()
+            .to_string_lossy()
+    );
+    any_process(None, "cmdline", |cmdline| cmdline.contains(&cm))
 }
 
 pub fn is_login_wayland() -> bool {
@@ -1386,6 +1379,27 @@ fn get_envs<'a>(
     process_pat: &str,
     names: &[&'a str],
 ) -> std::collections::HashMap<&'a str, String> {
+    get_envs_where(uid, process_pat, names, false, |count| count == names.len())
+}
+
+fn get_envs_of_newest<'a>(
+    uid: &str,
+    process_pat: &str,
+    names: &[&'a str],
+) -> std::collections::HashMap<&'a str, String> {
+    get_envs_where(uid, process_pat, names, true, |_| true)
+}
+
+fn get_envs_where<'a, F>(
+    uid: &str,
+    process_pat: &str,
+    names: &[&'a str],
+    newest_first: bool,
+    mut accept: F,
+) -> std::collections::HashMap<&'a str, String>
+where
+    F: FnMut(usize) -> bool,
+{
     // The tie-breaking logic uses a u64 bitmask, limiting us to 64 variables.
     debug_assert!(
         names.len() <= 64,
@@ -1416,17 +1430,16 @@ fn get_envs<'a>(
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return best;
     };
+    let mut pids: Vec<u32> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        .collect();
+    if newest_first {
+        pids.sort_unstable_by(|a, b| b.cmp(a));
+    }
 
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let Some(pid_str) = file_name.to_str() else {
-            continue;
-        };
-        if !pid_str.chars().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-
-        let proc_path = entry.path();
+    for pid in pids {
+        let proc_path = std::path::Path::new("/proc").join(pid.to_string());
 
         // Check if process belongs to the specified uid
         if let Ok(meta) = std::fs::metadata(&proc_path) {
@@ -1444,15 +1457,11 @@ fn get_envs<'a>(
             continue;
         };
         let cmdline_str = String::from_utf8_lossy(&cmdline).replace('\0', " ");
-        if !re.is_match(&cmdline_str) {
+        if cmdline_str.contains("grep") || !re.is_match(&cmdline_str) {
             continue;
         }
 
-        // Read environ and extract matching variables
-        let environ_path = proc_path.join("environ");
-        let Ok(environ) = std::fs::read(&environ_path) else {
-            continue;
-        };
+        let environ = std::fs::read(proc_path.join("environ")).unwrap_or_default();
 
         let mut found = empty.clone();
         let mut found_count = 0usize;
@@ -1483,12 +1492,12 @@ fn get_envs<'a>(
                             found_mask |= bit;
                         }
                     }
-
-                    if found_count == names.len() {
-                        return found;
-                    }
                 }
             }
+        }
+
+        if accept(found_count) {
+            return found;
         }
 
         if found_count > best_count || (found_count == best_count && found_mask > best_mask) {
@@ -1501,29 +1510,34 @@ fn get_envs<'a>(
     best
 }
 
-/// Deprecated: Use `get_envs` instead.
-///
-/// https://github.com/rustdesk/rustdesk/discussions/11959
-///
-/// **Note**: This function is retained for conservative migration. The plan is to gradually
-/// transition all callers to `get_envs` after it proves stable and reliable. Once `get_envs`
-/// is confirmed to work correctly across all use cases, this function will be removed entirely.
-///
-/// # Arguments
-/// * `name` - Environment variable name to retrieve
-/// * `uid` - User ID to filter processes
-/// * `process` - Process name pattern to match
-///
-/// # Returns
-/// The environment variable value, or empty string if not found
-#[inline]
-fn get_env(name: &str, uid: &str, process: &str) -> String {
-    let cmd = format!("ps -u {} -f | grep -E '{}' | grep -v 'grep' | tail -1 | awk '{{print $2}}' | xargs -I__ cat /proc/__/environ 2>/dev/null | tr '\\0' '\\n' | grep '^{}=' | tail -1 | sed 's/{}=//g'", uid, process, name, name);
-    if let Ok(x) = run_cmds(&cmd) {
-        x.trim_end().to_string()
-    } else {
-        "".to_owned()
+fn any_process<F: Fn(&str) -> bool>(uid: Option<u32>, file: &str, pred: F) -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(pid_str) = file_name.to_str() else {
+            continue;
+        };
+        if !pid_str.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let proc_path = entry.path();
+        if let Some(uid) = uid {
+            use std::os::unix::fs::MetadataExt;
+            match std::fs::metadata(&proc_path) {
+                Ok(meta) if meta.uid() == uid => {}
+                _ => continue,
+            }
+        }
+        let Ok(content) = std::fs::read(proc_path.join(file)) else {
+            continue;
+        };
+        if pred(&String::from_utf8_lossy(&content).replace('\0', " ")) {
+            return true;
+        }
     }
+    false
 }
 
 #[inline]
@@ -1743,26 +1757,10 @@ pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> Re
 }
 
 #[inline]
-pub fn is_xwayland_running() -> bool {
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let Some(pid_str) = file_name.to_str() else {
-            continue;
-        };
-        if !pid_str.chars().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
-            continue;
-        };
-        if comm.contains("Xwayland") {
-            return true;
-        }
-    }
-    false
+pub fn is_xwayland_running(uid: &str) -> bool {
+    any_process(uid.parse::<u32>().ok(), "comm", |comm| {
+        comm.contains("Xwayland")
+    })
 }
 
 mod desktop {
@@ -1782,6 +1780,14 @@ mod desktop {
     const ENV_KEY_XAUTHORITY: &str = "XAUTHORITY";
     const ENV_KEY_WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
     const ENV_KEY_DBUS_SESSION_BUS_ADDRESS: &str = "DBUS_SESSION_BUS_ADDRESS";
+
+    fn is_session_env_complete(envs: &std::collections::HashMap<&str, String>) -> bool {
+        let value = |key: &str| envs.get(key).map_or("", |v| v.as_str());
+        !value(ENV_KEY_DISPLAY).is_empty()
+            && (!value(ENV_KEY_XAUTHORITY).is_empty()
+                || (!value(ENV_KEY_WAYLAND_DISPLAY).is_empty()
+                    && !value(ENV_KEY_DBUS_SESSION_BUS_ADDRESS).is_empty()))
+    }
 
     #[derive(Debug, Clone, Default)]
     pub struct Desktop {
@@ -1855,8 +1861,13 @@ mod desktop {
                     PLASMA_KDED,
                     tray.as_str(),
                 ];
+                self.display.clear();
+                self.xauth.clear();
+                self.wl_display.clear();
+                self.dbus.clear();
+                let mut kept = 0u8;
                 for proc in display_proc {
-                    let mut envs = get_envs(
+                    let mut envs = get_envs_of_newest(
                         &self.uid,
                         proc,
                         &[
@@ -1866,15 +1877,35 @@ mod desktop {
                             ENV_KEY_DBUS_SESSION_BUS_ADDRESS,
                         ],
                     );
-                    self.display = envs.remove(ENV_KEY_DISPLAY).unwrap_or_default();
-                    self.xauth = envs.remove(ENV_KEY_XAUTHORITY).unwrap_or_default();
-                    self.wl_display = envs.remove(ENV_KEY_WAYLAND_DISPLAY).unwrap_or_default();
-                    self.dbus = envs
+                    let complete = is_session_env_complete(&envs);
+                    let display = envs.remove(ENV_KEY_DISPLAY).unwrap_or_default();
+                    let xauth = envs.remove(ENV_KEY_XAUTHORITY).unwrap_or_default();
+                    let wl_display = envs.remove(ENV_KEY_WAYLAND_DISPLAY).unwrap_or_default();
+                    let dbus = envs
                         .remove(ENV_KEY_DBUS_SESSION_BUS_ADDRESS)
                         .unwrap_or_default();
-                    if !self.display.is_empty() && !self.xauth.is_empty() {
+                    let rank = if complete {
+                        3
+                    } else if !wl_display.is_empty() && !dbus.is_empty() {
+                        2
+                    } else if !display.is_empty() {
+                        1
+                    } else {
+                        0
+                    };
+                    if rank > kept {
+                        kept = rank;
+                        self.display = display;
+                        self.xauth = xauth;
+                        self.wl_display = wl_display;
+                        self.dbus = dbus;
+                    }
+                    if complete {
                         return;
                     }
+                }
+                if kept >= 2 {
+                    break;
                 }
                 sleep_millis(300);
             }
@@ -1891,7 +1922,9 @@ mod desktop {
                     SDDM_GREETER,
                 ];
                 for proc in display_proc {
-                    self.display = get_env(ENV_KEY_DISPLAY, &self.uid, proc);
+                    self.display = get_envs_of_newest(&self.uid, proc, &[ENV_KEY_DISPLAY])
+                        .remove(ENV_KEY_DISPLAY)
+                        .unwrap_or_default();
                     if !self.display.is_empty() {
                         break;
                     }
@@ -2016,7 +2049,9 @@ mod desktop {
                     tray.as_str(),
                 ];
                 for proc in display_proc {
-                    self.xauth = get_env("XAUTHORITY", &self.uid, proc);
+                    self.xauth = get_envs_of_newest(&self.uid, proc, &[ENV_KEY_XAUTHORITY])
+                        .remove(ENV_KEY_XAUTHORITY)
+                        .unwrap_or_default();
                     if !self.xauth.is_empty() {
                         break;
                     }
@@ -2115,7 +2150,7 @@ mod desktop {
         pub fn refresh(&mut self) {
             if !self.sid.is_empty() && is_active_and_seat0(&self.sid) {
                 // Xwayland display and xauth may not be available in a short time after login.
-                if is_xwayland_running() && !self.is_login_wayland() {
+                if is_xwayland_running(&self.uid) && !self.is_login_wayland() {
                     self.get_display_xauth_xwayland();
                     self.is_rustdesk_subprocess = false;
                 } else if self.is_wayland() {
@@ -2146,7 +2181,7 @@ mod desktop {
 
             self.get_home();
             if self.is_wayland() {
-                if is_xwayland_running() {
+                if is_xwayland_running(&self.uid) {
                     self.get_display_xauth_xwayland();
                 } else {
                     self.get_display_xauth_wayland();

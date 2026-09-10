@@ -91,18 +91,14 @@ pub fn parse_caches(paths: &[PathBuf], mut f: impl FnMut(&CachedFont)) {
     let mut cached_font = CachedFont::default();
     for path in paths {
         let Ok(dir) = path.canonicalize().and_then(std::fs::read_dir) else {
-            return;
+            continue;
         };
         for path in dir.filter_map(|entry| entry.ok()).map(|entry| entry.path()) {
             buffer.clear();
-            let Ok(file_size) = path.metadata() else {
-                continue;
-            };
-            buffer.resize(file_size.len() as usize, 0);
             let Ok(mut file) = std::fs::OpenOptions::new().read(true).open(&path) else {
                 continue;
             };
-            let Ok(_) = file.read(&mut buffer) else {
+            let Ok(_) = file.read_to_end(&mut buffer) else {
                 continue;
             };
             let Ok(set) = Cache::from_bytes(&buffer).and_then(|cache| cache.set()) else {
@@ -218,6 +214,27 @@ pub struct Coverage {
 }
 
 impl Coverage {
+    pub fn from_chars(chars: impl IntoIterator<Item = char>) -> Self {
+        let mut entries: Vec<(u16, CharSetLeaf)> = Vec::new();
+        for ch in chars {
+            let ch = ch as u32;
+            let hi = ((ch >> 8) & 0xffff) as u16;
+            let lo = (ch & 0xff) as u8;
+            let idx = match entries.binary_search_by_key(&hi, |(number, _)| *number) {
+                Ok(idx) => idx,
+                Err(idx) => {
+                    entries.insert(idx, (hi, CharSetLeaf { map: [0; 8] }));
+                    idx
+                }
+            };
+            entries[idx].1.map[(lo >> 5) as usize] |= 1 << (lo & 0x1f);
+        }
+        Self {
+            numbers: entries.iter().map(|(number, _)| *number).collect(),
+            leaves: entries.into_iter().map(|(_, leaf)| leaf).collect(),
+        }
+    }
+
     pub fn compute_for_str(&self, s: &str) -> usize {
         s.chars()
             .map(|ch| self.contains(ch as _).unwrap_or(false) as usize)

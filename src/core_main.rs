@@ -57,7 +57,7 @@ pub fn core_main() -> Option<Vec<String>> {
             std::process::exit(code);
         }
     }
-    hbb_common::fs::sweep_stale_bundles();
+    std::thread::spawn(hbb_common::fs::sweep_stale_bundles);
     hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
     crate::common::apply_builtin_custom_client();
     crate::common::apply_managed_enrollment_config();
@@ -158,14 +158,16 @@ pub fn core_main() -> Option<Vec<String>> {
     #[cfg(windows)]
     if args.is_empty() && !click_setup && !config::is_disable_installation() {
         if crate::platform::is_installed() {
-            let installed_version = crate::platform::get_installed_version();
-            let cur = hbb_common::get_version_number(crate::VERSION);
-            let inst = hbb_common::get_version_number(&installed_version);
-            if cur > inst {
-                // Also check we're not already running from the installed path
-                let (_, _, _, installed_exe) = crate::platform::get_install_info();
-                let current_exe = std::env::current_exe().unwrap_or_default();
-                if current_exe != std::path::PathBuf::from(&installed_exe) {
+            let (_, _, _, installed_exe) = crate::platform::get_install_info();
+            let current_exe = std::env::current_exe()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            if !current_exe.is_empty() && current_exe != installed_exe.to_lowercase() {
+                let installed_version = crate::platform::get_installed_version();
+                let cur = hbb_common::get_version_number(crate::VERSION);
+                let inst = hbb_common::get_version_number(&installed_version);
+                if cur > inst {
                     log::info!(
                         "Auto-upgrade: running version {} > installed version {}, triggering install",
                         crate::VERSION, installed_version
@@ -443,6 +445,11 @@ pub fn core_main() -> Option<Vec<String>> {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), format!("https://api.hoptodesk.com/?n={}", args[1]));
 						}
 						std::process::exit(0);
+					}
+				} else if let Some(rest) = input.strip_prefix("hoptodesk://") {
+					let candidate = rest.split('/').next().unwrap_or("");
+					if !candidate.is_empty() && candidate.chars().all(|c| c.is_ascii_digit()) {
+						args[1] = candidate.to_owned();
 					}
 				}
 			}

@@ -451,6 +451,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Mellem"),
         ("Strong", "Stærk"),
         ("Switch Sides", "Skift sider"),
+        ("Show my screen", "Vis min skærm"),
+        ("Firewall Mode", "Firewalltilstand"),
         ("Please confirm if you want to share your desktop?", "Bekræft venligst, om du vil dele dit skrivebord?"),
         ("Display", "Visning"),
         ("Default View Style", "Standard visningsstil"),
@@ -792,6 +794,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "En anden HopToDesk-enhed på det samme netværk skal være online for at videresende vækkesignalet."),
         ("Appearance", "Udseende"),
         ("Are you sure you want to switch sides", "Er du sikker på, at du vil bytte side"),
+        ("Are you sure you want to show your screen", "Er du sikker på, at du vil vise din skærm"),
         ("Attachment", "Vedhæftning"),
         ("Attachments", "Vedhæftninger"),
         ("Brief description of the issue", "Kort beskrivelse af problemet"),
@@ -898,7 +901,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Dit unikke enheds-ID - del det med andre, så de kan oprette forbindelse til dig"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "overskrider 5MB-grænsen. Vælg venligst en mindre fil."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "overskrider 30MB-grænsen. Vælg venligst en mindre fil."),
         ("via", "via"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Uovervåget Wayland-adgang"),
         ("drm_unattended_tip", "Tillad, at denne enhed kan ses og styres uden Wayland-skærmdelingsprompten, også på loginskærmen, før nogen logger ind. Slå kun dette til på computere, du administrerer. Kræver den installerede tjeneste."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland-skærmoptagelse mislykkedes. XDG Desktop Portal kan være gået ned eller er utilgængelig. Prøv at genstarte den med `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "Gæsteadgang"),
+        ("Guest password", "Gæsteadgangskode"),
+        ("Wait before accepting a guest", "Ventetid før en gæst accepteres"),
+        ("30 seconds", "30 sekunder"),
+        ("1 minute", "1 minut"),
+        ("{} minutes", "{} minutter"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Gæsteforbindelser venter på godkendelse. Hvis ingen afviser anmodningen i tide, lukkes gæsten ind."),
+        ("Guest connection", "Gæsteforbindelse"),
+        ("Accepted automatically in {} unless dismissed", "Accepteres automatisk om {}, medmindre den afvises"),
+        ("The guest password must differ from the permanent password.", "Gæsteadgangskoden skal være forskellig fra den permanente adgangskode."),
+        ("Remove guest password", "Fjern gæsteadgangskode"),
+        ("View only", "Kun visning"),
     ].iter().cloned().collect();
 }

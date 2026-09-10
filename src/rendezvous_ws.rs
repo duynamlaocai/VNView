@@ -7,12 +7,21 @@ use hbb_common::{
     config::Config,
     lazy_static, log, ResultType,
 };
+use sha2::Digest;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::Connector::NativeTls;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+pub fn signal_key() -> String {
+    let (_, pk) = Config::get_key_pair();
+    sha2::Sha256::digest(&pk)[..4]
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect()
+}
 
 const DNS_CACHE_TTL: Duration = Duration::from_secs(300);
 
@@ -224,7 +233,7 @@ pub(crate) async fn create_websocket_(
         peer_id = my_peer_id
     }
     let scheme = split[0];
-	let uri = format!("{}://{}/?user={}", scheme, host, peer_id);
+	let uri = format!("{}://{}/?user={}&key={}", scheme, host, peer_id, signal_key());
     let allow_invalid_certs = !Config::get_option("custom-rendezvous-server").is_empty();
     let tls_opts = Some(NativeTls(
         native_tls::TlsConnector::builder()

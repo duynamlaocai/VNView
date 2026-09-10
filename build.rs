@@ -81,7 +81,7 @@ fn build_mac() {
 #[cfg(all(windows, feature = "packui"))]
 fn build_manifest() {
     use std::io::Write;
-////    if std::env::var("PROFILE").unwrap() == "release" {
+//    if std::env::var("PROFILE").unwrap() == "release" {
         let mut res = winres::WindowsResource::new();
         res.set_icon("res/icon.ico")
             .set_language(winapi::um::winnt::MAKELANGID(
@@ -161,6 +161,14 @@ fn main() {
         build_mac();
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
         println!("cargo:rustc-link-lib=framework=Vision");
+        if std::env::var("CARGO_FEATURE_SCREENCAPTUREKIT").is_ok()
+            || std::env::var("CARGO_FEATURE_NATIVECODEC").is_ok()
+        {
+            for framework in ["ScreenCaptureKit", "UniformTypeIdentifiers"] {
+                println!("cargo:rustc-link-arg=-weak_framework");
+                println!("cargo:rustc-link-arg={framework}");
+            }
+        }
     }
     println!("cargo:rerun-if-changed=build.rs");
 }

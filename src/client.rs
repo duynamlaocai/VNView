@@ -16,6 +16,10 @@ use magnum_opus::{Channels::*, Decoder as AudioDecoder};
 use ringbuf::{ring_buffer::RbBase, Rb};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use ml_kem::{
+    kem::{Encapsulate, EncapsulationKey},
+    Encoded, EncodedSizeUser, MlKem768Params,
+};
 use std::{
     collections::HashMap,
     ffi::c_void,
@@ -187,6 +191,10 @@ lazy_static::lazy_static! {
     static ref CLIPBOARD_STATE: Arc<Mutex<ClipboardState>> = Arc::new(Mutex::new(ClipboardState::new()));
 }
 
+lazy_static::lazy_static! {
+    static ref PEER_PK_PENDING_LOGIN: Mutex<std::collections::HashMap<String, Vec<u8>>> = Default::default();
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_key_state(key: enigo::Key) -> bool {
     use enigo::KeyboardControllable;
@@ -205,6 +213,7 @@ struct Peer {
     peer_public_addr: SocketAddr,
     peer_nat_type: NatType,
     peer_lan_ipv4: Option<SocketAddr>,
+    peer_relay_443_only: bool,
     my_nat_type: i32,
     id_pk: Vec<u8>,
     listening_time_used: u64,
@@ -242,6 +251,7 @@ impl Peer {
             id_pk,
             listening_time_used: 0,
             peer_lan_ipv4: None,
+            peer_relay_443_only: false,
         })
     }
 
@@ -332,6 +342,32 @@ impl Client {
         }
     }
 
+    #[cfg(not(any(target_os = "ios")))]
+    async fn switch_sides_authorized(peer_id: &str) -> bool {
+        match crate::ipc::connect(1000, "").await {
+            Ok(mut conn) => {
+                if conn
+                    .send(&crate::ipc::Data::SwitchSidesAuth(peer_id.to_owned()))
+                    .await
+                    .is_ok()
+                {
+                    if let Ok(Some(crate::ipc::Data::SwitchSidesAuth(granted))) =
+                        conn.next_timeout(1000).await
+                    {
+                        return granted == "1";
+                    }
+                }
+                false
+            }
+            Err(_) => false,
+        }
+    }
+
+    #[cfg(any(target_os = "ios"))]
+    async fn switch_sides_authorized(_peer_id: &str) -> bool {
+        false
+    }
+
     /// Start a new connection.
     async fn _start(
         peer_id: &str,
@@ -345,7 +381,7 @@ impl Client {
         String,
         String,
     )> {
-        if config::is_incoming_only() {
+        if config::is_incoming_only() && !Self::switch_sides_authorized(peer_id).await {
             bail!("Incoming only mode");
         }
 
@@ -402,17 +438,21 @@ async fn _connect_both(
             .map(|x| x.as_str())
             .unwrap_or_default(),
     );
+    let relay_443_only = peer_c.peer_relay_443_only;
     if force_relay {
         log::info!("force-always-relay enabled for this peer, skipping direct connection");
         let (conn, relay) =
-            Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr).await?;
+            Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr, relay_443_only).await?;
         return Ok((conn, Some(relay), false));
+    }
+    if relay_443_only {
+        log::info!("peer is in firewall mode, relaying through port 443 only");
     }
 
     let has_direct_candidate = peer_c.peer_lan_ipv4.map_or(false, |a| a.port() != 0)
         || peer_c.peer_addr.port() != 0
         || peer_c.peer_public_addr.port() != 0;
-    let turn_delay = if has_direct_candidate {
+    let turn_delay = if has_direct_candidate && !relay_443_only {
         Duration::from_millis(1000)
     } else {
         Duration::ZERO
@@ -437,7 +477,7 @@ async fn _connect_both(
         _ = tokio::time::sleep(turn_delay) => {}
     }
 
-    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr);
+    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr, relay_443_only);
     tokio::pin!(turn_fut);
 
     let mut turn_done = false;
@@ -510,9 +550,10 @@ async fn _connect_both(
         let mut peer_public_addr = peer_addr;
         let mut peer_nat_type = NatType::UNKNOWN_NAT;
         let mut peer_lan_ipv4 = None;
+        let mut peer_relay_443_only = false;
         let my_nat_type = crate::get_nat_type(100).await;
         let saved_peer_pk = PeerConfig::load(peer).public_key;
-        let mut pk_mismatch_reply: Option<(Vec<u8>, SocketAddr, SocketAddr, Option<SocketAddr>, NatType)> =
+        let mut pk_mismatch_reply: Option<(Vec<u8>, SocketAddr, SocketAddr, Option<SocketAddr>, NatType, bool)> =
             None;
         let mut pk_mismatch_at: Option<std::time::Instant> = None;
         const PK_MISMATCH_GRACE_MS: u64 = 2_000;
@@ -587,6 +628,7 @@ async fn _connect_both(
                                                 listening.lan_ipv4,
                                                 NatType::from_i32(listening.nat_type)
                                                     .unwrap_or(peer_nat_type),
+                                                listening.relay_443_only,
                                             ));
                                             pk_mismatch_at = Some(std::time::Instant::now());
                                         }
@@ -596,6 +638,7 @@ async fn _connect_both(
                                     peer_addr = listening.addr;
                                     peer_public_addr = listening.public_addr;
                                     peer_lan_ipv4 = listening.lan_ipv4;
+                                    peer_relay_443_only = listening.relay_443_only;
                                     peer_nat_type = NatType::from_i32(listening.nat_type)
                                         .unwrap_or(peer_nat_type);
                                     break 'punch;
@@ -627,13 +670,14 @@ async fn _connect_both(
             }
         }
         if id_pk.is_empty() {
-            if let Some((raw_pk, addr, public_addr, lan_ipv4, nat_type)) = pk_mismatch_reply {
-                log::warn!("No Listening reply matched the saved peer key, using the mismatched one");
+            if let Some((raw_pk, addr, public_addr, lan_ipv4, nat_type, relay_443_only)) = pk_mismatch_reply {
+                log::warn!("No Listening reply matched the saved peer key, using the mismatched one; the saved key is kept until a login succeeds");
                 id_pk = raw_pk;
                 peer_addr = addr;
                 peer_public_addr = public_addr;
                 peer_lan_ipv4 = lan_ipv4;
                 peer_nat_type = nat_type;
+                peer_relay_443_only = relay_443_only;
             }
         }
         if peer_addr.port() == 0 && !id_pk.is_empty() {
@@ -667,6 +711,7 @@ async fn _connect_both(
                 id_pk,
                 listening_time_used: time_used,
                 peer_lan_ipv4,
+                peer_relay_443_only,
             },
             sender,
         ))
@@ -676,6 +721,7 @@ async fn _connect_both(
         peer_id: &str,
         sender: Arc<tokio::sync::Mutex<WsSender>>,
         peer_public_addr: SocketAddr,
+        relay_443_only: bool,
     ) -> ResultType<(Stream, Arc<impl webrtc_util::Conn>)> {
         let start = std::time::Instant::now();
         log::info!("Start connecting via TURN servers");
@@ -684,6 +730,7 @@ async fn _connect_both(
             &peer_id,
             peer_public_addr,
             sender,
+            relay_443_only,
         )
         .await
         {
@@ -809,6 +856,10 @@ async fn _connect_both(
                                             misc::Union::UnauthenticatedInitialPublicKeyResponse(ref resp, ..)
                                         ), .. }
                                     )) = msg_in.union {
+                                        if resp.unauthenticated_initial_public_key.len() != sign::PUBLICKEYBYTES {
+                                            log::error!("Initial public key response had wrong length");
+                                            return Ok(None);
+                                        }
                                         let mut id_pk: [u8; 32] = [0u8; sign::PUBLICKEYBYTES];
                                         id_pk[..].copy_from_slice(&resp.unauthenticated_initial_public_key);
                                         Ok(Some((sign::PublicKey(id_pk), InitialPublicKeySource::PeerSupplied)))
@@ -919,27 +970,41 @@ async fn _connect_both(
                         }
                     }
                 }
-                if let Ok((id, their_pk_b)) = decoded {
+                if let Ok((id, their_pk_b, id_pk)) = decoded {
                     if id == peer_id || Self::direct_ip_matches(&id, peer_id) {
                         let their_pk_b = box_::PublicKey(their_pk_b);
                         let (our_pk_b, out_sk_b) = box_::gen_keypair();
                         let key = secretbox::gen_key();
                         let nonce = box_::Nonce([0u8; box_::NONCEBYTES]);
                         let sealed_key = box_::seal(&key.0, &nonce, &their_pk_b, &out_sk_b);
+                        let dual_key = id_pk.dual_key;
+                        let (base, mlkem_ct) = Self::encapsulate_to_peer(&key, &id_pk.mlkem_ek);
                         let mut msg_out = Message::new();
                         msg_out.set_public_key(PublicKey {
                             asymmetric_value: Vec::from(our_pk_b.0).into(),
                             symmetric_value: sealed_key.into(),
+                            mlkem_ct,
+                            dual_key,
                             ..Default::default()
                         });
                         timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
-                        conn.set_key(key);
+                        if dual_key {
+                            let (h2v, v2h) = hbb_common::tcp::derive_dual_keys(&base);
+                            conn.set_key(v2h, h2v);
+                        } else {
+                            conn.set_key(base.clone(), base);
+                        }
                         security_numbers = hbb_common::password_security::compute_security_code(&out_sk_b, &their_pk_b,);
                         log::info!("Connection is secured: {}", conn.is_secured());
                         let mut peer_config = PeerConfig::load(peer_id);
-                        if peer_config.public_key != sign_pk.0.to_vec() {
+                        if peer_config.public_key.is_empty() {
                             peer_config.public_key = sign_pk.0.to_vec();
                             peer_config.store(peer_id);
+                        } else if peer_config.public_key != sign_pk.0.to_vec() {
+                            PEER_PK_PENDING_LOGIN
+                                .lock()
+                                .unwrap()
+                                .insert(peer_id.to_owned(), sign_pk.0.to_vec());
                         }
                     } else {
                         log::error!("Handshake failed: signed id {} does not match {}", id, peer_id);
@@ -956,6 +1021,22 @@ async fn _connect_both(
                 }
                 Ok((security_numbers, avatar_image))
             }
+        }
+    }
+
+    fn encapsulate_to_peer(classical: &secretbox::Key, peer_ek: &[u8]) -> (secretbox::Key, Bytes) {
+        let Ok(encoded) = Encoded::<EncapsulationKey<MlKem768Params>>::try_from(peer_ek) else {
+            return (classical.clone(), Bytes::new());
+        };
+        let ek = EncapsulationKey::<MlKem768Params>::from_bytes(&encoded);
+        match ek.encapsulate(&mut rand::thread_rng()) {
+            Ok((ct, shared)) => {
+                (
+                    hbb_common::tcp::derive_pq_base(classical, &shared, peer_ek, &ct),
+                    Bytes::from(ct.to_vec()),
+                )
+            }
+            Err(_) => (classical.clone(), Bytes::new()),
         }
     }
 
@@ -2446,6 +2527,14 @@ impl LoginConfigHandler {
         }
     }
 
+    pub fn is_switch_sides_disabled_by_peer(&self) -> bool {
+        if let Some(features) = &self.features {
+            features.switch_sides_disabled
+        } else {
+            false
+        }
+    }
+
     pub fn is_annotation_v2_supported(&self) -> bool {
         if let Some(features) = &self.features {
             features.annotation
@@ -2610,6 +2699,9 @@ impl LoginConfigHandler {
         };
         let mut config = self.load_config();
         config.info = serde;
+        if let Some(pk) = PEER_PK_PENDING_LOGIN.lock().unwrap().remove(&self.id) {
+            config.public_key = pk;
+        }
         let password = self.password.clone();
         let password0 = config.password.clone();
         let remember = self.remember;
@@ -4052,6 +4144,19 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
         && !text_lower.contains("as expected")
         && !text_lower.contains("closed the session")
         && !text_lower.contains("not allowed")
+        && !text_lower.contains("declined")
+}
+
+pub fn is_transient_disconnect(text: &str) -> bool {
+    let text_lower = text.to_lowercase();
+    text.contains("10054")
+        || text.contains("104")
+        || text_lower.contains("reset")
+        || text_lower.contains("timeout")
+        || text_lower.contains("timed out")
+        || text_lower.contains("eof")
+        || text_lower.contains("broken pipe")
+        || text_lower.contains("try later")
 }
 
 #[inline]
@@ -4065,12 +4170,12 @@ fn get_pk(pk: &[u8]) -> Option<[u8; 32]> {
     }
 }
 
-fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8; 32])> {
+fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8; 32], IdPk)> {
     let res = IdPk::parse_from_bytes(
         &sign::verify(signed, key).map_err(|_| anyhow!("Signature mismatch"))?,
     )?;
     if let Some(pk) = get_pk(&res.pk) {
-        Ok((res.id, pk))
+        Ok((res.id.clone(), pk, res))
     } else {
         bail!("Wrong public length");
     }

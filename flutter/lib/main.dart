@@ -20,6 +20,7 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
+import 'package:uni_links/uni_links.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'common.dart';
@@ -171,7 +172,17 @@ void runMobileApp() async {
   draggablePositions.load();
   //await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
+  Uri? initialUri;
+  try {
+    initialUri = await getInitialUri();
+  } catch (_) {}
   runApp(App());
+  if (initialUri != null) {
+    final uri = initialUri;
+    Future.delayed(const Duration(milliseconds: 800), () {
+      handleUriLink(uri: uri);
+    });
+  }
 }
 
 void runMultiWindow(

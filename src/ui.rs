@@ -117,7 +117,7 @@ pub fn start(args: &mut [String]) {
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
 			.unwrap_or(false)) {
         std::thread::spawn(move || check_zombie());
-        set_version();
+        std::thread::spawn(set_version);
         frame.event_handler(UI {});
         frame.set_host_handler(UIHostHandler {});
         page = "index.html";
@@ -275,6 +275,10 @@ pub fn start(args: &mut [String]) {
 						}
 					}
 				}
+			}
+		} else if pass.is_empty() && args.get(1).map_or(false, |a| !a.starts_with("--")) {
+			if let Some(positional_password) = args.get(2).filter(|p| !p.starts_with("--")) {
+				pass = positional_password.clone();
 			}
 		}
 
@@ -447,6 +451,14 @@ impl UI {
         set_permanent_password(password);
     }
 
+    fn guest_password(&self) -> String {
+        guest_password()
+    }
+
+    fn set_guest_password(&self, password: String) {
+        set_guest_password(password);
+    }
+
     fn get_remote_id(&mut self) -> String {
         get_remote_id()
     }
@@ -587,6 +599,10 @@ impl UI {
 
 	fn is_prompt_device_name(&self) -> bool {
 		hbb_common::config::is_prompt_device_name()
+	}
+
+	fn is_help_desk_hidden(&self) -> bool {
+		hbb_common::config::is_help_desk_hidden()
 	}
 
 	fn get_hostname(&self) -> String {
@@ -1092,8 +1108,8 @@ impl UI {
 
     fn submit_ticket(&self, email: String, subject: String, description: String, priority: String) -> String {
         match crate::dashboard::submit_ticket(&email, &subject, &description, &priority) {
-            Ok(ticket_id) => {
-                serde_json::json!({"success": true, "ticket_id": ticket_id}).to_string()
+            Ok((ticket_id, ticket_number)) => {
+                serde_json::json!({"success": true, "ticket_id": ticket_id, "ticket_number": ticket_number}).to_string()
             }
             Err(e) => {
                 serde_json::json!({"success": false, "error": e.to_string()}).to_string()
@@ -1226,6 +1242,8 @@ impl wireui::EventHandler for UI {
         fn update_temporary_password();
         fn permanent_password();
         fn set_permanent_password(String);
+        fn guest_password();
+        fn set_guest_password(String);
         fn get_remote_id();
         fn set_remote_id(String);
         fn closing(i32, i32, i32, i32);
@@ -1316,6 +1334,7 @@ impl wireui::EventHandler for UI {
         fn is_incoming_only();
         fn is_close_protected();
         fn is_prompt_device_name();
+        fn is_help_desk_hidden();
         fn get_hostname();
         fn get_dashboard_url();
 		fn set_version_sync();

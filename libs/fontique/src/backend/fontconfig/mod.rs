@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 use super::{
     super::{Stretch, Style, Weight},
-    FallbackKey, FamilyId, FamilyInfo, FamilyName, FamilyNameMap, FontInfo, GenericFamily,
+    scan, FallbackKey, FamilyId, FamilyInfo, FamilyName, FamilyNameMap, FontInfo, GenericFamily,
     GenericFamilyMap, Script, SourceInfo, SourcePathMap,
 };
+use skrifa::raw::types::NameId;
+use skrifa::MetadataProvider as _;
 
 mod cache;
 mod config;
@@ -149,6 +151,9 @@ impl SystemFonts {
                 coverage: font.coverage.clone(),
             });
         });
+        if raw_families.is_empty() {
+            scan_font_dirs(&mut name_map, &mut source_map, &mut raw_families);
+        }
         // Build the fallback map, dropping non-existent families
         for (lang, class, family) in &config.lang_maps {
             let Some(family_id) = name_map.get(strip_rbiz(family)).map(|f| f.id()) else {
@@ -221,6 +226,82 @@ impl SystemFonts {
         }
         find_best_family(self.raw_families.values(), text)
     }
+}
+
+fn font_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/usr/share/fonts"),
+        PathBuf::from("/usr/local/share/fonts"),
+    ];
+    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
+        dirs.push(PathBuf::from(data_home).join("fonts"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".local/share/fonts"));
+        dirs.push(home.join(".fonts"));
+    }
+    dirs
+}
+
+fn scan_font_dirs(
+    name_map: &mut FamilyNameMap,
+    source_map: &mut SourcePathMap,
+    raw_families: &mut HashMap<FamilyId, RawFamily>,
+) {
+    let mut sample_chars: Vec<char> = Script::all_samples()
+        .iter()
+        .flat_map(|(_, sample)| sample.chars())
+        .collect();
+    sample_chars.sort_unstable();
+    sample_chars.dedup();
+    let mut covered: Vec<char> = Vec::new();
+    scan::scan_paths(font_dirs(), 8, |scanned| {
+        let Some(path) = scanned.path else {
+            return;
+        };
+        let Some(name) = scanned
+            .english_or_first_name(NameId::TYPOGRAPHIC_FAMILY_NAME)
+            .or_else(|| scanned.english_or_first_name(NameId::FAMILY_NAME))
+        else {
+            return;
+        };
+        let name: String = name.chars().collect();
+        let source = source_map.get_or_insert(path);
+        let Some(info) = FontInfo::from_font_ref(&scanned.font, source.clone(), scanned.index)
+        else {
+            return;
+        };
+        let family_name = name_map.get_or_insert(strip_rbiz(&name));
+        let id = family_name.id();
+        let raw_family = raw_families.entry(id).or_insert_with(|| RawFamily {
+            name: family_name,
+            fonts: vec![],
+        });
+        if raw_family
+            .fonts
+            .iter()
+            .any(|raw_font| raw_font.source.id == source.id && raw_font.index == scanned.index)
+        {
+            return;
+        }
+        let charmap = scanned.font.charmap();
+        covered.clear();
+        covered.extend(
+            sample_chars
+                .iter()
+                .copied()
+                .filter(|ch| charmap.map(*ch).is_some()),
+        );
+        raw_family.fonts.push(RawFont {
+            source,
+            index: scanned.index,
+            stretch: info.stretch(),
+            style: info.style(),
+            weight: info.weight(),
+            coverage: cache::Coverage::from_chars(covered.iter().copied()),
+        });
+    });
 }
 
 /// Fontconfig seems to force RBIZ (regular, bold, italic, bold italic) when

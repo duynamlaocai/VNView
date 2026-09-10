@@ -578,7 +578,8 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn is_switchsides_supported(&self) -> bool {
-        crate::common::is_support_switchsides_num(self.lc.read().unwrap().version)
+        let lc = self.lc.read().unwrap();
+        crate::common::is_support_switchsides_num(lc.version) && !lc.is_switch_sides_disabled_by_peer()
     }	
 
     pub fn take_screenshot(&self, display: i32, sid: String) {
@@ -713,6 +714,8 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn send_session_note(&self, note: String, billable: bool) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::dashboard::queue_session_note(note.clone(), billable, &self.id);
         let mut misc = Misc::new();
         misc.set_session_note(SessionNote {
             note,
@@ -1683,33 +1686,47 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(any(target_os = "ios"))]
     pub fn switch_sides(&self) {}
 
+    #[cfg(any(target_os = "ios"))]
+    pub fn show_my_screen(&self) {}
+
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn switch_sides(&self) {
+        self.request_switch(false).await;
+    }
+
+    #[cfg(not(any(target_os = "ios")))]
+    #[tokio::main(flavor = "current_thread")]
+    pub async fn show_my_screen(&self) {
+        self.request_switch(true).await;
+    }
+
+    #[cfg(not(any(target_os = "ios")))]
+    async fn request_switch(&self, view_only: bool) {
         match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {
-                if conn
-                    .send(&crate::ipc::Data::SwitchSidesRequest(self.get_id()))
-                    .await
-                    .is_ok()
-                {
+                let request = if view_only {
+                    crate::ipc::Data::ShowMyScreenRequest(self.get_id())
+                } else {
+                    crate::ipc::Data::SwitchSidesRequest(self.get_id())
+                };
+                if conn.send(&request).await.is_ok() {
                     if let Ok(Some(data)) = conn.next_timeout(1000).await {
-                        match data {
-                            crate::ipc::Data::SwitchSidesRequest(str_uuid) => {
-                                if let Ok(uuid) = Uuid::from_str(&str_uuid) {
-                                    let mut misc = Misc::new();
-                                    misc.set_switch_sides_request(SwitchSidesRequest {
-                                        uuid: Bytes::from(uuid.as_bytes().to_vec()),
-                                        ..Default::default()
-                                    });
-                                    let mut msg_out = Message::new();
-                                    msg_out.set_misc(misc);
-                                    self.connection_round_state.lock().unwrap().set_closed();
-                                    self.send(Data::Message(msg_out));
-                                    self.send(Data::Close);
-                                }
-                            }
-                            _ => {}
+                        let str_uuid = match data {
+                            crate::ipc::Data::SwitchSidesRequest(u)
+                            | crate::ipc::Data::ShowMyScreenRequest(u) => u,
+                            _ => String::new(),
+                        };
+                        if let Ok(uuid) = Uuid::from_str(&str_uuid) {
+                            let mut misc = Misc::new();
+                            misc.set_switch_sides_request(SwitchSidesRequest {
+                                uuid: Bytes::from(uuid.as_bytes().to_vec()),
+                                ..Default::default()
+                            });
+                            let mut msg_out = Message::new();
+                            msg_out.set_misc(misc);
+                            self.connection_round_state.lock().unwrap().set_closed();
+                            self.send(Data::Message(msg_out));
                         }
                     }
                 }
@@ -1971,7 +1988,6 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
-        let retry = check_if_retry(msgtype, title, text);
         let (ever_connected, closed) = {
             let state = self.connection_round_state.lock().unwrap();
             (state.ever_connected, state.is_closed())
@@ -1979,6 +1995,8 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         if closed && title == "Connection Error" {
             return;
         }
+        let retry = check_if_retry(msgtype, title, text)
+            && (!ever_connected || crate::client::is_transient_disconnect(text));
         if retry
             && msgtype == "error"
             && title == "Connection Error"

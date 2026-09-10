@@ -21,6 +21,7 @@ var svg_security_code = <svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 var svg_printer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>;
 var svg_filetransfer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6m-3 3l3-3 3 3"/></svg>;
 var svg_switchsides = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>; 
+var svg_showscreen = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>;
 var svg_screenshot = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>;
 var svg_privacymodeoff = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
 var svg_privacymodeon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
@@ -142,6 +143,24 @@ function scrollSpeedLabel() {
     return labels[handler.get_option("scroll-speed") || "scroll-speed-1"] || "Default scroll speed";
 }
 
+function switchAfterNote(perform) {
+    var go = function() {
+        session_note_asked = true;
+        perform();
+        self.timer(400ms, function() { view.close(); });
+    };
+    var ask = false;
+    try { ask = !session_note_asked && pi && pi.session_notes && !handler.is_display_child(); } catch (e) {}
+    if (!ask) {
+        go();
+        return;
+    }
+    session_note_asked = true;
+    self.timer(200ms, function() {
+        try { showSessionNoteDialog(go); } catch (e) { go(); }
+    });
+}
+
 class Header: Reactor.Component {
     this var conn_note = "";
     
@@ -204,6 +223,7 @@ class Header: Reactor.Component {
             {handler.is_screenshot_supported() ? <button #screenshot title={translate('Screenshot')}>{svg_screenshot}</button> : ""}
             {!is_view_camera && handler.is_annotation_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
 			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
+			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #show-my-screen style="display:block" title={translate('Show my screen')}>{svg_showscreen}</button> : ""}
 			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
@@ -233,8 +253,8 @@ class Header: Reactor.Component {
         }
 
         var menu = <menu.context #display-options>
-                <li #adjust-window style="display:none" title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
-                <div #adjust-window .separator style="display:none"/>
+                <li #adjust-window title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
+                <div .separator />
                 <li #original type="view-style" title={translate("Original")}>{translate('Original')}</li>
                 <li #shrink type="view-style" title={translate("Shrink")}>{translate('Shrink')}</li>
                 <li #stretch type="view-style" title={translate("Stretch")}>{translate('Stretch')}</li>
@@ -245,6 +265,7 @@ class Header: Reactor.Component {
                 {(pi.displays || []).length > 1 ? <div>
                 <div .separator />
                 <li #all-one-window title={translate("All Displays")}>{translate('All Displays')}</li>
+                <li #each-window title={translate("Each monitor in its own window")}>{translate('Each monitor in its own window')}</li>
                 </div> : ""}
                 {!cursor_embedded ? <div>
                 <div .separator />
@@ -267,6 +288,7 @@ class Header: Reactor.Component {
                 {codecs[3] ? <li #h265 type="codec-preference">H265 Codec</li> : ""}
                 </div> : ""}
                 <div .separator />
+                {keyboard_enabled ? <li #view-only .toggle-option title={translate("View only")}><span .toggle-track><span .toggle-knob /></span>{translate('View only')}</li> : ""}
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show remote cursor')}</li>}
                 {handler.version_cmp(pi.version, '1.46.6') >= 0 && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <li #show-my-cursor .toggle-option title={translate("Show my cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show my cursor')}</li> : ""}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
@@ -301,7 +323,7 @@ class Header: Reactor.Component {
         var tiles = pi.displays.map(function(d, i) {
             return <div .screen-tile tabindex="0" title={translate("Display") + " " + (i+1)} class={pi.current_display == i ? "current" : ""}>{i+1}</div>;
         });
-        tiles.push(<div .screen-tile tabindex="0" #screen-all title={translate("Each monitor in its own window")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
+        tiles.push(<div .screen-tile tabindex="0" #screen-all title={translate("All Displays")} class={pi.current_display == -1 ? "current" : ""}>{translate("All")}</div>);
         return <div #screen-switcher>{tiles}</div>;
     }
 
@@ -366,7 +388,7 @@ class Header: Reactor.Component {
 
     event click $(#screen-switcher > .screen-tile) (_, me) {
         if (me.id == "screen-all") {
-            openMonitorWindows();
+            if (pi.current_display != -1) enterAllDisplays();
             return;
         }
         if (pi.current_display == me.index) return;
@@ -379,9 +401,7 @@ class Header: Reactor.Component {
         {
             var next = pi.current_display + 1;
             if (next >= pi.displays.length) {
-                pi.current_display = -1;
                 enterAllDisplays();
-                header.update();
             } else {
                 enterSingleDisplay(next);
             }
@@ -397,7 +417,7 @@ class Header: Reactor.Component {
                 case 0x53: // Ctrl+Shift+S = Screenshot
                     if (handler.is_screenshot_supported()) {
                         screenshot_auto_clipboard = true;
-                        handler.take_screenshot(pi.current_display, "");
+                        handler.take_screenshot(screenshotDisplay(), "");
                     }
                     return true;
                 case 0x52: // Ctrl+Shift+R = Toggle Recording
@@ -431,18 +451,26 @@ class Header: Reactor.Component {
             translate("Are you sure you want to switch sides") + "?",
             "",
             function(res=null) {
-                if (res != null) {
-                    session_note_asked = true;
-                    handler.switch_sides_handler();
-                    self.timer(400ms, function() { view.close(); });
-                }
+                if (res != null) switchAfterNote(function() { handler.switch_sides_handler(); });
+            }
+        );
+    }
+
+    event click $(#show-my-screen) {
+        msgbox(
+            "Switch sides confirmation",
+            translate("Show my screen"),
+            translate("Are you sure you want to show your screen") + "?",
+            "",
+            function(res=null) {
+                if (res != null) switchAfterNote(function() { handler.show_my_screen_handler(); });
             }
         );
     }
 
     event click $(#screenshot) {
         screenshot_auto_clipboard = true;
-        handler.take_screenshot(pi.current_display, "");
+        handler.take_screenshot(screenshotDisplay(), "");
     }
 
     event click $(#add-to-dashboard) {
@@ -563,11 +591,9 @@ class Header: Reactor.Component {
         if (me.id == "custom") {
             handle_custom_image_quality();
         } else if (me.id == "all-one-window") {
-            if (pi.current_display != -1) {
-                pi.current_display = -1;
-                enterAllDisplays();
-                header.update();
-            }
+            if (pi.current_display != -1) enterAllDisplays();
+        } else if (me.id == "each-window") {
+            openMonitorWindows();
         } else if (me.id == "privacy-mode") {
             togglePrivacyMode(me.id);
         } else if (me.id == "show-quality-monitor") {
@@ -685,7 +711,7 @@ function toggleMenuState() {
         if (el.attributes.hasClass("selected") != want)
             el.attributes.toggleClass("selected", want);
     }
-    for (var id in ["show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
+    for (var id in ["view-only", "show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
@@ -873,7 +899,7 @@ function clickToolbarButton(btnId) {
         return;
     }
     stdout.println("MCP: clicking button '" + btnId + "'");
-    if (btnId == "screenshot") { screenshot_auto_clipboard = true; handler.take_screenshot(pi.current_display, ""); return; }
+    if (btnId == "screenshot") { screenshot_auto_clipboard = true; handler.take_screenshot(screenshotDisplay(), ""); return; }
     if (btnId == "chat") { startChat(); return; }
     if (btnId == "transfer-file") { handler.transfer_file(); return; }
     if (btnId == "remote-print") { showPrinterDialog(); return; }
@@ -1020,6 +1046,7 @@ handler.setMultipleWindowsSession = function(sessions) {
 }
 
 handler.setCurrentDisplay = function(v) {
+    if (multi_display_mode) return;
     pi.current_display = v;
     handler.switch_display(v);
     header.update();
@@ -1112,6 +1139,7 @@ handler.updateBlockInputState = function(input_blocked) {
 }
 
 handler.switchDisplay = function(i) {
+    if (multi_display_mode) return;
     pi.current_display = i;
     header.update();
 }

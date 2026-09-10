@@ -73,22 +73,28 @@ impl OnceAPI {
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
+            let mut candidates = vec![Config::shared_path("api.json")];
             let local_api_json = Config::path("api.json");
-            if let Ok(mut file) = fs::File::open(&local_api_json) {
-                let mut body = String::new();
-                file.read_to_string(&mut body).ok();
-                match serde_json::from_str::<serde_json::Value>(&body) {
-                    Ok(ret) => {
-                        {
-                            let mut r = self.response.lock().await;
-                            *r = Some(ret.clone());
+            if local_api_json != candidates[0] {
+                candidates.push(local_api_json);
+            }
+            for candidate in candidates {
+                if let Ok(mut file) = fs::File::open(&candidate) {
+                    let mut body = String::new();
+                    file.read_to_string(&mut body).ok();
+                    match serde_json::from_str::<serde_json::Value>(&body) {
+                        Ok(ret) => {
+                            {
+                                let mut r = self.response.lock().await;
+                                *r = Some(ret.clone());
+                            }
+                            self.from_local.store(true, Ordering::SeqCst);
+                            info!("Loaded local api.json from {:?}", candidate);
+                            return Ok(ret);
                         }
-                        self.from_local.store(true, Ordering::SeqCst);
-                        info!("Loaded local api.json");
-                        return Ok(ret);
-                    }
-                    Err(_e) => {
-                        warn!("Found api.json but invalid format.");
+                        Err(_e) => {
+                            warn!("Found api.json at {:?} but invalid format.", candidate);
+                        }
                     }
                 }
             }

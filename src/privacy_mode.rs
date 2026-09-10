@@ -463,6 +463,17 @@ pub fn is_privacy_mode_supported() -> bool {
 }
 
 #[inline]
+pub fn is_privacy_mode_available_now() -> bool {
+    #[cfg(windows)]
+    {
+        if crate::platform::is_win7() && crate::platform::is_dwm_composition_enabled() {
+            return false;
+        }
+    }
+    is_privacy_mode_supported()
+}
+
+#[inline]
 pub fn get_privacy_mode_conn_id() -> Option<i32> {
     PRIVACY_MODE
         .lock()

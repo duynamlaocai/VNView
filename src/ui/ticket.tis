@@ -141,9 +141,9 @@ class NewTicketForm: Reactor.Component {
             else if (path.indexOf("file://") == 0) path = path.substr(7);
             var sizeStr = handler.get_file_size(path);
             var fileSize = (sizeStr || "0").toInteger();
-            if (fileSize > 5242880) {
+            if (fileSize > 31457280) {
                 var sizeMB = (fileSize / 1048576.0).toFixed(1);
-                msgbox("custom-error", translate("Error"), translate("File size") + " (" + sizeMB + " MB) " + translate("exceeds 5MB limit. Please choose a smaller file."));
+                msgbox("custom-error", translate("Error"), translate("File size") + " (" + sizeMB + " MB) " + translate("exceeds 30MB limit. Please choose a smaller file."));
                 return;
             }
             attached_files = [path];
@@ -447,9 +447,9 @@ class MyTickets: Reactor.Component {
             else if (path.indexOf("file://") == 0) path = path.substr(7);
             var sizeStr = handler.get_file_size(path);
             var fileSize = (sizeStr || "0").toInteger();
-            if (fileSize > 5242880) {
+            if (fileSize > 31457280) {
                 var sizeMB = (fileSize / 1048576.0).toFixed(1);
-                msgbox("custom-error", translate("Error"), translate("File size") + " (" + sizeMB + " MB) " + translate("exceeds 5MB limit. Please choose a smaller file."));
+                msgbox("custom-error", translate("Error"), translate("File size") + " (" + sizeMB + " MB) " + translate("exceeds 30MB limit. Please choose a smaller file."));
                 return;
             }
             reply_attached_files = [path];

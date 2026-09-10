@@ -4,7 +4,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 use futures::{SinkExt, StreamExt};
 use protobuf::Message;
 use sodiumoxide::crypto::{
-    box_,
+    hash::sha256,
     secretbox::{self, Key, Nonce},
 };
 use std::{
@@ -25,7 +25,26 @@ pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {}
 pub struct DynTcpStream(Box<dyn TcpStreamTrait + Send + Sync>);
 
 #[derive(Clone)]
-pub struct Encrypt(Key, u64, u64);
+pub struct Encrypt(Key, Key, u64, u64);
+
+fn sha256_key(parts: &[&[u8]]) -> Key {
+    let mut state = sha256::State::new();
+    for part in parts {
+        state.update(part);
+    }
+    Key(state.finalize().0)
+}
+
+pub fn derive_pq_base(classical: &Key, shared_secret: &[u8], ek: &[u8], ct: &[u8]) -> Key {
+    sha256_key(&[b"hoptodesk-pq-v1", &classical.0, shared_secret, ek, ct])
+}
+
+pub fn derive_dual_keys(base: &Key) -> (Key, Key) {
+    (
+        sha256_key(&[b"hoptodesk-dk-v1-h2v", &base.0]),
+        sha256_key(&[b"hoptodesk-dk-v1-v2h", &base.0]),
+    )
+}
 
 pub struct FramedStream(
     Framed<DynTcpStream, BytesCodec>,
@@ -285,8 +304,8 @@ impl FramedStream {
         }
     }
 
-    pub fn set_key(&mut self, key: Key) {
-        self.2 = Some(Encrypt::new(key));
+    pub fn set_key(&mut self, tx_key: Key, rx_key: Key) {
+        self.2 = Some(Encrypt::new(tx_key, rx_key));
     }
 
     fn get_nonce(seqnum: u64) -> Nonce {
@@ -383,17 +402,17 @@ impl AsyncWrite for DynTcpStream {
 impl<R: AsyncRead + AsyncWrite + Unpin> TcpStreamTrait for R {}
 
 impl Encrypt {
-    pub fn new(key: Key) -> Self {
-        Self(key, 0, 0)
+    pub fn new(tx_key: Key, rx_key: Key) -> Self {
+        Self(tx_key, rx_key, 0, 0)
     }
 
     pub fn dec(&mut self, bytes: &mut BytesMut) -> Result<(), Error> {
         if bytes.len() <= 1 {
             return Ok(());
         }
-        self.2 += 1;
-        let nonce = FramedStream::get_nonce(self.2);
-        match secretbox::open(bytes, &nonce, &self.0) {
+        self.3 += 1;
+        let nonce = FramedStream::get_nonce(self.3);
+        match secretbox::open(bytes, &nonce, &self.1) {
             Ok(res) => {
                 bytes.clear();
                 bytes.put_slice(&res);
@@ -404,30 +423,184 @@ impl Encrypt {
     }
 
     pub fn enc(&mut self, data: &[u8]) -> Vec<u8> {
-        self.1 += 1;
-        let nonce = FramedStream::get_nonce(self.1);
+        self.2 += 1;
+        let nonce = FramedStream::get_nonce(self.2);
         secretbox::seal(&data, &nonce, &self.0)
     }
+}
 
-    pub fn decode(
-        symmetric_data: &[u8],
-        their_pk_b: &[u8],
-        our_sk_b: &box_::SecretKey,
-    ) -> ResultType<Key> {
-        if their_pk_b.len() != box_::PUBLICKEYBYTES {
-            anyhow::bail!("Handshake failed: pk length {}", their_pk_b.len());
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    }
+
+    #[test]
+    fn dual_keys_match_the_cross_language_vector() {
+        let base = Key([0x11u8; 32]);
+        let (h2v, v2h) = derive_dual_keys(&base);
+        assert_eq!(
+            hex(&h2v.0),
+            "3046eb179fb802c1bf7dad7b546a6c41b9f54cead405cb452bb6022bdf88e287"
+        );
+        assert_eq!(
+            hex(&v2h.0),
+            "1f18bbb5cae1486a71bedc45ef92b5914692d9a22ff5f33aa147851a6d8cd4e6"
+        );
+    }
+
+    #[test]
+    fn pq_base_matches_the_cross_language_vector() {
+        let classical = Key([0x11u8; 32]);
+        let shared_secret = [0x22u8; 32];
+        let ek: Vec<u8> = (0..1184).map(|i| (i % 251) as u8).collect();
+        let ct: Vec<u8> = (0..1088).map(|i| (i % 241) as u8).collect();
+        let base = derive_pq_base(&classical, &shared_secret, &ek, &ct);
+        assert_eq!(
+            hex(&base.0),
+            "299375f0570178a16699b38e427121e54bf14fa5445a8c0112db8387c563f713"
+        );
+        let (h2v, v2h) = derive_dual_keys(&base);
+        assert_eq!(
+            hex(&h2v.0),
+            "e35e7a58a3ff0bb94e5d9409c093e7bae359d4f4c3da129c3007763a0914b05f"
+        );
+        assert_eq!(
+            hex(&v2h.0),
+            "8689d7f197f15ceb5e74a199922e53df9e8922615cbfb9edfe65fdaa4af330c0"
+        );
+    }
+
+    #[test]
+    fn pq_base_binds_every_input() {
+        let c = Key([0x11u8; 32]);
+        let ss = [0x22u8; 32];
+        let ek = vec![1u8; 1184];
+        let ct = vec![2u8; 1088];
+        let base = derive_pq_base(&c, &ss, &ek, &ct);
+        assert_ne!(base.0, derive_pq_base(&Key([0x12u8; 32]), &ss, &ek, &ct).0);
+        assert_ne!(base.0, derive_pq_base(&c, &[0x23u8; 32], &ek, &ct).0);
+        assert_ne!(base.0, derive_pq_base(&c, &ss, &vec![3u8; 1184], &ct).0);
+        assert_ne!(base.0, derive_pq_base(&c, &ss, &ek, &vec![4u8; 1088]).0);
+        assert_ne!(base.0, c.0);
+    }
+
+    #[test]
+    fn dual_keys_differ_from_each_other_and_from_the_base() {
+        let base = Key([0x11u8; 32]);
+        let (h2v, v2h) = derive_dual_keys(&base);
+        assert_ne!(h2v.0, v2h.0);
+        assert_ne!(h2v.0, base.0);
+        assert_ne!(v2h.0, base.0);
+    }
+
+    #[test]
+    fn handshake_messages_encode_identically_to_the_web_client() {
+        use crate::message_proto::{IdPk, PublicKey};
+        use protobuf::Message as _;
+
+        fn digest(bytes: &[u8]) -> String {
+            hex(&sha256::hash(bytes).0)
         }
-        let nonce = box_::Nonce([0u8; box_::NONCEBYTES]);
-        let mut pk_ = [0u8; box_::PUBLICKEYBYTES];
-        pk_[..].copy_from_slice(their_pk_b);
-        let their_pk_b = box_::PublicKey(pk_);
-        let symmetric_key = box_::open(symmetric_data, &nonce, &their_pk_b, &our_sk_b)
-            .map_err(|_| anyhow::anyhow!("Handshake failed: box decryption failure"))?;
-        if symmetric_key.len() != secretbox::KEYBYTES {
-            anyhow::bail!("Handshake failed: invalid secret key length from peer");
+
+        let id_pk = IdPk {
+            id: "100000001".to_owned(),
+            pk: bytes::Bytes::from(vec![0xCCu8; 32]),
+            mlkem_ek: bytes::Bytes::from(vec![0xAAu8; 1184]),
+            dual_key: true,
+            ..Default::default()
+        };
+        let encoded = id_pk.write_to_bytes().unwrap();
+        assert_eq!(encoded.len(), 1234);
+        assert_eq!(
+            digest(&encoded),
+            "b682fbebb65d637970829d7634ee6e8dbef3bc9f0f5496589ddd868eca0b8fcf"
+        );
+
+        let public_key = PublicKey {
+            asymmetric_value: bytes::Bytes::from(vec![0xDDu8; 32]),
+            symmetric_value: bytes::Bytes::from(vec![0xEEu8; 48]),
+            mlkem_ct: bytes::Bytes::from(vec![0xBBu8; 1088]),
+            dual_key: true,
+            ..Default::default()
+        };
+        let encoded = public_key.write_to_bytes().unwrap();
+        assert_eq!(encoded.len(), 1177);
+        assert_eq!(
+            digest(&encoded),
+            "597364bdc41f542e4ef56a48ba54278ad6f50de1db1937fef5ba89a416293b04"
+        );
+
+        let classical = PublicKey {
+            asymmetric_value: bytes::Bytes::from(vec![0xDDu8; 32]),
+            symmetric_value: bytes::Bytes::from(vec![0xEEu8; 48]),
+            ..Default::default()
+        };
+        let encoded = classical.write_to_bytes().unwrap();
+        assert_eq!(encoded.len(), 84);
+        assert_eq!(
+            digest(&encoded),
+            "d20920ac47f952b2271d1046ab669475c9dd13d002ab5dd42f0e033c1e84482e"
+        );
+    }
+
+    #[test]
+    fn nonce_layout_is_unchanged() {
+        assert_eq!(
+            hex(&FramedStream::get_nonce(1).0),
+            "010000000000000000000000000000000000000000000000"
+        );
+        assert_eq!(
+            hex(&FramedStream::get_nonce(258).0),
+            "020100000000000000000000000000000000000000000000"
+        );
+    }
+
+    #[test]
+    fn mirrored_peers_round_trip_in_both_directions() {
+        let (h2v, v2h) = derive_dual_keys(&Key([0x11u8; 32]));
+        let mut host = Encrypt::new(h2v.clone(), v2h.clone());
+        let mut viewer = Encrypt::new(v2h, h2v);
+        for n in 0..4u8 {
+            let payload = vec![n; 40];
+            let mut wire = BytesMut::from(&host.enc(&payload)[..]);
+            viewer.dec(&mut wire).unwrap();
+            assert_eq!(&wire[..], &payload[..]);
+
+            let mut wire = BytesMut::from(&viewer.enc(&payload)[..]);
+            host.dec(&mut wire).unwrap();
+            assert_eq!(&wire[..], &payload[..]);
         }
-        let mut key = [0u8; secretbox::KEYBYTES];
-        key[..].copy_from_slice(&symmetric_key);
-        Ok(Key(key))
+    }
+
+    #[test]
+    fn opposing_directions_no_longer_share_a_keystream() {
+        let (h2v, v2h) = derive_dual_keys(&Key([0x11u8; 32]));
+        let mut host = Encrypt::new(h2v.clone(), v2h.clone());
+        let mut viewer = Encrypt::new(v2h, h2v);
+        let payload = vec![0xABu8; 64];
+        assert_ne!(host.enc(&payload), viewer.enc(&payload));
+    }
+
+    #[test]
+    fn a_shared_key_still_round_trips_for_peers_without_dual_key() {
+        let key = Key([0x11u8; 32]);
+        let mut host = Encrypt::new(key.clone(), key.clone());
+        let mut viewer = Encrypt::new(key.clone(), key);
+        let payload = vec![7u8; 24];
+        let mut wire = BytesMut::from(&host.enc(&payload)[..]);
+        viewer.dec(&mut wire).unwrap();
+        assert_eq!(&wire[..], &payload[..]);
+    }
+
+    #[test]
+    fn a_shared_key_reproduces_the_legacy_keystream_collision() {
+        let key = Key([0x11u8; 32]);
+        let mut host = Encrypt::new(key.clone(), key.clone());
+        let mut viewer = Encrypt::new(key.clone(), key);
+        let payload = vec![0xABu8; 64];
+        assert_eq!(host.enc(&payload), viewer.enc(&payload));
     }
 }

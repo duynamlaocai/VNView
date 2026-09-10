@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "בינוני"),
         ("Strong", "חזק"),
         ("Switch Sides", "החלף צדדים"),
+        ("Show my screen", "הצג את המסך שלי"),
+        ("Firewall Mode", "מצב חומת אש"),
         ("Please confirm if you want to share your desktop?", "האם לשתף את שולחן העבודה שלך?"),
         ("Display", "תצוגה"),
         ("Default View Style", "סגנון תצוגה ברירת מחדל"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "מכשיר HopToDesk אחר באותה רשת חייב להיות מקוון כדי להעביר את אות ההשכמה."),
         ("Appearance", "מראה"),
         ("Are you sure you want to switch sides", "האם אתה בטוח שברצונך להחליף צדדים"),
+        ("Are you sure you want to show your screen", "האם אתה בטוח שברצונך להציג את המסך שלך"),
         ("Attachment", "קובץ מצורף"),
         ("Attachments", "קבצים מצורפים"),
         ("Brief description of the issue", "תיאור קצר של הבעיה"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "מזהה המכשיר הייחודי שלך - שתף אותו עם אחרים כדי שיוכלו להתחבר אליך"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "חורג ממגבלת 5MB. אנא בחר קובץ קטן יותר."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "חורג ממגבלת 30MB. אנא בחר קובץ קטן יותר."),
         ("via", "דרך"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "גישת Wayland ללא השגחה"),
         ("drm_unattended_tip", "מאפשר לצפות במכשיר זה ולשלוט בו ללא בקשת שיתוף המסך של Wayland, כולל במסך הכניסה לפני שמישהו מתחבר. הפעילו זאת רק במחשבים שאתם מנהלים. דורש את השירות המותקן."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "לכידת המסך של Wayland נכשלה. ייתכן ש-XDG Desktop Portal קרס או אינו זמין. נסו להפעיל אותו מחדש באמצעות `systemctl --user restart xdg-desktop-portal`."),
+        ("Guest Access", "גישת אורח"),
+        ("Guest password", "סיסמת אורח"),
+        ("Wait before accepting a guest", "המתנה לפני קבלת אורח"),
+        ("30 seconds", "30 שניות"),
+        ("1 minute", "דקה אחת"),
+        ("{} minutes", "{} דקות"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "חיבורי אורח ממתינים לאישור. אם אף אחד לא דוחה את הבקשה בזמן, האורח מורשה להיכנס."),
+        ("Guest connection", "חיבור אורח"),
+        ("Accepted automatically in {} unless dismissed", "יתקבל אוטומטית בעוד {} אלא אם יידחה"),
+        ("The guest password must differ from the permanent password.", "סיסמת האורח חייבת להיות שונה מהסיסמה הקבועה."),
+        ("Remove guest password", "הסר סיסמת אורח"),
+        ("View only", "צפייה בלבד"),
     ].iter().cloned().collect();
 }

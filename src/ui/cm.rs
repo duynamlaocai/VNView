@@ -55,7 +55,8 @@ impl InvokeUiCM for CmUiHandler {
                 client.from_switch,
                 client.is_invite,
                 client.is_terminal,
-                client.secured
+                client.secured,
+                client.guest_timeout as i32
             ),
         );
     }

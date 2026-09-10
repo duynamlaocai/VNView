@@ -444,6 +444,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Medium", "Ertaina"),
         ("Strong", "Indartsua"),
         ("Switch Sides", "Aldatu aldeak"),
+        ("Show my screen", "Erakutsi nire pantaila"),
+        ("Firewall Mode", "Suebaki modua"),
         ("Please confirm if you want to share your desktop?", "Mesedez, berretsi zure mahaigaina partekatu nahi duzula"),
         ("Display", "Pantaila"),
         ("Default View Style", "Ikuspen estilo lehenetsia"),
@@ -785,6 +787,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Sare bereko beste HopToDesk gailu bat linean egon behar du esnatze-seinalea birbidaltzeko."),
         ("Appearance", "Itxura"),
         ("Are you sure you want to switch sides", "Ziur zaude aldeak aldatu nahi dituzula"),
+        ("Are you sure you want to show your screen", "Ziur zaude zure pantaila erakutsi nahi duzula"),
         ("Attachment", "Eranskina"),
         ("Attachments", "Eranskinak"),
         ("Brief description of the issue", "Arazoaren deskribapen laburra"),
@@ -891,7 +894,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Your unique device ID - share this with others so they can connect to you", "Zure gailu ID bakarra - partekatu besteek zurekin konektatu ahal izateko"),
         ("doc_fix_wayland", ""),
         ("doc_mac_permission", ""),
-        ("exceeds 5MB limit. Please choose a smaller file.", "5MB muga gainditzen du. Mesedez, aukeratu fitxategi txikiago bat."),
+        ("exceeds 30MB limit. Please choose a smaller file.", "30MB muga gainditzen du. Mesedez, aukeratu fitxategi txikiago bat."),
         ("via", "bidez"),
 
 
@@ -1010,5 +1013,17 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Unattended Wayland Access", "Zaintzarik gabeko Wayland sarbidea"),
         ("drm_unattended_tip", "Gailu hau Wayland pantaila partekatzeko abisurik gabe ikusi eta kontrolatzea baimentzen du, saioa hasteko pantailan ere, inork saioa hasi aurretik. Aktibatu hau administratzen dituzun ordenagailuetan bakarrik. Instalatutako zerbitzua behar du."),
         ("Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.", "Wayland pantaila-kapturak huts egin du. Baliteke XDG Desktop Portal huts egin izana edo erabilgarri ez egotea. Saiatu berrabiarazten `systemctl --user restart xdg-desktop-portal` komandoarekin."),
+        ("Guest Access", "Gonbidatuaren sarbidea"),
+        ("Guest password", "Gonbidatuaren pasahitza"),
+        ("Wait before accepting a guest", "Itxaron gonbidatua onartu aurretik"),
+        ("30 seconds", "30 segundo"),
+        ("1 minute", "1 minutu"),
+        ("{} minutes", "{} minutu"),
+        ("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.", "Gonbidatuen konexioek onarpena itxaroten dute. Inork eskaera garaiz baztertzen ez badu, gonbidatua sartzen da."),
+        ("Guest connection", "Gonbidatuaren konexioa"),
+        ("Accepted automatically in {} unless dismissed", "Automatikoki onartuko da {} barru, baztertzen ez bada"),
+        ("The guest password must differ from the permanent password.", "Gonbidatuaren pasahitzak pasahitz iraunkorraren desberdina izan behar du."),
+        ("Remove guest password", "Kendu gonbidatuaren pasahitza"),
+        ("View only", "Ikusi soilik"),
     ].iter().cloned().collect();
 }

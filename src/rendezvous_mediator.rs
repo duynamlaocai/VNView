@@ -394,6 +394,7 @@ impl RendezvousMediator {
                                     public_addr,
                                     Config::get_key_pair().1,
                                     nat_type,
+                                    turn_client::relay_443_only(),
                                 );
                                 let result = hbb_common::timeout(
                                     10_000,
@@ -436,36 +437,84 @@ impl RendezvousMediator {
                             serde_json::from_str::<rendezvous_messages::RelayConnection>(&msg)
                         {
                             last_data_received = chrono::Utc::now();
-                            if let Ok(stream) = socket_client::connect_tcp(
-                                relay_connection.addr,
-                                //Config::get_any_listen_addr(true),
-                                CONNECT_TIMEOUT,
-                            ).await
-                            {
-								match tokio::time::timeout_at(tokio::time::Instant::now() + Duration::from_secs(10), socket_packets.next()).await {
-                                    Ok(data) => {
-                                        if let Some(Ok(tokio_tungstenite::tungstenite::Message::Text(msg))) = data {
-											if let Ok(_) = serde_json::from_str::<rendezvous_messages::RelayReady,>(&msg){
-												let server_clone = server.clone();
-                                                let addr = relay_connection.addr;
-                                                tokio::spawn(async move {
-													if let Err(e) = crate::create_tcp_connection(
-                                                        server_clone,
-                                                        stream,
-                                                        addr,
-                                                        true,
-                                                        false
-                                                    )
-                                                        .await
-                                                    {
-                                                        log::error!("Relay connection to {} failed: {}", addr, e);
-                                                    }
-                                                });
-                                            }
+                            let mut pending_addr = relay_connection.addr;
+                            let mut pending_relay = relay_connection.relay.clone();
+                            loop {
+                                let host_relay = if turn_client::relay_443_only() {
+                                    match turn_client::connect_via_relay(pending_addr, pending_relay.clone(), false).await {
+                                        Ok((relay, stream)) => Ok((Some(relay), stream)),
+                                        Err(e) => {
+                                            log::warn!("Firewall mode relay connect to {} failed, trying a plain connection: {}", pending_addr, e);
+                                            socket_client::connect_tcp(pending_addr, turn_client::host_plain_ms())
+                                                .await
+                                                .map(|stream| (None, stream))
                                         }
                                     }
-                                    Err(err) => log::error!("receive relay from channel timeout: {}", err),
+                                } else {
+                                    match socket_client::connect_tcp(pending_addr, turn_client::host_plain_ms()).await {
+                                        Ok(stream) => Ok((None, stream)),
+                                        Err(e) => {
+                                            log::info!("Plain dial to the viewer's relay slot {} failed ({}), trying port 443 through our relay", pending_addr, e);
+                                            turn_client::connect_via_relay(pending_addr, pending_relay.clone(), true)
+                                                .await
+                                                .map(|(relay, stream)| (Some(relay), stream))
+                                        }
+                                    }
+                                };
+                                let (relay, stream) = match host_relay {
+                                    Ok(pair) => pair,
+                                    Err(e) => {
+                                        log::warn!("Relay connection to {} failed: {}", pending_addr, e);
+                                        break;
+                                    }
+                                };
+                                match tokio::time::timeout(Duration::from_secs(10), socket_packets.next()).await {
+                                    Ok(Some(Ok(tokio_tungstenite::tungstenite::Message::Text(msg)))) => {
+                                        if let Ok(next) = serde_json::from_str::<rendezvous_messages::RelayConnection>(&msg) {
+                                            log::info!("Viewer moved to a new relay slot before ready, retrying");
+                                            if let Some(relay) = relay {
+                                                turn_client::release_relay(relay).await;
+                                            }
+                                            pending_addr = next.addr;
+                                            pending_relay = next.relay.clone();
+                                            continue;
+                                        }
+                                        if serde_json::from_str::<rendezvous_messages::RelayReady>(&msg).is_ok() {
+                                            let server_clone = server.clone();
+                                            let addr = pending_addr;
+                                            tokio::spawn(async move {
+                                                if let Err(e) = crate::create_tcp_connection(
+                                                    server_clone,
+                                                    stream,
+                                                    addr,
+                                                    true,
+                                                    false
+                                                )
+                                                    .await
+                                                {
+                                                    log::error!("Relay connection to {} failed: {}", addr, e);
+                                                }
+                                                if let Some(relay) = relay {
+                                                    turn_client::release_relay(relay).await;
+                                                }
+                                            });
+                                        } else if let Some(relay) = relay {
+                                            turn_client::release_relay(relay).await;
+                                        }
+                                    }
+                                    Ok(_) => {
+                                        if let Some(relay) = relay {
+                                            turn_client::release_relay(relay).await;
+                                        }
+                                    }
+                                    Err(err) => {
+                                        log::error!("receive relay from channel timeout: {}", err);
+                                        if let Some(relay) = relay {
+                                            turn_client::release_relay(relay).await;
+                                        }
+                                    }
                                 }
+                                break;
                             }
                         } else if msg == HEALTHCHECK {
                             last_healthcheck_sent = None;

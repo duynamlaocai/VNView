@@ -538,7 +538,7 @@ class App: Reactor.Component
                         {is_osx && !is_can_screen_recording ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <button .button #mac-enable-perms-acc title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         <div style="width: *;" />
-                        {(!isquicksupport && handler.get_option("dashboard_user_id") != "") ?
+                        {(!isquicksupport && handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
                             <svg #ticket-icon tabindex="0" title={translate("Open support tickets")} viewBox="0 0 24 24"><path fill="currentColor" d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
                             : ""
                         }
@@ -731,6 +731,7 @@ class App: Reactor.Component
             if (id == "enable-wol") return handler.get_option(id) == "Y";
             if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
+            if (id == "relay-443-only") return handler.get_option(id) == "Y";
             if (id == "enable-terminal") return handler.get_option(id) == "Y";
             if (id == "enable-drm-capture") return handler.get_option(id) == "Y";
             if (id == "enable-drm-display-wake") return handler.get_option(id) == "Y";
@@ -777,12 +778,14 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Security")}</div>
                         {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
+                        <div .setting-row .setting-action tabindex="0" id="action-guest-access" title={translate("Guest Access") + " - " + (handler.guest_password() != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Guest Access")}</span><span .setting-value>{handler.guest_password() != "" ? translate("On") : translate("Off")}</span></div>
                         {handler.is_drm_capture_supported() ? <div .setting-row tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
                         {handler.get_option("dashboard_user_id") != ""
                             ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
@@ -1516,6 +1519,8 @@ function handleSettingsToggle(id) {
             closeSettingsPanel();
             self.timer(100ms, editDirectAccessPort);
         }
+    } else if (optionId == "relay-443-only") {
+        handler.set_option("relay-443-only", handler.get_option("relay-443-only") == "Y" ? "" : "Y");
     } else if (optionId == "enable-audio") {
         handler.set_option("enable-audio", handler.get_option("enable-audio") != "N" ? "N" : "");
     } else if (optionId == "enable-terminal") {
@@ -1581,6 +1586,8 @@ function handleSettingsAction(id) {
         myIdMenu.handleMenuClick({id: "socks5-server"});
     } else if (actionId == "tfa") {
         myIdMenu.showGen2FA();
+    } else if (actionId == "guest-access") {
+        showGuestAccessDialog();
     } else if (actionId == "about") {
         myIdMenu.showAbout();
     } else if (actionId == "language") {
@@ -1697,6 +1704,7 @@ function showDashboardLinkDialog() {
                         function(res) {
                             if (res) {
                                 handler.set_option("dashboard_user_id", "");
+                                handler.set_option("dashboard-device-key", "");
                                 handler.set_option("invite_code", "");
                                 msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Dashboard"),
                                     translate("Device has been unlinked from the dashboard."),
@@ -1768,6 +1776,37 @@ function showLanguagePicker() {
             app.update();
         }
     }, 300);
+}
+
+function showGuestAccessDialog() {
+    var timeout = handler.get_option("guest-accept-timeout") || "180";
+    var choices = [["30", translate("30 seconds")], ["60", translate("1 minute")], ["120", translate("{} minutes").replace("{}", "2")], ["180", translate("{} minutes").replace("{}", "3")], ["300", translate("{} minutes").replace("{}", "5")], ["600", translate("{} minutes").replace("{}", "10")]];
+    var options = "";
+    for (var c in choices) {
+        options += "<option value='" + c[0] + "'" + (c[0] == timeout ? " selected" : "") + ">" + c[1] + "</option>";
+    }
+    var hasGuest = handler.guest_password() != "";
+    var removeRow = hasGuest ? "<div style='margin-top: 8px;'><button|checkbox name='remove'>" + translate("Remove guest password") + "</button></div>" : "";
+    msgbox("custom-guest-access", translate("Guest Access"), "<div .form> \
+        <div style='margin-bottom: 10px; line-height: 1.5em;'>" + translate("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.") + "</div> \
+        <div>" + translate("Guest password") + (hasGuest ? " (" + translate("On") + ")" : "") + "</div> \
+        <input|password name='password' .outline-focus style='width: *; margin-bottom: 8px;' /> \
+        <div>" + translate("Confirm") + "</div> \
+        <input|password name='confirm' style='width: *; margin-bottom: 8px;' /> \
+        <div>" + translate("Wait before accepting a guest") + "</div> \
+        <select name='timeout' style='width: *;'>" + options + "</select>" + removeRow + " \
+        </div>", "", function(res=null) {
+        if (!res) return;
+        var p0 = (res.password || "").trim();
+        var p1 = (res.confirm || "").trim();
+        if (p0.length < 6 && p0.length != 0) return translate("Too short, at least 6 characters.");
+        if (p0 != p1) return translate("The confirmation is not identical.");
+        if (p0 && p0 == handler.permanent_password()) return translate("The guest password must differ from the permanent password.");
+        handler.set_option("guest-accept-timeout", res.timeout || "180");
+        if (res.remove) handler.set_guest_password("");
+        else if (p0) handler.set_guest_password(p0);
+        app.update();
+    }, 400);
 }
 
 function showRecordingRetentionPicker() {
