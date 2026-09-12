@@ -18,6 +18,40 @@ const MODE_GPU: u8 = 1;
 const MODE_CPU: u8 = 2;
 static CPU_MODE: AtomicU8 = AtomicU8::new(MODE_UNSET);
 
+thread_local! {
+    static CPU_SCENE_OVERRIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_cpu_scene<R>(f: impl FnOnce() -> R) -> R {
+    let previous = CPU_SCENE_OVERRIDE.with(|c| c.replace(true));
+    let out = f();
+    CPU_SCENE_OVERRIDE.with(|c| c.set(previous));
+    out
+}
+
+fn cpu_scene_forced() -> bool {
+    CPU_SCENE_OVERRIDE.with(|c| c.get())
+}
+
+pub fn rgba_is_flat(rgba: &[u8], width: u32, height: u32) -> bool {
+    let total = (width as usize) * (height as usize);
+    if total == 0 || rgba.len() < total * 4 {
+        return true;
+    }
+    let tolerated = total / 1000;
+    let first = &rgba[..3];
+    let mut differing = 0usize;
+    for px in rgba[..total * 4].chunks_exact(4) {
+        if &px[..3] != first {
+            differing += 1;
+            if differing > tolerated {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 // Authoritative: the window loop calls this from Gpu init before any painting.
 pub fn set_backend_cpu(cpu: bool) {
     let mode = if cpu { MODE_CPU } else { MODE_GPU };
@@ -192,7 +226,7 @@ impl Default for PaintScene {
 
 impl PaintScene {
     pub fn new() -> Self {
-        let inner = if backend_is_cpu() {
+        let inner = if cpu_scene_forced() || backend_is_cpu() {
             Inner::Cpu(DisplayList::default())
         } else {
             Inner::Vello(vello::Scene::new())
@@ -393,5 +427,50 @@ impl<'a> DrawGlyphsBuilder<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rgba_is_flat;
+
+    fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let mut v = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..w * h {
+            v.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+        v
+    }
+
+    #[test]
+    fn solid_frame_is_flat() {
+        assert!(rgba_is_flat(&solid(64, 64, [0, 0, 0]), 64, 64));
+        assert!(rgba_is_flat(&solid(64, 64, [255, 255, 255]), 64, 64));
+    }
+
+    #[test]
+    fn a_few_stray_pixels_still_count_as_flat() {
+        let mut px = solid(100, 100, [0, 0, 0]);
+        for i in 1..=10 {
+            px[i * 4] = 255;
+        }
+        assert!(rgba_is_flat(&px, 100, 100));
+    }
+
+    #[test]
+    fn a_line_of_content_is_not_flat() {
+        let mut px = solid(100, 100, [255, 255, 255]);
+        for x in 0..100 {
+            let i = (50 * 100 + x) * 4;
+            px[i] = 0;
+            px[i + 1] = 0;
+            px[i + 2] = 0;
+        }
+        assert!(!rgba_is_flat(&px, 100, 100));
+    }
+
+    #[test]
+    fn short_buffer_is_treated_as_flat() {
+        assert!(rgba_is_flat(&[0u8; 8], 4, 4));
     }
 }

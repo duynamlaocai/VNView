@@ -134,7 +134,7 @@ fn convert_event(code: u32, is_press: bool) -> Event {
     };
 
     let (unicode, platform_code) = unsafe {
-        if let Some(kbd) = &mut KEYBOARD {
+        if let Some(kbd) = (*std::ptr::addr_of_mut!(KEYBOARD)).as_mut() {
             // delete -> \u{7f}
             let unicode_info = kbd.add(&event_type);
             if is_control(&unicode_info) {
@@ -195,7 +195,7 @@ fn start_callback_event_thread(recv: Receiver<GrabEvent>) {
         if let Ok(data) = recv.recv() {
             match data {
                 GrabEvent::KeyEvent(event) => unsafe {
-                    if let Some(callback) = &mut GLOBAL_CALLBACK {
+                    if let Some(callback) = (*std::ptr::addr_of_mut!(GLOBAL_CALLBACK)).as_mut() {
                         callback(event);
                     }
                 },
@@ -215,7 +215,7 @@ fn start_grab_service() -> Result<(), GrabError> {
         // to-do: is display pointer in keyboard always valid?
         // KEYBOARD usage is very confusing and error prone.
         KEYBOARD = Keyboard::new();
-        if KEYBOARD.is_none() {
+        if (*std::ptr::addr_of!(KEYBOARD)).is_none() {
             return Err(GrabError::KeyboardError);
         }
     }

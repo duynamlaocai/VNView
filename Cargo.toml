@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.44"
+version = "1.46.50"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -123,6 +123,7 @@ windows = { version = "0.61.1", features = [
     "Win32_System_Diagnostics",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Power",
     "Win32_Graphics_Gdi",
     "Win32_System_WinRT",
     "Win32_Foundation",

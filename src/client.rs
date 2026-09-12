@@ -55,7 +55,7 @@ use hbb_common::tokio::sync::mpsc::UnboundedSender;
 //use hbb_common::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use hbb_common::{
     allow_err,
-    anyhow::{anyhow, Context},
+    anyhow::anyhow,
     bail,
     config::{
     	self, keys, Config, LocalConfig, PeerConfig, PeerInfoSerde, Resolution, CONNECT_TIMEOUT,
@@ -124,6 +124,10 @@ pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
 #[cfg(target_os = "linux")]
 pub const LOGIN_SCREEN_WAYLAND: &str = "Wayland login screen is not supported";
+#[cfg(target_os = "linux")]
+pub const LOGIN_SCREEN_WAYLAND_SWITCH_OFF: &str = "The remote computer is at a Wayland login screen. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
+#[cfg(target_os = "linux")]
+pub const WAYLAND_SELECT_SCREEN_SWITCH_OFF: &str = "Someone at the remote computer must select the screen to share. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
 #[cfg(target_os = "linux")]
 pub const SCRAP_UBUNTU_HIGHER_REQUIRED: &str = "Wayland requires Ubuntu 21.04 or higher version.";
 #[cfg(target_os = "linux")]
@@ -1504,7 +1508,7 @@ impl AudioHandler {
     fn start_audio(&mut self, format0: AudioFormat) -> ResultType<()> {
         let device = AUDIO_HOST
             .default_output_device()
-            .with_context(|| "Failed to get default output device")?;
+            .ok_or_else(|| anyhow!("Failed to get default output device"))?;
         //log::info!("Using default output device: \"{}\"",device.name().unwrap_or("".to_owned()));
         let config = device.default_output_config().map_err(|e| anyhow!(e))?;
         let sample_format = config.sample_format();

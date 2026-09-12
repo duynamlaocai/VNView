@@ -47,7 +47,7 @@ where
         let context = xrecord::XRecordCreateContext(
             dpy_control,
             0,
-            &mut RECORD_ALL_CLIENTS,
+            std::ptr::addr_of_mut!(RECORD_ALL_CLIENTS),
             1,
             &mut &mut record_range as *mut &mut xrecord::XRecordRange
                 as *mut *mut xrecord::XRecordRange,
@@ -115,8 +115,8 @@ unsafe extern "C" fn record_callback(
     let x = xdatum.root_x as f64;
     let y = xdatum.root_y as f64;
 
-    if let Some(event) = convert(&mut KEYBOARD, code, type_, x, y) {
-        if let Some(callback) = &mut GLOBAL_CALLBACK {
+    if let Some(event) = convert(&mut *std::ptr::addr_of_mut!(KEYBOARD), code, type_, x, y) {
+        if let Some(callback) = (*std::ptr::addr_of_mut!(GLOBAL_CALLBACK)).as_mut() {
             callback(event);
         }
     }

@@ -12,7 +12,7 @@ const DASHBOARD_API_URL: &str = "https://dashboard.hoptodesk.com/api";
 const DASHBOARD_WS_URL: &str = "wss://dashboard.hoptodesk.com/socket.io/";
 const HEARTBEAT_INTERVAL_SECS: u64 = 120;
 const OUTBOX_DRAIN_INTERVAL_SECS: u64 = 10;
-const RECONNECT_DELAY_BASE_SECS: u64 = 1;
+const RECONNECT_DELAY_BASE_SECS: u64 = 5;
 const RECONNECT_DELAY_MAX_SECS: u64 = 30;
 const RECONNECT_HEALTHY_RESET_SECS: u64 = 60;
 const WS_LIVENESS_CHECK_SECS: u64 = 30;
@@ -291,13 +291,14 @@ pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(St
         return;
     }
     let base = dashboard_api_base();
-    let path = path.to_owned();
+    let log_names = Config::get_option("log-file-names") == "Y";
+    let path = if log_names { path.to_owned() } else { String::new() };
     let log_token = Config::get_option("dashboard-log-token");
     tokio::spawn(async move {
         let client = crate::common::make_http_client();
         for (name, size) in files.into_iter().take(20) {
-            let file_name = if name.is_empty() { path.clone() } else { name };
-            if file_name.is_empty() {
+            let file_name = if !log_names { String::new() } else if name.is_empty() { path.clone() } else { name };
+            if log_names && file_name.is_empty() {
                 continue;
             }
             let body = serde_json::json!({
@@ -308,6 +309,7 @@ pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(St
                 "transfer_type": transfer_type,
                 "file_name": file_name,
                 "file_path": path,
+                "log_file_names": log_names,
                 "file_size": size,
                 "transfer_status": "started",
                 "log_token": log_token,
@@ -1377,7 +1379,9 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 let current_in_session = IN_SESSION.load(Ordering::Relaxed);
 
                 let wol_now = !crate::ui_interface::get_option("wol-enabled").is_empty();
-                let (cpu_pct, mem_pct, disk_pct) = collect_device_metrics(&mut metrics_sys);
+                let (cpu_pct, mem_pct) = collect_device_metrics(&mut metrics_sys);
+                let (disk_pct, disk_free_mb) = collect_disk_usage();
+                let (battery_pct, on_ac) = collect_power_state();
                 let (uptime_secs, boot_time) = collect_uptime_boot(&metrics_sys);
                 let heartbeat = serde_json::json!({
                     "device_id": device_id,
@@ -1387,7 +1391,9 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     "cpu_pct": cpu_pct,
                     "mem_pct": mem_pct,
                     "disk_pct": disk_pct,
-                    "battery_pct": collect_battery_pct(),
+                    "disk_free_mb": disk_free_mb,
+                    "battery_pct": battery_pct,
+                    "on_ac": on_ac,
                     "uptime_secs": uptime_secs,
                     "boot_time": boot_time
                 });
@@ -1449,7 +1455,7 @@ fn windows_cpu_pct() -> i64 {
     pct
 }
 
-fn collect_device_metrics(sys: &mut hbb_common::sysinfo::System) -> (i64, i64, i64) {
+fn collect_device_metrics(sys: &mut hbb_common::sysinfo::System) -> (i64, i64) {
     #[cfg(not(windows))]
     sys.refresh_cpu();
     sys.refresh_memory();
@@ -1463,8 +1469,7 @@ fn collect_device_metrics(sys: &mut hbb_common::sysinfo::System) -> (i64, i64, i
     } else {
         0
     };
-    let disk_pct = collect_disk_pct();
-    (cpu_pct, mem_pct, disk_pct)
+    (cpu_pct, mem_pct)
 }
 
 fn collect_uptime_boot(sys: &hbb_common::sysinfo::System) -> (i64, i64) {
@@ -1472,22 +1477,168 @@ fn collect_uptime_boot(sys: &hbb_common::sysinfo::System) -> (i64, i64) {
 }
 
 #[cfg(target_os = "android")]
-fn collect_battery_pct() -> i64 {
-    scrap::android::get_device_battery() as i64
+fn collect_power_state() -> (i64, i64) {
+    (scrap::android::get_device_battery() as i64, -1)
 }
 
-#[cfg(not(target_os = "android"))]
-fn collect_battery_pct() -> i64 {
-    -1
+#[cfg(windows)]
+fn collect_power_state() -> (i64, i64) {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    const NO_SYSTEM_BATTERY: u8 = 128;
+    let mut status = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut status) }.is_err()
+        || status.BatteryFlag & NO_SYSTEM_BATTERY != 0
+    {
+        return (-1, -1);
+    }
+    let battery_pct = if status.BatteryLifePercent <= 100 {
+        status.BatteryLifePercent as i64
+    } else {
+        -1
+    };
+    let on_ac = match status.ACLineStatus {
+        0 => 0,
+        1 => 1,
+        _ => -1,
+    };
+    (battery_pct, on_ac)
+}
+
+#[cfg(target_os = "macos")]
+fn collect_power_state() -> (i64, i64) {
+    use core_foundation::{
+        array::{CFArray, CFArrayRef},
+        base::{CFType, CFTypeRef, TCFType},
+        dictionary::{CFDictionary, CFDictionaryRef},
+        number::CFNumber,
+        string::CFString,
+    };
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPSCopyPowerSourcesInfo() -> CFTypeRef;
+        fn IOPSCopyPowerSourcesList(blob: CFTypeRef) -> CFArrayRef;
+        fn IOPSGetPowerSourceDescription(blob: CFTypeRef, source: CFTypeRef) -> CFDictionaryRef;
+    }
+    unsafe {
+        let blob = IOPSCopyPowerSourcesInfo();
+        if blob.is_null() {
+            return (-1, -1);
+        }
+        let blob = CFType::wrap_under_create_rule(blob);
+        let sources = IOPSCopyPowerSourcesList(blob.as_CFTypeRef());
+        if sources.is_null() {
+            return (-1, -1);
+        }
+        let sources = CFArray::<CFType>::wrap_under_create_rule(sources);
+        for source in sources.iter() {
+            let desc = IOPSGetPowerSourceDescription(blob.as_CFTypeRef(), source.as_CFTypeRef());
+            if desc.is_null() {
+                continue;
+            }
+            let desc = CFDictionary::<CFString, CFType>::wrap_under_get_rule(desc);
+            let text = |key: &'static str| {
+                desc.find(CFString::from_static_string(key))
+                    .and_then(|v| v.downcast::<CFString>())
+                    .map(|s| s.to_string())
+            };
+            let number = |key: &'static str| {
+                desc.find(CFString::from_static_string(key))
+                    .and_then(|v| v.downcast::<CFNumber>())
+                    .and_then(|n| n.to_i64())
+            };
+            if text("Type").as_deref() != Some("InternalBattery") {
+                continue;
+            }
+            let battery_pct = match (number("Current Capacity"), number("Max Capacity")) {
+                (Some(current), Some(max)) if max > 0 => {
+                    ((current as f64 / max as f64) * 100.0).round().clamp(0.0, 100.0) as i64
+                }
+                _ => -1,
+            };
+            let on_ac = match text("Power Source State").as_deref() {
+                Some("AC Power") => 1,
+                Some("Battery Power") => 0,
+                _ => -1,
+            };
+            return (battery_pct, on_ac);
+        }
+    }
+    (-1, -1)
+}
+
+#[cfg(target_os = "linux")]
+fn collect_power_state() -> (i64, i64) {
+    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
+        return (-1, -1);
+    };
+    let mut battery_found = false;
+    let mut capacities = Vec::new();
+    let mut battery_status_on_ac = -1;
+    let mut supply_found = false;
+    let mut supply_online = false;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let read = |name: &str| {
+            std::fs::read_to_string(path.join(name))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        };
+        if read("scope") == "Device" {
+            continue;
+        }
+        match read("type").as_str() {
+            "Battery" => {
+                battery_found = true;
+                if let Ok(pct) = read("capacity").parse::<i64>() {
+                    capacities.push(pct.clamp(0, 100));
+                }
+                match read("status").as_str() {
+                    "Discharging" => battery_status_on_ac = 0,
+                    "Charging" | "Full" | "Not charging" if battery_status_on_ac != 0 => {
+                        battery_status_on_ac = 1
+                    }
+                    _ => {}
+                }
+            }
+            "Mains" | "USB" => {
+                supply_found = true;
+                supply_online |= read("online") == "1";
+            }
+            _ => {}
+        }
+    }
+    if !battery_found {
+        return (-1, -1);
+    }
+    let battery_pct = if capacities.is_empty() {
+        -1
+    } else {
+        capacities.iter().sum::<i64>() / capacities.len() as i64
+    };
+    let on_ac = if supply_online {
+        1
+    } else if battery_status_on_ac >= 0 {
+        battery_status_on_ac
+    } else if supply_found {
+        0
+    } else {
+        -1
+    };
+    (battery_pct, on_ac)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+fn collect_power_state() -> (i64, i64) {
+    (-1, -1)
 }
 
 #[cfg(target_os = "android")]
-fn collect_disk_pct() -> i64 {
+fn collect_disk_usage() -> (i64, i64) {
     let dir = hbb_common::config::APP_DIR.read().unwrap().clone();
     let dir = if dir.is_empty() { "/data".to_string() } else { dir };
     let cpath = match std::ffi::CString::new(dir) {
         Ok(c) => c,
-        Err(_) => return 0,
+        Err(_) => return (0, -1),
     };
     unsafe {
         let mut stat: libc::statvfs = std::mem::zeroed();
@@ -1497,29 +1648,35 @@ fn collect_disk_pct() -> i64 {
             let avail = stat.f_bavail as u64 * frsize;
             if total > 0 {
                 let used = total.saturating_sub(avail);
-                return ((used as f64 / total as f64) * 100.0).round() as i64;
+                let pct = ((used as f64 / total as f64) * 100.0).round() as i64;
+                return (pct, (avail / 1_048_576) as i64);
             }
         }
     }
-    0
+    (0, -1)
 }
 
 #[cfg(not(target_os = "android"))]
-fn collect_disk_pct() -> i64 {
+fn collect_disk_usage() -> (i64, i64) {
     use hbb_common::sysinfo::Disks;
-    let mut disk_pct = 0i64;
+    const IMAGE_FILE_SYSTEMS: [&str; 5] = ["cdfs", "udf", "iso9660", "cd9660", "squashfs"];
+    let mut fullest = (0i64, -1i64);
     for d in Disks::new_with_refreshed_list().list() {
         let total = d.total_space();
-        if total < 1_000_000_000 {
+        if total < 1_000_000_000
+            || d.is_removable()
+            || IMAGE_FILE_SYSTEMS.iter().any(|fs| d.file_system().eq_ignore_ascii_case(fs))
+        {
             continue;
         }
-        let used = total.saturating_sub(d.available_space());
+        let available = d.available_space();
+        let used = total.saturating_sub(available);
         let pct = ((used as f64 / total as f64) * 100.0).round() as i64;
-        if pct > disk_pct {
-            disk_pct = pct;
+        if fullest.1 < 0 || pct > fullest.0 {
+            fullest = (pct, (available / 1_048_576) as i64);
         }
     }
-    disk_pct
+    fullest
 }
 
 async fn send_ws_message<S>(

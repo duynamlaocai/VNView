@@ -56,7 +56,8 @@ impl InvokeUiCM for CmUiHandler {
                 client.is_invite,
                 client.is_terminal,
                 client.secured,
-                client.guest_timeout as i32
+                client.guest_timeout as i32,
+                client.guest_auto_accept
             ),
         );
     }
@@ -261,6 +262,10 @@ impl CmConnectionManager {
 
     fn get_option(&self, key: String) -> String {
         crate::ui_interface::get_option(key)
+    }
+
+    fn is_cm_hidden(&self) -> bool {
+        std::env::args().any(|a| a == "--hide")
     }    
 
     fn accept_invite(&mut self, id: i32) {
@@ -333,6 +338,7 @@ impl wireui::EventHandler for CmConnectionManager {
         fn can_elevate();
         fn elevate_portable(i32);
         fn get_option(String);
+        fn is_cm_hidden();
         fn accept_invite(i32);
         fn decline_invite(i32);
         fn answer_link_dashboard(i32, bool);

@@ -834,8 +834,7 @@ async fn sync_and_watch_config_dir() {
                             Err(e) => {
                                 log::error!("sync config to root failed: {}", e);
                                 match crate::ipc::connect(1000, "_service").await {
-                                    Ok(mut _conn) => {
-                                        conn = _conn;
+                                    Ok(_) => {
                                         log::info!("reconnected to ipc_service");
                                         break;
                                     }

@@ -45,7 +45,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     use hbb_common::anyhow::Context;
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
     use tray_icon::{
-        menu::{IsMenuItem, Menu, MenuEvent, MenuItem},
+        menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
         TrayIcon, TrayIconBuilder, TrayIconEvent as TrayEvent,
     };
     let icon;
@@ -79,6 +79,8 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let tray_menu = Menu::new();
     let quit_i = MenuItem::new(translate("Exit".to_owned()), true, None);
     let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
+    let name_i = MenuItem::new("", false, None);
+    let name_sep = PredefinedMenuItem::separator();
     let has_dashboard = crate::dashboard::is_linked() && !hbb_common::config::is_help_desk_hidden();
     let ticket_i = if has_dashboard {
         Some(MenuItem::new(translate("Submit Ticket".to_owned()), true, None))
@@ -93,8 +95,8 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
         menu_items.push(&quit_i);
     }
     tray_menu.append_items(&menu_items).ok();
-    let tooltip = |count: usize| {
-        if count == 0 {
+    let tooltip = |count: usize, name: &str| {
+        let status = if count == 0 {
             format!(
                 "{} {}",
                 crate::get_app_name(),
@@ -107,7 +109,18 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                 translate("Ready".to_owned()),
                 translate("{".to_string() + &format!("{count}") + "} sessions"),
             )
+        };
+        let text = if name.is_empty() { status } else { format!("{}\n{}", name, status) };
+        let mut fitted = String::new();
+        let mut units = 0;
+        for c in text.chars() {
+            units += c.len_utf16();
+            if units > 120 {
+                break;
+            }
+            fitted.push(c);
         }
+        fitted
     };
 	#[cfg_attr(not(windows), allow(unused_assignments, unused_variables))]
 	let mut _tray_icon: Arc<Mutex<Option<TrayIcon>>> = Default::default();
@@ -143,12 +156,22 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             start_query_session_count(sender);
         });
     }
+    {
+        let sender = ipc_sender.clone();
+        std::thread::spawn(move || {
+            start_query_device_name(sender);
+        });
+    }
     if has_dashboard {
         std::thread::spawn(move || {
             start_query_ticket_replies(ipc_sender.clone());
         });
     }
     let mut last_ticket_reply_counter: Option<u64> = None;
+    #[allow(unused_mut)]
+    let mut session_count = 0usize;
+    let mut device_name = String::new();
+    let mut name_shown = false;
     #[cfg(windows)]
     let mut last_click = std::time::Instant::now();
     #[cfg(target_os = "macos")]
@@ -169,7 +192,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             // to prevent issues like https://github.com/tauri-apps/tray-icon/issues/90
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(tray_menu.clone()))
-                .with_tooltip(tooltip(0))
+                .with_tooltip(tooltip(0, ""))
                 .with_icon(icon.clone())
                 .with_icon_as_template(true) // mac only
                 .build();
@@ -237,11 +260,34 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             match data {
                 #[cfg(windows)]
                 Data::ControlledSessionCount(count) => {
+                    session_count = count;
                     _tray_icon
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(count))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name))));
+                }
+                Data::Options(Some(options)) => {
+                    device_name = options.get("dashboard_device_name").cloned().unwrap_or_default();
+                    if device_name.is_empty() {
+                        if name_shown {
+                            tray_menu.remove(&name_i).ok();
+                            tray_menu.remove(&name_sep).ok();
+                            name_shown = false;
+                        }
+                    } else {
+                        name_i.set_text(&device_name);
+                        if !name_shown {
+                            tray_menu.prepend(&name_sep).ok();
+                            tray_menu.prepend(&name_i).ok();
+                            name_shown = true;
+                        }
+                    }
+                    _tray_icon
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name))));
                 }
                 Data::TicketReplyCounter(count) => {
                     if last_ticket_reply_counter.map(|v| count > v).unwrap_or(false)
@@ -303,6 +349,46 @@ fn show_ticket_reply_notification() {
         .summary(&crate::get_app_name())
         .body(&translate("Support replied to your ticket".to_owned()))
         .show();
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn start_query_device_name(sender: std::sync::mpsc::Sender<Data>) {
+    let mut last: Option<String> = None;
+    loop {
+        if let Ok(mut c) = crate::ipc::connect(1000, "").await {
+            let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(3)));
+            loop {
+                tokio::select! {
+                    res = c.next() => {
+                        match res {
+                            Err(err) => {
+                                log::error!("ipc connection closed: {}", err);
+                                break;
+                            }
+                            Ok(Some(Data::Options(Some(options)))) => {
+                                let name: String = if options.get("hide-device-name").map(|v| v == "Y").unwrap_or(false) {
+                                    String::new()
+                                } else {
+                                    options.get("dashboard_device_name").map(|v| v.chars().take(60).collect()).unwrap_or_default()
+                                };
+                                if last.as_ref() != Some(&name) {
+                                    last = Some(name.clone());
+                                    let update = std::collections::HashMap::from([("dashboard_device_name".to_owned(), name)]);
+                                    sender.send(Data::Options(Some(update))).ok();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    _ = timer.tick() => {
+                        c.send(&Data::Options(None)).await.ok();
+                    }
+                }
+            }
+        }
+        hbb_common::sleep(1.).await;
+    }
 }
 
 #[cfg(windows)]

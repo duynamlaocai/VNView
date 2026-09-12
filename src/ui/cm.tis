@@ -273,7 +273,7 @@ class Body: Reactor.Component
         body.update();
         handler.authorize(cid);
         self.timer(30ms, function() {
-            view.windowState = View.WINDOW_MINIMIZED;
+            minimize_cm();
         });
     }
 
@@ -288,7 +288,7 @@ class Body: Reactor.Component
             handler.elevate_portable(cid);
             handler.authorize(cid);
             self.timer(30ms, function() {
-                view.windowState = View.WINDOW_MINIMIZED;
+                minimize_cm();
             });
         });
     }
@@ -300,7 +300,7 @@ class Body: Reactor.Component
             body.update();
             handler.elevate_portable(cid);
             self.timer(30ms, function() {
-                view.windowState = View.WINDOW_MINIMIZED;
+                minimize_cm();
             });
         });
     }
@@ -530,7 +530,14 @@ function update() {
     body.update();
 }
 
+var cm_hidden = false;
+
+function minimize_cm() {
+    if (!cm_hidden) view.windowState = View.WINDOW_MINIMIZED;
+}
+
 function bring_to_top(idx=-1) {
+    if (cm_hidden) return;
     if (view.windowState == View.WINDOW_HIDDEN || view.windowState == View.WINDOW_MINIMIZED) {
         if (is_linux) {
             view.focus = self;
@@ -547,7 +554,7 @@ function bring_to_top(idx=-1) {
 handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forward,
     peer_id, name, authorized,
     keyboard, clipboard, audio, file, restart, recording, block_input, camera,
-    security_numbers, avatar_image, from_switch, is_invite, is_terminal, secured, guest_timeout = 0) {
+    security_numbers, avatar_image, from_switch, is_invite, is_terminal, secured, guest_timeout = 0, guest_auto_accept = true) {
     //stdout.println("new connection #" + id + ": " + peer_id);
     var conn;
     connections.map(function(c) {
@@ -579,6 +586,7 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         is_terminal: is_terminal,
         guest_timeout: guest_timeout || 0,
         guest_seconds_left: guest_timeout || 0,
+        guest_auto_accept: guest_auto_accept,
         incoming_link_dashboard: false,
         link_dashboard_account_name: "",
         link_dashboard_existing_account_name: "",
@@ -599,13 +607,13 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         bring_to_top();
         //stdout.println("New connection, bringing CM window to top.");
     } else {
-        view.windowState = View.WINDOW_MINIMIZED;
+        minimize_cm();
         stdout.println("Connection is from switch sides, minimizing CM window immediately.");
     }
     
     if (authorized) {
         self.timer(3s, function() {
-            view.windowState = View.WINDOW_MINIMIZED;
+            minimize_cm();
         });
     }
 }
@@ -702,6 +710,8 @@ view << event statechange {
 }
 
 function self.ready() {
+    cm_hidden = handler.is_cm_hidden();
+    if (cm_hidden) view.windowState = View.WINDOW_HIDDEN;
     applyDarkTheme();
     adjustBorder();
     var (sw, sh) = view.screenBox(#workarea, #dimension);
@@ -742,7 +752,7 @@ check_update_ui();
 function guestCountdownText(c) {
     var secs = c.guest_seconds_left;
     var text = String.printf("%02d:%02d", secs / 60, secs % 60);
-    return translate('Accepted automatically in {} unless dismissed').replace('{}', text);
+    return (c.guest_auto_accept ? translate('Accepted automatically in {} unless dismissed') : translate('Refused automatically in {} unless accepted')).replace('{}', text);
 }
 
 function updateTime() {

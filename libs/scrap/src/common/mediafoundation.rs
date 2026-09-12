@@ -5,7 +5,7 @@ use hbb_common::{
     log, ResultType,
 };
 use std::mem::ManuallyDrop;
-use std::sync::Once;
+use std::sync::{Once, OnceLock};
 use windows::core::{Interface, GUID};
 use windows::Win32::Media::MediaFoundation::{
     IMFActivate, IMFAttributes, IMFMediaEvent, IMFMediaEventGenerator, IMFMediaType, IMFSample,
@@ -34,13 +34,33 @@ const EVENT_DRAIN_BUDGET: usize = 16;
 
 static MF_INIT: Once = Once::new();
 
-fn ensure_mf() {
+fn media_foundation_installed() -> bool {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    *INSTALLED.get_or_init(|| {
+        let system_root =
+            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let present = std::path::Path::new(&system_root)
+            .join("System32")
+            .join("mfplat.dll")
+            .exists();
+        if !present {
+            log::info!("mfplat.dll is absent, hardware H264 is unavailable");
+        }
+        present
+    })
+}
+
+fn ensure_mf() -> bool {
+    if !media_foundation_installed() {
+        return false;
+    }
     MF_INIT.call_once(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         if let Err(e) = MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, MFSTARTUP_FULL) {
             log::error!("MFStartup failed: {e:?}");
         }
     });
+    true
 }
 
 fn com_init_this_thread() {
@@ -81,7 +101,9 @@ fn enum_transforms(
     input: Option<&MFT_REGISTER_TYPE_INFO>,
     output: Option<&MFT_REGISTER_TYPE_INFO>,
 ) -> Vec<(String, IMFActivate)> {
-    ensure_mf();
+    if !ensure_mf() {
+        return Vec::new();
+    }
     let mut result = Vec::new();
     unsafe {
         let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
@@ -166,7 +188,9 @@ impl MfEncoder {
         fps: u32,
     ) -> ResultType<Self> {
         com_init_this_thread();
-        ensure_mf();
+        if !ensure_mf() {
+            bail!("Media Foundation is not installed");
+        }
         let candidates = enum_transforms(
             MFT_CATEGORY_VIDEO_ENCODER,
             MFT_ENUM_FLAG_HARDWARE.0 | MFT_ENUM_FLAG_SORTANDFILTER.0,
@@ -437,7 +461,9 @@ pub struct MfDecoder {
 impl MfDecoder {
     pub fn new() -> ResultType<Self> {
         com_init_this_thread();
-        ensure_mf();
+        if !ensure_mf() {
+            bail!("Media Foundation is not installed");
+        }
         let candidates = enum_transforms(
             MFT_CATEGORY_VIDEO_DECODER,
             MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_SORTANDFILTER.0,
@@ -655,10 +681,5 @@ pub fn gpu_signature() -> u64 {
             }
         }
     }
-    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    let mfplat_present = std::path::Path::new(&system_root)
-        .join("System32")
-        .join("mfplat.dll")
-        .exists();
-    signature.wrapping_add(mfplat_present as u64)
+    signature.wrapping_add(media_foundation_installed() as u64)
 }

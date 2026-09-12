@@ -20,6 +20,7 @@ lazy_static::lazy_static! {
     static ref CAP_DISPLAY_INFO: RwLock<HashMap<usize, u64>> = RwLock::new(HashMap::new());
     static ref PIPEWIRE_INITIALIZED: RwLock<bool> = RwLock::new(false);
     static ref LOG_SCRAP_COUNT: Mutex<u32> = Mutex::new(0);
+    static ref LAST_STAGE_ERR: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
     static ref ACTIVE_DISPLAY_COUNT: RwLock<usize> = RwLock::new(0);
 }
 
@@ -56,6 +57,14 @@ fn map_err_scrap(err: String) -> io::Error {
         return io::Error::new(io::ErrorKind::Other, SCRAP_XDP_PORTAL_UNAVAILABLE);
     }
 
+    if let Some(tag) = err.strip_prefix(WAYLAND_STAGE_TAG) {
+        log_staged_once(&err);
+        return io::Error::new(
+            io::ErrorKind::Other,
+            staged_message(tag, is_ubuntu_before_21()),
+        );
+    }
+
     if DISTRO.name.to_uppercase() == "Ubuntu".to_uppercase() {
         if ubuntu_version_lt_21(&DISTRO.version_id) {
             io::Error::new(io::ErrorKind::Other, SCRAP_UBUNTU_HIGHER_REQUIRED)
@@ -76,6 +85,76 @@ fn map_err_scrap(err: String) -> io::Error {
         } else {
             io::Error::new(io::ErrorKind::Other, SCRAP_X11_REQUIRED)
         }
+    }
+}
+
+fn map_staged_err(err: hbb_common::anyhow::Error) -> hbb_common::anyhow::Error {
+    let text = err.to_string();
+    match text.strip_prefix(WAYLAND_STAGE_TAG) {
+        Some(tag) => {
+            log_staged_once(&text);
+            hbb_common::anyhow::anyhow!(staged_message(tag, is_ubuntu_before_21()))
+        }
+        None => err,
+    }
+}
+
+const STAGE_ERR_REPEAT: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn log_staged_once(err: &str) {
+    let now = std::time::Instant::now();
+    let mut last = LAST_STAGE_ERR.lock().unwrap();
+    let repeat = match last.as_ref() {
+        Some((seen, at)) => seen != err || now.duration_since(*at) >= STAGE_ERR_REPEAT,
+        None => true,
+    };
+    if repeat {
+        log::error!("Wayland portal handshake failed: {}", err);
+        *last = Some((err.to_owned(), now));
+    }
+}
+
+const WAYLAND_DECLINED: &str = "The screen sharing request was declined on the remote device";
+const WAYLAND_TIMED_OUT: &str = "The screen sharing request timed out on the remote device";
+const WAYLAND_ENDED: &str =
+    "The screen sharing request ended without completing on the remote device";
+const WAYLAND_NO_SESSION: &str = "HopToDesk cannot reach the desktop session on the remote device, check that a desktop session is running and that HopToDesk can use it";
+const WAYLAND_UNSUPPORTED: &str = "The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed";
+const WAYLAND_PIPEWIRE_HANDOVER: &str = "Screen sharing was approved on the remote device, but the PipeWire connection could not be opened";
+const WAYLAND_NO_USABLE_SCREEN: &str = "HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old";
+const WAYLAND_GST_UNAVAILABLE: &str =
+    "HopToDesk could not load a GStreamer component needed for screen capture";
+
+const WAYLAND_STAGE_TAG: &str = "wl-stage:";
+
+fn is_ubuntu_before_21() -> bool {
+    DISTRO.name.to_uppercase() == "Ubuntu".to_uppercase()
+        && ubuntu_version_lt_21(&DISTRO.version_id)
+}
+
+fn staged_message(tag: &str, ubuntu_before_21: bool) -> String {
+    let mut parts = tag.splitn(3, ':');
+    let stage = parts.next().unwrap_or_default();
+    let kind = parts.next().unwrap_or_default();
+
+    let of_the_machine = |msg: &str| {
+        if ubuntu_before_21 {
+            SCRAP_UBUNTU_HIGHER_REQUIRED.to_owned()
+        } else {
+            msg.to_owned()
+        }
+    };
+
+    match (stage, kind) {
+        (_, "declined") => WAYLAND_DECLINED.to_owned(),
+        (_, "ended") => WAYLAND_ENDED.to_owned(),
+        (_, "no-response") => WAYLAND_TIMED_OUT.to_owned(),
+        ("streams", _) => of_the_machine(WAYLAND_NO_USABLE_SCREEN),
+        ("gst-plugin", _) => of_the_machine(WAYLAND_GST_UNAVAILABLE),
+        ("session-bus", _) => of_the_machine(WAYLAND_NO_SESSION),
+        ("open-pipewire-remote", _) => of_the_machine(WAYLAND_PIPEWIRE_HANDOVER),
+        (_, "unsupported") => of_the_machine(WAYLAND_UNSUPPORTED),
+        _ => of_the_machine(SCRAP_XDP_PORTAL_UNAVAILABLE),
     }
 }
 
@@ -183,11 +262,21 @@ pub(super) async fn update_uinput_resolution() {
 #[tokio::main(flavor = "current_thread")]
 pub(super) async fn ensure_inited() -> ResultType<()> {
     #[cfg(feature = "drm")]
-    if super::drm_capturer::is_available_cached() {
+    if super::drm_capturer::is_available() {
         update_uinput_resolution().await;
         return Ok(());
     }
     check_init().await
+}
+
+#[cfg(feature = "drm")]
+pub(super) fn unattended_switch_off() -> bool {
+    !super::drm_capturer::drm_capture_enabled()
+}
+
+#[cfg(not(feature = "drm"))]
+pub(super) fn unattended_switch_off() -> bool {
+    false
 }
 
 pub(super) fn is_inited() -> Option<Message> {
@@ -195,7 +284,7 @@ pub(super) fn is_inited() -> Option<Message> {
         None
     } else {
         #[cfg(feature = "drm")]
-        if super::drm_capturer::is_available_cached() {
+        if super::drm_capturer::is_available() {
             return None;
         }
         if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
@@ -203,7 +292,12 @@ pub(super) fn is_inited() -> Option<Message> {
             let res = MessageBox {
                 msgtype: "nook-nocancel-hasclose".to_owned(),
                 title: "Wayland".to_owned(),
-                text: "Please Select the screen to be shared(Operate on the peer side).".to_owned(),
+                text: if unattended_switch_off() {
+                    crate::client::WAYLAND_SELECT_SCREEN_SWITCH_OFF
+                } else {
+                    "Please Select the screen to be shared(Operate on the peer side)."
+                }
+                .to_owned(),
                 link: "".to_owned(),
                 ..Default::default()
             };
@@ -263,7 +357,8 @@ pub(super) async fn check_init() -> ResultType<()> {
                 {
                     let temp_mouse_move_handle = input_service::TemporaryMouseMoveHandle::new();
                     let move_mouse_to = |x, y| temp_mouse_move_handle.move_mouse_to(x, y);
-                    fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)?;
+                    fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)
+                        .map_err(map_staged_err)?;
                 }
                 log::debug!("Attempting to fix logical size with try_fix_logical_size()");
                 try_fix_logical_size(&mut all);
@@ -292,10 +387,7 @@ pub(super) async fn check_init() -> ResultType<()> {
 
                 // Create individual CapDisplayInfo for each display with its own capturer
                 for (idx, display) in all.into_iter().enumerate() {
-                    let capturer =
-                        Box::into_raw(Box::new(Capturer::new(display).with_context(|| {
-                            format!("Failed to create capturer for display {}", idx)
-                        })?));
+                    let capturer = Box::into_raw(Box::new(Capturer::new(display)?));
                     let capturer = CapturerPtr(capturer);
 
                     let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
@@ -317,7 +409,10 @@ pub(super) async fn check_init() -> ResultType<()> {
 
 pub(super) async fn get_displays_and_primary() -> ResultType<(Vec<DisplayInfo>, usize)> {
     #[cfg(feature = "drm")]
-    if super::drm_capturer::is_available_cached() {
+    if hbb_common::tokio::task::spawn_blocking(super::drm_capturer::is_available)
+        .await
+        .unwrap_or(false)
+    {
         super::drm_capturer::refresh_displays_for_login().await;
         let snapshot = hbb_common::tokio::task::spawn_blocking(
             super::drm_capturer::get_display_infos_and_primary,

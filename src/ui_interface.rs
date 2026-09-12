@@ -977,6 +977,7 @@ pub fn get_langs() -> String {
     crate::lang::LANGS.to_string()
 }
 
+#[cfg(any(windows, test))]
 fn latest_recording_mtime(dir: &str) -> Option<std::time::SystemTime> {
     std::fs::read_dir(dir)
         .ok()?
@@ -987,6 +988,7 @@ fn latest_recording_mtime(dir: &str) -> Option<std::time::SystemTime> {
         .max()
 }
 
+#[cfg(any(windows, test))]
 pub fn choose_recordings_dir(root_dir: &str, user_dir: &str) -> String {
     match (
         latest_recording_mtime(root_dir),

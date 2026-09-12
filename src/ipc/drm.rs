@@ -372,7 +372,7 @@ fn drm_enumerate_settled(reason: &str) -> Vec<DrmDisplayInfo> {
     use std::sync::atomic::Ordering;
 
     let (displays, undriven) = drm_enumerate_all_displays();
-    if !hbb_common::config::Config::get_bool_option(OPTION_ENABLE_DRM_DISPLAY_WAKE) {
+    if hbb_common::config::Config::get_option(OPTION_ENABLE_DRM_DISPLAY_WAKE) == "N" {
         if !undriven.is_empty() {
             log::info!(
                 "drm: {} connected display(s) have no CRTC ({reason}), but the display wake is \
@@ -632,28 +632,33 @@ fn drm_prewarm() {
     }
 }
 
+fn start_drm_helpers() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        if let Err(err) = std::thread::Builder::new()
+            .name("drm-prewarm".into())
+            .spawn(drm_prewarm)
+        {
+            log::warn!("drm: could not spawn the pre-warm thread ({err}); skipping the warmup");
+        }
+        if let Err(err) = std::thread::Builder::new()
+            .name("drm-udev".into())
+            .spawn(drm_udev_listener)
+        {
+            log::warn!(
+                "drm: could not spawn the udev listener ({err}); a mid-session topology change \
+                 will not be pushed, and consumers pick it up on their next handshake"
+            );
+        }
+    });
+}
+
 #[tokio::main(flavor = "current_thread")]
 pub async fn start_drm() {
     match new_drm_listener() {
         Ok(incoming) => {
             if crate::server::drm_capturer::drm_capture_enabled() {
-                if let Err(err) = std::thread::Builder::new()
-                    .name("drm-prewarm".into())
-                    .spawn(drm_prewarm)
-                {
-                    log::warn!(
-                        "drm: could not spawn the pre-warm thread ({err}); skipping the warmup"
-                    );
-                }
-                if let Err(err) = std::thread::Builder::new()
-                    .name("drm-udev".into())
-                    .spawn(drm_udev_listener)
-                {
-                    log::warn!(
-                        "drm: could not spawn the udev listener ({err}); a mid-session topology change \
-                         will not be pushed, and consumers pick it up on their next handshake"
-                    );
-                }
+                start_drm_helpers();
             }
             loop {
                 match incoming.accept().await {
@@ -726,6 +731,7 @@ async fn handle_drm_conn(stream: tokio::net::UnixStream) -> ResultType<()> {
 
         return Ok(());
     }
+    start_drm_helpers();
 
     static DRM_CONN_COUNT: AtomicUsize = AtomicUsize::new(0);
     struct DrmConnGuard;

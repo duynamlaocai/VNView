@@ -1496,6 +1496,22 @@ impl Gpu {
         }
     }
 
+    fn adapter_stamp(&self) -> Option<String> {
+        match &self.backend {
+            GpuBackend::Wgpu { core, .. } => {
+                let info = core.adapter.get_info();
+                Some(format!(
+                    "{}|{}|{}|{}",
+                    exe_stamp(),
+                    info.name,
+                    info.driver,
+                    info.driver_info
+                ))
+            }
+            GpuBackend::Cpu(_) => None,
+        }
+    }
+
     fn width(&self) -> u32 {
         match &self.backend {
             GpuBackend::Wgpu { config, .. } => config.width,
@@ -2460,6 +2476,9 @@ fn gpu_blocked_marker() -> std::path::PathBuf {
 fn gpu_strikes_marker() -> std::path::PathBuf {
     sentinel_dir().join("wireui-gpu-strikes")
 }
+fn gpu_verified_marker() -> std::path::PathBuf {
+    sentinel_dir().join("wireui-gpu-verified")
+}
 
 fn exe_stamp() -> String {
     std::env::current_exe()
@@ -2490,6 +2509,9 @@ fn gpu_block_active() -> bool {
 }
 
 fn gpu_is_blocked() -> bool {
+    if std::env::var("WIREUI_FORCE_GPU").map_or(false, |v| v == "1") {
+        return false;
+    }
     if gpu_block_active() {
         return true;
     }
@@ -2519,6 +2541,75 @@ fn gpu_mark_attempt() {
 fn gpu_mark_success() {
     let _ = std::fs::remove_file(gpu_attempt_marker());
     let _ = std::fs::remove_file(gpu_strikes_marker());
+}
+
+fn gpu_first_frame_is_blank(
+    gpu: &Gpu,
+    engine: &EngineRef,
+    ts: &mut TextSystem,
+    cache: &mut Option<(u64, u32, u32, super::layout::LayoutResult)>,
+    scale: f32,
+) -> bool {
+    let Some(stamp) = gpu.adapter_stamp() else {
+        return false;
+    };
+    if std::fs::read_to_string(gpu_verified_marker()).map_or(false, |s| s.trim() == stamp) {
+        return false;
+    }
+    let (w, h) = (gpu.width(), gpu.height());
+    if w == 0 || h == 0 {
+        return false;
+    }
+    let reference = super::paint_backend::with_cpu_scene(|| {
+        build_main_scene(w, h, engine, ts, cache, scale)
+    });
+    let Some(list) = reference.as_cpu() else {
+        return false;
+    };
+    let reference_px = super::cpu_raster::rasterize(list, w, h).take();
+    if super::paint_backend::rgba_is_flat(&reference_px, w, h) {
+        boot_crumb("gpu blank check: reference frame is flat, skipped");
+        return false;
+    }
+    let scene = build_main_scene(w, h, engine, ts, cache, scale);
+    let fake_blank = std::env::var("WIREUI_FAKE_BLANK_GPU").map_or(false, |v| v == "1");
+    for attempt in 1..=2 {
+        let Some(px) = gpu.render_offscreen(&scene, w, h) else {
+            boot_crumb("gpu blank check: readback unavailable, skipped");
+            return false;
+        };
+        if !fake_blank && !super::paint_backend::rgba_is_flat(&px, w, h) {
+            let _ = std::fs::create_dir_all(sentinel_dir());
+            let _ = std::fs::write(gpu_verified_marker(), &stamp);
+            boot_crumb(&format!("gpu blank check: pass on attempt {}", attempt));
+            return false;
+        }
+    }
+    boot_crumb("gpu blank check: gpu frame flat twice while the cpu frame has content");
+    true
+}
+
+fn relaunch_with_cpu_backend() -> bool {
+    let _ = std::fs::create_dir_all(sentinel_dir());
+    let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
+    let _ = std::fs::remove_file(gpu_strikes_marker());
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    match std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .env("WIREUI_FORCE_CPU", "1")
+        .spawn()
+    {
+        Ok(_) => {
+            boot_crumb("gpu blank check: relaunched on the cpu backend");
+            true
+        }
+        Err(e) => {
+            boot_crumb(&format!("gpu blank check: relaunch failed ({})", e));
+            false
+        }
+    }
 }
 
 // GPU probe (macOS). Some old/patched Intel Macs have a Metal shader compiler
@@ -2916,7 +3007,8 @@ pub fn run_window_source(
     if super::paint_backend::backend_is_cpu() {
         host::set_scroll_ease_default(1.0);
     }
-    if let Ok(pos) = window.outer_position() {
+    {
+        let pos = window.outer_position().unwrap_or_default();
         let sz = window.inner_size();
         host::set_window_rect((
             pos.x as f64 / scale as f64,
@@ -3132,6 +3224,16 @@ pub fn run_window_source(
     boot_crumb("run_window_source: first repaint done; showing window");
     // The GPU survived the first frame, so this machine's GPU path is good.
     gpu_mark_success();
+    if gpu_first_frame_is_blank(
+        &gpu.borrow(),
+        &engine,
+        &mut text_system.borrow_mut(),
+        &mut layout_cache.borrow_mut(),
+        scale,
+    ) && relaunch_with_cpu_backend()
+    {
+        std::process::exit(0);
+    }
     #[cfg(target_os = "windows")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -3158,8 +3260,14 @@ pub fn run_window_source(
             }
         }
     }
-    window.set_visible(true);
-    window.focus_window();
+    let start_hidden = host::current_window_state() == 4
+        || host::pending_window_state(host::engine_id(&engine)) == Some(4);
+    if start_hidden {
+        host::set_current_window_state(4);
+    } else {
+        window.set_visible(true);
+        window.focus_window();
+    }
     // Showing the window is itself a chance for the client size to settle.
     if sync_surface(&gpu) {
         repaint_main(
@@ -3270,11 +3378,26 @@ pub fn run_window_source(
                     window.current_monitor().or_else(|| window.primary_monitor()),
                 );
                 window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
-                let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
-                gpu.borrow_mut().resize(
-                    (w as f32 * scale) as u32,
-                    (h as f32 * scale) as u32,
-                );
+                match window.request_inner_size(winit::dpi::LogicalSize::new(w, h)) {
+                    Some(sz) => {
+                        gpu.borrow_mut().resize(sz.width, sz.height);
+                        host::fire_view_event(&mut interp, &engine, "size");
+                        repaint_main(
+                            &mut gpu.borrow_mut(),
+                            &engine,
+                            &mut text_system.borrow_mut(),
+                            &mut last_rects.borrow_mut(),
+                            &mut layout_cache.borrow_mut(),
+                            scale,
+                        );
+                    }
+                    None => {
+                        gpu.borrow_mut().resize(
+                            (w as f32 * scale) as u32,
+                            (h as f32 * scale) as u32,
+                        );
+                    }
+                }
                 window.request_redraw();
             }
             // view.windowState / view.windowTopmost assignments drive the OS window
@@ -4843,7 +4966,8 @@ pub fn run_window_source(
                             host::set_workarea_rect((wx / sf, wy / sf, ww / sf, wh / sf));
                         }
                     }
-                    if let Ok(pos) = window.outer_position() {
+                    {
+                        let pos = window.outer_position().unwrap_or_default();
                         let sf = window.scale_factor();
                         let sz = window.inner_size();
                         host::set_window_rect((

@@ -39,6 +39,7 @@ var showingupdate = "";
 var settingsPanelOpen = false;
 var passwordSettingsOpen = false;
 var dashboard_linked = handler.get_option("dashboard_user_id") != "";
+var dashboard_device_name = handler.get_option("hide-device-name") == "Y" ? "" : handler.get_option("dashboard_device_name");
 
 var svg_menu = <svg #menu title={translate('Menu')} tabindex="0" viewBox="0 0 512 512">
 	<circle cx="256" cy="256" r="64"/>
@@ -559,6 +560,7 @@ class App: Reactor.Component
                                             {(show_ip || key_confirmed) ? <div #copy-id .copy-pill tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
                                             {key_confirmed && !isquicksupport && !show_ip ? <div #invite-pill .invite-pill tabindex="0" title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
                                         </div>
+                                        {!show_ip && dashboard_device_name ? <div .device-name>{dashboard_device_name}</div> : ""}
                                     </div>
                                     <PasswordArea />
                                 </div>
@@ -612,6 +614,7 @@ class App: Reactor.Component
         var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
         var pwMode = handler.get_option('verification-method');
         if (pwMode != 'use-permanent-password' && pwMode != 'use-temporary-password') pwMode = 'use-both';
+        var hideOtp = handler.get_option('hide-password') == 'Y';
 
         return <div #pw-settings-backdrop style="position:absolute;left:0;top:0;size:*;z-index:100;background:rgba(0,0,0,0.5);">
             <div .pw-modal style={isquicksupport ? "margin:8px;width:*;" : "margin:*;"}>
@@ -643,9 +646,9 @@ class App: Reactor.Component
                         </div>
                     </div>
 
-                    <div .pw-divider />
+                    {hideOtp ? "" : <div .pw-divider />}
 
-                    <div .pw-modal-section>
+                    {hideOtp ? "" : <div .pw-modal-section>
                         <div .pw-section-title>{translate('Random Password')}</div>
                         <div .pw-random-row>
                             <span #pw-random-display .pw-random-display>{tempPw}</span>
@@ -660,7 +663,7 @@ class App: Reactor.Component
                                 <div .pw-length-btn tabindex="0" #pw-len-10 class={pwLength == '10' ? 'selected' : ''}>10</div>
                             </div>
                         </div>
-                    </div>
+                    </div>}
 
                 </div>
             </div>
@@ -1188,6 +1191,9 @@ class PasswordEyeArea : Reactor.Component {
         if (handler.get_option('account-access-only') == 'Y' && handler.get_option('dashboard_user_id') != '') {
             return <div #passwordbox .passwordbox readonly title={translate('Easy Access')}>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
         }
+        if (handler.get_option('hide-password') == 'Y') {
+            return <div #passwordbox .passwordbox readonly>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
+        }
         if (handler.get_option('verification-method') == 'use-permanent-password') {
             return <div #passwordbox .passwordbox readonly title={translate('Use permanent password')}>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
         }
@@ -1197,7 +1203,7 @@ class PasswordEyeArea : Reactor.Component {
     }
 
     event click $(#passwordbox) (_, me) {
-        if (handler.get_option('verification-method') == 'use-permanent-password') return;
+        if (handler.get_option('verification-method') == 'use-permanent-password' || handler.get_option('hide-password') == 'Y') return;
         var pw = password_cache[0] || "";
         if (pw && pw != "-") { handler.copy_text(pw); }
     }
@@ -1253,9 +1259,6 @@ class PasswordArea: Reactor.Component {
     function render() {
         var isunattended = handler.get_option("unattended-access");
 		var is_sso = handler.get_option("sso-login");
-		if (handler.get_option('hide-password') == 'Y') {
-			return <div .password-area style="display:none" />;
-		}
 		if (is_sso) {
 			return
 			<div .password-area>
@@ -1786,15 +1789,18 @@ function showGuestAccessDialog() {
         options += "<option value='" + c[0] + "'" + (c[0] == timeout ? " selected" : "") + ">" + c[1] + "</option>";
     }
     var hasGuest = handler.guest_password() != "";
+    var autoOption = handler.get_option("guest-auto-accept");
+    var autoAccept = autoOption == "Y" || (autoOption == "" && hasGuest);
     var removeRow = hasGuest ? "<div style='margin-top: 8px;'><button|checkbox name='remove'>" + translate("Remove guest password") + "</button></div>" : "";
     msgbox("custom-guest-access", translate("Guest Access"), "<div .form> \
-        <div style='margin-bottom: 10px; line-height: 1.5em;'>" + translate("Guest connections wait for approval. If nobody dismisses the request in time, the guest is let in.") + "</div> \
+        <div style='margin-bottom: 10px; line-height: 1.5em;'>" + translate("A guest waits for someone at this device to accept or dismiss the connection.") + "</div> \
         <div>" + translate("Guest password") + (hasGuest ? " (" + translate("On") + ")" : "") + "</div> \
         <input|password name='password' .outline-focus style='width: *; margin-bottom: 8px;' /> \
         <div>" + translate("Confirm") + "</div> \
         <input|password name='confirm' style='width: *; margin-bottom: 8px;' /> \
-        <div>" + translate("Wait before accepting a guest") + "</div> \
-        <select name='timeout' style='width: *;'>" + options + "</select>" + removeRow + " \
+        <div>" + translate("Time to answer") + "</div> \
+        <select name='timeout' style='width: *;'>" + options + "</select> \
+        <div style='margin-top: 8px;'><button|checkbox name='autoaccept'" + (autoAccept ? " checked" : "") + ">" + translate("Let the guest in if nobody answers in time") + "</button></div>" + removeRow + " \
         </div>", "", function(res=null) {
         if (!res) return;
         var p0 = (res.password || "").trim();
@@ -1803,10 +1809,11 @@ function showGuestAccessDialog() {
         if (p0 != p1) return translate("The confirmation is not identical.");
         if (p0 && p0 == handler.permanent_password()) return translate("The guest password must differ from the permanent password.");
         handler.set_option("guest-accept-timeout", res.timeout || "180");
+        handler.set_option("guest-auto-accept", res.autoaccept ? "Y" : "N");
         if (res.remove) handler.set_guest_password("");
         else if (p0) handler.set_guest_password(p0);
         app.update();
-    }, 400);
+    }, 440);
 }
 
 function showRecordingRetentionPicker() {
@@ -2030,6 +2037,11 @@ function checkConnectStatus() {
             app.update();
         }
         if (tmp[2] && tmp[2] != my_id) {
+            app.update();
+        }
+        tmp = handler.get_option("hide-device-name") == "Y" ? "" : handler.get_option("dashboard_device_name");
+        if (tmp != dashboard_device_name) {
+            dashboard_device_name = tmp;
             app.update();
         }
         tmp = handler.get_error();

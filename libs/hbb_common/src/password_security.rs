@@ -87,6 +87,10 @@ pub fn guest_accept_timeout_secs() -> u32 {
     secs.clamp(30, 3600)
 }
 
+pub fn guest_auto_accept() -> bool {
+    Config::get_option("guest-auto-accept") != "N"
+}
+
 pub fn approve_mode() -> ApproveMode {
     let mode = Config::get_option("approve-mode");
     if mode == "password" {

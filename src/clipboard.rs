@@ -766,11 +766,7 @@ mod proto {
     fn special_to_proto(d: Vec<u8>, s: String) -> Clipboard {
         let compressed = compress_func(&d);
         let compress = compressed.len() < d.len();
-        let content = if compress {
-            compressed
-        } else {
-            s.bytes().collect::<Vec<u8>>()
-        };
+        let content = if compress { compressed } else { d };
         Clipboard {
             compress,
             content: content.into(),

@@ -1001,6 +1001,15 @@ impl Connection {
                         if Instant::now() >= deadline {
                             conn.guest_deadline = None;
                             if !conn.authorized {
+                                if !password::guest_auto_accept() {
+                                    log::info!(
+                                        "#{} refused: the guest wait time passed with no answer",
+                                        conn.inner.id()
+                                    );
+                                    conn.send_close_reason_no_retry("The remote partner has closed the session.").await;
+                                    conn.on_close("guest wait time passed", false).await;
+                                    break;
+                                }
                                 log::info!(
                                     "#{} accepted automatically: the guest wait time passed with no answer",
                                     conn.inner.id()
@@ -1645,7 +1654,12 @@ impl Connection {
         if self.is_remote() {
             let mut msg = "".to_string();
             if crate::platform::linux::is_login_screen_wayland() && !drm_can_serve_login_screen() {
-                msg = crate::client::LOGIN_SCREEN_WAYLAND.to_owned()
+                msg = if super::wayland::unattended_switch_off() {
+                    crate::client::LOGIN_SCREEN_WAYLAND_SWITCH_OFF
+                } else {
+                    crate::client::LOGIN_SCREEN_WAYLAND
+                }
+                .to_owned()
             } else {
                 let dtype = crate::platform::linux::get_display_server();
                 if dtype != crate::platform::linux::DISPLAY_SERVER_X11
@@ -2008,6 +2022,7 @@ impl Connection {
             secured: self.stream.is_secured(),
             avatar_image,
             guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { 0 },
+            guest_auto_accept: password::guest_auto_accept(),
         };
         log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
         self.send_to_cm(login_data);

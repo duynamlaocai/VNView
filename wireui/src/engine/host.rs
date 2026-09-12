@@ -2919,6 +2919,14 @@ thread_local! {
 pub fn push_window_command(target: usize, c: WindowCommand) {
     WINDOW_COMMANDS.with(|q| q.borrow_mut().push((target, c)));
 }
+pub fn pending_window_state(target: usize) -> Option<i64> {
+    WINDOW_COMMANDS.with(|q| {
+        q.borrow().iter().rev().find_map(|(t, c)| match c {
+            WindowCommand::State(n) if *t == target => Some(*n),
+            _ => None,
+        })
+    })
+}
 pub fn take_window_commands() -> Vec<(usize, WindowCommand)> {
     WINDOW_COMMANDS.with(|q| std::mem::take(&mut *q.borrow_mut()))
 }

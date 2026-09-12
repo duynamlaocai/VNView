@@ -50,7 +50,7 @@ svg#settings-gear {
     width: 20px;
     height: 20px;
     cursor: pointer;
-    color: #94A3B8;
+    color: #64748B;
     background: none;
 }
 
@@ -263,6 +263,14 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     padding: 0;
     border: none;
     background: transparent;
+}
+
+.device-name {
+    font-size: 0.85em;
+    color: #64748B;
+    white-space: nowrap;
+    overflow-x: hidden;
+    text-overflow: ellipsis;
 }
 
 .password-area {
@@ -1043,6 +1051,10 @@ html.darktheme .idbox {
 }
 
 html.darktheme .pw-label {
+    color: #94A3B8;
+}
+
+html.darktheme .device-name {
     color: #94A3B8;
 }
 

@@ -245,6 +245,7 @@ pub enum Data {
         secured: bool,
         avatar_image: String,
         guest_timeout: u32,
+        guest_auto_accept: bool,
     },
     ChatMessage {
         text: String,

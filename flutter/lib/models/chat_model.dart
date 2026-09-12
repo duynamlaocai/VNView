@@ -548,6 +548,17 @@ class ChatModel with ChangeNotifier {
     }
   }
 
+  Future<void> requestVoiceCall() async {
+    if (!await AndroidPermissionManager.check(kRecordAudio) &&
+        !await AndroidPermissionManager.request(kRecordAudio)) {
+      showToast(translate('Failed'));
+      return;
+    }
+    bind.sessionRequestVoiceCall(sessionId: sessionId);
+    showToast(
+        translate('Request sent, waiting for the remote user to confirm.'));
+  }
+
   void closeVoiceCall() {
     bind.sessionCloseVoiceCall(sessionId: sessionId);
   }

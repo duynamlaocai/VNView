@@ -1935,9 +1935,12 @@ mod desktop {
                 sleep_millis(300);
             }
 
+            let hostname = hbb_common::whoami::fallible::hostname()
+                .unwrap_or_else(|_| "localhost".to_owned())
+                .to_ascii_lowercase();
             if self.display.is_empty() {
                 let display = Self::get_display_from_session(&self.sid)
-                    .replace(&hbb_common::whoami::hostname(), "");
+                    .replace(&hostname, "");
                 if display.strip_prefix(':').map_or(false, |number| {
                     number.starts_with(|c: char| c.is_ascii_digit())
                 }) {
@@ -1952,7 +1955,7 @@ mod desktop {
             }
             self.display = self
                 .display
-                .replace(&hbb_common::whoami::hostname(), "")
+                .replace(&hostname, "")
                 .replace("localhost", "");
         }
 
