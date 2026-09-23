@@ -122,9 +122,8 @@ pub const REQUIRE_2FA: &'static str = "2FA Required";
 pub const LOGIN_MSG_NO_PASSWORD_ACCESS: &str = "No Password Access";
 pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
-#[cfg(target_os = "linux")]
+pub const PEER_UNREACHABLE: &str = "Unable to connect to the remote partner.";
 pub const LOGIN_SCREEN_WAYLAND: &str = "Wayland login screen is not supported";
-#[cfg(target_os = "linux")]
 pub const LOGIN_SCREEN_WAYLAND_SWITCH_OFF: &str = "The remote computer is at a Wayland login screen. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
 #[cfg(target_os = "linux")]
 pub const WAYLAND_SELECT_SCREEN_SWITCH_OFF: &str = "Someone at the remote computer must select the screen to share. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
@@ -133,7 +132,6 @@ pub const SCRAP_UBUNTU_HIGHER_REQUIRED: &str = "Wayland requires Ubuntu 21.04 or
 #[cfg(target_os = "linux")]
 pub const SCRAP_OTHER_VERSION_OR_X11_REQUIRED: &str =
     "Wayland requires higher version of linux distro. Please try X11 desktop or change your OS.";
-#[cfg(target_os = "linux")]
 pub const SCRAP_XDP_PORTAL_UNAVAILABLE: &str =
     "Wayland screen capture failed. The XDG Desktop Portal may have crashed or is unavailable. Try restarting it with `systemctl --user restart xdg-desktop-portal`.";
 pub const SCRAP_X11_REQUIRED: &str = "x11 expected";
@@ -404,7 +402,7 @@ impl Client {
 				Ok((peer, sender)) => {
 					if peer.id_pk.is_empty() {
 						log::info!("Peer {} not found (id_pk empty), skipping connection attempts", peer_id);
-						bail!("Unable to connect to the remote partner.");
+						bail!(PEER_UNREACHABLE);
 					}
 					let (mut conn, relay, direct) =
 						Self::_connect_both(peer_id, &peer, sender, conn_type).await?;
@@ -1349,6 +1347,10 @@ pub struct AudioHandler {
     device_channel: u16,
     #[cfg(not(target_os = "linux"))]
     ready: Arc<std::sync::Mutex<bool>>,
+    #[cfg(not(target_os = "linux"))]
+    output_lost: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(not(target_os = "linux"))]
+    output_retry_at: Option<std::time::Instant>,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1553,6 +1555,10 @@ impl AudioHandler {
 
     /// Handle audio format and create an audio decoder.
     pub fn handle_format(&mut self, f: AudioFormat) {
+        if !(1..=2).contains(&f.channels) {
+            log::error!("Unsupported audio channel count: {}", f.channels);
+            return;
+        }
         match AudioDecoder::new(f.sample_rate, if f.channels > 1 { Stereo } else { Mono }) {
             Ok(d) => {
                 let buffer = vec![0.; f.sample_rate as usize * f.channels as usize];
@@ -1569,6 +1575,8 @@ impl AudioHandler {
     /// Handle audio frame and play it.
     #[inline]
     pub fn handle_frame(&mut self, frame: AudioFrame) {
+        #[cfg(not(target_os = "linux"))]
+        self.reopen_lost_output();
         #[cfg(not(target_os = "linux"))]
         if self.audio_stream.is_none() || !self.ready.lock().unwrap().clone() {
             return;
@@ -1616,6 +1624,34 @@ impl AudioHandler {
         });
     }
 
+    #[cfg(not(target_os = "linux"))]
+    fn reopen_lost_output(&mut self) {
+        use std::sync::atomic::Ordering;
+        if !self.output_lost.load(Ordering::Relaxed)
+            || self
+                .output_retry_at
+                .map_or(false, |t| t.elapsed() < std::time::Duration::from_secs(1))
+        {
+            return;
+        }
+        self.output_retry_at = Some(std::time::Instant::now());
+        self.audio_stream = None;
+        *self.ready.lock().unwrap() = false;
+        self.output_lost.store(false, Ordering::Relaxed);
+        let format = AudioFormat {
+            sample_rate: self.sample_rate.0,
+            channels: self.channels as _,
+            ..Default::default()
+        };
+        match self.start_audio(format) {
+            Ok(()) => log::info!("Audio output reopened after the device was lost"),
+            Err(err) => {
+                self.output_lost.store(true, Ordering::Relaxed);
+                log::debug!("Failed to reopen audio output: {}", err);
+            }
+        }
+    }
+
     /// Build audio output stream for current device.
     #[cfg(not(target_os = "linux"))]
     fn build_output_stream<T: cpal::Sample + cpal::SizedSample + cpal::FromSample<f32>>(
@@ -1624,7 +1660,11 @@ impl AudioHandler {
         device: &Device,
     ) -> ResultType<()> {
         self.device_channel = config.channels;
+        let output_lost = self.output_lost.clone();
         let err_fn = move |err| {
+            if matches!(err, cpal::StreamError::DeviceNotAvailable) {
+                output_lost.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             // too many errors, will improve later
             log::trace!("an error occurred on stream: {}", err);
         };
@@ -2398,15 +2438,10 @@ impl LoginConfigHandler {
                 quality
             };
             msg.custom_image_quality = quality << 8;
-            #[cfg(feature = "flutter")]
-            if let Some(custom_fps) = self.options.get("custom-fps") {
-                let mut custom_fps = custom_fps.parse().unwrap_or(30);
-                if !allow_more && custom_fps > 30 {
-                    custom_fps = 30;
-                }
-                msg.custom_fps = custom_fps;
-                *self.custom_fps.lock().unwrap() = Some(custom_fps as _);
-            }
+        }
+        if let Some(custom_fps) = self.options.get("custom-fps").and_then(|v| v.parse::<i32>().ok()) {
+            msg.custom_fps = custom_fps;
+            *self.custom_fps.lock().unwrap() = Some(custom_fps as _);
         }
         let view_only = self.get_toggle_option("view-only");
         if view_only {
@@ -4161,6 +4196,20 @@ pub fn is_transient_disconnect(text: &str) -> bool {
         || text_lower.contains("eof")
         || text_lower.contains("broken pipe")
         || text_lower.contains("try later")
+        || text_lower.contains("connection lost")
+}
+
+pub fn is_remote_session_change(title: &str, text: &str) -> bool {
+    match title {
+        "Connection Error" => text.contains(PEER_UNREACHABLE),
+        "Login Error" => [
+            LOGIN_SCREEN_WAYLAND,
+            LOGIN_SCREEN_WAYLAND_SWITCH_OFF,
+            SCRAP_XDP_PORTAL_UNAVAILABLE,
+        ]
+        .contains(&text),
+        _ => false,
+    }
 }
 
 #[inline]

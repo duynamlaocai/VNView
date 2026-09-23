@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Completo"),
         ("Speed", "Velocidade"),
         ("Custom Image Quality", "Qualidade Visual Personalizada"),
+        ("Frame rate", "Taxa de fotogramas"),
         ("Privacy mode", "Modo privado"),
         ("Block user input", "Bloquear entrada de utilizador"),
         ("Unblock user input", "Desbloquear entrada de utilizador"),
@@ -549,6 +550,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Instalação bem-sucedida!"),
         ("Installation failed!", ""),
         ("Reverse mouse wheel", "Roda do rato inversa"),
+        ("1 session", ""),
         ("{} sessions", ""),
         ("Don't show again", ""),
         ("I Agree", ""),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Ao portal de ambiente de trabalho do dispositivo remoto falta uma capacidade necessária para partilha de ecrã ou controlo remoto, o seu backend pode não estar instalado"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "A partilha de ecrã foi aprovada no dispositivo remoto, mas não foi possível abrir a ligação PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "O HopToDesk não conseguiu obter um ecrã utilizável do XDG Desktop Portal, a biblioteca PipeWire pode ser demasiado antiga"),
+        ("{} is working on this computer", "{} está a trabalhar neste computador"),
+        ("Install or update the app on the remote computer to use this.", "Instale ou atualize a aplicação no computador remoto para utilizar esta funcionalidade."),
     ].iter().cloned().collect();
 }

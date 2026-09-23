@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Klar"),
         ("Speed", "Hastighet"),
         ("Custom Image Quality", "Anpassad bildkvalitet"),
+        ("Frame rate", "Bildfrekvens"),
         ("Privacy mode", "Säkerhetsläge"),
         ("Block user input", "Blokera användarinput"),
         ("Unblock user input", "Tillåt användarinput"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Installationen lyckades!"),
         ("Installation failed!", "Installationen misslyckades!"),
         ("Reverse mouse wheel", "Omvänd mus-hjul"),
+        ("1 session", "1 session"),
         ("{} sessions", "{} sessioner"),
         ("Don't show again", "Visa inte igen"),
         ("I Agree", "Jag godkänner"),
@@ -648,7 +650,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Send clipboard keystrokes", "Skicka knappkombination för urklipp"),
         ("network_error_tip", "Kontrollera din nätverksanslutning och klicka sedan på försök igen."),
         ("Unlock with PIN", "Lås upp med PIN"),
-        ("Requires at least {} characters", "Kräver minst {} tecken}"),
+        ("Requires at least {} characters", "Kräver minst {} tecken"),
         ("Wrong PIN", "Fel PIN"),
         ("Set PIN", "Välj PIN"),
         ("Enable trusted devices", "Tillåt betrodda enheter"),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Skrivbordsportalen på fjärrenheten saknar en funktion som krävs för skärmdelning eller fjärrstyrning, dess backend kanske inte är installerad"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Skärmdelning godkändes på fjärrenheten, men PipeWire-anslutningen kunde inte öppnas"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk kunde inte få en användbar skärm från XDG Desktop Portal, PipeWire-biblioteket kan vara för gammalt"),
+        ("{} is working on this computer", "{} arbetar på den här datorn"),
+        ("Install or update the app on the remote computer to use this.", "Installera eller uppdatera appen på fjärrdatorn för att använda den här funktionen."),
     ].iter().cloned().collect();
 }

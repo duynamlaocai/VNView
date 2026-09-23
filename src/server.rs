@@ -202,13 +202,13 @@ pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, dire
     log::info!("Accepting connection...");
     let local_addr = listener.local_addr()?;
     log::info!("Server listening on: {}", &local_addr);
-    if let Ok((stream, _)) = timeout(CONNECT_TIMEOUT, listener.accept()).await? {
+    if let Ok((stream, peer_addr)) = timeout(CONNECT_TIMEOUT, listener.accept()).await? {
         stream.set_nodelay(true).ok();
         let stream_addr = stream.local_addr()?;
         create_tcp_connection(
             server,
             Stream::from(stream, stream_addr),
-            local_addr,
+            peer_addr,
             secure,
             direct
         )
@@ -807,9 +807,13 @@ async fn sync_and_watch_config_dir() {
                                     let _chk = crate::ipc::CheckIfRestart::new();
                                     if !config.is_empty() {
                                         if cfg0.0 != config {
+                                            let id_changed = cfg0.0.id != config.id;
                                             cfg0.0 = config.clone();
                                             Config::set(config);
                                             log::info!("sync config from root");
+                                            if id_changed {
+                                                crate::RendezvousMediator::restart();
+                                            }
                                         }
                                         if cfg0.1 != config2 {
                                             cfg0.1 = config2.clone();

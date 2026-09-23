@@ -302,22 +302,29 @@ class MyIdMenu: Reactor.Component {
     
     function showAbout() {
         var name = handler.get_app_name();
-            msgbox("custom-nocancel-nook-hasclose-dismissible", translate('About') + " " + name, "<div style='line-height: 2em'> \
-                <div>Version: " + handler.get_version() + " \
-            </div>
-			<div style='font-size: 13px; color: #000; text-decoration: none;'>
+            msgbox("custom-nocancel-nook-hasclose-dismissible", translate('About') + " " + name, "<div .about> \
+			<div .about-head> \
+				<div .about-icon style=\"background-image: url('" + handler.get_icon() + "')\" /> \
+				<div .about-title> \
+					<div .about-name>" + name + "</div> \
+					<div .about-version>Version: " + handler.get_version() + "</div> \
+				</div> \
+			</div> \
+			<div .about-links> \
 				<div .link .custom-event url='https://www.hoptodesk.com'>Website</div> \
 				<div .link .custom-event url='https://www.hoptodesk.com/privacy'>Privacy Statement</div> \
-			<br><br>
-			<div .link .custom-event url='https://www.gnu.org/licenses/agpl-3.0.en.html'><span style='text-decoration: none'>This software is licensed under&nbsp;</span>AGPL 3.0</div> \
-			<div .link .custom-event url='https://gitlab.com/hoptodesk/hoptodesk/'><span style='text-decoration: none'>Source code is available&nbsp;</span>here</div><br>
-			</div><br>
-			<div style='font-size: 9px; color: #888; text-decoration: none;'>Copyright &copy; HopToDesk. Originally forked from RustDesk.</div>			\
+			</div> \
+			<div .about-links> \
+				<div .link .custom-event url='https://www.gnu.org/licenses/agpl-3.0.en.html'><span style='text-decoration: none'>This software is licensed under&nbsp;</span>AGPL 3.0</div> \
+				<div .link .custom-event url='https://gitlab.com/hoptodesk/hoptodesk/'><span style='text-decoration: none'>Source code is available&nbsp;</span>here</div> \
+			</div> \
+			<div .about-copyright>Copyright &copy; HopToDesk. Originally forked from RustDesk.</div> \
+			</div> \
 			", "", function(el) {
                 if (el && el.attributes) {
                     handler.open_url(el.attributes['url']);
                 };
-            }, 400);
+            }, 340, 500, false, "size: *;");
     }
 	
     function showUpdatePopup() {
@@ -538,6 +545,7 @@ class App: Reactor.Component
                         {!isquicksupport && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
                         {is_osx && !is_can_screen_recording ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <button .button #mac-enable-perms-acc title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
+                        {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <button #mac-install-daemon title={translate('install_daemon_tip')}>{translate('Install')}</button> : ""}
                         <div style="width: *;" />
                         {(!isquicksupport && handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
                             <svg #ticket-icon tabindex="0" title={translate("Open support tickets")} viewBox="0 0 24 24"><path fill="currentColor" d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
@@ -592,7 +600,7 @@ class App: Reactor.Component
                         <div #launch-update tabindex="0" style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
                         {!is_osx && !is_can_screen_recording ? <CanScreenRecording /> : ""}
                         {!is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <TrustMe /> : ""}
-                        {!service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
+                        {!is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <InstallDaemon /> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && !handler.is_installed() && handler.is_installed_daemon(false) ? <EmptyMe />: ""}
                         {system_error ? <SystemError /> : ""}
                         {is_linux && !system_error ? <EmptyMe /> : ""}
@@ -925,6 +933,10 @@ class App: Reactor.Component
     event click $(button#mac-enable-perms-acc) {
         handler.is_process_trusted(true);
         watch_trust();
+    }
+
+    event click $(button#mac-install-daemon) {
+        handler.is_installed_daemon(true);
     }
 
     event click $(div#invite-pill) {
@@ -1998,7 +2010,7 @@ function deviceNamePromptCheck() {
         msgbox("custom", translate("Device Name"), "<div .form> \
             <div>" + translate("Enter a name for this device. Your support provider will see it in their dashboard.") + "</div> \
             <input|text .outline-focus name='company' maxlength='20' placeholder='" + translate("Company (optional)") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
-            <input|text name='pcname' maxlength='30' value='" + handler.get_hostname() + "' placeholder='" + translate("Device Name") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
+            <input|text name='pcname' maxlength='43' value='" + handler.get_hostname() + "' placeholder='" + translate("Device Name") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
             </div>", "", function(res=null) {
             handler.set_option("device-name-prompt-done", "Y");
             if (!res) return;

@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Ολοκληρώθηκε"),
         ("Speed", "Ταχύτητα"),
         ("Custom Image Quality", "Προσαρμοσμένη ποιότητα εικόνας"),
+        ("Frame rate", "Ρυθμός καρέ"),
         ("Privacy mode", "Λειτουργία απορρήτου"),
         ("Block user input", "Αποκλεισμός χειρισμού από τον χρήστη"),
         ("Unblock user input", "Κατάργηση αποκλεισμού χειρισμού από τον χρήστη"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Επιτυχής εγκατάσταση!"),
         ("Installation failed!", "Αποτυχία εγκατάστασης!"),
         ("Reverse mouse wheel", "Αντιστροφή τροχού ποντικιού"),
+        ("1 session", "1 συνεδρία"),
         ("{} sessions", "{} συνεδρίες"),
         ("Don't show again", "Να μην εμφανιστεί ξανά"),
         ("I Agree", "Συμφωνώ"),
@@ -1042,5 +1044,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Στην πύλη επιφάνειας εργασίας της απομακρυσμένης συσκευής λείπει μια δυνατότητα που απαιτείται για κοινή χρήση οθόνης ή απομακρυσμένο έλεγχο, το backend της ίσως δεν είναι εγκατεστημένο"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Η κοινή χρήση οθόνης εγκρίθηκε στην απομακρυσμένη συσκευή, αλλά δεν ήταν δυνατό να ανοίξει η σύνδεση PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "Το HopToDesk δεν μπόρεσε να λάβει χρησιμοποιήσιμη οθόνη από το XDG Desktop Portal, η βιβλιοθήκη PipeWire ίσως είναι πολύ παλιά"),
+        ("{} is working on this computer", "Το {} εργάζεται σε αυτόν τον υπολογιστή"),
+        ("Install or update the app on the remote computer to use this.", "Εγκαταστήστε ή ενημερώστε την εφαρμογή στον απομακρυσμένο υπολογιστή για να χρησιμοποιήσετε αυτή τη λειτουργία."),
     ].iter().cloned().collect();
 }

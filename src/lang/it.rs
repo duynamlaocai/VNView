@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Completato"),
         ("Speed", "Velocità"),
         ("Custom Image Quality", "Qualità immagine personalizzata"),
+        ("Frame rate", "Frequenza fotogrammi"),
         ("Privacy mode", "Modalità privacy"),
         ("Block user input", "Blocca input utente"),
         ("Unblock user input", "Sblocca input utente"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Installazione completata"),
         ("Installation failed!", "Installazione fallita"),
         ("Reverse mouse wheel", "Rotella mouse inversa"),
+        ("1 session", "1 sessione"),
         ("{} sessions", "{} sessioni"),
         ("Don't show again", "Non visualizzare più"),
         ("I Agree", "Accetto"),
@@ -1042,5 +1044,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Al portale desktop del dispositivo remoto manca una funzionalità necessaria per la condivisione dello schermo o il controllo remoto, il suo backend potrebbe non essere installato"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "La condivisione dello schermo è stata approvata sul dispositivo remoto, ma non è stato possibile aprire la connessione PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk non ha ottenuto uno schermo utilizzabile dal XDG Desktop Portal, la libreria PipeWire potrebbe essere troppo vecchia"),
+        ("{} is working on this computer", "{} sta lavorando su questo computer"),
+        ("Install or update the app on the remote computer to use this.", "Installa o aggiorna l'app sul computer remoto per usare questa funzione."),
     ].iter().cloned().collect();
 }

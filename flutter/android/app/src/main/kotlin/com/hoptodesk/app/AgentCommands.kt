@@ -90,6 +90,7 @@ object AgentCommands {
             json.put("manufacturer", Build.MANUFACTURER)
             json.put("android_sdk", Build.VERSION.SDK_INT)
             json.put("android_release", Build.VERSION.RELEASE)
+            json.put("accessibility_enabled", InputService.isOpen)
             try {
                 val bm = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 if (bm != null) {

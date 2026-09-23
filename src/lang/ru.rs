@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Завершено"),
         ("Speed", "Скорость"),
         ("Custom Image Quality", "Заданное пользователем качество изображения"),
+        ("Frame rate", "Частота кадров"),
         ("Privacy mode", "Режим конфиденциальности"),
         ("Block user input", "Заблокировать ввод на удалённом устройстве"),
         ("Unblock user input", "Разблокировать ввод на удалённом устройстве"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Установка выполнена успешно!"),
         ("Installation failed!", "Установка не выполнена!"),
         ("Reverse mouse wheel", "Реверсировать колесо мыши"),
+        ("1 session", "1 сеанс"),
         ("{} sessions", "{} сеансов"),
         ("Don't show again", "Больше не показывать"),
         ("I Agree", "Принимаю"),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "У портала рабочего стола на удалённом устройстве отсутствует возможность, необходимая для демонстрации экрана или удалённого управления, его серверная часть может быть не установлена"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Демонстрация экрана была одобрена на удалённом устройстве, но не удалось открыть соединение PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk не смог получить пригодный экран от XDG Desktop Portal, библиотека PipeWire может быть слишком старой"),
+        ("{} is working on this computer", "{} работает на этом компьютере"),
+        ("Install or update the app on the remote computer to use this.", "Установите или обновите приложение на удалённом компьютере, чтобы использовать эту функцию."),
     ].iter().cloned().collect();
 }

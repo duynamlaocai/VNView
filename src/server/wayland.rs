@@ -409,7 +409,7 @@ pub(super) async fn check_init() -> ResultType<()> {
 
 pub(super) async fn get_displays_and_primary() -> ResultType<(Vec<DisplayInfo>, usize)> {
     #[cfg(feature = "drm")]
-    if hbb_common::tokio::task::spawn_blocking(super::drm_capturer::is_available)
+    if hbb_common::tokio::task::spawn_blocking(super::drm_capturer::is_available_after_warm)
         .await
         .unwrap_or(false)
     {

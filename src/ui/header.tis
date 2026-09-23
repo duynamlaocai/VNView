@@ -21,7 +21,7 @@ var svg_security_code = <svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 var svg_printer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>;
 var svg_filetransfer = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6m-3 3l3-3 3 3"/></svg>;
 var svg_switchsides = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>; 
-var svg_showscreen = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>;
+var svg_showscreen = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/></svg>;
 var svg_screenshot = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>;
 var svg_privacymodeoff = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></svg>;
 var svg_privacymodeon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" /><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" /><path d="M3 3l18 18" /></svg>;
@@ -161,6 +161,24 @@ function switchAfterNote(perform) {
     });
 }
 
+function toggleFullscreen() {
+    if (view.windowState == View.WINDOW_FULL_SCREEN) {
+        var restore_to = old_window_state;
+        view.windowState = View.WINDOW_SHOWN;
+        if (restore_to == View.WINDOW_MAXIMIZED) {
+            if (is_osx) self.timer(400ms, function() { view.windowState = View.WINDOW_MAXIMIZED; });
+            else view.windowState = View.WINDOW_MAXIMIZED;
+        }
+        return;
+    }
+    old_window_state = view.windowState;
+    if (!is_osx && view.windowState == View.WINDOW_MAXIMIZED) {
+        view.windowState = View.WINDOW_SHOWN;
+    }
+    view.windowState = View.WINDOW_FULL_SCREEN;
+    if (is_linux) { self.timer(150ms, function() { view.windowState = View.WINDOW_FULL_SCREEN; }); }
+}
+
 class Header: Reactor.Component {
     this var conn_note = "";
     
@@ -202,7 +220,7 @@ class Header: Reactor.Component {
 		privacyon = handler.get_toggle_option("privacy-mode");
         var remoteIdTooltip = get_id() != handler.get_id() ? handler.get_id() : "";
         return <div style={style}>
-            {is_osx || is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
+            {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
                 <div .remote-id title={remoteIdTooltip}>{get_id()}</div>
@@ -278,6 +296,8 @@ class Header: Reactor.Component {
                 <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
                 <li #low type="image-quality" title={translate("Optimize reaction time")}>{translate('Optimize reaction time')}</li>
                 <li #custom type="image-quality" title={translate("Custom")}>{translate('Custom')}</li>
+                <div .separator />
+                <li #frame-rate title={translate("Frame rate")}>{translate('Frame rate')}</li>
                 {show_codec ? <div>
                 <div .separator />
                 <li #auto type="codec-preference" title={translate("Auto")}>Auto</li>
@@ -311,7 +331,7 @@ class Header: Reactor.Component {
                 <div .separator />
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
-                {keyboard_enabled && pi.platform == "Windows" && pi.sas_enabled ? <li #block-input>{translate("Block user input")}</li> : ""}
+                {keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
                 <li #note>{translate('Note')}</li>
                 <li #refresh>{translate('Refresh')}</li>
             </menu>;
@@ -328,19 +348,7 @@ class Header: Reactor.Component {
     }
 
     event click $(#fullscreen) (_, el) {
-        if (view.windowState == View.WINDOW_FULL_SCREEN) {
-            if (old_window_state == View.WINDOW_MAXIMIZED) {
-                view.windowState = View.WINDOW_SHOWN;
-            }
-            view.windowState = old_window_state;
-        } else {
-            old_window_state = view.windowState;
-            if (view.windowState == View.WINDOW_MAXIMIZED) {
-                view.windowState = View.WINDOW_SHOWN;
-            }
-            view.windowState = View.WINDOW_FULL_SCREEN;
-            if (is_linux) { self.timer(150ms, function() { view.windowState = View.WINDOW_FULL_SCREEN; }); }
-        }
+        toggleFullscreen();
     }
     
     event click $(#chat) {
@@ -430,7 +438,7 @@ class Header: Reactor.Component {
                     if (!is_view_camera) handler.transfer_file();
                     return true;
                 case 0x46: // Ctrl+Shift+F = Toggle Fullscreen
-                    handler.toggle_option("fullscreen");
+                    toggleFullscreen();
                     return true;
             }
         }
@@ -576,20 +584,14 @@ class Header: Reactor.Component {
     }
 
     event click $(#block-input) {
-        if (!input_blocked) {
-            handler.toggle_option("block-input");
-            input_blocked = true;
-            $(#block-input).text = translate("Unblock user input");
-        } else {
-            handler.toggle_option("unblock-input");
-            input_blocked = false;
-            $(#block-input).text = translate("Block user input");
-        }
+        toggleBlockInput();
     }
 
     event click $(menu#display-options li) (_, me) {
         if (me.id == "custom") {
             handle_custom_image_quality();
+        } else if (me.id == "frame-rate") {
+            handle_frame_rate();
         } else if (me.id == "all-one-window") {
             if (pi.current_display != -1) enterAllDisplays();
         } else if (me.id == "each-window") {
@@ -668,7 +670,7 @@ function handle_custom_image_quality() {
     var extendedBitrate = bitrate > 100;
     var maxRate = extendedBitrate ? 2000 : 100;
     msgbox("custom-image-quality", "Custom Image Quality", "<div .form> \
-          <div><input #bitrate-slider type=\"hslider\" style=\"width: 50%\" name=\"bitrate\" max=\"" + maxRate + "\" min=\"10\" value=\"" + bitrate + "\" buddy=\"bitrate-buddy\" /><b #bitrate-buddy>" + bitrate + "</b>% Bitrate <button|checkbox #extended-slider .custom-event " + (extendedBitrate ? "checked" : "") + ">More</button></div> \
+          <div><input #bitrate-slider type=\"hslider\" style=\"width: 50%\" name=\"bitrate\" max=\"" + maxRate + "\" min=\"10\" value=\"" + bitrate + "\" buddy=\"bitrate-buddy\" /><b #bitrate-buddy>" + bitrate + "</b>% Bitrate&nbsp;<button|checkbox #extended-slider .custom-event " + (extendedBitrate ? "checked" : "") + ">More</button></div> \
       </div>", "", function(res=null) {
         if (!res) return;
         if (res.id === "extended-slider") {
@@ -682,6 +684,16 @@ function handle_custom_image_quality() {
         if (!res.bitrate) return;
         handler.save_custom_image_quality(res.bitrate);
         toggleMenuState();
+      });
+}
+
+function handle_frame_rate() {
+    var fps = handler.get_custom_fps();
+    msgbox("custom-frame-rate", "Frame rate", "<div .form> \
+          <div><input #fps-slider type=\"hslider\" style=\"width: 50%\" name=\"fps\" max=\"120\" min=\"5\" value=\"" + fps + "\" buddy=\"fps-buddy\" /><b #fps-buddy>" + fps + "</b>&nbsp;" + translate("FPS") + "</div> \
+      </div>", "", function(res=null) {
+        if (!res || !res.fps) return;
+        handler.set_custom_fps(res.fps);
       });
 }
 
@@ -930,15 +942,7 @@ function clickSubmenuItem(menuId, itemId) {
         else if (itemId == "ctrl-alt-del") { handler.ctrl_alt_del(); }
         else if (itemId == "restart_remote_device") { handler.restart_remote_device(); }
         else if (itemId == "lock-screen") { handler.lock_screen(); }
-        else if (itemId == "block-input") {
-            if (!input_blocked) {
-                handler.toggle_option("block-input");
-                input_blocked = true;
-            } else {
-                handler.toggle_option("unblock-input");
-                input_blocked = false;
-            }
-        }
+        else if (itemId == "block-input") { toggleBlockInput(); }
         else if (itemId == "refresh") { handler.refresh_video(0); }
         // unknown action items are silently ignored (validated by MCP server)
     }
@@ -1109,6 +1113,20 @@ function togglePrivacyMode(privacy_id) {
     }
 }
 
+function canBlockInput() {
+    return pi.platform == "Windows" ? pi.sas_enabled : pi.block_input;
+}
+
+function toggleBlockInput() {
+    if (!canBlockInput()) {
+        msgbox("nocancel", translate("Block user input"), translate("Install or update the app on the remote computer to use this."), "", function() { });
+        return;
+    }
+    input_blocked = !input_blocked;
+    handler.toggle_option(input_blocked ? "block-input" : "unblock-input");
+    header.update();
+}
+
 function toggleQualityMonitor(name) {
     var show = handler.get_toggle_option(name);
     if (show) {
@@ -1126,16 +1144,9 @@ function toggleI444(name) {
     toggleMenuState();
 }
 
-handler.updateBlockInputState = function(input_blocked) {
-    if (!input_blocked) {
-        handler.toggle_option("block-input");
-        input_blocked = true;
-        $(#block-input).text = translate("Unblock user input");
-    } else {
-        handler.toggle_option("unblock-input");
-        input_blocked = false;
-        $(#block-input).text = translate("Block user input");
-    }
+handler.updateBlockInputState = function(on) {
+    input_blocked = on;
+    header.update();
 }
 
 handler.switchDisplay = function(i) {

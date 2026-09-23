@@ -284,12 +284,7 @@ impl RemoteUiHandler {
 
 impl InvokeUiSession for RemoteUiHandler {
     fn set_cursor_data(&self, cd: CursorData) {
-        let mut colors = hbb_common::compress::decompress(&cd.colors);
-        let needed = cd.width as usize * cd.height as usize * 4;
-        if cd.width <= 0 || cd.height <= 0 || needed == 0 || colors.len() < needed {
-            log::warn!("Ignoring malformed cursor data: {}x{} colors={}", cd.width, cd.height, colors.len());
-            return;
-        }
+        let mut colors = cd.colors.to_vec();
         if colors.iter().filter(|x| **x != 0).next().is_none() {
             log::info!("Fix transparent");
             // somehow all 0 images shows black rect, here is a workaround
@@ -514,6 +509,9 @@ impl InvokeUiSession for RemoteUiHandler {
             }
             if additions["session_notes"].as_bool() == Some(true) {
                 pi_value.set_item("session_notes", true);
+            }
+            if additions["block_input"].as_bool() == Some(true) {
+                pi_value.set_item("block_input", true);
             }
         }
         self.call("updatePi", &make_args!(pi_value));
@@ -876,6 +874,8 @@ impl wireui::EventHandler for RemoteSession {
         fn save_view_style(String);
         fn save_image_quality(String);
         fn save_custom_image_quality(i32);
+        fn get_custom_fps();
+        fn set_custom_fps(i32);
         fn refresh_video(i32);
         fn record_screen(bool);
         fn is_screenshot_supported();
@@ -1471,17 +1471,16 @@ impl RemoteSession {
         let id = self.get_id();
         let display = display.to_string();
         let mut args = vec!["--connect", &id];
+        let mut secrets: Vec<(&str, String)> = Vec::new();
         if !self.password.is_empty() {
-            args.push("--password");
-            args.push(&self.password);
+            secrets.push((crate::common::ENV_PEER_PASSWORD, self.password.clone()));
         }
         if !self.tokenexp.is_empty() {
-            args.push("--tokenex");
-            args.push(&self.tokenexp);
+            secrets.push((crate::common::ENV_PEER_TOKEN, self.tokenexp.clone()));
         }
         args.push("--display");
         args.push(&display);
-        if let Err(err) = crate::run_me(args) {
+        if let Err(err) = crate::run_me_with_secrets(args, secrets) {
             log::error!("Failed to spawn display window: {}", err);
         }
     }

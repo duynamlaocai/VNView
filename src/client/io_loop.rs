@@ -456,6 +456,22 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
+    async fn cancel_transfer_job(&mut self, id: i32, peer: &mut Stream) {
+        let mut msg_out = Message::new();
+        let mut file_action = FileAction::new();
+        file_action.set_cancel(FileTransferCancel {
+            id,
+            ..Default::default()
+        });
+        msg_out.set_file_action(file_action);
+        allow_err!(peer.send(&msg_out).await);
+        if let Some(job) = fs::remove_job(id, &mut self.write_jobs) {
+            job.remove_download_file();
+        }
+        let _ = fs::remove_job(id, &mut self.read_jobs);
+        self.remove_jobs.remove(&id);
+    }
+
     fn stop_voice_call(&mut self) {
         let voice_call_sender = std::mem::replace(&mut self.stop_voice_call_sender, None);
         if let Some(stopper) = voice_call_sender {
@@ -533,6 +549,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                     }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             });
             return Some(tx);
@@ -878,19 +895,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
             }
             Data::CancelJob(id) => {
-                let mut msg_out = Message::new();
-                let mut file_action = FileAction::new();
-                file_action.set_cancel(FileTransferCancel {
-                    id: id,
-                    ..Default::default()
-                });
-                msg_out.set_file_action(file_action);
-                allow_err!(peer.send(&msg_out).await);
-                if let Some(job) = fs::remove_job(id, &mut self.write_jobs) {
-                    job.remove_download_file();
-                }
-                let _ = fs::remove_job(id, &mut self.read_jobs);
-                self.remove_jobs.remove(&id);
+                self.cancel_transfer_job(id, peer).await;
             }
             Data::RemoveDir((id, path)) => {
                 let mut msg_out = Message::new();
@@ -1436,7 +1441,11 @@ impl<T: InvokeUiSession> Remote<T> {
                     _ => {}
                 },
                 Some(message::Union::CursorData(cd)) => {
-                    self.handler.set_cursor_data(cd);
+                    let id = cd.id;
+                    match decode_cursor_data(cd) {
+                        Ok(cd) => self.handler.set_cursor_data(cd),
+                        Err(err) => log::warn!("Rejected cursor {}: {}", id, err),
+                    }
                 }
                 Some(message::Union::CursorId(id)) => {
                     self.handler.set_cursor_id(id.to_string());
@@ -1481,9 +1490,6 @@ impl<T: InvokeUiSession> Remote<T> {
                             self.handler.update_empty_dirs(res);
                         }
                         Some(file_response::Union::Search(res)) => {
-                            #[cfg(windows)]
-                            let entries = res.entries.to_vec();
-                            #[cfg(not(windows))]
                             let mut entries = res.entries.to_vec();
                             #[cfg(not(windows))]
                             {
@@ -1491,6 +1497,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                     fs::transform_windows_path(&mut entries);
                                 }
                             }
+                            fs::drop_unsafe_entries(&mut entries);
                             self.handler.update_search_results(
                                 res.id,
                                 &entries,
@@ -1500,9 +1507,6 @@ impl<T: InvokeUiSession> Remote<T> {
                             );
                         }
                         Some(file_response::Union::Dir(fd)) => {
-                            #[cfg(windows)]
-                            let entries = fd.entries.to_vec();
-                            #[cfg(not(windows))]
                             let mut entries = fd.entries.to_vec();
                             #[cfg(not(windows))]
                             {
@@ -1510,15 +1514,30 @@ impl<T: InvokeUiSession> Remote<T> {
                                     fs::transform_windows_path(&mut entries);
                                 }
                             }
+                            let is_listing = !self.write_jobs.iter().any(|j| j.id() == fd.id)
+                                && !self.remove_jobs.contains_key(&fd.id);
+                            if is_listing {
+                                fs::drop_unsafe_entries(&mut entries);
+                            }
                             self.handler
                                 .update_folder_files(fd.id, &entries, fd.path, false, false);
+                            let mut rejected = None;
                             if let Some(job) = fs::get_job(fd.id, &mut self.write_jobs) {
                                 log::info!("job set_files: {:?}", entries);
-                                job.set_files(entries);
-                                job.set_bundle(fd.is_bundle);
-                                job.set_finished_size_on_resume();
+                                match job.set_files(entries) {
+                                    Ok(()) => {
+                                        job.set_bundle(fd.is_bundle);
+                                        job.set_finished_size_on_resume();
+                                    }
+                                    Err(err) => rejected = Some(err.to_string()),
+                                }
                             } else if let Some(job) = self.remove_jobs.get_mut(&fd.id) {
                                 job.files = entries;
+                            }
+                            if let Some(err) = rejected {
+                                log::warn!("Rejected unsafe file list for job {}: {}", fd.id, err);
+                                self.cancel_transfer_job(fd.id, peer).await;
+                                self.handle_job_status(fd.id, -1, Some(err));
                             }
                         }
                         Some(file_response::Union::Digest(digest)) => {
@@ -1948,7 +1967,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     } else {
                         let (msgtype, text, link) = match resp.reason.as_str() {
                             "invalid_invite" => ("custom-error", "The invite code is invalid or expired. Please try again later.", ""),
-                            "device_limit" => ("custom-error", "Your dashboard has reached its device limit. Upgrade your plan to add more devices.", crate::dashboard::UPGRADE_URL),
+                            "device_limit" => ("custom-error", "Your dashboard has reached its device limit. Upgrade your plan to add more devices.", ""),
                             "link_failed" => ("custom-error", "The remote accepted but enrollment failed. They may be offline or unable to reach the dashboard.", ""),
                             "busy" => ("custom-info", "A previous request is still pending on the remote.", ""),
                             "timeout" => ("custom-info", "No response from the remote, request timed out.", ""),
@@ -1956,6 +1975,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             "already_linked" => ("custom-info", "This device is already linked to your dashboard.", ""),
                             _ => ("custom-info", "Request declined", ""),
                         };
+                        let upgrade = crate::dashboard::upgrade_url();
+                        let link = if resp.reason == "device_limit" { upgrade.as_str() } else { link };
                         self.handler.msgbox(msgtype, "Add to my Dashboard", text, link);
                     }
                 }
@@ -2466,6 +2487,20 @@ impl<T: InvokeUiSession> Remote<T> {
         msg.set_misc(misc);
         self.sender.send(Data::Message(msg)).ok();
     }
+}
+
+fn decode_cursor_data(mut cd: CursorData) -> hbb_common::ResultType<CursorData> {
+    const MAX_CURSOR_SIZE: i32 = 512;
+    if !(1..=MAX_CURSOR_SIZE).contains(&cd.width) || !(1..=MAX_CURSOR_SIZE).contains(&cd.height) {
+        hbb_common::bail!("invalid cursor size {}x{}", cd.width, cd.height);
+    }
+    let expected = cd.width as usize * cd.height as usize * 4;
+    let colors = hbb_common::compress::decompress_with_limit(&cd.colors, expected)?;
+    if colors.len() != expected {
+        hbb_common::bail!("invalid cursor data length {}, expected {}", colors.len(), expected);
+    }
+    cd.colors = colors.into();
+    Ok(cd)
 }
 
 struct RemoveJob {

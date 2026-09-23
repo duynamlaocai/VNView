@@ -474,6 +474,39 @@ pub fn call_main_service_get_by_name(name: &str) -> JniResult<String> {
     }
 }
 
+pub fn call_main_service_agent(name: &str, args_json: &str) -> JniResult<String> {
+    if let (Some(jvm), Some(ctx)) = (
+        JVM.read().unwrap().as_ref(),
+        MAIN_SERVICE_CTX.read().unwrap().as_ref(),
+    ) {
+        let mut env = jvm.attach_current_thread_as_daemon()?;
+        let res = env.with_local_frame(10, |env| -> JniResult<String> {
+            let name = env.new_string(name)?;
+            let args_json = env.new_string(args_json)?;
+            let res = env
+                .call_method(
+                    ctx,
+                    "rustAgentCall",
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    &[
+                        JValue::Object(&JObject::from(name)),
+                        JValue::Object(&JObject::from(args_json)),
+                    ],
+                )?
+                .l()?;
+            let res = JString::from(res);
+            let res = env.get_string(&res)?;
+            Ok(res.to_string_lossy().to_string())
+        });
+        if res.is_err() {
+            clear_pending_exception(&env);
+        }
+        res
+    } else {
+        Err(JniError::ThrowFailed(-1))
+    }
+}
+
 pub fn call_main_service_set_by_name(
     name: &str,
     arg1: Option<&str>,

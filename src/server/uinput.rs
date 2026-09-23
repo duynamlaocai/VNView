@@ -190,6 +190,8 @@ pub mod service {
     };
     use std::{collections::HashMap, sync::Mutex};
 
+    const MODIFIER_SETTLE: std::time::Duration = std::time::Duration::from_millis(5);
+
     lazy_static::lazy_static! {
     static ref KEY_MAP: HashMap<enigo::Key, evdev::Key> = HashMap::from(
         [
@@ -484,6 +486,9 @@ pub mod service {
                             }
                         }
                     }
+                    if !pressed_modifiers.is_empty() {
+                        std::thread::sleep(MODIFIER_SETTLE);
+                    }
                     let key_down = InputEvent::new(EventType::KEY, evdev_key.code(), 1);
                     let key_up = InputEvent::new(EventType::KEY, evdev_key.code(), 0);
                     allow_err!(keyboard.emit(&[key_down, key_up]));
@@ -533,6 +538,9 @@ pub mod service {
                                 log::warn!("input_char_wayland_key_event: failed to press {:?} for '{}': {:?}", modifier, chr, e);
                             }
                         }
+                    }
+                    if is_shift || is_altgr {
+                        std::thread::sleep(MODIFIER_SETTLE);
                     }
                     let key_down = InputEvent::new(EventType::KEY, evdev_key.code(), 1);
                     allow_err!(keyboard.emit(&[key_down]));

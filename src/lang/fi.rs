@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Valmis"),
         ("Speed", "Nopeus"),
         ("Custom Image Quality", "Mukautettu kuvanlaatu"),
+        ("Frame rate", "Kuvataajuus"),
         ("Privacy mode", "Yksityisyystila"),
         ("Block user input", "Estä käyttäjän toiminta"),
         ("Unblock user input", "Salli käyttäjän toiminta"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Asennus onnistui!"),
         ("Installation failed!", "Asennus epäonnistui!"),
         ("Reverse mouse wheel", "Käänteinen hiiren rullaussuunta"),
+        ("1 session", "1 istunto"),
         ("{} sessions", "{} istuntoa"),
         ("Don't show again", "Älä näytä uudelleen"),
         ("I Agree", "Hyväksyn"),
@@ -1036,6 +1038,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Etälaitteen työpöytäportaalista puuttuu näytön jakamiseen tai etäohjaukseen tarvittava ominaisuus, sen taustapalvelua ei ehkä ole asennettu"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Näytön jakaminen hyväksyttiin etälaitteella, mutta PipeWire-yhteyttä ei voitu avata"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk ei saanut käyttökelpoista näyttöä XDG Desktop Portalilta, PipeWire-kirjasto voi olla liian vanha"),
+        ("{} is working on this computer", "{} työskentelee tällä tietokoneella"),
+        ("Install or update the app on the remote computer to use this.", "Asenna tai päivitä sovellus etätietokoneeseen, jotta voit käyttää tätä toimintoa."),
     ].iter().cloned().collect();
 }
 

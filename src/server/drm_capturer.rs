@@ -821,48 +821,6 @@ fn availability() -> Availability {
     probe_and_publish()
 }
 
-pub(crate) fn availability_cached() -> Availability {
-    if !drm_capture_enabled() {
-        return Availability::Unavailable;
-    }
-    let (verdict, stale_no) = {
-        let st = DRM_STATE.lock().unwrap();
-        let stale_no =
-            matches!(&*st, ProbeState::Unavailable(since) if since.elapsed() >= NEGATIVE_TTL);
-        let verdict = match &*st {
-            ProbeState::Available(since, _) => {
-                Some((Availability::Available, since.elapsed() >= POSITIVE_TTL))
-            }
-            ProbeState::Unavailable(_) => Some((Availability::Unavailable, false)),
-            ProbeState::Unknown => None,
-        };
-        (verdict, stale_no)
-    };
-    if let Some((answer, stale)) = verdict {
-        if stale {
-            refresh_available_async();
-        }
-        if stale_no {
-            refresh_unavailable_async();
-        }
-        return answer;
-    }
-    if !DRM_PROBE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
-        let in_flight = ProbeInFlightGuard;
-        let spawned = std::thread::Builder::new()
-            .name("drm-avail-probe".into())
-            .spawn(move || {
-                let _in_flight = in_flight;
-                probe_and_publish();
-            });
-
-        if let Err(err) = spawned {
-            log::warn!("drm: could not spawn the availability probe thread: {err}");
-        }
-    }
-    Availability::Unsettled
-}
-
 fn probe_and_publish() -> Availability {
     let t = Instant::now();
     let result = query_displays();
@@ -904,6 +862,17 @@ fn probe_and_publish() -> Availability {
 
 pub(crate) fn is_available() -> bool {
     availability() == Availability::Available
+}
+
+static DRM_WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const WARM_WAIT: Duration = Duration::from_secs(5);
+
+pub(crate) fn is_available_after_warm() -> bool {
+    let deadline = Instant::now() + WARM_WAIT;
+    while DRM_WARMING.load(Ordering::Acquire) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    is_available()
 }
 
 fn refresh_unavailable_async() {
@@ -1026,6 +995,12 @@ pub(super) fn warm_availability() {
     if !drm_capture_enabled() {
         return;
     }
+    DRM_WARMING.store(true, Ordering::Release);
+    warm_consumer_cache();
+    DRM_WARMING.store(false, Ordering::Release);
+}
+
+fn warm_consumer_cache() {
     for _ in 0..10 {
         if crate::platform::linux::is_x11_for_drm() {
             std::thread::sleep(Duration::from_millis(300));

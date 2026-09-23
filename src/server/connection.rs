@@ -227,6 +227,7 @@ pub struct Connection {
     file_transfer: Option<(String, bool)>,
     view_camera: bool,
     terminal: bool,
+    login_conn_kind: Option<u8>,
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
     port_forward_address: String,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
@@ -280,6 +281,7 @@ pub struct Connection {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     linux_headless_handle: LinuxHeadlessHandle,
     closed: bool,
+    close_reason_sent: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     start_cm_ipc_para: Option<StartCmIpcPara>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -290,6 +292,12 @@ pub struct Connection {
     last_supported_encoding: Option<SupportedEncoding>,
     services_subed: bool,
     delayed_read_dir: Option<(String, bool)>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fs_prelogin: Option<bool>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fs_local_tx: Option<mpsc::UnboundedSender<ipc::FS>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fs_reply_tx: mpsc::UnboundedSender<ipc::Data>,
     session_issue: String,
     #[cfg(target_os = "macos")]
     retina: Retina,
@@ -347,16 +355,18 @@ const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
 const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 const SWITCH_SIDES_VALID_DURATION: Duration = Duration::from_secs(60);
+const PEER_HANG_UP_GRACE: Duration = Duration::from_secs(2);
 
 #[cfg(all(target_os = "linux", feature = "drm"))]
-fn drm_can_serve_login_screen() -> bool {
+async fn drm_can_serve_login_screen() -> bool {
     super::drm_capturer::drm_capture_enabled()
-        && super::drm_capturer::availability_cached()
-            == super::drm_capturer::Availability::Available
+        && hbb_common::tokio::task::spawn_blocking(super::drm_capturer::is_available_after_warm)
+            .await
+            .unwrap_or(false)
 }
 
 #[cfg(all(target_os = "linux", not(feature = "drm")))]
-fn drm_can_serve_login_screen() -> bool {
+async fn drm_can_serve_login_screen() -> bool {
     false
 }
 
@@ -457,6 +467,7 @@ impl Connection {
             file_transfer: None,
             view_camera: false,
             terminal: false,
+            login_conn_kind: None,
             port_forward_socket: None,
             port_forward_address: "".to_owned(),
             tx_to_cm,
@@ -507,6 +518,7 @@ impl Connection {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             linux_headless_handle,
             closed: false,
+            close_reason_sent: false,
             security_numbers,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             start_cm_ipc_para: Some(StartCmIpcPara {
@@ -524,6 +536,12 @@ impl Connection {
             last_supported_encoding: None,
             services_subed: false,
             delayed_read_dir: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            fs_prelogin: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            fs_local_tx: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            fs_reply_tx: tx_from_cm_holder.clone(),
             session_issue: String::new(),
             #[cfg(target_os = "macos")]
             retina: Retina::default(),
@@ -569,13 +587,7 @@ impl Connection {
             crate::rustdesk_interval(time::interval_at(Instant::now(), TEST_DELAY_TIMEOUT));
         let mut last_recv_time = Instant::now();
 
-        conn.stream.set_send_timeout(
-            if conn.file_transfer.is_some() || conn.port_forward_socket.is_some() {
-                SEND_TIMEOUT_OTHER
-            } else {
-                SEND_TIMEOUT_VIDEO
-            },
-        );
+        conn.stream.set_send_timeout(SEND_TIMEOUT_VIDEO);
 
         //let _id_str = id.to_string();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -633,6 +645,7 @@ impl Connection {
                             if let Err(e) = conn.send(msg_out).await {
                                 log::error!("[Connection] Failed to send Close (IPC Data::Close) message for conn_id {}: {:?}", conn.inner.id(), e);
                             }
+                            conn.close_reason_sent = true;
                             conn.on_close("Close requested from connection manager", false).await;
                             log::info!("Closed: {}", &conn.lr.my_id);
                             break;
@@ -647,6 +660,7 @@ impl Connection {
                             if let Err(e) = conn.send(msg_out).await {
                                 log::error!("[Connection] Failed to send CloseWithReason message for conn_id {}: {:?}", conn.inner.id(), e);
                             }
+                            conn.close_reason_sent = true;
                             conn.on_close(&reason, false).await;
                             break;
                         }
@@ -1120,6 +1134,9 @@ impl Connection {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             try_stop_record_cursor_pos();
         }
+        if conn.close_reason_sent {
+            conn.wait_for_peer_to_hang_up().await;
+        }
         conn.on_close("End", true).await;
         log::info!("#{} connection loop exited", id);
     }
@@ -1223,6 +1240,9 @@ impl Connection {
                     }
                 }
             }
+        }
+        if block_input_mode {
+            let _ = crate::platform::block_input(false);
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         clear_remapped_keycode();
@@ -1601,6 +1621,7 @@ impl Connection {
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
             );
+            platform_additions.insert("block_input".into(), json!(true));
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -1653,13 +1674,15 @@ impl Connection {
         #[cfg(target_os = "linux")]
         if self.is_remote() {
             let mut msg = "".to_string();
-            if crate::platform::linux::is_login_screen_wayland() && !drm_can_serve_login_screen() {
-                msg = if super::wayland::unattended_switch_off() {
-                    crate::client::LOGIN_SCREEN_WAYLAND_SWITCH_OFF
-                } else {
-                    crate::client::LOGIN_SCREEN_WAYLAND
+            if crate::platform::linux::is_login_screen_wayland() {
+                if !drm_can_serve_login_screen().await {
+                    msg = if super::wayland::unattended_switch_off() {
+                        crate::client::LOGIN_SCREEN_WAYLAND_SWITCH_OFF
+                    } else {
+                        crate::client::LOGIN_SCREEN_WAYLAND
+                    }
+                    .to_owned()
                 }
-                .to_owned()
             } else {
                 let dtype = crate::platform::linux::get_display_server();
                 if dtype != crate::platform::linux::DISPLAY_SERVER_X11
@@ -2056,8 +2079,37 @@ impl Connection {
         }
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn local_fs_tx(&mut self) -> &mpsc::UnboundedSender<ipc::FS> {
+        if self.fs_local_tx.is_none() {
+            let (tx, mut rx) = mpsc::unbounded_channel::<ipc::FS>();
+            let tx_from_cm = self.fs_reply_tx.clone();
+            let backlog = self.fs_write_backlog.clone();
+            tokio::spawn(async move {
+                let mut write_jobs: Vec<hbb_common::fs::TransferJob> = Vec::new();
+                while let Some(fs) = rx.recv().await {
+                    let written = match &fs {
+                        ipc::FS::WriteBlock { data, .. } => data.len(),
+                        _ => 0,
+                    };
+                    crate::ui_cm_interface::handle_fs(fs, &mut write_jobs, &tx_from_cm, None).await;
+                    if written > 0 {
+                        backlog.fetch_sub(written, Ordering::SeqCst);
+                    }
+                }
+            });
+            self.fs_local_tx = Some(tx);
+        }
+        self.fs_local_tx.as_ref().unwrap()
+    }
+
     #[inline]
     fn send_fs(&mut self, data: ipc::FS) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if *self.fs_prelogin.get_or_insert_with(crate::platform::is_prelogin) {
+            let _ = self.local_fs_tx().send(data);
+            return;
+        }
         self.send_to_cm(ipc::Data::FS(data));
     }
 
@@ -2129,6 +2181,55 @@ impl Connection {
         // to-do: if is the legacy mode, and the key is function key "LockScreen".
         // Switch to the primary display.
         self.tx_input.send(MessageInput::Key((msg, press))).ok();
+    }
+
+    fn count_temporary_password_attempt(&self, success: bool) {
+        const MAX_CONSECUTIVE_FAILURES: i32 = 10;
+        #[derive(Default)]
+        struct TemporaryPasswordAttempts {
+            password: String,
+            failures: i32,
+        }
+        lazy_static::lazy_static! {
+            static ref ATTEMPTS: Mutex<TemporaryPasswordAttempts> = Default::default();
+        }
+
+        if !password::temporary_enabled() {
+            return;
+        }
+        let current_password = password::temporary_password();
+        if current_password.is_empty() {
+            return;
+        }
+        let mut attempts = ATTEMPTS.lock().unwrap();
+        if attempts.password != current_password {
+            attempts.password = current_password;
+            attempts.failures = 0;
+        }
+        if success {
+            attempts.failures = 0;
+            return;
+        }
+        attempts.failures += 1;
+        if attempts.failures < MAX_CONSECUTIVE_FAILURES {
+            return;
+        }
+        attempts.failures = 0;
+        if Config::get_option("unattended-access") == "true" {
+            log::warn!(
+                "{} consecutive wrong passwords, keeping the temporary password because unattended access is on, ip={}",
+                MAX_CONSECUTIVE_FAILURES,
+                self.ip
+            );
+            return;
+        }
+        password::update_temporary_password();
+        attempts.password = password::temporary_password();
+        log::warn!(
+            "Temporary password rotated after {} consecutive wrong passwords, ip={}",
+            MAX_CONSECUTIVE_FAILURES,
+            self.ip
+        );
     }
 
     fn validate_one_password(&self, password: String) -> bool {
@@ -2251,6 +2352,7 @@ impl Connection {
                     Some(password),
                     Some(false),
                 );
+                self.count_temporary_password_attempt(true);
                 return true;
             }
         }
@@ -2413,87 +2515,117 @@ impl Connection {
             if self.authorized {
                 return true;
             }
-            match lr.union {
-                Some(login_request::Union::FileTransfer(ft)) => {
-                    if !Connection::permission(keys::OPTION_ENABLE_FILE_TRANSFER) {
-                        self.send_login_error("No permission of file transfer")
-                            .await;
-                        sleep(1.).await;
-                        return false;
-                    }
-                    self.file_transfer = Some((ft.dir, ft.show_hidden));
-                }
-                Some(login_request::Union::ViewCamera(_vc)) => {
-                    if !Connection::permission(keys::OPTION_ENABLE_CAMERA) {
-                        self.send_login_error("No permission of viewing camera")
-                            .await;
-                        sleep(1.).await;
-                        return false;
-                    }
-                    self.view_camera = true;
-                }
-                Some(login_request::Union::PortForward(mut pf)) => {
-                    if !Connection::permission("enable-tunnel") {
-                        self.send_login_error("TCP Tunneling is not enabled on the remote machine").await;
-                        sleep(1.).await;
-                        return false;
-                    }
-                    let mut is_rdp = false;
-                    if pf.host == "RDP" && pf.port == 0 {
-                        pf.host = "localhost".to_owned();
-                        pf.port = 3389;
-                        is_rdp = true;
-                    }
-                    if pf.host.is_empty() {
-                        pf.host = "localhost".to_owned();
-                    }
-                    let mut addr = format!("{}:{}", pf.host, pf.port);
-                    self.port_forward_address = addr.clone();
-                    match timeout(3000, TcpStream::connect(&addr)).await {
-                        Ok(Ok(sock)) => {
-                            self.port_forward_socket = Some(Framed::new(sock, BytesCodec::new()));
+            let conn_kind = match &lr.union {
+                Some(login_request::Union::FileTransfer(_)) => 1u8,
+                Some(login_request::Union::ViewCamera(_)) => 2,
+                Some(login_request::Union::PortForward(_)) => 3,
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                Some(login_request::Union::Terminal(_)) => 4,
+                _ => 0,
+            };
+            if self.login_conn_kind.is_some_and(|first| first != conn_kind) {
+                log::warn!(
+                    "#{} Rejecting login that changes the connection type after the first request",
+                    self.inner.id()
+                );
+                self.send_login_error("Connection type mismatch").await;
+                return false;
+            }
+            let is_first_login = self.login_conn_kind.is_none();
+            self.login_conn_kind = Some(conn_kind);
+            if is_first_login {
+                match lr.union {
+                    Some(login_request::Union::FileTransfer(ft)) => {
+                        if !Connection::permission(keys::OPTION_ENABLE_FILE_TRANSFER) {
+                            self.send_login_error("No permission of file transfer")
+                                .await;
+                            sleep(1.).await;
+                            return false;
                         }
-                        _ => {
-                            if is_rdp {
-                                addr = "RDP".to_owned();
+                        self.file_transfer = Some((ft.dir, ft.show_hidden));
+                    }
+                    Some(login_request::Union::ViewCamera(_vc)) => {
+                        if !Connection::permission(keys::OPTION_ENABLE_CAMERA) {
+                            self.send_login_error("No permission of viewing camera")
+                                .await;
+                            sleep(1.).await;
+                            return false;
+                        }
+                        self.view_camera = true;
+                    }
+                    Some(login_request::Union::PortForward(mut pf)) => {
+                        if !Connection::permission("enable-tunnel") {
+                            self.send_login_error("TCP Tunneling is not enabled on the remote machine").await;
+                            sleep(1.).await;
+                            return false;
+                        }
+                        let mut is_rdp = false;
+                        if pf.host == "RDP" && pf.port == 0 {
+                            pf.host = "localhost".to_owned();
+                            pf.port = 3389;
+                            is_rdp = true;
+                        }
+                        if pf.host.is_empty() {
+                            pf.host = "localhost".to_owned();
+                        }
+                        let mut addr = format!("{}:{}", pf.host, pf.port);
+                        self.port_forward_address = addr.clone();
+                        match timeout(3000, TcpStream::connect(&addr)).await {
+                            Ok(Ok(sock)) => {
+                                self.port_forward_socket = Some(Framed::new(sock, BytesCodec::new()));
                             }
-                            self.send_login_error(format!(
-                                "Could not connect to {}. Make sure the service is running on that port.",
-                                addr
-                            ))
-                            .await;
+                            _ => {
+                                if is_rdp {
+                                    addr = "RDP".to_owned();
+                                }
+                                self.send_login_error(format!(
+                                    "Could not connect to {}. Make sure the service is running on that port.",
+                                    addr
+                                ))
+                                .await;
+                                return false;
+                            }
+                        }
+                    }
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(login_request::Union::Terminal(t)) => {
+                        if !Connection::permission("enable-terminal") {
+                            self.send_login_error("Terminal is not enabled on the remote machine").await;
+                            sleep(1.).await;
+                            return false;
+                        }
+                        self.terminal = true;
+                        let service_id = if t.service_id.is_empty() {
+                            crate::terminal_service::generate_service_id()
+                        } else {
+                            t.service_id.clone()
+                        };
+                        if let Err(e) = crate::terminal_service::get_or_create_service(
+                            service_id.clone(), false, false,
+                        ) {
+                            self.send_login_error(format!("Failed to create terminal service: {}", e)).await;
+                            sleep(1.).await;
+                            return false;
+                        }
+                        self.terminal_service_id = service_id;
+                    }
+                    _ => {
+                        if !self.check_privacy_mode_on().await {
                             return false;
                         }
                     }
                 }
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                Some(login_request::Union::Terminal(t)) => {
-                    if !Connection::permission("enable-terminal") {
-                        self.send_login_error("Terminal is not enabled on the remote machine").await;
-                        sleep(1.).await;
-                        return false;
-                    }
-                    self.terminal = true;
-                    let service_id = if t.service_id.is_empty() {
-                        crate::terminal_service::generate_service_id()
-                    } else {
-                        t.service_id.clone()
-                    };
-                    if let Err(e) = crate::terminal_service::get_or_create_service(
-                        service_id.clone(), false, false,
-                    ) {
-                        self.send_login_error(format!("Failed to create terminal service: {}", e)).await;
-                        sleep(1.).await;
-                        return false;
-                    }
-                    self.terminal_service_id = service_id;
-                }
-                _ => {
-                    if !self.check_privacy_mode_on().await {
-                        return false;
-                    }
-                }
+            } else if conn_kind == 0 && !self.check_privacy_mode_on().await {
+                return false;
             }
+
+            self.stream.set_send_timeout(
+                if self.file_transfer.is_some() || self.port_forward_socket.is_some() || self.terminal {
+                    SEND_TIMEOUT_OTHER
+                } else {
+                    SEND_TIMEOUT_VIDEO
+                },
+            );
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             self.try_start_cm_ipc();
@@ -2587,6 +2719,7 @@ impl Connection {
                 }
                 if !self.validate_password().await {
                     self.update_failure(failure, false, 0);
+                    self.count_temporary_password_attempt(false);
                     if Self::account_access_locked() {
                         self.send_login_error(crate::client::LOGIN_MSG_ACCESS_LOCKED)
                             .await;
@@ -4529,7 +4662,11 @@ impl Connection {
         // But it's not necessary now and we have to consider two audio services(client, server).
         crate::audio_service::set_voice_call_input_device(None, true);
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
-        if lock && self.lock_after_session_end && self.keyboard {
+        if lock
+            && self.lock_after_session_end
+            && self.keyboard
+            && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())
+        {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lock_screen().await;
         }
@@ -4567,7 +4704,22 @@ impl Connection {
         if let Err(e) = self.send(msg_out).await {
             log::error!("[Connection] Failed to send close reason '{}' for conn_id {}: {:?}", reason, self.inner.id(), e);
         }
+        self.close_reason_sent = true;
         raii::AuthedConnID::check_remove_session(self.inner.id(), self.session_key());
+    }
+
+    async fn wait_for_peer_to_hang_up(&mut self) {
+        let deadline = Instant::now() + PEER_HANG_UP_GRACE;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match timeout(left.as_millis() as u64, self.stream.next()).await {
+                Ok(Some(Ok(_))) => continue,
+                _ => break,
+            }
+        }
     }
 
     fn read_empty_dirs(&mut self, dir: &str, include_hidden: bool) {
@@ -5447,6 +5599,14 @@ mod raii {
                 .iter()
                 .filter(|c| c.1 != AuthConnType::PortForward)
                 .count()
+        }
+
+        pub fn session_reconnected(conn_id: i32, key: &SessionKey) -> bool {
+            AUTHED_CONNS
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.0 > conn_id && c.1 == AuthConnType::Remote && &c.2 == key)
         }
 
         pub fn check_remove_session(conn_id: i32, key: SessionKey) {

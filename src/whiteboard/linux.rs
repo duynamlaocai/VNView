@@ -7,7 +7,7 @@ use hbb_common::{bail, log, tokio::sync::mpsc::unbounded_channel, ResultType};
 use softbuffer::{Context, Surface};
 use std::{
     collections::HashMap,
-    ffi::{c_int, c_short, c_ulong, c_ushort},
+    ffi::{c_char, c_int, c_short, c_ulong, c_ushort, CString},
     num::NonZeroU32,
     sync::Arc,
     time::Instant,
@@ -31,6 +31,7 @@ type Display = _XDisplay;
 
 type XID = c_ulong;
 type XserverRegion = XID;
+type Atom = c_ulong;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
@@ -59,7 +60,90 @@ extern "C" {
     ) -> ();
 }
 
+#[link(name = "X11")]
+extern "C" {
+    fn XInternAtom(dpy: *mut Display, name: *const c_char, only_if_exists: c_int) -> Atom;
+    fn XGetSelectionOwner(dpy: *mut Display, selection: Atom) -> XID;
+}
+
+const SHAPE_BOUNDING: c_int = 0;
 const SHAPE_INPUT: std::ffi::c_int = 2;
+const VISIBLE_ALPHA: u32 = 0x80;
+
+struct BoundingShape {
+    display: *mut Display,
+    window: XID,
+    compositor_selection: Option<Atom>,
+    applied: Option<Vec<XRectangle>>,
+}
+
+impl BoundingShape {
+    fn has_compositor(&self) -> bool {
+        match self.compositor_selection {
+            Some(selection) => unsafe { XGetSelectionOwner(self.display, selection) != 0 },
+            None => true,
+        }
+    }
+
+    fn update(&mut self, pixels: &mut [u32], width: usize) {
+        let mut rects = if self.has_compositor() {
+            drawn_rects(pixels, width, has_alpha)
+        } else {
+            drawn_rects(pixels, width, make_opaque)
+        };
+        if self.applied.as_ref() == Some(&rects) {
+            return;
+        }
+        unsafe {
+            let region = XFixesCreateRegion(self.display, rects.as_mut_ptr(), rects.len() as c_int);
+            XFixesSetWindowShapeRegion(self.display, self.window, SHAPE_BOUNDING, 0, 0, region);
+            XFixesDestroyRegion(self.display, region);
+        }
+        self.applied = Some(rects);
+    }
+}
+
+fn drawn_rects(
+    pixels: &mut [u32],
+    width: usize,
+    visible: impl Fn(&mut u32) -> bool,
+) -> Vec<XRectangle> {
+    let mut rects = Vec::new();
+    for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
+        let mut run_start = None;
+        for x in 0..=width {
+            let shown = x < width && visible(&mut row[x]);
+            match (shown, run_start) {
+                (true, None) => run_start = Some(x),
+                (false, Some(start)) => {
+                    rects.push(XRectangle {
+                        x: start as c_short,
+                        y: y as c_short,
+                        width: (x - start) as c_ushort,
+                        height: 1,
+                    });
+                    run_start = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    rects
+}
+
+fn has_alpha(pixel: &mut u32) -> bool {
+    *pixel >> 24 != 0
+}
+
+fn make_opaque(pixel: &mut u32) -> bool {
+    let (argb, alpha) = (*pixel, *pixel >> 24);
+    if alpha < VISIBLE_ALPHA {
+        return false;
+    }
+    let channel = |shift: u32| ((argb >> shift & 0xFF) * 0xFF / alpha).min(0xFF) << shift;
+    *pixel = 0xFF00_0000 | channel(16) | channel(8) | channel(0);
+    true
+}
 
 fn get_display_from_xwayland() -> Option<String> {
     if let Ok(output) = crate::platform::run_cmds("pgrep -a Xwayland") {
@@ -139,6 +223,7 @@ struct WindowState {
     last_cursors: HashMap<String, Cursor>,
     shapes: HashMap<String, Vec<super::Shape>>,
     origin: (f32, f32),
+    bounding: BoundingShape,
 }
 
 struct WhiteboardApplication {
@@ -294,12 +379,24 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
         // https://github.com/rust-windowing/winit/issues/4120
         // If either block is removed, cursor events may not be passed through as expected.
         // If you update winit, please revisit this workaround.
+        let mut bounding = None;
         match (rwh.as_raw(), display.as_raw()) {
             (RawWindowHandle::Xlib(xlib_window), RawDisplayHandle::Xlib(xlib_display)) => {
                 unsafe {
                     let xwindow = xlib_window.window;
                     if let Some(display_ptr) = xlib_display.display {
                         let xdisplay = display_ptr.as_ptr() as *mut Display;
+                        let compositor_selection = crate::platform::is_x11().then(|| {
+                            let name = CString::new(format!("_NET_WM_CM_S{}", xlib_display.screen))
+                                .unwrap_or_default();
+                            XInternAtom(xdisplay, name.as_ptr(), 0)
+                        });
+                        bounding = Some(BoundingShape {
+                            display: xdisplay,
+                            window: xwindow,
+                            compositor_selection,
+                            applied: None,
+                        });
                         // Mouse event passthrough
                         let empty_region = XFixesCreateRegion(xdisplay, std::ptr::null_mut(), 0);
                         if empty_region == 0 {
@@ -324,6 +421,11 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
                 return;
             }
         }
+        let Some(bounding) = bounding else {
+            log::error!("No X11 display for the whiteboard window");
+            self.close_requested = true;
+            return;
+        };
 
         let Some(ctx) = self.context.as_ref() else {
             // unreachable
@@ -347,6 +449,7 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
             last_cursors: HashMap::new(),
             shapes: HashMap::new(),
             origin: (x as f32, y as f32),
+            bounding,
         };
 
         self.windows.push(state);
@@ -378,7 +481,7 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if !self.close_requested {
-            for state in self.windows.iter() {
+            for state in self.windows.iter().filter(|s| !s.ripples.is_empty()) {
                 state.window.request_redraw();
             }
         } else {
@@ -494,6 +597,7 @@ impl WindowState {
             }
         }
 
+        self.bounding.update(&mut buffer, width.get() as usize);
         self.window.pre_present_notify();
 
         if let Err(e) = buffer.present() {

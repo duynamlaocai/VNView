@@ -33,23 +33,60 @@ fn cpu_scene_forced() -> bool {
     CPU_SCENE_OVERRIDE.with(|c| c.get())
 }
 
-pub fn rgba_is_flat(rgba: &[u8], width: u32, height: u32) -> bool {
-    let total = (width as usize) * (height as usize);
-    if total == 0 || rgba.len() < total * 4 {
-        return true;
+const CONTENT_BLOCK: usize = 16;
+const CONTENT_CONTRAST: u8 = 48;
+const BLANK_CONTRAST: u8 = 24;
+
+fn block_contrast(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Vec::new();
     }
-    let tolerated = total / 1000;
-    let first = &rgba[..3];
-    let mut differing = 0usize;
-    for px in rgba[..total * 4].chunks_exact(4) {
-        if &px[..3] != first {
-            differing += 1;
-            if differing > tolerated {
-                return false;
+    let cols = (w + CONTENT_BLOCK - 1) / CONTENT_BLOCK;
+    let rows = (h + CONTENT_BLOCK - 1) / CONTENT_BLOCK;
+    let mut lo = vec![u8::MAX; cols * rows];
+    let mut hi = vec![u8::MIN; cols * rows];
+    for y in 0..h {
+        let row = y / CONTENT_BLOCK * cols;
+        let line = &rgba[y * w * 4..(y + 1) * w * 4];
+        for (x, px) in line.chunks_exact(4).enumerate() {
+            let b = row + x / CONTENT_BLOCK;
+            for &c in &px[..3] {
+                lo[b] = lo[b].min(c);
+                hi[b] = hi[b].max(c);
             }
         }
     }
-    true
+    lo.iter().zip(&hi).map(|(l, h)| h.saturating_sub(*l)).collect()
+}
+
+pub fn frame_has_content(rgba: &[u8], width: u32, height: u32) -> bool {
+    block_contrast(rgba, width, height)
+        .iter()
+        .any(|&c| c >= CONTENT_CONTRAST)
+}
+
+pub struct ContentLoss {
+    pub content: usize,
+    pub missing: usize,
+}
+
+impl ContentLoss {
+    pub fn is_broken(&self) -> bool {
+        self.content > 0 && self.missing * 2 > self.content
+    }
+}
+
+pub fn content_loss(reference: &[u8], candidate: &[u8], width: u32, height: u32) -> ContentLoss {
+    let expected = block_contrast(reference, width, height);
+    let actual = block_contrast(candidate, width, height);
+    let content = expected.iter().filter(|&&c| c >= CONTENT_CONTRAST).count();
+    let missing = expected
+        .iter()
+        .zip(&actual)
+        .filter(|(&e, &a)| e >= CONTENT_CONTRAST && a < BLANK_CONTRAST)
+        .count();
+    ContentLoss { content, missing }
 }
 
 // Authoritative: the window loop calls this from Gpu init before any painting.
@@ -77,7 +114,9 @@ pub fn backend_is_cpu() -> bool {
 }
 
 fn decide_backend_headless() -> bool {
-    if std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1") {
+    if crate::cpu_backend_forced()
+        || std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
+    {
         return true;
     }
     pollster::block_on(async {
@@ -432,7 +471,12 @@ impl<'a> DrawGlyphsBuilder<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::rgba_is_flat;
+    use super::{content_loss, frame_has_content};
+
+    const W: u32 = 320;
+    const H: u32 = 320;
+    const INK: [u8; 3] = [30, 41, 59];
+    const PAPER: [u8; 3] = [255, 255, 255];
 
     fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
         let mut v = Vec::with_capacity((w * h * 4) as usize);
@@ -442,35 +486,97 @@ mod tests {
         v
     }
 
-    #[test]
-    fn solid_frame_is_flat() {
-        assert!(rgba_is_flat(&solid(64, 64, [0, 0, 0]), 64, 64));
-        assert!(rgba_is_flat(&solid(64, 64, [255, 255, 255]), 64, 64));
-    }
-
-    #[test]
-    fn a_few_stray_pixels_still_count_as_flat() {
-        let mut px = solid(100, 100, [0, 0, 0]);
-        for i in 1..=10 {
-            px[i * 4] = 255;
+    fn fill(px: &mut [u8], x0: u32, y0: u32, x1: u32, y1: u32, rgb: [u8; 3]) {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = ((y * W + x) * 4) as usize;
+                px[i..i + 3].copy_from_slice(&rgb);
+            }
         }
-        assert!(rgba_is_flat(&px, 100, 100));
     }
 
-    #[test]
-    fn a_line_of_content_is_not_flat() {
-        let mut px = solid(100, 100, [255, 255, 255]);
-        for x in 0..100 {
-            let i = (50 * 100 + x) * 4;
-            px[i] = 0;
-            px[i + 1] = 0;
-            px[i + 2] = 0;
+    fn text_band(px: &mut [u8], y0: u32, y1: u32, shift: u32) {
+        for y in (y0..y1).step_by(4) {
+            fill(px, 8 + shift, y, 300 + shift, y + 2, INK);
         }
-        assert!(!rgba_is_flat(&px, 100, 100));
+    }
+
+    fn page(shift: u32) -> Vec<u8> {
+        let mut px = solid(W, H, PAPER);
+        text_band(&mut px, 8, 24, shift);
+        text_band(&mut px, 96, 224, shift);
+        text_band(&mut px, 296, 312, shift);
+        px
     }
 
     #[test]
-    fn short_buffer_is_treated_as_flat() {
-        assert!(rgba_is_flat(&[0u8; 8], 4, 4));
+    fn solid_frame_has_no_content() {
+        assert!(!frame_has_content(&solid(64, 64, [0, 0, 0]), 64, 64));
+        assert!(!frame_has_content(&solid(64, 64, PAPER), 64, 64));
+    }
+
+    #[test]
+    fn faint_noise_is_not_content() {
+        let mut px = solid(64, 64, PAPER);
+        for (i, v) in px.iter_mut().enumerate() {
+            if i % 8 == 0 {
+                *v = 250;
+            }
+        }
+        assert!(!frame_has_content(&px, 64, 64));
+    }
+
+    #[test]
+    fn a_page_has_content() {
+        assert!(frame_has_content(&page(0), W, H));
+    }
+
+    #[test]
+    fn the_same_page_loses_nothing() {
+        let loss = content_loss(&page(0), &page(0), W, H);
+        assert!(loss.content > 0);
+        assert_eq!(loss.missing, 0);
+        assert!(!loss.is_broken());
+    }
+
+    #[test]
+    fn jittered_edges_lose_nothing() {
+        let loss = content_loss(&page(0), &page(1), W, H);
+        assert_eq!(loss.missing, 0);
+        assert!(!loss.is_broken());
+    }
+
+    #[test]
+    fn a_missing_middle_is_broken() {
+        let mut gpu = page(0);
+        fill(&mut gpu, 0, 96, W, 224, PAPER);
+        let loss = content_loss(&page(0), &gpu, W, H);
+        assert!(loss.missing * 2 > loss.content, "{}/{}", loss.missing, loss.content);
+        assert!(loss.is_broken());
+    }
+
+    #[test]
+    fn a_flat_frame_is_broken() {
+        let loss = content_loss(&page(0), &solid(W, H, PAPER), W, H);
+        assert_eq!(loss.missing, loss.content);
+        assert!(loss.is_broken());
+    }
+
+    #[test]
+    fn a_small_loss_is_not_broken() {
+        let mut gpu = page(0);
+        fill(&mut gpu, 0, 296, W, 312, PAPER);
+        let loss = content_loss(&page(0), &gpu, W, H);
+        assert!(loss.missing > 0);
+        assert!(!loss.is_broken());
+    }
+
+    #[test]
+    fn a_short_buffer_is_neither_content_nor_loss() {
+        assert!(!frame_has_content(&[0u8; 8], 4, 4));
+        let loss = content_loss(&page(0), &[0u8; 8], W, H);
+        assert!(loss.content > 0);
+        assert_eq!(loss.missing, 0);
+        assert!(!loss.is_broken());
     }
 }

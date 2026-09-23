@@ -95,7 +95,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
         menu_items.push(&quit_i);
     }
     tray_menu.append_items(&menu_items).ok();
-    let tooltip = |count: usize, name: &str| {
+    let tooltip = |count: usize, name: &str, ai: &str| {
         let status = if count == 0 {
             format!(
                 "{} {}",
@@ -107,10 +107,15 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                 "{} - {}\n{}",
                 crate::get_app_name(),
                 translate("Ready".to_owned()),
-                translate("{".to_string() + &format!("{count}") + "} sessions"),
+                if count == 1 {
+                    translate("1 session".to_owned())
+                } else {
+                    translate("{} sessions".to_owned()).replacen("{}", &count.to_string(), 1)
+                },
             )
         };
         let text = if name.is_empty() { status } else { format!("{}\n{}", name, status) };
+        let text = if ai.is_empty() { text } else { format!("{}\n{}", text, ai_working_text(ai)) };
         let mut fitted = String::new();
         let mut units = 0;
         for c in text.chars() {
@@ -171,6 +176,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     #[allow(unused_mut)]
     let mut session_count = 0usize;
     let mut device_name = String::new();
+    let mut ai_actor = String::new();
     let mut name_shown = false;
     #[cfg(windows)]
     let mut last_click = std::time::Instant::now();
@@ -192,7 +198,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             // to prevent issues like https://github.com/tauri-apps/tray-icon/issues/90
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(tray_menu.clone()))
-                .with_tooltip(tooltip(0, ""))
+                .with_tooltip(tooltip(0, "", ""))
                 .with_icon(icon.clone())
                 .with_icon_as_template(true) // mac only
                 .build();
@@ -265,7 +271,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
                 }
                 Data::Options(Some(options)) => {
                     device_name = options.get("dashboard_device_name").cloned().unwrap_or_default();
@@ -287,7 +293,18 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
+                }
+                Data::AiActivity(actor) => {
+                    if !actor.is_empty() && actor != ai_actor {
+                        show_ai_working_notification(&actor);
+                    }
+                    ai_actor = actor;
+                    _tray_icon
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
                 }
                 Data::TicketReplyCounter(count) => {
                     if last_ticket_reply_counter.map(|v| count > v).unwrap_or(false)
@@ -306,6 +323,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn start_query_ticket_replies(sender: std::sync::mpsc::Sender<Data>) {
     let mut last: Option<u64> = None;
+    let mut last_ai: Option<String> = None;
     loop {
         if let Ok(mut c) = crate::ipc::connect(1000, "").await {
             let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(3)));
@@ -323,18 +341,43 @@ async fn start_query_ticket_replies(sender: std::sync::mpsc::Sender<Data>) {
                                     sender.send(Data::TicketReplyCounter(count)).ok();
                                 }
                             }
+                            Ok(Some(Data::AiActivity(actor))) => {
+                                if last_ai.as_ref() != Some(&actor) {
+                                    last_ai = Some(actor.clone());
+                                    sender.send(Data::AiActivity(actor)).ok();
+                                }
+                            }
                             _ => {}
                         }
                     }
 
                     _ = timer.tick() => {
                         c.send(&Data::TicketReplyCounter(0)).await.ok();
+                        c.send(&Data::AiActivity(String::new())).await.ok();
                     }
                 }
             }
         }
         hbb_common::sleep(1.).await;
     }
+}
+
+fn ai_working_text(actor: &str) -> String {
+    translate("{} is working on this computer".to_owned()).replacen("{}", actor, 1)
+}
+
+fn show_ai_working_notification(actor: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        static SET_APP: std::sync::Once = std::sync::Once::new();
+        SET_APP.call_once(|| {
+            let _ = notify_rust::set_application("com.hoptodesk.hoptodesk");
+        });
+    }
+    let _ = notify_rust::Notification::new()
+        .summary(&crate::get_app_name())
+        .body(&ai_working_text(actor))
+        .show();
 }
 
 fn show_ticket_reply_notification() {

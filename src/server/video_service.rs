@@ -1015,6 +1015,141 @@ fn get_recorder(
     recorder
 }
 
+const AI_RECORD_FPS: u64 = 4;
+const AI_RECORD_IDLE_SECS: u64 = 120;
+const AI_RECORD_KEYFRAME_INTERVAL: usize = 40;
+const AI_RECORD_MAX_ENCODE_FAILURES: usize = 40;
+
+lazy_static::lazy_static! {
+    static ref AI_RECORD_LAST_ACTIVITY: Mutex<Option<Instant>> = Mutex::new(None);
+}
+static AI_RECORD_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn note_ai_activity(actor: &str) {
+    if !crate::server::connection::recording_forced_or_enabled() {
+        return;
+    }
+    *AI_RECORD_LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
+    if AI_RECORD_RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let actor = actor.to_owned();
+    std::thread::spawn(move || {
+        if let Err(err) = record_ai_activity(&actor) {
+            log::warn!("AI activity recording stopped: {}", err);
+        }
+        AI_RECORD_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+
+fn ai_activity_idle() -> bool {
+    AI_RECORD_LAST_ACTIVITY
+        .lock()
+        .unwrap()
+        .map(|at| at.elapsed().as_secs() >= AI_RECORD_IDLE_SECS)
+        .unwrap_or(true)
+}
+
+fn ai_recorder(actor: &str, display_idx: usize) -> ResultType<Recorder> {
+    #[cfg(windows)]
+    let root = crate::platform::is_root();
+    #[cfg(not(windows))]
+    let root = false;
+    Recorder::new(RecorderContext {
+        server: true,
+        id: Config::get_id(),
+        dir: crate::ui_interface::video_save_directory(root),
+        display_idx,
+        camera: false,
+        label: actor.to_owned(),
+        tx: None,
+    })
+}
+
+fn ai_record_encoder(width: usize, height: usize) -> ResultType<scrap::vpxcodec::VpxEncoder> {
+    use scrap::codec::EncoderApi;
+    scrap::vpxcodec::VpxEncoder::new(
+        EncoderCfg::VPX(VpxEncoderConfig {
+            width: width as _,
+            height: height as _,
+            quality: scrap::codec::BR_BALANCED,
+            codec: VpxVideoCodecId::VP9,
+            keyframe_interval: Some(AI_RECORD_KEYFRAME_INTERVAL),
+        }),
+        false,
+    )
+}
+
+fn ai_record_frame(
+    encoder: &mut scrap::vpxcodec::VpxEncoder,
+    recorder: &mut Recorder,
+    frame: EncodeInput,
+    ms: i64,
+    width: usize,
+    height: usize,
+) -> bool {
+    use scrap::codec::EncoderApi;
+    let Ok(vf) = encoder.encode_to_message(frame, ms) else {
+        return false;
+    };
+    let mut msg = Message::new();
+    msg.set_video_frame(vf);
+    recorder.write_message(&msg, width, height);
+    true
+}
+
+fn record_ai_activity(actor: &str) -> ResultType<()> {
+    use scrap::codec::EncoderApi;
+    #[cfg(target_os = "linux")]
+    if !is_x11() {
+        bail!("AI activity is recorded on X11 only");
+    }
+    let mut c = get_capturer_monitor(display_service::get_primary(), false)?;
+    let (width, height) = (c.width, c.height);
+    let mut encoder = ai_record_encoder(width, height)?;
+    let mut recorder = ai_recorder(actor, c.current)?;
+    let spf = Duration::from_millis(1000 / AI_RECORD_FPS);
+    let start = Instant::now();
+    let mut yuv = Vec::new();
+    let mut mid_data = Vec::new();
+    let mut encode_failures = 0usize;
+    log::info!("AI activity recording started for {}", actor);
+    while !ai_activity_idle() {
+        let now = Instant::now();
+        match c.frame(spf) {
+            Ok(frame) => {
+                if frame.valid() {
+                    let input = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
+                    let ms = start.elapsed().as_millis() as i64;
+                    if ai_record_frame(&mut encoder, &mut recorder, input, ms, width, height) {
+                        encode_failures = 0;
+                    } else {
+                        encode_failures += 1;
+                        if encode_failures > AI_RECORD_MAX_ENCODE_FAILURES {
+                            bail!("the encoder gave no frame {} times in a row", encode_failures);
+                        }
+                    }
+                }
+            }
+            Err(ref e) if e.kind() == WouldBlock => {}
+            Err(err) => {
+                #[cfg(windows)]
+                if !c.is_gdi() {
+                    c.set_gdi();
+                    continue;
+                }
+                return Err(err.into());
+            }
+        }
+        let elapsed = now.elapsed();
+        if elapsed < spf {
+            std::thread::sleep(spf - elapsed);
+        }
+    }
+    log::info!("AI activity recording finished for {}", actor);
+    Ok(())
+}
+
 #[cfg(target_os = "android")]
 fn check_change_scale(hardware: bool) -> ResultType<()> {
     use hbb_common::config::keys::OPTION_ENABLE_ANDROID_SOFTWARE_ENCODING_HALF_SCALE as SCALE_SOFT;
@@ -1364,5 +1499,46 @@ fn handle_screenshot(screenshot: Screenshot, msg: String, w: usize, h: usize, da
         .send((hbb_common::tokio::time::Instant::now(), Arc::new(msg_out)))
     {
         log::error!("Failed to send screenshot, {}", e);
+    }
+}
+
+#[cfg(test)]
+mod ai_record_tests {
+    use super::*;
+    use scrap::codec::EncoderApi;
+
+    #[test]
+    fn synthetic_frames_become_a_webm_named_after_the_ai_app() {
+        let dir = std::env::temp_dir().join(format!("htd-ai-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (width, height) = (320usize, 240usize);
+        let mut encoder = ai_record_encoder(width, height).unwrap();
+        let mut recorder = Recorder::new(RecorderContext {
+            server: true,
+            id: "100000001".to_owned(),
+            dir: dir.to_string_lossy().to_string(),
+            display_idx: 0,
+            camera: false,
+            label: "Claude".to_owned(),
+            tx: None,
+        })
+        .unwrap();
+        let fmt = encoder.yuvfmt();
+        let mut yuv = vec![0u8; fmt.v + fmt.stride[2] * ((fmt.h + 1) / 2)];
+        let mut written = 0;
+        for i in 0..8i64 {
+            yuv.iter_mut().for_each(|b| *b = (40 + i * 20) as u8);
+            if ai_record_frame(&mut encoder, &mut recorder, EncodeInput::YUV(&yuv), i * 250, width, height) {
+                written += 1;
+            }
+        }
+        assert!(written > 0);
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).collect();
+        assert_eq!(files.len(), 1);
+        let name = files[0].file_name().to_string_lossy().to_string();
+        assert!(name.starts_with("incoming_100000001_Claude_") && name.ends_with("_vp9.webm"), "{name}");
+        assert!(files[0].metadata().unwrap().len() > 0);
+        drop(recorder);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

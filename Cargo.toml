@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.50"
+version = "1.46.52"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -116,6 +116,9 @@ winapi = { version = "0.3", features = [
 	"ole2",
 	"wincon",
 	"processenv",
+	"processthreadsapi",
+	"winbase",
+	"winnt",
 	"fileapi"] }
 windows = { version = "0.61.1", features = [
     "Win32",

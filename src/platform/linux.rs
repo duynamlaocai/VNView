@@ -237,6 +237,19 @@ extern "C" {
     fn XOpenDisplay(display_name: *const c_char) -> *mut c_void;
     // fn XCloseDisplay(d: *mut c_void) -> c_int;
     fn XSetErrorHandler(handler: Option<XErrorHandler>) -> Option<XErrorHandler>;
+    fn XGetInputFocus(dpy: *mut c_void, focus: *mut c_ulong, revert_to: *mut c_int) -> c_int;
+    fn XDefaultRootWindow(dpy: *mut c_void) -> c_ulong;
+    fn XQueryPointer(
+        dpy: *mut c_void,
+        w: c_ulong,
+        root: *mut c_ulong,
+        child: *mut c_ulong,
+        root_x: *mut c_int,
+        root_y: *mut c_int,
+        win_x: *mut c_int,
+        win_y: *mut c_int,
+        mask: *mut c_uint,
+    ) -> c_int;
 }
 
 #[link(name = "Xfixes")]
@@ -407,6 +420,42 @@ pub fn get_focused_display(displays: Vec<DisplayInfo>) -> Option<usize> {
                         && center_y >= d.y
                         && center_y < d.y + d.height
                 });
+            }
+        }
+    });
+    res
+}
+
+pub fn x11_keyboard_focus() -> Option<u64> {
+    const POINTER_ROOT: c_ulong = 1;
+    let mut res = None;
+    DISPLAY.with(|conn| {
+        if let Ok(d) = conn.try_borrow_mut() {
+            if d.is_null() {
+                return;
+            }
+            unsafe {
+                let mut focus: c_ulong = 0;
+                let mut revert_to: c_int = 0;
+                XGetInputFocus(*d, &mut focus, &mut revert_to);
+                if focus == POINTER_ROOT {
+                    let (mut root, mut child) = (0, 0);
+                    let (mut rx, mut ry, mut wx, mut wy) = (0, 0, 0, 0);
+                    let mut mask: c_uint = 0;
+                    XQueryPointer(
+                        *d,
+                        XDefaultRootWindow(*d),
+                        &mut root,
+                        &mut child,
+                        &mut rx,
+                        &mut ry,
+                        &mut wx,
+                        &mut wy,
+                        &mut mask,
+                    );
+                    focus = child;
+                }
+                res = Some(focus as u64);
             }
         }
     });
@@ -1035,8 +1084,16 @@ pub fn start_os_service() {
     log::info!("Exit");
 }
 
+#[cfg(target_os = "freebsd")]
+fn current_uid() -> String {
+    unsafe { hbb_common::libc::getuid() }.to_string()
+}
+
 #[inline]
 pub fn get_active_user_id_name() -> (String, String) {
+    #[cfg(target_os = "freebsd")]
+    let vec_id_name = [current_uid(), crate::username()];
+    #[cfg(target_os = "linux")]
     let vec_id_name = get_values_of_seat0(&[1, 2]);
     (vec_id_name[0].clone(), vec_id_name[1].clone())
 }
@@ -1051,6 +1108,9 @@ pub fn get_active_userid() -> String {
             }
         }
     }
+    #[cfg(target_os = "freebsd")]
+    let uid = current_uid();
+    #[cfg(target_os = "linux")]
     let uid = get_values_of_seat0(&[1])[0].clone();
     #[cfg(feature = "drm")]
     if uid.trim().is_empty() {
@@ -1104,6 +1164,9 @@ fn _get_display_manager() -> String {
 
 #[inline]
 pub fn get_active_username() -> String {
+    #[cfg(target_os = "freebsd")]
+    return crate::username();
+    #[cfg(target_os = "linux")]
     get_values_of_seat0(&[2])[0].clone()
 }
 
@@ -1153,6 +1216,9 @@ fn is_flatpak() -> bool {
 
 // Headless is enabled, always return true.
 pub fn is_prelogin() -> bool {
+    if cfg!(target_os = "freebsd") {
+        return std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none();
+    }
     if is_flatpak() {
         return false;
     }
@@ -1212,6 +1278,11 @@ where
     let cmd = std::env::current_exe()?;
     if uid.is_empty() {
         bail!("No valid uid");
+    }
+
+    #[cfg(target_os = "freebsd")]
+    if uid == current_uid() {
+        return Ok(Some(Command::new(cmd).args(arg).envs(envs).spawn()?));
     }
 
     let xdg = &format!("XDG_RUNTIME_DIR=/run/user/{uid}");

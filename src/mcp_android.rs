@@ -84,24 +84,75 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             }
         }
         #[cfg(not(feature = "playstore"))]
-        "android_tap" => {
-            let x = args.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let y = args.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let down = scrap::android::call_main_service_pointer_input("mouse", 9, x, y);
-            let up = scrap::android::call_main_service_pointer_input("mouse", 10, x, y);
-            match (down, up) {
-                (Ok(_), Ok(_)) => Ok(json!([{ "type": "text", "text": format!("tapped {},{}", x, y) }])),
-                _ => Err("android_tap failed".to_string()),
+        "android_tap" | "mouse_click" | "click_text" => agent_text("tap", args),
+        #[cfg(not(feature = "playstore"))]
+        "android_swipe" => agent_text("swipe", args),
+        #[cfg(not(feature = "playstore"))]
+        "mouse_drag" => agent_text(
+            "swipe",
+            &json!({ "x1": args["start_x"], "y1": args["start_y"], "x2": args["end_x"], "y2": args["end_y"] }),
+        ),
+        #[cfg(not(feature = "playstore"))]
+        "scroll" => agent_text("scroll", args),
+        #[cfg(not(feature = "playstore"))]
+        "get_screen_size" => agent_text("screen_size", args),
+        #[cfg(not(feature = "playstore"))]
+        "key_press" => {
+            let key = args.get("key").and_then(|k| k.as_str()).unwrap_or("").to_lowercase();
+            let action = match key.as_str() {
+                "back" | "escape" | "esc" => "back",
+                "home" => "home",
+                "recents" | "app_switch" => "recents",
+                _ => return Err("On Android key_press supports back, home and recents. Use type_text for text.".to_string()),
+            };
+            match scrap::android::call_main_service_set_by_name("global_action", Some(action), None) {
+                Ok(_) => Ok(json!([{ "type": "text", "text": format!("{} pressed", action) }])),
+                Err(e) => Err(format!("key_press failed: {:?}", e)),
             }
+        }
+        #[cfg(not(feature = "playstore"))]
+        "type_text" => agent_text("type_text", args),
+        #[cfg(not(feature = "playstore"))]
+        "read_screen" | "read_screen_text" => agent_text("read_screen", args),
+        #[cfg(not(feature = "playstore"))]
+        "get_foreground_app" => agent_text("foreground_app", args),
+        #[cfg(not(feature = "playstore"))]
+        "screenshot" => {
+            let mut shot = agent_call("screenshot", args)?;
+            let data = shot.get("data").and_then(|d| d.as_str()).unwrap_or("").to_string();
+            if let Some(o) = shot.as_object_mut() {
+                o.remove("data");
+            }
+            Ok(json!([
+                { "type": "image", "data": data, "mimeType": "image/jpeg" },
+                { "type": "text", "text": shot.to_string() }
+            ]))
         }
         _ => Err(format!("Unknown tool: {}", name)),
     }
 }
 
+#[cfg(not(feature = "playstore"))]
+fn agent_call(name: &str, args: &Value) -> Result<Value, String> {
+    let raw = scrap::android::call_main_service_agent(name, &args.to_string())
+        .map_err(|e| format!("{} failed: {:?}", name, e))?;
+    let reply: Value = serde_json::from_str(&raw).map_err(|_| format!("{} returned no result", name))?;
+    match reply.get("error").and_then(|e| e.as_str()) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(reply),
+    }
+}
+
+#[cfg(not(feature = "playstore"))]
+fn agent_text(name: &str, args: &Value) -> Result<Value, String> {
+    let reply = agent_call(name, args)?;
+    Ok(json!([{ "type": "text", "text": reply.to_string() }]))
+}
+
 fn tools_list() -> Value {
     let mut tools = vec![
         json!({ "name": "get_device_info", "description": "Get device id, app version, and platform", "inputSchema": { "type": "object", "properties": {} } }),
-        json!({ "name": "get_device_health", "description": "Battery, storage, model, Android version", "inputSchema": { "type": "object", "properties": {} } }),
+        json!({ "name": "get_device_health", "description": "Battery, storage, model, Android version, and whether the accessibility service that the screen and input tools need is on", "inputSchema": { "type": "object", "properties": {} } }),
         json!({ "name": "android_list_apps", "description": "List installed launchable apps with package, label, and version", "inputSchema": { "type": "object", "properties": {} } }),
         json!({ "name": "android_launch_app", "description": "Launch or bring an app to the foreground by package name", "inputSchema": { "type": "object", "properties": { "package": { "type": "string" } } } }),
         json!({ "name": "android_wake_screen", "description": "Wake the device screen", "inputSchema": { "type": "object", "properties": {} } }),
@@ -110,7 +161,12 @@ fn tools_list() -> Value {
     #[cfg(not(feature = "playstore"))]
     {
         tools.push(json!({ "name": "android_global_action", "description": "Navigation action: home/back/recents/notifications/quick_settings/lock_screen", "inputSchema": { "type": "object", "properties": { "action": { "type": "string" } } } }));
-        tools.push(json!({ "name": "android_tap", "description": "Tap a screen coordinate", "inputSchema": { "type": "object", "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } } } }));
+        tools.push(json!({ "name": "read_screen", "description": "List the visible elements on screen as text: label, class, bounds [left, top, right, bottom] in screen pixels, and whether each is clickable or editable. Cheaper and more exact than screenshot; use it first", "inputSchema": { "type": "object", "properties": {} } }));
+        tools.push(json!({ "name": "screenshot", "description": "Capture the screen as a JPEG (Android 11+, at most one per second). The reply gives image_width/image_height and screen_width/screen_height; when they differ, scale image coordinates up to screen pixels before tapping. Protected windows such as banking apps come back black", "inputSchema": { "type": "object", "properties": {} } }));
+        tools.push(json!({ "name": "android_tap", "description": "Tap the first visible element whose label matches text, or tap x,y in screen pixels", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } } } }));
+        tools.push(json!({ "name": "android_swipe", "description": "Swipe from x1,y1 to x2,y2 in screen pixels. Swipe up to scroll down", "inputSchema": { "type": "object", "properties": { "x1": { "type": "integer" }, "y1": { "type": "integer" }, "x2": { "type": "integer" }, "y2": { "type": "integer" }, "duration_ms": { "type": "integer" } }, "required": ["x1", "y1", "x2", "y2"] } }));
+        tools.push(json!({ "name": "type_text", "description": "Replace the content of the focused text field. Tap the field first", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] } }));
+        tools.push(json!({ "name": "get_foreground_app", "description": "Package name of the app in the foreground", "inputSchema": { "type": "object", "properties": {} } }));
     }
     Value::Array(tools)
 }

@@ -32,6 +32,38 @@ lazy_static::lazy_static! {
     static ref NETWORK_APPLY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
 }
 
+const AI_ACTIVITY_IDLE_SECS: u64 = 120;
+
+lazy_static::lazy_static! {
+    static ref AI_ACTIVITY: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+}
+
+fn note_ai_activity(data: &serde_json::Value) {
+    if data["payload"]["method"].as_str() != Some("tools/call") {
+        return;
+    }
+    let actor: String = data["actor"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control() && *c != '{' && *c != '}')
+        .take(60)
+        .collect();
+    if actor.trim().is_empty() {
+        return;
+    }
+    *AI_ACTIVITY.lock().unwrap() = Some((actor.trim().to_owned(), std::time::Instant::now()));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::server::video_service::note_ai_activity(actor.trim());
+}
+
+pub fn get_ai_activity() -> String {
+    match AI_ACTIVITY.lock().unwrap().as_ref() {
+        Some((actor, at)) if at.elapsed().as_secs() < AI_ACTIVITY_IDLE_SECS => actor.clone(),
+        _ => String::new(),
+    }
+}
+
 type NetworkSettingsEvent = (String, serde_json::Value);
 lazy_static::lazy_static! {
     static ref NETWORK_APPLY_TX: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<NetworkSettingsEvent>>> =
@@ -114,6 +146,13 @@ fn dashboard_ws_url() -> String {
 fn dashboard_api_base() -> String {
     let v = Config::get_option("dashboard-api-url");
     if v.is_empty() { DASHBOARD_API_URL.to_string() } else { v }
+}
+
+pub fn dashboard_origin() -> String {
+    dashboard_api_base()
+        .trim_end_matches('/')
+        .trim_end_matches("/api")
+        .to_string()
 }
 
 pub fn portal_url(slug: &str) -> String {
@@ -439,7 +478,9 @@ pub async fn verify_easy_access(token: &str) -> Option<String> {
 }
 
 pub const DEVICE_LIMIT_ERROR_PREFIX: &str = "device_limit";
-pub const UPGRADE_URL: &str = "https://dashboard.hoptodesk.com/pro#billing";
+pub fn upgrade_url() -> String {
+    format!("{}/pro#billing", web_base_url())
+}
 
 pub fn is_device_limit_error(e: &hbb_common::anyhow::Error) -> bool {
     e.to_string().starts_with(DEVICE_LIMIT_ERROR_PREFIX)
@@ -512,6 +553,7 @@ pub async fn register_device(
         params.push(("device_key", &device_key));
     }
     let resp: serde_json::Value = client.post(&url).form(&params).send().await?.json().await?;
+    apply_region_from_response(&resp);
     if resp["success"].as_bool() != Some(true) {
         let reason = resp["error"].as_str().unwrap_or("registerDevice failed").to_string();
         if resp["code"].as_str() == Some("device_limit") {
@@ -1383,6 +1425,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 let (disk_pct, disk_free_mb) = collect_disk_usage();
                 let (battery_pct, on_ac) = collect_power_state();
                 let (uptime_secs, boot_time) = collect_uptime_boot(&metrics_sys);
+                let custom_build_id = hbb_common::config::custom_build_id().parse::<u64>().ok();
                 let heartbeat = serde_json::json!({
                     "device_id": device_id,
                     "timezone": timezone,
@@ -1395,7 +1438,10 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     "battery_pct": battery_pct,
                     "on_ac": on_ac,
                     "uptime_secs": uptime_secs,
-                    "boot_time": boot_time
+                    "boot_time": boot_time,
+                    "version": crate::VERSION,
+                    "build_id": custom_build_id,
+                    "app_name": if custom_build_id.is_some() { crate::get_app_name() } else { String::new() }
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
 
@@ -1921,9 +1967,18 @@ fn handle_incoming_message(
                     "mcp:request" => {
                         if let Some(data) = arr.get(1) {
                             let request_id = data["request_id"].as_str().unwrap_or("").to_string();
+                            #[cfg(windows)]
+                            if crate::platform::is_installed()
+                                && !crate::is_server()
+                                && crate::check_process("--server", false)
+                            {
+                                log::info!("Dashboard: MCP request (id={}) left to the service process", request_id);
+                                return Ok(None);
+                            }
                             let payload = &data["payload"];
                             let payload_str = payload.to_string();
                             log::info!("Dashboard: MCP request (id={})", request_id);
+                            note_ai_activity(data);
                             #[cfg(not(target_os = "android"))]
                             {
                                 let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)

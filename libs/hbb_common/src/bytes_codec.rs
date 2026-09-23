@@ -3,6 +3,7 @@ use std::io;
 use tokio_util::codec::{Decoder, Encoder};
 
 pub const MAX_PACKET_LENGTH: usize = 256 * 1024 * 1024;
+const MAX_PREALLOCATED_PAYLOAD_LEN: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy)]
 pub struct BytesCodec {
@@ -63,7 +64,7 @@ impl BytesCodec {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Too big packet"));
         }
         src.advance(head_len);
-        src.reserve(n);
+        src.reserve(n.saturating_sub(src.len()).min(MAX_PREALLOCATED_PAYLOAD_LEN));
         Ok(Some(n))
     }
 

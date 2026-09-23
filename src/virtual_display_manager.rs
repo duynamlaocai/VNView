@@ -75,7 +75,10 @@ pub mod htd_idd {
     use std::{
         os::windows::process::CommandExt,
         path::PathBuf,
-        sync::{Arc, Mutex},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        },
         time::Duration,
     };
     use winapi::um::wincrypt::{
@@ -105,7 +108,9 @@ pub mod htd_idd {
     const CERT_FIND_EXISTING: u32 = 0x000D0000;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const CREATE_TIMEOUT_MS: u32 = 10_000;
+    const REAL_DISPLAY_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
+    static WATCHING_FOR_REAL_DISPLAY: AtomicBool = AtomicBool::new(false);
     static INF_BYTES: &[u8] = include_bytes!("../res/vdd/HtdVDD.inf");
     static DLL_BYTES: &[u8] = include_bytes!("../res/vdd/HtdVDD.dll");
     static CAT_BYTES: &[u8] = include_bytes!("../res/vdd/HtdVDD.cat");
@@ -348,10 +353,41 @@ pub mod htd_idd {
     }
 
     pub fn reset_all() -> ResultType<()> {
-        let _ = crate::privacy_mode::turn_off_privacy(0, None);
-        close_device();
+        if !crate::privacy_mode::is_in_privacy_mode() && is_only_display() {
+            close_when_real_display_appears();
+        } else {
+            let _ = crate::privacy_mode::turn_off_privacy(0, None);
+            close_device();
+        }
         *LAST_PLUG_IN_HEADLESS_TIME.lock().unwrap() = None;
         Ok(())
+    }
+
+    fn is_only_display() -> bool {
+        let ours = get_monitor_count();
+        ours > 0 && ours == windows::get_device_names(None).len()
+    }
+
+    fn has_real_display() -> bool {
+        windows::get_device_names(None).len() > get_monitor_count()
+    }
+
+    fn close_when_real_display_appears() {
+        if WATCHING_FOR_REAL_DISPLAY.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::spawn(|| loop {
+            std::thread::sleep(REAL_DISPLAY_POLL_INTERVAL);
+            let mut device = SW_DEVICE.lock().unwrap();
+            if device.is_some() && !has_real_display() {
+                continue;
+            }
+            if let Some(device) = device.take() {
+                unsafe { SwDeviceClose(device.0) };
+            }
+            WATCHING_FOR_REAL_DISPLAY.store(false, Ordering::SeqCst);
+            break;
+        });
     }
 
     #[inline]

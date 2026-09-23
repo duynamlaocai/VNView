@@ -694,7 +694,11 @@ impl Config {
 
     fn store(&self) {
         let mut config = self.clone();
-        config.temporary_password = encrypt_str_or_original(&config.temporary_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
+        if Self::get_option("unattended-access") == "true" {
+            config.temporary_password = encrypt_str_or_original(&config.temporary_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
+        } else {
+            config.temporary_password.clear();
+        }
         config.permanent_password = encrypt_str_or_original(&config.permanent_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         config.guest_password = encrypt_str_or_original(&config.guest_password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         config.enc_id = encrypt_str_or_original(&config.id, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
@@ -1086,12 +1090,22 @@ impl Config {
 
     pub fn set_options(mut v: HashMap<String, String>) {
         Self::purify_options(&mut v);
-        let mut config = CONFIG2.write().unwrap();
-        if config.options == v {
-            return;
+        let unattended_before = Self::get_option("unattended-access");
+        {
+            let mut config = CONFIG2.write().unwrap();
+            if config.options == v {
+                return;
+            }
+            config.options = v;
+            config.store();
         }
-        config.options = v;
-        config.store();
+        Self::resave_if_unattended_changed(&unattended_before);
+    }
+
+    pub fn resave_if_unattended_changed(before: &str) {
+        if Self::get_option("unattended-access") != before {
+            CONFIG.read().unwrap().store();
+        }
     }
 
     pub fn get_option(k: &str) -> String {
@@ -1112,16 +1126,20 @@ impl Config {
         if !is_option_can_save(&OVERWRITE_SETTINGS, &k, &DEFAULT_SETTINGS, &v) {
             return;
         }
-        let mut config = CONFIG2.write().unwrap();
-        let v2 = if v.is_empty() { None } else { Some(&v) };
-        if v2 != config.options.get(&k) {
-            if v2.is_none() {
-                config.options.remove(&k);
-            } else {
-                config.options.insert(k, v);
+        let unattended_before = Self::get_option("unattended-access");
+        {
+            let mut config = CONFIG2.write().unwrap();
+            let v2 = if v.is_empty() { None } else { Some(&v) };
+            if v2 != config.options.get(&k) {
+                if v2.is_none() {
+                    config.options.remove(&k);
+                } else {
+                    config.options.insert(k, v);
+                }
+                config.store();
             }
-            config.store();
         }
+        Self::resave_if_unattended_changed(&unattended_before);
     }
 
     pub fn update_id() {
@@ -2397,6 +2415,16 @@ pub fn is_outgoing_only() -> bool {
 }
 
 #[inline]
+pub fn custom_build_id() -> String {
+    HARD_SETTINGS
+        .read()
+        .unwrap()
+        .get("custom-build-id")
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[inline]
 fn is_some_hard_opton(name: &str) -> bool {
     HARD_SETTINGS
         .read()
@@ -2445,9 +2473,8 @@ pub fn is_disable_installation() -> bool {
     is_some_hard_opton("disable-installation")
 }
 
-// This function must be kept the same as the one in flutter and sciter code.
+// This function must be kept the same as the one in flutter code.
 // flutter: flutter/lib/common.dart -> option2bool()
-// sciter: Does not have the function, but it should be kept the same.
 pub fn option2bool(option: &str, value: &str) -> bool {
     if option == "enable-terminal"
         || option == "enable-drm-capture"

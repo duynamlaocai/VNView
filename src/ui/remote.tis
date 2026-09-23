@@ -390,12 +390,16 @@ var window_focused = true;
 
 view << event windowblur {
     window_focused = false;
-    handler.leave(handler.get_keyboard_mode());
+    if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
+        handler.leave(handler.get_keyboard_mode());
+    }
 }
 
 view << event windowfocus {
     window_focused = true;
-    handler.enter(handler.get_keyboard_mode());
+    if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
+        handler.enter(handler.get_keyboard_mode());
+    }
 }
 if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     self.onKey = function(evt) {
@@ -745,6 +749,11 @@ draw_palette_el.onMouse = function(evt) {
     return drawOverlayMouse(evt, evt.x + pl - ol, evt.y + pt - ot);
 }
 
+function fullscreenRevealBand() {
+    if (!is_osx) return 2;
+    return (workarea_offset > 0 ? workarea_offset : 25) + 16;
+}
+
 function checkFullscreenToolbarReveal(y) {
     if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
     var hdr = $(header);
@@ -757,7 +766,7 @@ function checkFullscreenToolbarReveal(y) {
         }
         return;
     }
-    if (y > 1) {
+    if (y > fullscreenRevealBand()) {
         wait_window_toolbar = false;
         return;
     }
@@ -1267,7 +1276,6 @@ var svg_pal_rect = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 var svg_pal_ellipse = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>;
 var svg_pal_undo = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 7 3 13 9 13"/><path d="M3 13a9 9 0 1 0 3-7.7"/></svg>;
 var svg_pal_clear = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
-var svg_pal_exit = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
 
 var drawPalette;
 class DrawPalette: Reactor.Component
@@ -1306,7 +1314,7 @@ class DrawPalette: Reactor.Component
             {v2 ? <span .palette-sep /> : ""}
             {v2 ? <button #draw-undo title={translate('Undo')}>{svg_pal_undo}</button> : ""}
             <button #draw-clear title={translate('Clear drawings')}>{svg_pal_clear}</button>
-            <button #draw-exit title={translate('Exit draw mode')}>{svg_pal_exit}</button>
+            <button #draw-exit title={translate('Exit draw mode')}>{svg_close}</button>
         </div>;
     }
 

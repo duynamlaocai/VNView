@@ -132,8 +132,9 @@ impl Window {
     }
 
     pub fn run_app(mut self) {
-        // Fresh log per launch, then the first breadcrumb.
-        crate::engine::window::boot_crumb_reset();
+        if std::env::var_os("WIREUI_KEEP_BOOT_LOG").is_none() {
+            crate::engine::window::boot_crumb_reset();
+        }
         crate::engine::window::boot_crumb("facade run_app: enter");
         let platform = if cfg!(target_os = "macos") {
             "OSX"

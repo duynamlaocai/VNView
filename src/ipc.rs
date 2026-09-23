@@ -44,7 +44,7 @@ use hbb_common::{
 #[cfg(not(target_os = "ios"))]
 use crate::{common::is_server, privacy_mode, rendezvous_mediator::RendezvousMediator};
 
-#[cfg(all(target_os = "linux", feature = "drm"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 #[path = "ipc/auth.rs"]
 mod ipc_auth;
 
@@ -334,6 +334,8 @@ pub enum Data {
     ControlledSessionCount(usize),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     TicketReplyCounter(u64),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    AiActivity(String),
     CmErr(String),
     CheckHwcodec,
     #[cfg(feature = "flutter")]
@@ -395,6 +397,14 @@ pub async fn start(postfix: &str) -> ResultType<()> {
             match result {
                 Ok(stream) => {
                     let mut stream = Connection::new(stream);
+                    #[cfg(any(
+                        target_os = "windows",
+                        target_os = "linux",
+                        target_os = "macos"
+                    ))]
+                    if ipc_auth::peer_is_another_executable(stream.peer_pid(), postfix) {
+                        continue;
+                    }
                     let postfix = postfix.to_owned();
                     tokio::spawn(async move {
                         #[cfg(target_os = "linux")]
@@ -749,8 +759,10 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::SyncConfig(Some((config, config2))) => {
             let _chk = CheckIfRestart::new();
+            let unattended_before = Config::get_option("unattended-access");
             Config::set(config);
             Config2::set(config2);
+            Config::resave_if_unattended_changed(&unattended_before);
             allow_err!(stream.send(&Data::SyncConfig(None)).await);
         }
         Data::SyncConfig(None) => {
@@ -825,6 +837,14 @@ async fn handle(data: Data, stream: &mut Connection) {
                     .send(&Data::TicketReplyCounter(
                         crate::dashboard::get_ticket_reply_counter()
                     ))
+                    .await
+            );
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Data::AiActivity(_) => {
+            allow_err!(
+                stream
+                    .send(&Data::AiActivity(crate::dashboard::get_ai_activity()))
                     .await
             );
         }
@@ -959,17 +979,18 @@ pub async fn start_pa() {
                                 None, // Use default buffering attributes
                             ) {
                                 Ok(s) => loop {
-                                    if let Ok(_) = s.read(&mut buf) {
-                                        let out =
-                                            if buf.iter().filter(|x| **x != 0).next().is_none() {
-                                                vec![]
-                                            } else {
-                                                buf.clone()
-                                            };
-                                        if let Err(err) = stream.send_raw(out.into()).await {
-                                            log::error!("Failed to send audio data:{}", err);
-                                            break;
-                                        }
+                                    if let Err(err) = s.read(&mut buf) {
+                                        log::error!("Failed to read audio data:{}", err);
+                                        break;
+                                    }
+                                    let out = if buf.iter().filter(|x| **x != 0).next().is_none() {
+                                        vec![]
+                                    } else {
+                                        buf.clone()
+                                    };
+                                    if let Err(err) = stream.send_raw(out.into()).await {
+                                        log::error!("Failed to send audio data:{}", err);
+                                        break;
                                     }
                                 },
                                 Err(err) => {
@@ -1047,6 +1068,22 @@ pub struct ConnectionTmpl<T> {
 
 #[cfg(not(target_os = "ios"))]
 pub type Connection = ConnectionTmpl<Conn>;
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+impl Connection {
+    fn peer_pid(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            ipc_auth::peer_pid_from_handle(self.inner.get_ref().as_raw_handle())
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::io::AsRawFd;
+            ipc_auth::peer_pid_from_fd(self.inner.get_ref().as_raw_fd())
+        }
+    }
+}
 
 #[cfg(not(target_os = "ios"))]
 impl<T> ConnectionTmpl<T>
@@ -1223,9 +1260,8 @@ pub fn set_unlock_pin(v: String, translate: bool) -> ResultType<()> {
     if !v.is_empty() {
         if len < min_len {
             let err = if translate {
-                crate::lang::translate(
-                    "Requires at least {".to_string() + &format!("{min_len}") + "} characters",
-                )
+                crate::lang::translate("Requires at least {} characters".to_owned())
+                    .replacen("{}", &min_len.to_string(), 1)
             } else {
                 // Sometimes, translated can't show normally in command line
                 format!("Requires at least {} characters", min_len)

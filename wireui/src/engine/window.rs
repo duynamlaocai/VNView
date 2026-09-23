@@ -604,6 +604,71 @@ fn clamp_view_size(
     (w.min(max_w), h.min(max_h))
 }
 
+fn monitor_contains(m: &winit::monitor::MonitorHandle, x: f64, y: f64) -> bool {
+    let p = m.position();
+    let s = m.size();
+    x >= p.x as f64
+        && y >= p.y as f64
+        && x < p.x as f64 + s.width as f64
+        && y < p.y as f64 + s.height as f64
+}
+
+fn primary_workarea_physical(
+    primary: Option<winit::monitor::MonitorHandle>,
+) -> Option<(f64, f64, f64, f64)> {
+    os_workarea_physical().or_else(|| {
+        primary.map(|m| {
+            let p = m.position();
+            let s = m.size();
+            (p.x as f64, p.y as f64, s.width as f64, s.height as f64)
+        })
+    })
+}
+
+fn offscreen_rescue_physical(
+    monitors: &[winit::monitor::MonitorHandle],
+    primary: Option<winit::monitor::MonitorHandle>,
+    (x, y, w, h): (f64, f64, f64, f64),
+) -> Option<(f64, f64)> {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    if cfg!(target_os = "macos")
+        || monitors.is_empty()
+        || monitors.iter().any(|m| monitor_contains(m, cx, cy))
+    {
+        return None;
+    }
+    let (ax, ay, aw, ah) = primary_workarea_physical(primary)?;
+    Some((
+        ax + ((aw - w) / 2.0).max(0.0),
+        ay + ((ah - h) / 2.0).max(0.0),
+    ))
+}
+
+fn visible_logical_position(
+    monitors: &[winit::monitor::MonitorHandle],
+    primary: Option<winit::monitor::MonitorHandle>,
+    (x, y, w, h): (f64, f64, f64, f64),
+    sf: f64,
+) -> (f64, f64) {
+    match offscreen_rescue_physical(monitors, primary, (x * sf, y * sf, w * sf, h * sf)) {
+        Some((px, py)) => (px / sf, py / sf),
+        None => (x, y),
+    }
+}
+
+fn bring_onto_a_monitor(w: &Window) {
+    let Ok(p) = w.outer_position() else { return };
+    let s = w.outer_size();
+    let monitors: Vec<_> = w.available_monitors().collect();
+    if let Some((x, y)) = offscreen_rescue_physical(
+        &monitors,
+        w.primary_monitor(),
+        (p.x as f64, p.y as f64, s.width as f64, s.height as f64),
+    ) {
+        w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+    }
+}
+
 fn repaint_main(
     gpu: &mut Gpu,
     engine: &EngineRef,
@@ -932,12 +997,23 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
             host::set_current_window_state(s);
             match s {
                 1 => {
+                    let was_hidden =
+                        w.is_visible() == Some(false) && w.is_minimized() != Some(true);
                     w.set_minimized(false);
                     w.set_fullscreen(None);
                     w.set_maximized(false);
+                    if was_hidden {
+                        bring_onto_a_monitor(w);
+                    }
                     w.set_visible(true);
                 }
-                2 => w.set_minimized(true),
+                2 => {
+                    let hidden = w.is_visible() == Some(false);
+                    w.set_minimized(true);
+                    if cfg!(target_os = "windows") && hidden {
+                        w.set_visible(true);
+                    }
+                }
                 3 => {
                     w.set_fullscreen(None);
                     w.set_maximized(true);
@@ -1175,6 +1251,14 @@ fn os_workarea_physical() -> Option<(f64, f64, f64, f64)> {
     None
 }
 
+fn window_instance() -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::default();
+    if cfg!(target_os = "windows") {
+        desc.backends -= wgpu::Backends::GL;
+    }
+    wgpu::Instance::new(desc)
+}
+
 fn window_renderer_options(format: wgpu::TextureFormat) -> vello::RendererOptions {
     vello::RendererOptions {
         surface_format: Some(format),
@@ -1197,7 +1281,16 @@ fn window_renderer_options(format: wgpu::TextureFormat) -> vello::RendererOption
 fn adapter_is_suitable(a: &wgpu::Adapter) -> bool {
     let info = a.get_info();
     let name = info.name.to_lowercase();
-    !matches!(info.backend, wgpu::Backend::Gl)
+    let broadwell = intel_broadwell_on_dx12(&info)
+        && std::env::var("WIREUI_FORCE_GPU").map_or(true, |v| v != "1");
+    if broadwell {
+        boot_crumb(&format!(
+            "gpu: {} ({:#06x}) is an intel broadwell gpu on dx12 -> cpu",
+            info.name, info.device
+        ));
+    }
+    !broadwell
+        && !matches!(info.backend, wgpu::Backend::Gl)
         && !matches!(info.device_type, wgpu::DeviceType::Cpu)
         && !name.contains("llvmpipe")
         && !name.contains("softpipe")
@@ -1205,6 +1298,12 @@ fn adapter_is_suitable(a: &wgpu::Adapter) -> bool {
         && !name.contains("lavapipe")
         && !name.contains("basic render")
         && !name.contains("microsoft basic")
+}
+
+fn intel_broadwell_on_dx12(info: &wgpu::AdapterInfo) -> bool {
+    matches!(info.backend, wgpu::Backend::Dx12)
+        && info.vendor == 0x8086
+        && info.device >> 8 == 0x16
 }
 
 enum GpuPrewarm {
@@ -1225,7 +1324,8 @@ fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
     let spawned = std::thread::Builder::new()
         .name("wireui-gpu-prewarm".into())
         .spawn(move || {
-            let force_cpu = std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
+            let force_cpu = crate::cpu_backend_forced()
+                || std::env::var("WIREUI_FORCE_CPU").map_or(false, |v| v == "1")
                 || os_needs_cpu_backend()
                 || gpu_is_blocked()
                 || macos_gpu_needs_cpu_backend()
@@ -1290,7 +1390,7 @@ impl Gpu {
     }
 
     async fn prewarm_async() -> GpuPrewarm {
-        let instance = wgpu::Instance::default();
+        let instance = window_instance();
         let adapter = match instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1410,7 +1510,7 @@ impl Gpu {
 
     async fn new_async(window: Arc<Window>) -> Result<Gpu, String> {
         let size = window.inner_size();
-        let instance = wgpu::Instance::default();
+        let instance = window_instance();
         let surface = instance
             .create_surface(window)
             .map_err(|e| format!("surface: {}", e))?;
@@ -2543,7 +2643,7 @@ fn gpu_mark_success() {
     let _ = std::fs::remove_file(gpu_strikes_marker());
 }
 
-fn gpu_first_frame_is_blank(
+fn gpu_first_frame_drops_content(
     gpu: &Gpu,
     engine: &EngineRef,
     ts: &mut TextSystem,
@@ -2567,7 +2667,7 @@ fn gpu_first_frame_is_blank(
         return false;
     };
     let reference_px = super::cpu_raster::rasterize(list, w, h).take();
-    if super::paint_backend::rgba_is_flat(&reference_px, w, h) {
+    if !super::paint_backend::frame_has_content(&reference_px, w, h) {
         boot_crumb("gpu blank check: reference frame is flat, skipped");
         return false;
     }
@@ -2578,14 +2678,19 @@ fn gpu_first_frame_is_blank(
             boot_crumb("gpu blank check: readback unavailable, skipped");
             return false;
         };
-        if !fake_blank && !super::paint_backend::rgba_is_flat(&px, w, h) {
+        let loss = super::paint_backend::content_loss(&reference_px, &px, w, h);
+        boot_crumb(&format!(
+            "gpu blank check: attempt {}: {} of {} content blocks missing",
+            attempt, loss.missing, loss.content
+        ));
+        if !fake_blank && !loss.is_broken() {
             let _ = std::fs::create_dir_all(sentinel_dir());
             let _ = std::fs::write(gpu_verified_marker(), &stamp);
             boot_crumb(&format!("gpu blank check: pass on attempt {}", attempt));
             return false;
         }
     }
-    boot_crumb("gpu blank check: gpu frame flat twice while the cpu frame has content");
+    boot_crumb("gpu blank check: gpu frame drops content twice while the cpu frame has it");
     true
 }
 
@@ -2593,12 +2698,14 @@ fn relaunch_with_cpu_backend() -> bool {
     let _ = std::fs::create_dir_all(sentinel_dir());
     let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
     let _ = std::fs::remove_file(gpu_strikes_marker());
+    let _ = std::fs::remove_file(gpu_attempt_marker());
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
     match std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env("WIREUI_FORCE_CPU", "1")
+        .env("WIREUI_KEEP_BOOT_LOG", "1")
         .spawn()
     {
         Ok(_) => {
@@ -2774,6 +2881,25 @@ async fn probe_render_async() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn with_desktop_app_id(builder: WindowBuilder) -> WindowBuilder {
+    use winit::platform::wayland::WindowBuilderExtWayland;
+    let exe_name = std::env::args_os().next().and_then(|arg0| {
+        std::path::Path::new(&arg0)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    });
+    match exe_name {
+        Some(name) => builder.with_name(name.clone(), name),
+        None => builder,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn with_desktop_app_id(builder: WindowBuilder) -> WindowBuilder {
+    builder
+}
+
 pub fn run_window_source(
     source: PageSource,
     platform: &str,
@@ -2884,15 +3010,13 @@ pub fn run_window_source(
     let creation_monitor = event_loop
         .primary_monitor()
         .or_else(|| event_loop.available_monitors().next());
+    let (initial_w, initial_h) = match initial_move {
+        Some((_, _, w, h)) if w > 0.0 && h > 0.0 => clamp_view_size(w, h, creation_monitor),
+        _ => (size.0 as f64, size.1 as f64),
+    };
     let mut builder = WindowBuilder::new()
         .with_title(title)
-        .with_inner_size(match initial_move {
-            Some((_, _, w, h)) if w > 0.0 && h > 0.0 => {
-                let (w, h) = clamp_view_size(w, h, creation_monitor);
-                winit::dpi::LogicalSize::new(w, h)
-            }
-            _ => winit::dpi::LogicalSize::new(size.0 as f64, size.1 as f64),
-        })
+        .with_inner_size(winit::dpi::LogicalSize::new(initial_w, initial_h))
         .with_window_icon(load_app_icon())
         .with_visible(false);
     // Custom-chrome windows (remote / file-transfer / CM: window-frame="extended"
@@ -2916,7 +3040,12 @@ pub fn run_window_source(
             .with_decorations(!extended_frame)
             .with_theme(Some(winit::window::Theme::Light));
     }
+    builder = with_desktop_app_id(builder);
     if let Some((x, y, _, _)) = initial_move {
+        let monitors: Vec<_> = event_loop.available_monitors().collect();
+        let primary = event_loop.primary_monitor();
+        let sf = primary.as_ref().map_or(1.0, |m| m.scale_factor());
+        let (x, y) = visible_logical_position(&monitors, primary, (x, y, initial_w, initial_h), sf);
         builder = builder.with_position(winit::dpi::LogicalPosition::new(x, y));
     }
     boot_crumb("run_window_source: building window");
@@ -2971,7 +3100,7 @@ pub fn run_window_source(
     let mut last_onmouse_down: Option<Instant> = None;
     let mut text_drag: Option<NodeKey> = None;
     let mut left_press_hit: Option<NodeKey> = None;
-    let mut last_edit_click: Option<(Instant, NodeKey)> = None;
+    let mut last_edit_click: Option<(Instant, NodeKey, u8, (f32, f32))> = None;
     let mut last_window_state: i64 = 1;
     let mut pending_statechange: u8 = 0;
     let mut ime_on = false;
@@ -3222,9 +3351,7 @@ pub fn run_window_source(
     // painted (no-op on the CPU backend, which fills its buffer synchronously).
     gpu.borrow().flush();
     boot_crumb("run_window_source: first repaint done; showing window");
-    // The GPU survived the first frame, so this machine's GPU path is good.
-    gpu_mark_success();
-    if gpu_first_frame_is_blank(
+    if gpu_first_frame_drops_content(
         &gpu.borrow(),
         &engine,
         &mut text_system.borrow_mut(),
@@ -3233,6 +3360,9 @@ pub fn run_window_source(
     ) && relaunch_with_cpu_backend()
     {
         std::process::exit(0);
+    }
+    if gpu.borrow().core().is_some() {
+        gpu_mark_success();
     }
     #[cfg(target_os = "windows")]
     {
@@ -3310,11 +3440,13 @@ pub fn run_window_source(
             // A view.window() call (the chat window) asked for a native window.
             for req in host::take_child_windows() {
                 #[allow(unused_mut)]
-                let mut child_builder = WindowBuilder::new()
-                    .with_title(&req.title)
-                    .with_inner_size(winit::dpi::LogicalSize::new(req.width, req.height))
-                    .with_window_icon(load_app_icon())
-                    .with_visible(false);
+                let mut child_builder = with_desktop_app_id(
+                    WindowBuilder::new()
+                        .with_title(&req.title)
+                        .with_inner_size(winit::dpi::LogicalSize::new(req.width, req.height))
+                        .with_window_icon(load_app_icon())
+                        .with_visible(false),
+                );
                 #[cfg(not(target_os = "macos"))]
                 {
                     child_builder =
@@ -3376,6 +3508,13 @@ pub fn run_window_source(
                     w,
                     h,
                     window.current_monitor().or_else(|| window.primary_monitor()),
+                );
+                let monitors: Vec<_> = window.available_monitors().collect();
+                let (x, y) = visible_logical_position(
+                    &monitors,
+                    window.primary_monitor(),
+                    (x, y, w, h),
+                    window.scale_factor(),
                 );
                 window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
                 match window.request_inner_size(winit::dpi::LogicalSize::new(w, h)) {
@@ -4182,14 +4321,19 @@ pub fn run_window_source(
                                         } else {
                                             (2.0, None, None)
                                         };
-                                        let word = last_edit_click.map_or(false, |(i, k)| {
-                                            k == t && i.elapsed().as_millis() < 400
-                                        });
-                                        last_edit_click = Some((Instant::now(), t));
-                                        let mode = if word {
-                                            host::CaretClick::Word
-                                        } else {
-                                            host::CaretClick::Place { extend: key_mods.2 }
+                                        let clicks = last_edit_click
+                                            .filter(|(i, k, _, at)| {
+                                                *k == t
+                                                    && i.elapsed().as_millis() < 400
+                                                    && (cursor.0 - at.0).abs() <= 4.0
+                                                    && (cursor.1 - at.1).abs() <= 4.0
+                                            })
+                                            .map_or(1, |(_, _, c, _)| c % 3 + 1);
+                                        last_edit_click = Some((Instant::now(), t, clicks, cursor));
+                                        let mode = match clicks {
+                                            2 => host::CaretClick::Word,
+                                            3 => host::CaretClick::Line,
+                                            _ => host::CaretClick::Place { extend: key_mods.2 },
                                         };
                                         let scroll = if is_ta {
                                             0.0
@@ -4213,7 +4357,7 @@ pub fn run_window_source(
                                             mode,
                                             &styles,
                                         );
-                                        text_drag = if word { None } else { Some(t) };
+                                        text_drag = if clicks > 1 { None } else { Some(t) };
                                     }
                                 } else {
                                     last_edit_click = None;
@@ -5134,4 +5278,30 @@ pub fn run_window_source(
             }
         })
         .map_err(|e| format!("run: {}", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::intel_broadwell_on_dx12;
+
+    fn adapter(vendor: u32, device: u32, backend: wgpu::Backend) -> wgpu::AdapterInfo {
+        wgpu::AdapterInfo {
+            name: String::new(),
+            vendor,
+            device,
+            device_type: wgpu::DeviceType::IntegratedGpu,
+            driver: String::new(),
+            driver_info: String::new(),
+            backend,
+        }
+    }
+
+    #[test]
+    fn only_broadwell_on_dx12_is_matched() {
+        assert!(intel_broadwell_on_dx12(&adapter(0x8086, 0x1616, wgpu::Backend::Dx12)));
+        assert!(!intel_broadwell_on_dx12(&adapter(0x8086, 0x0416, wgpu::Backend::Dx12)));
+        assert!(!intel_broadwell_on_dx12(&adapter(0x8086, 0x1916, wgpu::Backend::Dx12)));
+        assert!(!intel_broadwell_on_dx12(&adapter(0x8086, 0x1616, wgpu::Backend::Vulkan)));
+        assert!(!intel_broadwell_on_dx12(&adapter(0x10DE, 0x1616, wgpu::Backend::Dx12)));
+    }
 }

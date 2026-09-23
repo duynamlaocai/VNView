@@ -120,6 +120,11 @@ class MainService : Service() {
         }
     }
 
+    @Keep
+    fun rustAgentCall(name: String, argsJson: String): String {
+        return AgentScreen.call(name, argsJson)
+    }
+
 	private fun invokeFlutterMethod(method: String, arguments: Any?) {
 		Handler(Looper.getMainLooper()).post {
 			MainActivity.flutterMethodChannel?.invokeMethod(method, arguments)
@@ -200,7 +205,7 @@ class MainService : Service() {
 					updateScreenInfo(resources.configuration.orientation)
 				}
 			}
-			"global_action", "launch_app", "wake_screen" -> {
+			"global_action", "launch_app", "wake_screen", "reboot_device" -> {
 				AgentCommands.setByName(applicationContext, name, arg1)
 			}
 			else -> {

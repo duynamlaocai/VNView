@@ -112,6 +112,7 @@ pub struct ConnectionRoundState {
     round: u32,
     state: ConnectionState,
     pub ever_connected: bool,
+    pub ever_logged_in: bool,
     closed: bool,
 }
 
@@ -160,6 +161,7 @@ impl Default for ConnectionRoundState {
             round: 0,
             state: ConnectionState::Connecting,
             ever_connected: false,
+            ever_logged_in: false,
             closed: false,
         }
     }
@@ -281,6 +283,10 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn get_custom_image_quality(&self) -> Vec<i32> {
         self.lc.read().unwrap().custom_image_quality.clone()
+    }
+
+    pub fn get_custom_fps(&self) -> i32 {
+        self.lc.read().unwrap().get_option("custom-fps").parse().unwrap_or(30)
     }
 
     pub fn get_peer_version(&self) -> i64 {
@@ -603,14 +609,6 @@ impl<T: InvokeUiSession> Session<T> {
         let msg = self.lc.write().unwrap().save_image_quality(value.clone());
         if let Some(msg) = msg {
             self.send(Data::Message(msg));
-        }
-        if value != "custom" {
-            let last_auto_fps = self.lc.read().unwrap().last_auto_fps;
-            if last_auto_fps.unwrap_or(usize::MAX) >= 30 {
-                // non custom quality use 30 fps
-                let msg = self.lc.write().unwrap().set_custom_fps(30, false);
-                self.send(Data::Message(msg));
-            }
         }
     }
 
@@ -1988,18 +1986,23 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
-        let (ever_connected, closed) = {
+        let (ever_connected, ever_logged_in, closed) = {
             let state = self.connection_round_state.lock().unwrap();
-            (state.ever_connected, state.is_closed())
+            (state.ever_connected, state.ever_logged_in, state.is_closed())
         };
         if closed && title == "Connection Error" {
             return;
         }
-        let retry = check_if_retry(msgtype, title, text)
-            && (!ever_connected || crate::client::is_transient_disconnect(text));
+        const REJOIN_ATTEMPTS: usize = 6;
+        let rejoin = ever_logged_in
+            && crate::client::is_remote_session_change(title, text)
+            && self.reconnect_count.load(Ordering::SeqCst) < REJOIN_ATTEMPTS;
+        let retry = rejoin
+            || (check_if_retry(msgtype, title, text)
+                && (!ever_connected || crate::client::is_transient_disconnect(text)));
         if retry
             && msgtype == "error"
-            && title == "Connection Error"
+            && (title == "Connection Error" || rejoin)
             && !self.is_file_transfer()
             && !self.is_port_forward()
             && ever_connected
@@ -2041,6 +2044,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     fn handle_peer_info(&self, mut pi: PeerInfo) {
         log::debug!("handle_peer_info :{:?}", pi);
         self.reconnect_count.store(0, Ordering::SeqCst);
+        self.connection_round_state.lock().unwrap().ever_logged_in = true;
         // Track whether this is the initial PeerInfo (first handle_peer_info
         // call) so we only show the "Connected, waiting for image…" dialog
         // once per session. Subsequent PeerInfo messages — e.g. after a

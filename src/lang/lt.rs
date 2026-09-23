@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Baigta"),
         ("Speed", "Greitis"),
         ("Custom Image Quality", "Tinkinta vaizdo kokybė"),
+        ("Frame rate", "Kadrų dažnis"),
         ("Privacy mode", "Privatumo režimas"),
         ("Block user input", "Blokuoti naudotojo įvestį"),
         ("Unblock user input", "Atblokuoti naudotojo įvestį"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Įdiegimas sėkmingas!"),
         ("Installation failed!", ""),
         ("Reverse mouse wheel", "Atvirkštinis pelės ratukas"),
+        ("1 session", ""),
         ("{} sessions", ""),
         ("Don't show again", ""),
         ("I Agree", ""),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Nuotolinio įrenginio darbalaukio portalui trūksta galimybės, reikalingos ekrano bendrinimui ar nuotoliniam valdymui, jo posistemė gali būti neįdiegta"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Ekrano bendrinimas buvo patvirtintas nuotoliniame įrenginyje, bet nepavyko atverti PipeWire ryšio"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk negavo tinkamo ekrano iš XDG Desktop Portal, PipeWire biblioteka gali būti per sena"),
+        ("{} is working on this computer", "{} dirba šiame kompiuteryje"),
+        ("Install or update the app on the remote computer to use this.", "Norėdami naudoti šią funkciją, įdiekite arba atnaujinkite programą nuotoliniame kompiuteryje."),
     ].iter().cloned().collect();
 }

@@ -61,6 +61,16 @@ pub fn state_dir() -> std::path::PathBuf {
     STATE_DIR.get().cloned().unwrap_or_else(std::env::temp_dir)
 }
 
+static CPU_BACKEND_FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn force_cpu_backend() {
+    CPU_BACKEND_FORCED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn cpu_backend_forced() -> bool {
+    CPU_BACKEND_FORCED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn version() -> String {
     "wireui 0.0.1".to_owned()
 }

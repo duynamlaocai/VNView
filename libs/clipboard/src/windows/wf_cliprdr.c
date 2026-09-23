@@ -730,6 +730,95 @@ static ULONG STDMETHODCALLTYPE CliprdrDataObject_Release(IDataObject *This)
 		return count;
 }
 
+static const WCHAR CLIPRDR_INVALID_NAME_CHARS[] = L"<>:\"|?*";
+static const WCHAR CLIPRDR_SUPERSCRIPT_DIGITS[] = L"\x00B9\x00B2\x00B3";
+
+static BOOL cliprdr_name_equals(const WCHAR *component, size_t length, const WCHAR *expected)
+{
+	size_t i;
+
+	if (length != wcslen(expected))
+		return FALSE;
+
+	for (i = 0; i < length; i++)
+	{
+		WCHAR value = component[i];
+
+		if (value >= L'a' && value <= L'z')
+			value = (WCHAR)(value - (L'a' - L'A'));
+
+		if (value != expected[i])
+			return FALSE;
+	}
+
+	return TRUE;
+}
+
+static BOOL cliprdr_name_is_reserved_device(const WCHAR *component, size_t length)
+{
+	const WCHAR *dot = wmemchr(component, L'.', length);
+	size_t base = dot ? (size_t)(dot - component) : length;
+
+	if (cliprdr_name_equals(component, length, L"CONIN$") ||
+		cliprdr_name_equals(component, length, L"CONOUT$") ||
+		cliprdr_name_equals(component, length, L"CLOCK$") ||
+		cliprdr_name_equals(component, base, L"CON") ||
+		cliprdr_name_equals(component, base, L"PRN") ||
+		cliprdr_name_equals(component, base, L"AUX") ||
+		cliprdr_name_equals(component, base, L"NUL"))
+		return TRUE;
+
+	return base == 4 &&
+		   (cliprdr_name_equals(component, 3, L"COM") ||
+			cliprdr_name_equals(component, 3, L"LPT")) &&
+		   ((component[3] >= L'1' && component[3] <= L'9') ||
+			wcschr(CLIPRDR_SUPERSCRIPT_DIGITS, component[3]) != NULL);
+}
+
+static BOOL cliprdr_name_component_is_safe(const WCHAR *component, size_t length)
+{
+	size_t i;
+
+	if (length == 0 || component[0] == L' ' || component[length - 1] == L'.' ||
+		component[length - 1] == L' ')
+		return FALSE;
+
+	for (i = 0; i < length; i++)
+	{
+		if (component[i] < L' ' || wcschr(CLIPRDR_INVALID_NAME_CHARS, component[i]) != NULL)
+			return FALSE;
+	}
+
+	return !cliprdr_name_is_reserved_device(component, length);
+}
+
+static BOOL cliprdr_file_name_is_safe(const WCHAR *name, size_t cap)
+{
+	size_t start = 0;
+	size_t i;
+
+	if (!name || cap == 0 || name[0] == L'\\' || name[0] == L'/')
+		return FALSE;
+
+	for (i = 0; i < cap; i++)
+	{
+		WCHAR value = name[i];
+
+		if (value != L'\0' && value != L'\\' && value != L'/')
+			continue;
+
+		if (!cliprdr_name_component_is_safe(&name[start], i - start))
+			return FALSE;
+
+		if (value == L'\0')
+			return TRUE;
+
+		start = i + 1;
+	}
+
+	return FALSE;
+}
+
 static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FORMATETC *pFormatEtc,
 														   STGMEDIUM *pMedium)
 {
@@ -774,6 +863,9 @@ static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FO
 	{
 		// FILEGROUPDESCRIPTOR *dsc;
 		FILEGROUPDESCRIPTORW *dsc;
+		SIZE_T dsc_size;
+		SIZE_T header_size = (SIZE_T)FIELD_OFFSET(FILEGROUPDESCRIPTORW, fgd);
+		LPSTREAM *streams;
 		// DWORD remote_format_id = get_remote_format_id(clipboard, instance->m_pFormatEtc[idx].cfFormat);
 		// FIXME: origin code may be failed here???
 		if (cliprdr_send_data_request(instance->m_connID, clipboard, instance->m_pFormatEtc[idx].cfFormat) != 0)
@@ -799,27 +891,54 @@ static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FO
 			pMedium->hGlobal = NULL;
 			return E_OUTOFMEMORY;
 		}
-		instance->m_nStreams = dsc->cItems;
-
-		if (instance->m_nStreams > 0)
+		dsc_size = GlobalSize(clipboard->hmem);
+		if (dsc_size < header_size || dsc->cItems == 0 ||
+			dsc->cItems > (dsc_size - header_size) / sizeof(FILEDESCRIPTORW))
 		{
-			if (!instance->m_pStream)
+			GlobalUnlock(clipboard->hmem);
+			GlobalFree(clipboard->hmem);
+			clipboard->hmem = NULL;
+			pMedium->hGlobal = NULL;
+			return E_UNEXPECTED;
+		}
+
+		for (i = 0; i < dsc->cItems; i++)
+		{
+			if (!cliprdr_file_name_is_safe(dsc->fgd[i].cFileName,
+										   sizeof(dsc->fgd[i].cFileName) / sizeof(WCHAR)))
 			{
-				instance->m_pStream = (LPSTREAM *)calloc(instance->m_nStreams, sizeof(LPSTREAM));
+				GlobalUnlock(clipboard->hmem);
+				GlobalFree(clipboard->hmem);
+				clipboard->hmem = NULL;
+				pMedium->hGlobal = NULL;
+				return E_UNEXPECTED;
+			}
+		}
 
-				if (instance->m_pStream)
+		if (!instance->m_pStream)
+		{
+			streams = (LPSTREAM *)calloc(dsc->cItems, sizeof(LPSTREAM));
+
+			if (streams)
+			{
+				for (i = 0; i < dsc->cItems; i++)
 				{
-					for (i = 0; i < instance->m_nStreams; i++)
-					{
-						instance->m_pStream[i] =
-							(IStream *)CliprdrStream_New(instance->m_connID, i, clipboard, &dsc->fgd[i]);
+					streams[i] = (IStream *)CliprdrStream_New(instance->m_connID, i, clipboard, &dsc->fgd[i]);
 
-						if (!instance->m_pStream[i])
-						{
-							GlobalUnlock(clipboard->hmem);
-							return E_OUTOFMEMORY;
-						}
-					}
+					if (!streams[i])
+						break;
+				}
+
+				if (i == dsc->cItems)
+				{
+					instance->m_pStream = streams;
+					instance->m_nStreams = dsc->cItems;
+				}
+				else
+				{
+					while (i > 0)
+						CliprdrStream_Release(streams[--i]);
+					free(streams);
 				}
 			}
 		}

@@ -132,6 +132,10 @@ menu li:not(.toggle-option) {
   padding-left: 20px;
 }
 
+menu li.unavailable, menu li.unavailable:hover {
+  color: color(lighter-text);
+}
+
 menu li.selected:not(.toggle-option) {
   font-weight: 700;
   color: #1A1A1A;

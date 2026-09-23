@@ -140,6 +140,7 @@ pub fn start(args: &mut [String]) {
         frame.set_host_handler(UIHostHandler {});
         page = "install.html";
     } else if args[0] == "--cm" {
+        wireui::force_cpu_backend();
         frame.register_behavior("connection-manager", move || {
             Box::new(cm::CmConnectionManager::new())
         });
@@ -158,7 +159,10 @@ pub fn start(args: &mut [String]) {
     } else if args[0] == "--invite" && args.len() >= 3 {
         let peer_id_to_invite = args[1].clone();
         let self_id = args[2].clone();
-        let invite_password = args[3].clone();
+        let mut invite_password = crate::common::take_env_secret(crate::common::ENV_INVITE_PASSWORD);
+        if invite_password.is_empty() {
+            invite_password = args.get(3).cloned().unwrap_or_default();
+        }
         log::info!("[UI::start] Received --invite command for peer ID: {}. Self ID: {}, Invite Password (len): {}. Starting background process.", peer_id_to_invite, self_id, invite_password.len());
         
         match tokio::runtime::Builder::new_current_thread()
@@ -196,9 +200,9 @@ pub fn start(args: &mut [String]) {
         let mut iter = args.iter();
         let cmd = iter.next().unwrap().clone();
         let mut id = "".to_owned();
-        let mut pass = "".to_owned();
+        let mut pass = crate::common::take_env_secret(crate::common::ENV_PEER_PASSWORD);
         let mut _teamid = "".to_owned();
-        let mut tokenexp = "".to_owned();
+        let mut tokenexp = crate::common::take_env_secret(crate::common::ENV_PEER_TOKEN);
         let mut remaining_args_vec: Vec<String> = Vec::new();
 
         // Check for --select-for-print specifically after --file-transfer
@@ -1538,6 +1542,7 @@ pub fn value_crash_workaround(values: &[Value]) -> Arc<Vec<Value>> {
 pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_opt: Option<String>, invite_password_opt: Option<String>) {
     let mut lock = CHILDREN.lock().unwrap();
     let mut args = vec![];
+    let mut secrets: Vec<(&str, String)> = Vec::new();
     if remote_type == "invite" {
         args.push("--invite".to_string());
         args.push(id.clone());
@@ -1545,14 +1550,13 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
             args.push(sid);
         }
         if let Some(pwd) = invite_password_opt {
-            args.push(pwd);
+            secrets.push((crate::common::ENV_INVITE_PASSWORD, pwd));
         }
     } else {
         args.push(format!("--{}", remote_type));
         args.push(id.clone());
         if let Some(pwd) = invite_password_opt {
-            args.push("--password".to_string());
-            args.push(pwd);
+            secrets.push((crate::common::ENV_PEER_PASSWORD, pwd));
         }
     }
 
@@ -1592,7 +1596,12 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         match std::env::current_exe() { Ok(c) => c, Err(e) => { log::error!("Failed to get exe: {}", e); return; } }
     };
-    match std::process::Command::new(cmd).args(&args).stdin(Stdio::piped()).spawn() {
+    match std::process::Command::new(cmd)
+        .args(&args)
+        .envs(secrets.iter().map(|(k, v)| (*k, v.as_str())))
+        .stdin(Stdio::piped())
+        .spawn()
+    {
         Ok(mut child) => {
             let stdin = child.stdin.take();
             if let Some(s) = stdin {

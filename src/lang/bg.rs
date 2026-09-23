@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Готово"),
         ("Speed", "Скорост"),
         ("Custom Image Quality", "Персонализирано качество на изображението"),
+        ("Frame rate", "Кадрова честота"),
         ("Privacy mode", "Режим на поверителност"),
         ("Block user input", "Блокиране на потребителско въвеждане"),
         ("Unblock user input", "Отблокиране на потребителско въвеждане"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Успешна инсталация!"),
         ("Installation failed!", "Неуспешно инсталиране"),
         ("Reverse mouse wheel", "Обърнато колелото на мишката"),
+        ("1 session", "1 сесия"),
         ("{} sessions", "{} сесии"),
         ("Don't show again", "Не показвай отново"),
         ("I Agree", "Съгласен съм"),
@@ -1036,5 +1038,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "На портала за работен плот на отдалеченото устройство липсва възможност, необходима за споделяне на екрана или отдалечено управление, неговият бекенд може да не е инсталиран"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Споделянето на екрана беше одобрено на отдалеченото устройство, но връзката с PipeWire не можа да бъде отворена"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk не можа да получи използваем екран от XDG Desktop Portal, библиотеката PipeWire може да е твърде стара"),
+        ("{} is working on this computer", "{} работи на този компютър"),
+        ("Install or update the app on the remote computer to use this.", "Инсталирайте или обновете приложението на отдалечения компютър, за да използвате тази функция."),
     ].iter().cloned().collect();
 }

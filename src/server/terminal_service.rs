@@ -66,7 +66,6 @@ fn get_default_shell() -> String {
         // Try PowerShell Core first (cross-platform version)
         // Common installation paths for PowerShell Core
         let pwsh_paths = [
-            "pwsh.exe",
             r"C:\Program Files\PowerShell\7\pwsh.exe",
             r"C:\Program Files\PowerShell\6\pwsh.exe",
         ];
@@ -77,9 +76,8 @@ fn get_default_shell() -> String {
             }
         }
 
-        // Try Windows PowerShell (should be available on all Windows systems)
         let powershell_path = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
-        if std::path::Path::new(powershell_path).exists() {
+        if crate::platform::is_win_10_or_greater() && std::path::Path::new(powershell_path).exists() {
             return powershell_path.to_string();
         }
 
@@ -478,6 +476,8 @@ pub struct TerminalSession {
     line_buffer: String,
     #[cfg(target_os = "windows")]
     esc_state: EscState,
+    #[cfg(target_os = "windows")]
+    shell_process: Option<std::process::Child>,
 }
 
 impl TerminalSession {
@@ -506,11 +506,23 @@ impl TerminalSession {
             line_buffer: String::new(),
             #[cfg(target_os = "windows")]
             esc_state: EscState::Normal,
+            #[cfg(target_os = "windows")]
+            shell_process: None,
         }
     }
 
     fn update_activity(&mut self) {
         self.last_activity = Instant::now();
+    }
+
+    fn has_live_shell(&mut self) -> bool {
+        #[cfg(target_os = "windows")]
+        return self
+            .shell_process
+            .as_mut()
+            .map_or(false, |shell| !matches!(shell.try_wait(), Ok(Some(_))));
+        #[cfg(not(target_os = "windows"))]
+        self.child.is_some()
     }
 
     // This helper function is to ensure that the threads are joined before the child process is dropped.
@@ -538,17 +550,31 @@ impl TerminalSession {
             self.pty_pair = None;
         }
 
-        // Wait for threads to finish
-        // The reader thread should join before the writer thread on Windows.
-        if let Some(reader_thread) = self.reader_thread.take() {
-            let _ = reader_thread.join();
+        #[cfg(target_os = "windows")]
+        if let Some(mut shell) = self.shell_process.take() {
+            if !matches!(shell.try_wait(), Ok(Some(_))) {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("taskkill")
+                    .args(&["/T", "/F", "/PID", &shell.id().to_string()])
+                    .creation_flags(0x08000000)
+                    .output();
+            }
         }
 
-        // The read can read the last "\r\n" after the writer thread (not the child process) exits
-        // on Linux in my tests.
-        // But we still send "\r\n" to the writer thread and let the reader thread exit first for safety.
-        if let Some(writer_thread) = self.writer_thread.take() {
-            let _ = writer_thread.join();
+        #[cfg(target_os = "windows")]
+        {
+            let _ = self.reader_thread.take();
+            let _ = self.writer_thread.take();
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            if let Some(reader_thread) = self.reader_thread.take() {
+                let _ = reader_thread.join();
+            }
+            if let Some(writer_thread) = self.writer_thread.take() {
+                let _ = writer_thread.join();
+            }
         }
 
         #[allow(unused_mut)]
@@ -746,8 +772,8 @@ impl TerminalServiceProxy {
         if let Some(session_arc) = service.sessions.get(&open.terminal_id) {
             // Check if the session's process is still alive
             let is_dead = {
-                let session = session_arc.lock().unwrap();
-                session.child.is_none() || session.closed_message_sent
+                let mut session = session_arc.lock().unwrap();
+                !session.has_live_shell() || session.closed_message_sent
             };
             if is_dead {
                 // Remove dead session so we create a fresh one below
@@ -758,6 +784,11 @@ impl TerminalServiceProxy {
             // Reconnect to existing terminal
             let mut session = session_arc.lock().unwrap();
             session.is_opened = true;
+            #[cfg(target_os = "windows")]
+            {
+                session.line_buffer.clear();
+                session.esc_state = EscState::Normal;
+            }
             let mut opened = TerminalOpened::new();
             opened.terminal_id = open.terminal_id;
             opened.success = true;
@@ -914,6 +945,7 @@ impl TerminalServiceProxy {
             let stdin = child_proc.stdin.take().context("Failed to get stdin")?;
             let stdout = child_proc.stdout.take().context("Failed to get stdout")?;
             let stderr = child_proc.stderr.take().context("Failed to get stderr")?;
+            session.shell_process = Some(child_proc);
 
             let terminal_id = open.terminal_id;
             let writer_thread = thread::spawn(move || {
@@ -1051,6 +1083,8 @@ impl TerminalServiceProxy {
             if !GetConsoleWindow().is_null() {
                 return;
             }
+        }
+        Self::with_console_detached(|| unsafe {
             FreeConsole();
             if AttachConsole(pid) != 0 {
                 let hwnd = GetConsoleWindow();
@@ -1058,6 +1092,30 @@ impl TerminalServiceProxy {
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 FreeConsole();
+            }
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    fn with_console_detached<F: FnOnce()>(f: F) {
+        extern "system" {
+            fn GetStdHandle(nStdHandle: u32) -> *mut std::ffi::c_void;
+            fn SetStdHandle(nStdHandle: u32, handle: *mut std::ffi::c_void) -> i32;
+        }
+        const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+        static CONSOLE_SWAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _console_swap = CONSOLE_SWAP.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let saved = [
+                (STD_INPUT_HANDLE, GetStdHandle(STD_INPUT_HANDLE)),
+                (STD_OUTPUT_HANDLE, GetStdHandle(STD_OUTPUT_HANDLE)),
+                (STD_ERROR_HANDLE, GetStdHandle(STD_ERROR_HANDLE)),
+            ];
+            f();
+            for (which, handle) in saved {
+                SetStdHandle(which, handle);
             }
         }
     }
@@ -1072,13 +1130,13 @@ impl TerminalServiceProxy {
         }
         const CTRL_C_EVENT: u32 = 0;
         Self::ensure_ctrl_handler_installed();
-        unsafe {
+        Self::with_console_detached(|| unsafe {
             FreeConsole();
             if AttachConsole(pid) != 0 {
                 GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
                 FreeConsole();
             }
-        }
+        });
     }
 
     #[cfg(target_os = "windows")]
@@ -1345,6 +1403,10 @@ impl TerminalServiceProxy {
                                 }
                             }
                         }
+                    }
+                    #[cfg(target_os = "windows")]
+                    if !should_send_closed && !session.has_live_shell() {
+                        should_send_closed = true;
                     }
                     if should_send_closed {
                         session.closed_message_sent = true;

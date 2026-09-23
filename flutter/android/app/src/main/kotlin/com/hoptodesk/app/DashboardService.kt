@@ -76,6 +76,11 @@ class DashboardService : Service() {
         AgentCommands.setByName(applicationContext, name, arg1)
     }
 
+    @Keep
+    fun rustAgentCall(name: String, argsJson: String): String {
+        return AgentScreen.call(name, argsJson)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
         isRunning = true

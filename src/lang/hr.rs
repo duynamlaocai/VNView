@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Završeno"),
         ("Speed", "Brzina"),
         ("Custom Image Quality", "Korisnička kvaliteta slike"),
+        ("Frame rate", "Broj sličica u sekundi"),
         ("Privacy mode", "Način privatnosti"),
         ("Block user input", "Blokiraj korisnikov unos"),
         ("Unblock user input", "Odblokiraj korisnikov unos"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Instalacija uspjela!"),
         ("Installation failed!", "Instalacija nije uspjela!"),
         ("Reverse mouse wheel", "Obrnuti kotačić miša"),
+        ("1 session", "1 sesija"),
         ("{} sessions", "{} sesija"),
         ("Don't show again", "Ne prikazuj opet"),
         ("I Agree", "Slažem se"),
@@ -1036,5 +1038,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Portalu radne površine na udaljenom uređaju nedostaje mogućnost potrebna za dijeljenje zaslona ili daljinsko upravljanje, njegova pozadinska usluga možda nije instalirana"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Dijeljenje zaslona odobreno je na udaljenom uređaju, ali veza PipeWire nije se mogla otvoriti"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk nije mogao dobiti upotrebljiv zaslon od XDG Desktop Portala, biblioteka PipeWire možda je prestara"),
+        ("{} is working on this computer", "{} radi na ovom računalu"),
+        ("Install or update the app on the remote computer to use this.", "Instalirajte ili ažurirajte aplikaciju na udaljenom računalu kako biste koristili ovu funkciju."),
     ].iter().cloned().collect();
 }

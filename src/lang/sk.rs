@@ -126,6 +126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Ukončené"),
         ("Speed", "Rýchlosť"),
         ("Custom Image Quality", "Vlastná kvalita obrazu"),
+        ("Frame rate", "Snímková frekvencia"),
         ("Privacy mode", "Režim súkromia"),
         ("Block user input", "Blokovať vstupné zariadenia užívateľa"),
         ("Unblock user input", "Odblokovať vstupné zariadenia užívateľa"),
@@ -553,6 +554,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Inštalácia úspešná!"),
         ("Installation failed!", "Inštalácia zlyhala!"),
         ("Reverse mouse wheel", "Reverzné koliesko myši"),
+        ("1 session", "1 relácia"),
         ("{} sessions", "{} relácií"),
         ("Don't show again", "Nezobrazovať znova"),
         ("I Agree", "Súhlasím"),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Portálu plochy na vzdialenom zariadení chýba schopnosť potrebná na zdieľanie obrazovky alebo vzdialené ovládanie, jeho backend nemusí byť nainštalovaný"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Zdieľanie obrazovky bolo na vzdialenom zariadení schválené, ale spojenie PipeWire sa nepodarilo otvoriť"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk nezískal použiteľnú obrazovku z XDG Desktop Portal, knižnica PipeWire môže byť príliš stará"),
+        ("{} is working on this computer", "{} pracuje na tomto počítači"),
+        ("Install or update the app on the remote computer to use this.", "Ak chcete použiť túto funkciu, nainštalujte alebo aktualizujte aplikáciu na vzdialenom počítači."),
     ].iter().cloned().collect();
 }

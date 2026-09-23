@@ -24,7 +24,7 @@ enum GrabEvent {
 }
 
 enum GrabControl {
-    Grab,
+    Grab(Sender<bool>),
     UnGrab,
     Exit,
 }
@@ -157,11 +157,11 @@ fn convert_event(code: u32, is_press: bool) -> Event {
     }
 }
 
-fn grab_keys(display: Arc<Mutex<u64>>, grab_window: libc::c_ulong) {
-    unsafe {
+fn grab_keys(display: Arc<Mutex<u64>>, grab_window: libc::c_ulong) -> bool {
+    let status = unsafe {
         let lock = display.lock().unwrap();
         let display = *lock as *mut xlib::Display;
-        xlib::XGrabKeyboard(
+        let status = xlib::XGrabKeyboard(
             display,
             grab_window,
             c_int::from(true),
@@ -170,8 +170,10 @@ fn grab_keys(display: Arc<Mutex<u64>>, grab_window: libc::c_ulong) {
             xlib::CurrentTime,
         );
         xlib::XFlush(display);
-    }
+        status
+    };
     thread::sleep(Duration::from_millis(50));
+    status == xlib::GrabSuccess
 }
 
 fn ungrab_keys(display: Arc<Mutex<u64>>) {
@@ -257,8 +259,8 @@ fn start_grab_control_thread(
                         }
                         break;
                     }
-                    GrabControl::Grab => {
-                        grab_keys(display.clone(), grab_window);
+                    GrabControl::Grab(done) => {
+                        done.send(grab_keys(display.clone(), grab_window)).ok();
                     }
                     GrabControl::UnGrab => {
                         ungrab_keys(display.clone());
@@ -336,23 +338,31 @@ fn start_grab_thread() {
     });
 }
 
-fn send_grab_control(data: GrabControl) {
-    match GRAB_CONTROL_SENDER.lock().unwrap().as_ref() {
-        Some(sender) => {
-            if let Err(e) = sender.send(data) {
+fn send_grab_control(data: GrabControl) -> bool {
+    let sent = match GRAB_CONTROL_SENDER.lock().unwrap().as_ref() {
+        Some(sender) => match sender.send(data) {
+            Ok(()) => true,
+            Err(e) => {
                 error!("Failed to send grab command, {e}");
+                false
             }
-        }
+        },
         None => {
             error!("Failed to send grab command, no sender");
+            false
         }
-    }
+    };
     thread::sleep(Duration::from_millis(50));
+    sent
 }
 
 #[inline]
-pub fn enable_grab() {
-    send_grab_control(GrabControl::Grab);
+pub fn enable_grab() -> bool {
+    let (done, grabbed) = channel();
+    send_grab_control(GrabControl::Grab(done))
+        && grabbed
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap_or(false)
 }
 
 #[inline]

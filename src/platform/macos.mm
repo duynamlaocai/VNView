@@ -323,6 +323,7 @@ static CFMachPortRef g_eventTap = NULL;
 static CFRunLoopSourceRef g_runLoopSource = NULL;
 static std::mutex g_privacyModeMutex;
 static bool g_privacyModeActive = false;
+static bool g_blockInputActive = false;
 
 // Flag to request asynchronous shutdown of privacy mode.
 // This is set by DisplayReconfigurationCallback when an error occurs, instead of calling
@@ -760,6 +761,7 @@ static void TeardownEventTapOnMainThread() {
             CGEventTapEnable(g_eventTap, false);
             CFRunLoopRemoveSource(CFRunLoopGetMain(), g_runLoopSource, kCFRunLoopCommonModes);
             CFRelease(g_runLoopSource);
+            CFMachPortInvalidate(g_eventTap);
             CFRelease(g_eventTap);
             g_eventTap = NULL;
             g_runLoopSource = NULL;
@@ -798,7 +800,9 @@ static bool TurnOffPrivacyModeInternal() {
     CGDisplayRemoveReconfigurationCallback(DisplayReconfigurationCallback, NULL);
     
     // 2. Input - restore (tear down EventTap on main thread)
-    TeardownEventTapOnMainThread();
+    if (!g_blockInputActive) {
+        TeardownEventTapOnMainThread();
+    }
 
     // 3. Gamma - restore using UUID to find current DisplayID
     bool restoreSuccess = RestoreAllGammas();
@@ -855,7 +859,9 @@ extern "C" bool MacSetPrivacyMode(bool on) {
                 // Therefore, we must abort the entire operation and clean up any resources
                 // already allocated (like event taps and reconfiguration callbacks).
                 CGDisplayRemoveReconfigurationCallback(DisplayReconfigurationCallback, NULL);
-                TeardownEventTapOnMainThread();
+                if (!g_blockInputActive) {
+                    TeardownEventTapOnMainThread();
+                }
                 // Restore gamma for displays that were already blacked out before this failure
                 if (!RestoreAllGammas()) {
                     // If any display failed to restore, use system reset as fallback
@@ -908,7 +914,9 @@ extern "C" bool MacSetPrivacyMode(bool on) {
             NSLog(@"MacSetPrivacyMode: Failed to blackout all displays (%u/%u succeeded)", blackoutSuccessCount, blackoutAttemptCount);
             // Clean up: unregister callback and disable event tap since we're failing
             CGDisplayRemoveReconfigurationCallback(DisplayReconfigurationCallback, NULL);
-            TeardownEventTapOnMainThread();
+            if (!g_blockInputActive) {
+                TeardownEventTapOnMainThread();
+            }
             // Restore gamma for displays that were successfully blacked out
             if (!RestoreAllGammas()) {
                 // If any display failed to restore, use system reset as fallback
@@ -925,4 +933,20 @@ extern "C" bool MacSetPrivacyMode(bool on) {
     } else {
         return TurnOffPrivacyModeInternal();
     }
+}
+
+extern "C" bool MacSetBlockInput(bool on) {
+    std::lock_guard<std::mutex> lock(g_privacyModeMutex);
+    if (on) {
+        if (!g_eventTap && !SetupEventTapOnMainThread()) {
+            return false;
+        }
+        g_blockInputActive = true;
+        return true;
+    }
+    g_blockInputActive = false;
+    if (!g_privacyModeActive) {
+        TeardownEventTapOnMainThread();
+    }
+    return true;
 }

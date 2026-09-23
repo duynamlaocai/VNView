@@ -43,6 +43,29 @@ div.right-panel {
     size: *;
 }
 
+div.chat-header {
+    flow: horizontal;
+    height: 32px;
+    line-height: 32px;
+    padding-left: 12px;
+    background: color(gray-bg);
+    border-bottom: color(border) 1px solid;
+}
+
+div.chat-header span {
+    width: *;
+}
+
+div.close-chat svg {
+    size: 16px;
+    margin: 8px;
+    opacity: 0.66;
+}
+
+div.close-chat:hover svg {
+    opacity: 1;
+}
+
 div.icon-and-id {
     flow: horizontal;
     border-spacing: 1em; 

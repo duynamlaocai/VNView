@@ -680,17 +680,39 @@ pub fn refresh_rendezvous_server() {
 }
 */
 
+pub const ENV_PEER_PASSWORD: &str = "HOPTODESK_PEER_PASSWORD";
+pub const ENV_PEER_TOKEN: &str = "HOPTODESK_PEER_TOKEN";
+pub const ENV_INVITE_PASSWORD: &str = "HOPTODESK_INVITE_PASSWORD";
+
+pub fn take_env_secret(key: &str) -> String {
+    let value = std::env::var(key).unwrap_or_default();
+    if !value.is_empty() {
+        std::env::remove_var(key);
+    }
+    value
+}
+
 pub fn run_me<T: AsRef<std::ffi::OsStr>>(args: Vec<T>) -> std::io::Result<std::process::Child> {
+    run_me_with_secrets(args, Vec::new())
+}
+
+pub fn run_me_with_secrets<T: AsRef<std::ffi::OsStr>>(
+    args: Vec<T>,
+    secrets: Vec<(&str, String)>,
+) -> std::io::Result<std::process::Child> {
     #[cfg(target_os = "linux")]
     if let Ok(appdir) = std::env::var("APPDIR") {
         let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
         if appimage_cmd.exists() {
             log::info!("path: {:?}", appimage_cmd);
-            return std::process::Command::new(appimage_cmd).args(&args).spawn();
+            let mut cmd = std::process::Command::new(appimage_cmd);
+            cmd.envs(secrets.iter().map(|(k, v)| (*k, v.as_str())));
+            return cmd.args(&args).spawn();
         }
     }
     let cmd = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(cmd);
+    cmd.envs(secrets.iter().map(|(k, v)| (*k, v.as_str())));
     #[cfg(windows)]
     let mut force_foreground = false;
     #[cfg(windows)]

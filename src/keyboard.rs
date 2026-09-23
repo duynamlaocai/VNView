@@ -115,13 +115,22 @@ pub mod client {
                 KEYBOARD_HOOKED.swap(true, Ordering::SeqCst);
 
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                rdev::enable_grab();
+                if crate::platform::linux::is_x11() {
+                    x11_grab::want_keys();
+                } else {
+                    rdev::enable_grab();
+                }
             }
             GrabState::Wait => {
                 #[cfg(target_os = "windows")]
                 if crate::platform::windows::is_foreground_window_ours()
                     || crate::platform::windows::is_pointer_over_our_window()
                 {
+                    return;
+                }
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                if crate::platform::linux::is_x11() {
+                    x11_grab::drop_keys_unless_focused();
                     return;
                 }
                 #[cfg(windows)]
@@ -425,7 +434,7 @@ pub fn start_grab_loop() {
     });
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    if let Err(err) = rdev::start_grab_listen(move |event: Event| match event.event_type {
+    let started = rdev::start_grab_listen(move |event: Event| match event.event_type {
         EventType::KeyPress(key) | EventType::KeyRelease(key) => {
             if client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
                 || client::DIALOG_KEY_PAUSE.load(Ordering::SeqCst)
@@ -440,9 +449,97 @@ pub fn start_grab_loop() {
             None
         }
         _ => Some(event),
-    }) {
-        log::error!("Failed to init rdev grab thread: {:?}", err);
-    };
+    });
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    match started {
+        Ok(()) if crate::platform::linux::is_x11() => x11_grab::start(),
+        Ok(()) => {}
+        Err(err) => log::error!("Failed to init rdev grab thread: {:?}", err),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11_grab {
+    use super::*;
+    use std::{sync::Condvar, time::Duration};
+
+    #[derive(Default)]
+    struct Wish {
+        on: bool,
+        focus: Option<u64>,
+        nudged: bool,
+    }
+
+    lazy_static::lazy_static! {
+        static ref WISH: (Mutex<Wish>, Condvar) = Default::default();
+    }
+
+    fn update(f: impl FnOnce(&mut Wish)) {
+        let (lock, cvar) = &*WISH;
+        let mut wish = lock.lock().unwrap();
+        f(&mut wish);
+        wish.nudged = true;
+        cvar.notify_one();
+    }
+
+    pub fn want_keys() {
+        let focus = crate::platform::linux::x11_keyboard_focus();
+        update(|wish| {
+            wish.on = true;
+            wish.focus = focus;
+        });
+    }
+
+    pub fn drop_keys_unless_focused() {
+        let focus = crate::platform::linux::x11_keyboard_focus();
+        update(|wish| {
+            if focus.is_none() || wish.focus != focus {
+                wish.on = false;
+            }
+        });
+    }
+
+    fn wanted() -> bool {
+        let (lock, cvar) = &*WISH;
+        let target = {
+            let wish = lock.lock().unwrap();
+            let (mut wish, _) = cvar
+                .wait_timeout_while(wish, Duration::from_millis(100), |w| !w.nudged)
+                .unwrap();
+            wish.nudged = false;
+            if !wish.on || wish.focus.is_none() {
+                return wish.on;
+            }
+            wish.focus
+        };
+        let focus = crate::platform::linux::x11_keyboard_focus();
+        let mut wish = lock.lock().unwrap();
+        if wish.focus == target && focus != target {
+            wish.on = false;
+        }
+        wish.on
+    }
+
+    pub fn start() {
+        std::thread::spawn(|| {
+            let mut grabbed = false;
+            loop {
+                let grab = wanted()
+                    && !client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
+                    && !client::DIALOG_KEY_PAUSE.load(Ordering::SeqCst);
+                if grab == grabbed {
+                    continue;
+                }
+                if grab {
+                    grabbed = rdev::enable_grab();
+                } else {
+                    release_remote_keys(&get_keyboard_mode());
+                    rdev::disable_grab();
+                    grabbed = false;
+                }
+            }
+        });
+    }
 }
 
 // #[allow(dead_code)] is ok here. No need to stop grabbing loop.

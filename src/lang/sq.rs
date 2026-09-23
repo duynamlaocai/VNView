@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Përfunduar"),
         ("Speed", "Shpejtësia"),
         ("Custom Image Quality", "Cilësi e personalizuar imazhi"),
+        ("Frame rate", "Shpejtësia e kuadrove"),
         ("Privacy mode", "Modaliteti i Privatësisë"),
         ("Block user input", "Blloko inputin e përdorusesit"),
         ("Unblock user input", "Zhblloko inputin e përdorusesit"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Instalimi u krye me sukses!"),
         ("Installation failed!", ""),
         ("Reverse mouse wheel", "Rrotë e miut në të kundërt"),
+        ("1 session", ""),
         ("{} sessions", ""),
         ("Don't show again", ""),
         ("I Agree", ""),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Portalit të desktopit në pajisjen në largësi i mungon një aftësi e nevojshme për ndarjen e ekranit ose kontrollin në largësi, pjesa e tij e prapme mund të mos jetë e instaluar"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Ndarja e ekranit u miratua në pajisjen në largësi, por lidhja PipeWire nuk mund të hapej"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk nuk arriti të marrë një ekran të përdorshëm nga XDG Desktop Portal, biblioteka PipeWire mund të jetë shumë e vjetër"),
+        ("{} is working on this computer", "{} po punon në këtë kompjuter"),
+        ("Install or update the app on the remote computer to use this.", "Instaloni ose përditësoni aplikacionin në kompjuterin në distancë për të përdorur këtë funksion."),
     ].iter().cloned().collect();
 }

@@ -144,6 +144,9 @@ impl CmUiHandler {
         ui_rx: std::sync::mpsc::Receiver<UiCall>,
     ) {
         while let Ok(first) = ui_rx.recv() {
+            while element.lock().unwrap().is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             let mut pending = vec![first];
             while let Ok(next) = ui_rx.try_recv() {
                 if let (UiCall::TransferLog(next_action, _), Some(UiCall::TransferLog(last_action, _))) =
@@ -282,8 +285,10 @@ impl CmConnectionManager {
                 let mut cmd = std::process::Command::new(exe);
                 cmd.arg("--connect");
                 cmd.arg(client.peer_id);
-                cmd.arg("--password");
-                cmd.arg(client.password_to_connect_to_inviter);
+                cmd.env(
+                    crate::common::ENV_PEER_PASSWORD,
+                    client.password_to_connect_to_inviter,
+                );
                 if let Err(e) = cmd.spawn() {
                     log::error!("Failed to spawn new process for invited connection: {}", e);
                 }

@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Hoàn thành"),
         ("Speed", "Tốc độ"),
         ("Custom Image Quality", "Chất lượng hình ảnh"),
+        ("Frame rate", "Tốc độ khung hình"),
         ("Privacy mode", "Chế độ riêng tư"),
         ("Block user input", "Chặn các tương tác từ người dùng"),
         ("Unblock user input", "Hủy chặn các tương tác từ người dùng"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Cài đặt thành công!"),
         ("Installation failed!", "Cài đặt thất bại!"),
         ("Reverse mouse wheel", "Đảo ngược bánh xe chuột"),
+        ("1 session", "1 phiên"),
         ("{} sessions", "{} phiên"),
         ("Don't show again", "Không hiển thị lại"),
         ("I Agree", "Tôi đồng ý"),
@@ -1034,5 +1036,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Cổng máy tính để bàn trên thiết bị từ xa thiếu một khả năng cần thiết để chia sẻ màn hình hoặc điều khiển từ xa, backend của nó có thể chưa được cài đặt"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Chia sẻ màn hình đã được chấp thuận trên thiết bị từ xa, nhưng không thể mở kết nối PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk không lấy được màn hình dùng được từ XDG Desktop Portal, thư viện PipeWire có thể quá cũ"),
+        ("{} is working on this computer", "{} đang làm việc trên máy tính này"),
+        ("Install or update the app on the remote computer to use this.", "Cài đặt hoặc cập nhật ứng dụng trên máy tính từ xa để sử dụng tính năng này."),
     ].iter().cloned().collect();
 }

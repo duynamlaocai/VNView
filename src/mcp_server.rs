@@ -895,7 +895,7 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check"],
+                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check", "update_client"],
                                 "description": "The operation to execute"
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
@@ -2669,7 +2669,7 @@ fn add_submenu_info(item: &mut Value, id: &str) {
                 {"id": "ctrl-alt-del", "label": "Insert Ctrl+Alt+Del"},
                 {"id": "restart_remote_device", "label": "Restart Remote Device"},
                 {"id": "lock-screen", "label": "Lock Screen"},
-                {"id": "block-input", "label": "Block user input (Windows remote only)"},
+                {"id": "block-input", "label": "Block user input (Windows and Mac remote)"},
                 {"id": "take-screenshot", "label": "Take screenshot (saves to file, shows dialog)"},
                 {"id": "refresh", "label": "Refresh video"}
             ]);
@@ -2836,6 +2836,7 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "reboot_device" => exec_reboot_device(),
         "clear_temp_files" => exec_clear_temp_files(),
         "run_update_check" => exec_run_update_check(),
+        "update_client" => exec_update_client(args),
         _ => Err(format!("Unknown operation: {}", operation)),
     };
 
@@ -2864,6 +2865,7 @@ fn run_command(cmd: &str, args: &[&str], _timeout_secs: u64) -> Result<String, S
 
     let output = Command::new(cmd)
         .args(args)
+        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("Failed to execute {}: {}", cmd, e))?;
 
@@ -3286,6 +3288,80 @@ fn exec_clear_temp_files() -> Result<String, String> {
     { run_command("sh", &["-c", "rm -rf /tmp/com.apple.* ~/Library/Caches/com.apple.* 2>/dev/null; du -sh /tmp/ ~/Library/Caches/ 2>/dev/null || echo 'Temp files cleared'"], 30) }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     { run_command("sh", &["-c", "rm -rf /tmp/hoptodesk-* 2>/dev/null; du -sh /tmp/ 2>/dev/null || echo 'Temp files cleared'"], 30) }
+}
+
+fn exec_update_client(args: &Value) -> Result<String, String> {
+    #[cfg(not(windows))]
+    {
+        let _ = args;
+        Err("Client update is supported on Windows only".to_string())
+    }
+    #[cfg(windows)]
+    {
+        let url_path = args["url"].as_str().unwrap_or("").to_string();
+        let sha256 = args["sha256"].as_str().unwrap_or("").to_ascii_lowercase();
+        let app_name = args["app_name"].as_str().unwrap_or("").to_string();
+        let build_id = args["build_id"].as_u64().unwrap_or(0);
+        if url_path.is_empty() || sha256.len() != 64 || app_name.is_empty() || build_id == 0 {
+            return Err("url, sha256, app_name and build_id are required".to_string());
+        }
+        let current_build = hbb_common::config::custom_build_id();
+        if current_build.is_empty() {
+            return Err("This device runs a standard client, not a custom build".to_string());
+        }
+        if app_name != crate::get_app_name() {
+            return Err(format!("Build is for {}, this device runs {}", app_name, crate::get_app_name()));
+        }
+        if current_build == build_id.to_string() {
+            return Ok(format!("Already on build {}", build_id));
+        }
+        if !crate::platform::is_installed() {
+            return Err("The client is not installed on this device, so it cannot be updated in place".to_string());
+        }
+        if !url_path.starts_with("/downloads/custom-builds/") {
+            return Err("Download link must be a custom build on this dashboard".to_string());
+        }
+        let full_url = format!("{}{}", crate::dashboard::dashboard_origin(), url_path);
+        let bytes = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+            rt.block_on(async {
+                let response = crate::common::make_http_client()
+                    .get(&full_url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Download failed: {}", e))?;
+                if !response.status().is_success() {
+                    return Err(format!("Download failed: HTTP {}", response.status()));
+                }
+                response.bytes().await.map_err(|e| format!("Download failed: {}", e))
+            })
+        })
+        .join()
+        .map_err(|_| "Download thread failed".to_string())??;
+        use sha2::{Digest, Sha256};
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        if digest != sha256 {
+            return Err("Downloaded file does not match the expected checksum".to_string());
+        }
+        let updater = std::env::temp_dir().join(format!(
+            "{}-update-{}.exe",
+            crate::get_app_name().replace(' ', ""),
+            build_id
+        ));
+        std::fs::write(&updater, &bytes).map_err(|e| format!("Could not save the update: {}", e))?;
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new(&updater)
+                .arg("--silent-install")
+                .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW | winapi::um::winbase::DETACHED_PROCESS)
+                .spawn();
+        });
+        Ok(format!(
+            "Update to build {} started; the device reconnects when the install finishes",
+            build_id
+        ))
+    }
 }
 
 fn exec_run_update_check() -> Result<String, String> {

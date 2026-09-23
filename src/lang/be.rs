@@ -119,6 +119,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Finished", "Завершана"),
         ("Speed", "Хуткасць"),
         ("Custom Image Quality", "Якасць выявы па запыце"),
+        ("Frame rate", "Частата кадраў"),
         ("Privacy mode", "Рэжым прыватнасці"),
         ("Block user input", "Забараніць ўвод на аддаленай прыладзе"),
         ("Unblock user input", "Адблакіраваць ўвод на аддаленай прыладзе"),
@@ -546,6 +547,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installation Successful!", "Інсталяцыя прайшла паспяхова!"),
         ("Installation failed!", "Інсталяцыя не ўдалася!"),
         ("Reverse mouse wheel", "Рэверс кола мышы"),
+        ("1 session", "1 сеанс"),
         ("{} sessions", "{} сеансаў"),
         ("Don't show again", "Не паказваць больш"),
         ("I Agree", "Я згодны"),
@@ -1036,5 +1038,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The desktop portal on the remote device is missing a capability needed for screen sharing or remote control, its backend may not be installed", "Партал працоўнага стала на аддаленай прыладзе не мае магчымасці, неабходнай для дэманстрацыі экрана або аддаленага кіравання, яго бэкэнд можа быць не ўсталяваны"),
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Дэманстрацыя экрана была дазволена на аддаленай прыладзе, але не ўдалося адкрыць злучэнне PipeWire"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk не змог атрымаць прыдатны экран ад XDG Desktop Portal, бібліятэка PipeWire можа быць занадта старой"),
+        ("{} is working on this computer", "{} працуе на гэтым камп'ютары"),
+        ("Install or update the app on the remote computer to use this.", "Усталюйце або абнавіце праграму на аддаленым камп'ютары, каб выкарыстоўваць гэту функцыю."),
     ].iter().cloned().collect();
 }

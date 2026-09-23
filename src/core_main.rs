@@ -59,6 +59,8 @@ pub fn core_main() -> Option<Vec<String>> {
     }
     std::thread::spawn(hbb_common::fs::sweep_stale_bundles);
     hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
+    #[cfg(windows)]
+    crate::platform::sanitize_std_handles();
     crate::common::apply_builtin_custom_client();
     crate::common::apply_managed_enrollment_config();
     std::thread::spawn(crate::dashboard::purge_old_recordings);
@@ -272,6 +274,10 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
                 return None;
             } else if args[0] == "--silent-install" {
+                #[cfg(windows)]
+                if !crate::platform::is_elevated(None).unwrap_or(true) {
+                    std::process::exit(crate::platform::relaunch_install_elevated(&args));
+                }
                 let mut wait_for_enrollment: Option<u64> = None;
                 let mut install_options_override: Option<String> = None;
                 let mut install_path_override: Option<String> = None;
@@ -342,8 +348,11 @@ pub fn core_main() -> Option<Vec<String>> {
                     let _ = fs::write(&p, payload.to_string());
                 }
 
+                let install_options = install_options_override
+                    .or_else(platform::installed_shortcut_options)
+                    .unwrap_or_else(|| "desktopicon startmenu".to_owned());
                 let install_result = platform::install_me(
-                    install_options_override.as_deref().unwrap_or("desktopicon startmenu"),
+                    &install_options,
                     install_path_override.unwrap_or_default(),
                     !launch_after,
                     args.len() > 1,
@@ -367,6 +376,10 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
                 return None;
             } else if args[0] == "--silent-install-noshortcuts" {
+                #[cfg(windows)]
+                if !crate::platform::is_elevated(None).unwrap_or(true) {
+                    std::process::exit(crate::platform::relaunch_install_elevated(&args));
+                }
                 hbb_common::allow_err!(platform::install_me(
                     "",
                     "".to_owned(),

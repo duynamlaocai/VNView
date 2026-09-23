@@ -95,14 +95,14 @@ pub fn extract_bundle(archive: &Path, dest: &Path) -> ResultType<usize> {
         if rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
             bail!("unsafe path in bundle: {:?}", rel);
         }
-        let target = dest.join(&rel);
-        if !target.starts_with(&dest) {
+        let kind = entry.header().entry_type();
+        if !kind.is_file() && !kind.is_dir() {
+            log::warn!("skipping {:?} entry in bundle: {:?}", kind, rel);
+            continue;
+        }
+        if !entry.unpack_in(&dest)? {
             bail!("path escapes destination: {:?}", rel);
         }
-        if let Some(pp) = target.parent() {
-            std::fs::create_dir_all(pp).ok();
-        }
-        entry.unpack(&target)?;
         count += 1;
     }
     Ok(count)
@@ -638,6 +638,66 @@ fn is_compressed_file(name: &str) -> bool {
     compressed_exts.contains(&ext)
 }
 
+fn validate_file_name_no_traversal(name: &str) -> ResultType<()> {
+    if name.bytes().any(|b| b == 0) {
+        bail!("file name contains null bytes");
+    }
+    if name
+        .split(|c: char| c == '/' || (cfg!(windows) && c == '\\'))
+        .any(|s| s == "..")
+    {
+        bail!("path traversal detected in file name");
+    }
+    #[cfg(windows)]
+    {
+        let bytes = name.as_bytes();
+        if (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+            || name.starts_with('\\')
+        {
+            bail!("absolute path detected in file name");
+        }
+    }
+    if name.starts_with('/') {
+        bail!("absolute path detected in file name");
+    }
+    Ok(())
+}
+
+fn is_drive_entry(entry: &FileEntry) -> bool {
+    let name = entry.name.as_bytes();
+    entry.entry_type.enum_value() == Ok(FileType::DirDrive)
+        && name.len() == 2
+        && name[0].is_ascii_alphabetic()
+        && name[1] == b':'
+}
+
+pub fn drop_unsafe_entries(entries: &mut Vec<FileEntry>) {
+    entries.retain(|e| {
+        !e.name.is_empty()
+            && (is_drive_entry(e)
+                || match validate_file_name_no_traversal(&e.name) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        log::warn!("Dropping listing entry {:?}: {}", e.name, err);
+                        false
+                    }
+                })
+    });
+}
+
+fn validate_transfer_file_names(files: &[FileEntry]) -> ResultType<()> {
+    if files.len() == 1 && files[0].name.is_empty() {
+        return Ok(());
+    }
+    for file in files {
+        if file.name.is_empty() {
+            bail!("empty file name in multi-file transfer");
+        }
+        validate_file_name_no_traversal(&file.name)?;
+    }
+    Ok(())
+}
+
 impl TransferJob {
     #[allow(clippy::too_many_arguments)]
     pub fn new_write(
@@ -785,7 +845,8 @@ impl TransferJob {
     }
 
     #[inline]
-    pub fn set_files(&mut self, files: Vec<FileEntry>) {
+    pub fn set_files(&mut self, files: Vec<FileEntry>) -> ResultType<()> {
+        validate_transfer_file_names(&files)?;
         // Create empty directories upfront (Dir marker entries have trailing "/")
         if let DataSource::FilePath(p) = &self.data_source {
             for f in &files {
@@ -796,6 +857,7 @@ impl TransferJob {
             }
         }
         self.files = files;
+        Ok(())
     }
 
     #[inline]
@@ -1215,6 +1277,9 @@ impl TransferJob {
     }
 
     async fn set_stream_offset(&mut self, file_num: usize, offset: u64) {
+        if file_num >= self.files.len() {
+            return;
+        }
         if let DataSource::FilePath(p) = &self.data_source {
             let entry = &self.files[file_num];
             let path = Self::join(p, &entry.name);

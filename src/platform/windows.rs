@@ -33,7 +33,7 @@ use winapi::{
     shared::{minwindef::*, ntdef::NULL, windef::*},
     um::{
         tlhelp32::{CreateToolhelp32Snapshot, Process32First, Process32Next, PROCESSENTRY32, TH32CS_SNAPPROCESS},
-        handleapi::CloseHandle,
+        handleapi::{CloseHandle, GetHandleInformation, INVALID_HANDLE_VALUE},
         libloaderapi::{
             GetProcAddress, LoadLibraryA, LoadLibraryExA, LOAD_LIBRARY_SEARCH_SYSTEM32,
         },        
@@ -43,7 +43,8 @@ use winapi::{
             OpenProcessToken, ProcessIdToSessionId, PROCESS_INFORMATION, STARTUPINFOW,
         },
         securitybaseapi::GetTokenInformation,
-        shellapi::ShellExecuteW,
+        shellapi::{ShellExecuteExW, ShellExecuteW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
+        synchapi::WaitForSingleObject,
         winbase::*,
         wingdi::*,
         winnt::{
@@ -70,6 +71,7 @@ use crate::ui::{get_dllpm_bytes, get_dllph_bytes};
 
 pub const FLUTTER_RUNNER_WIN32_WINDOW_CLASS: &'static str = "FLUTTER_RUNNER_WIN32_WINDOW"; // main window, install window
 pub const EXPLORER_EXE: &'static str = "explorer.exe";
+pub const ELEVATED_CHILD_ARG: &str = "--elevated-child";
 pub const SET_FOREGROUND_WINDOW: &'static str = "SET_FOREGROUND_WINDOW";
 
 const REG_NAME_INSTALL_DESKTOPSHORTCUTS: &str = "DESKTOPSHORTCUTS";
@@ -676,14 +678,31 @@ async fn launch_server(session_id: DWORD, close_first: bool) -> ResultType<HANDL
 }
 
 pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
-    let cmd = format!(
-        "\"{}\" {}",
-        std::env::current_exe()?.to_str().unwrap_or(""),
-        arg.join(" "),
-    );
+    let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    run_as_user_exe(&exe, arg)
+}
+
+pub fn run_as_user_exe(exe: &str, arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
     let Some(session_id) = get_current_process_session_id() else {
         bail!("Failed to get current process session id");
     };
+    run_exe_in_session(exe, arg, session_id)
+}
+
+pub fn active_console_session_id() -> Option<u32> {
+    extern "system" {
+        fn WTSGetActiveConsoleSessionId() -> DWORD;
+    }
+    let id = unsafe { WTSGetActiveConsoleSessionId() };
+    if id == 0xFFFF_FFFF {
+        None
+    } else {
+        Some(id)
+    }
+}
+
+fn run_exe_in_session(exe: &str, arg: Vec<&str>, session_id: u32) -> ResultType<Option<std::process::Child>> {
+    let cmd = format!("\"{}\" {}", exe, arg.join(" "));
     use std::os::windows::ffi::OsStrExt;
     let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd)
         .encode_wide()
@@ -1339,9 +1358,19 @@ fn copy_if_exists(src: &Path, dst: &Path) -> bool {
         Ok(_) => true,
         Err(e) => {
             log::warn!("install copy {:?} -> {:?} failed: {}", src, dst, e);
+            install_log(&format!("copy {:?} -> {:?} failed: {}", src, dst, e));
             false
         }
     }
+}
+
+fn helper_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW);
+    cmd
 }
 
 fn subkey_to_path(subkey: &str) -> String {
@@ -1503,7 +1532,7 @@ fn create_and_start_service(
 }
 
 fn netsh_firewall_rule_exists(rule_name: &str) -> bool {
-    match std::process::Command::new("netsh")
+    match helper_command("netsh")
         .args(&[
             "advfirewall",
             "firewall",
@@ -1511,16 +1540,19 @@ fn netsh_firewall_rule_exists(rule_name: &str) -> bool {
             "rule",
             &format!("name={}", rule_name),
         ])
-        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::piped())
         .output()
     {
         Ok(o) => String::from_utf8_lossy(&o.stdout).contains(rule_name),
-        Err(_) => false,
+        Err(e) => {
+            install_log(&format!("netsh show rule failed: {}", e));
+            false
+        }
     }
 }
 
 fn netsh_add_firewall_rule(rule_name: &str, exe: &str, direction: &str) {
-    let _ = std::process::Command::new("netsh")
+    match helper_command("netsh")
         .args(&[
             "advfirewall",
             "firewall",
@@ -1532,18 +1564,24 @@ fn netsh_add_firewall_rule(rule_name: &str, exe: &str, direction: &str) {
             &format!("program={}", exe),
             "enable=yes",
         ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
+        .status()
+    {
+        Ok(st) if st.success() => {}
+        Ok(st) => install_log(&format!("netsh add rule {} {} exited {}", rule_name, direction, st)),
+        Err(e) => install_log(&format!("netsh add rule {} {} failed: {}", rule_name, direction, e)),
+    }
 }
 
 fn taskkill_force(image_name: &str, exclude_current_pid: bool) {
-    let mut cmd = std::process::Command::new("taskkill");
+    let mut cmd = helper_command("taskkill");
     cmd.args(&["/F", "/IM", image_name]);
     if exclude_current_pid {
         let filter = format!("PID ne {}", get_current_pid());
         cmd.args(&["/FI", &filter]);
     }
-    let _ = cmd.creation_flags(CREATE_NO_WINDOW).status();
+    if let Err(e) = cmd.status() {
+        install_log(&format!("taskkill {} failed: {}", image_name, e));
+    }
 }
 
 fn create_lnk_via_cscript(
@@ -1570,12 +1608,17 @@ fn create_lnk_via_cscript(
     }
     script.push_str("oLink.Save\r\n");
     fs::write(&vbs_path, script.as_bytes())?;
-    let _ = std::process::Command::new("cscript")
+    let status = helper_command("cscript")
         .arg("//Nologo")
         .arg(&vbs_path)
-        .creation_flags(CREATE_NO_WINDOW)
         .status();
     let _ = fs::remove_file(&vbs_path);
+    if !lnk_intermediate.exists() {
+        match status {
+            Ok(st) => install_log(&format!("shortcut {} not created, cscript exited {}", vbs_stem, st)),
+            Err(e) => install_log(&format!("shortcut {} not created, cscript failed: {}", vbs_stem, e)),
+        }
+    }
     if lnk_intermediate.exists() && lnk_intermediate != target_lnk {
         if let Some(parent) = target_lnk.parent() {
             let _ = fs::create_dir_all(parent);
@@ -1620,6 +1663,8 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         arg.push_str(&cli_quote(options));
         arg.push_str(" --install-path ");
         arg.push_str(&cli_quote(&path));
+        arg.push(' ');
+        arg.push_str(ELEVATED_CHILD_ARG);
         let exe = std::env::current_exe()?.to_string_lossy().to_string();
         match run_uac(&exe, &arg) {
             Ok(true) => std::process::exit(0),
@@ -1816,7 +1861,12 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
             &exe,
             &["--service"],
         ) {
-            Ok(_) => install_log("service registered and started"),
+            Ok(_) => {
+                install_log("service registered and started");
+                if silent {
+                    start_tray_after_install(&exe);
+                }
+            }
             Err(e) => {
                 log::warn!("create service --service failed: {}", e);
                 install_log(&format!("service start failed: {}", e));
@@ -2021,6 +2071,26 @@ pub fn is_installed() -> bool {
     std::fs::metadata(exe).is_ok()
 }
 
+pub fn installed_shortcut_options() -> Option<String> {
+    let (_, _, start_menu, exe) = get_install_info();
+    let installed_exe = std::fs::canonicalize(&exe).ok()?;
+    let current_exe = std::env::current_exe().and_then(std::fs::canonicalize).ok()?;
+    if current_exe == installed_exe {
+        return None;
+    }
+    let app_name = crate::get_app_name();
+    let desktop_lnk = expand_env_vars(&format!("%PUBLIC%\\Desktop\\{}.lnk", app_name));
+    let start_menu_lnk = format!("{}\\{}.lnk", expand_env_vars(&start_menu), app_name);
+    let mut options = Vec::new();
+    if Path::new(&desktop_lnk).exists() {
+        options.push("desktopicon");
+    }
+    if Path::new(&start_menu_lnk).exists() {
+        options.push("startmenu");
+    }
+    Some(options.join(" "))
+}
+
 pub fn get_installed_version() -> String {
     let (_, _, _, exe) = get_install_info();
     if let Ok(output) = std::process::Command::new(exe).arg("--version").output() {
@@ -2197,6 +2267,96 @@ pub fn run_uac(exe: &str, arg: &str) -> ResultType<bool> {
             SW_SHOWNORMAL,
         );
         return Ok(ret as i32 > 32);
+    }
+}
+
+pub fn run_uac_wait(exe: &str, arg: &str) -> ResultType<i32> {
+    let wop = wide_string("runas");
+    let wexe = wide_string(exe);
+    let warg = wide_string(arg);
+    unsafe {
+        let mut sei: SHELLEXECUTEINFOW = mem::zeroed();
+        sei.cbSize = mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        sei.lpVerb = wop.as_ptr();
+        sei.lpFile = wexe.as_ptr();
+        sei.lpParameters = warg.as_ptr();
+        sei.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut sei) == FALSE {
+            bail!("elevation request failed: {}", io::Error::last_os_error());
+        }
+        if sei.hProcess.is_null() {
+            bail!("elevation request returned no process");
+        }
+        WaitForSingleObject(sei.hProcess, INFINITE);
+        let mut code: DWORD = 1;
+        GetExitCodeProcess(sei.hProcess, &mut code);
+        CloseHandle(sei.hProcess);
+        Ok(code as i32)
+    }
+}
+
+pub fn relaunch_install_elevated(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == ELEVATED_CHILD_ARG) {
+        install_log("installation needs administrator rights; the elevated relaunch was not elevated");
+        log::error!("Installation needs administrator rights; the elevated relaunch was not elevated");
+        return 3;
+    }
+    let exe = match std::env::current_exe() {
+        Ok(p) => p.to_string_lossy().to_string(),
+        Err(e) => {
+            install_log(&format!("cannot resolve own path for elevation: {}", e));
+            return 1;
+        }
+    };
+    let mut forwarded: Vec<String> = args.iter().map(|a| cli_quote(a)).collect();
+    forwarded.push(ELEVATED_CHILD_ARG.to_owned());
+    match run_uac_wait(&exe, &forwarded.join(" ")) {
+        Ok(code) => code,
+        Err(e) => {
+            install_log(&format!("elevation failed: {}", e));
+            log::error!("Elevation failed: {}", e);
+            1
+        }
+    }
+}
+
+pub fn sanitize_std_handles() {
+    use winapi::um::processenv::{GetStdHandle, SetStdHandle};
+    for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let h = GetStdHandle(id);
+            if h.is_null() || h == INVALID_HANDLE_VALUE {
+                continue;
+            }
+            let mut flags: DWORD = 0;
+            if GetHandleInformation(h, &mut flags) == FALSE {
+                SetStdHandle(id, NULL as _);
+            }
+        }
+    }
+}
+
+fn start_tray_after_install(exe: &str) {
+    let launched = if is_root() {
+        let session = match get_current_process_session_id() {
+            Some(id) if id != 0 => Some(id),
+            _ => active_console_session_id(),
+        };
+        match session {
+            Some(id) => run_exe_in_session(exe, vec!["--tray"], id).map(|_| ()),
+            None => Err(anyhow!("no interactive session")),
+        }
+    } else {
+        std::process::Command::new(exe)
+            .arg("--tray")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.into())
+    };
+    match launched {
+        Ok(()) => install_log("tray started"),
+        Err(e) => install_log(&format!("tray start failed: {}", e)),
     }
 }
 

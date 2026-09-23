@@ -3840,7 +3840,10 @@ pub fn on_ui_thread() -> bool {
 }
 
 pub fn set_offthread_waker(w: std::sync::Arc<dyn Fn() + Send + Sync>) {
-    *OFFTHREAD_WAKER.lock().unwrap() = Some(w);
+    *OFFTHREAD_WAKER.lock().unwrap() = Some(w.clone());
+    if !OFFTHREAD_CALLS.lock().unwrap().is_empty() {
+        w();
+    }
 }
 
 pub fn queue_offthread_call(h: crate::capi::scdom::HELEMENT, name: &str, args: Vec<crate::value::Value>) {
@@ -5847,6 +5850,7 @@ pub enum CaretClick {
     Place { extend: bool },
     Drag,
     Word,
+    Line,
 }
 
 pub fn input_scroll_x(
@@ -6002,6 +6006,14 @@ pub fn caret_click(
                 while end < n && class(chars[end]) == cl {
                     end += 1;
                 }
+                node.sel_anchor = Some(start);
+                node.caret = end;
+            }
+            CaretClick::Line => {
+                let chars: Vec<char> = display.chars().collect();
+                let at = ci.min(n);
+                let start = chars[..at].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
+                let end = chars[at..].iter().position(|&c| c == '\n').map_or(n, |i| at + i);
                 node.sel_anchor = Some(start);
                 node.caret = end;
             }

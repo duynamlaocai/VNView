@@ -58,6 +58,7 @@ extern "C" {
     fn majorVersion() -> u32;
     fn MacGetMode(display: u32, width: *mut u32, height: *mut u32) -> BOOL;
     fn MacSetMode(display: u32, width: u32, height: u32, tryHiDPI: bool) -> BOOL;
+    fn MacSetBlockInput(on: bool) -> bool;
 }
 
 pub fn major_version() -> u32 {
@@ -611,8 +612,8 @@ pub fn toggle_blank_screen(_v: bool) {
     // https://unix.stackexchange.com/questions/17115/disable-keyboard-mouse-temporarily
 }
 
-pub fn block_input(_v: bool) -> (bool, String) {
-    (true, "".to_owned())
+pub fn block_input(v: bool) -> (bool, String) {
+    (unsafe { MacSetBlockInput(v) }, "".to_owned())
 }
 
 pub fn is_installed() -> bool {
