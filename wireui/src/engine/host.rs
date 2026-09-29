@@ -2785,6 +2785,13 @@ pub fn attach_behaviors(engine: &EngineRef) {
     }
 }
 
+pub fn detach_behaviors(engine: &EngineRef) {
+    let instances: Vec<_> = engine.borrow_mut().behavior_instances.drain().collect();
+    for (key, handler) in instances {
+        handler.borrow_mut().detached(key_as_helement(key));
+    }
+}
+
 fn key_as_helement(key: NodeKey) -> crate::capi::scdom::HELEMENT {
     super::dom::key_to_helement(key)
 }
@@ -6654,11 +6661,6 @@ fn load_page_into(
     }
     let script_count = page.scripts.len();
     for (i, script) in page.scripts.iter().enumerate() {
-        crate::engine::window::boot_crumb(&format!(
-            "load_page: script {}/{}",
-            i + 1,
-            script_count
-        ));
         interp
             .run_source(script)
             .map_err(|e| format!("script {}/{}: {}", i + 1, script_count, e.0))?;
@@ -6677,10 +6679,8 @@ fn load_page_into(
     };
     drain_events(&mut interp, &engine);
     if let Some(f) = ready {
-        crate::engine::window::boot_crumb("load_page: self.ready");
         let this = interp.self_object.clone();
         if let Err(e) = interp.call_value(&f, &this, &[]) {
-            crate::engine::window::boot_crumb(&format!("self.ready error: {}", e.0));
             eprintln!("wireui: self.ready error: {}", e.0);
         }
     }

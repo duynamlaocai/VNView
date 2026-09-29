@@ -401,30 +401,17 @@ view << event windowfocus {
         handler.enter(handler.get_keyboard_mode());
     }
 }
+function localShortcutName(evt) {
+    if (is_win || !evt.ctrlKey || !evt.altKey || !evt.shiftKey || evt.commandKey) return "";
+    if (evt.keyCode == 0x53) return "screenshot";
+    if (evt.keyCode == 0x52) return "record";
+    if (evt.keyCode == 0x54) return "transfer";
+    if (evt.keyCode == 0x46) return "fullscreen";
+    return "";
+}
+
 if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
     self.onKey = function(evt) {
-        if (evt.type == Event.KEY_DOWN && evt.ctrlKey && evt.shiftKey) {
-            switch (evt.keyCode) {
-                case 0x53: // Ctrl+Shift+S = Screenshot
-                    if (handler.is_screenshot_supported()) {
-                        screenshot_auto_clipboard = true;
-                        handler.take_screenshot(screenshotDisplay(), "");
-                    }
-                    return true;
-                case 0x52: // Ctrl+Shift+R = Toggle Recording
-                    if (recording_enabled) {
-                        handler.record_screen(!recording);
-                        if (header) header.update();
-                    }
-                    return true;
-                case 0x54: // Ctrl+Shift+T = File Transfer
-                    handler.transfer_file();
-                    return true;
-                case 0x46: // Ctrl+Shift+F = Toggle Fullscreen
-                    handler.toggle_option("fullscreen");
-                    return true;
-            }
-        }
         if (draw_mode) {
             if (evt.type == Event.KEY_DOWN) {
                 if (evt.keyCode == 0x1B) {
@@ -443,6 +430,11 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
         if (!handler.is_wayland_no_grab()) return true;
         // On Wayland, rdev grab doesn't work — send via UI key events
         if (!keyboard_enabled) return true;
+        var shortcut = localShortcutName(evt);
+        if (shortcut) {
+            if (evt.type == Event.KEY_DOWN) handler.handleLocalShortcut(shortcut);
+            return true;
+        }
         var down_or_up;
         if (evt.type == Event.KEY_DOWN) down_or_up = 0;
         else if (evt.type == Event.KEY_UP) down_or_up = 1;

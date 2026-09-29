@@ -56,10 +56,12 @@ use std::{
     num::NonZeroI64,
     path::PathBuf,
     sync::{
-        atomic::{AtomicI64, AtomicUsize},
+        atomic::AtomicI64,
         mpsc as std_mpsc,
     },
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::atomic::AtomicUsize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use system_shutdown;
 
@@ -232,6 +234,7 @@ pub struct Connection {
     port_forward_address: String,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
+    easy_access_verified: Option<String>,
     insecure_accepted: bool,
     guest: bool,
     guest_deadline: Option<Instant>,
@@ -273,6 +276,8 @@ pub struct Connection {
     from_switch: bool,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
+    #[cfg(target_os = "macos")]
+    system_prompt_open: bool,
     pending_link_invite_code: Option<String>,
     pending_link_request_at: Option<std::time::Instant>,
     options_in_login: Option<OptionMessage>,
@@ -415,6 +420,21 @@ fn dashboard_policy_denies(enable_prefix_option: &str) -> bool {
     }
 }
 
+pub fn permission_locked(name: &str) -> bool {
+    let key = match name {
+        "keyboard" => "enable-keyboard",
+        "clipboard" => "enable-clipboard",
+        "audio" => "enable-audio",
+        "file" => keys::OPTION_ENABLE_FILE_TRANSFER,
+        "restart" => "enable-remote-restart",
+        "recording" => "enable-record-session",
+        "block_input" => "enable-block-input",
+        "camera" => keys::OPTION_ENABLE_CAMERA,
+        _ => return false,
+    };
+    hbb_common::config::OVERWRITE_SETTINGS.read().unwrap().contains_key(key)
+}
+
 impl Connection {
     pub async fn start(
         addr: SocketAddr,
@@ -472,6 +492,7 @@ impl Connection {
             port_forward_address: "".to_owned(),
             tx_to_cm,
             authorized: false,
+            easy_access_verified: None,
             insecure_accepted: false,
             guest: false,
             guest_deadline: None,
@@ -510,6 +531,8 @@ impl Connection {
             audio_sender: None,
             voice_call_request_timestamp: None,
             voice_calling: false,
+            #[cfg(target_os = "macos")]
+            system_prompt_open: false,
             pending_link_invite_code: None,
             pending_link_request_at: None,
             options_in_login: None,
@@ -707,7 +730,7 @@ impl Connection {
                             let _ = conn.send(msg_out).await;
                             conn.chat_unanswered = false;
                         }
-                        ipc::Data::SwitchPermission{name, enabled} => {
+                        ipc::Data::SwitchPermission{name, enabled} if !permission_locked(&name) => {
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
@@ -967,15 +990,15 @@ impl Connection {
                             #[cfg(target_os = "macos")]
                             conn.retina.set_displays(&_pi.displays);
                         }
-                        Some(message::Union::CursorPosition(pos)) => {
+                        Some(message::Union::CursorPosition(_pos)) => {
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             {
                                 if conn.follow_remote_cursor {
-                                    conn.handle_cursor_switch_display(pos.clone()).await;
+                                    conn.handle_cursor_switch_display(_pos.clone()).await;
                                 }
                             }
                             #[cfg(target_os = "macos")]
-                            if let Some(new_msg) = conn.retina.on_cursor_pos(&pos, conn.display_idx) {
+                            if let Some(new_msg) = conn.retina.on_cursor_pos(&_pos, conn.display_idx) {
                                 msg = Arc::new(new_msg);
                             }
                         }
@@ -1039,6 +1062,8 @@ impl Connection {
                         }
                     }
                     conn.maybe_timeout_pending_link_dashboard().await;
+                    #[cfg(target_os = "macos")]
+                    conn.warn_if_system_prompt_open().await;
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
                     #[cfg(feature = "nativecodec")]
                     conn.update_supported_encoding();
@@ -1540,7 +1565,7 @@ impl Connection {
         ));
         if auth_conn_type == AuthConnType::Remote || auth_conn_type == AuthConnType::FileTransfer {
             let stype = if auth_conn_type == AuthConnType::FileTransfer { "file_transfer" } else { "screen" };
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(not(target_os = "ios"))]
             crate::dashboard::set_in_session(true, stype, &self.ip, &self.session_issue, &self.lr.my_name);
         }
         self.session_last_recv_time = SESSIONS
@@ -1586,6 +1611,7 @@ impl Connection {
             target_os = "windows",
             target_os = "linux",
             target_os = "freebsd",
+            target_os = "android",
             all(target_os = "macos", feature = "unix-file-copy-paste")
         ))]
         let mut platform_additions = serde_json::Map::new();
@@ -1623,7 +1649,7 @@ impl Connection {
             );
             platform_additions.insert("block_input".into(), json!(true));
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(target_os = "ios"))]
         {
             let dashboard_device_name = Config::get_option("dashboard_device_name");
             if !dashboard_device_name.is_empty() {
@@ -1657,7 +1683,7 @@ impl Connection {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows", target_os = "macos", target_os = "android"))]
         if !platform_additions.is_empty() {
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());
         }
@@ -1732,6 +1758,7 @@ impl Connection {
             annotation: cfg!(not(any(target_os = "android", target_os = "ios"))),
             voice_call: true,
             switch_sides_disabled: !Connection::permission("enable-switch-sides"),
+            safe_mode_restart: Self::is_safe_mode_restart_supported(),
             ..Default::default()
         })
         .into();
@@ -2289,37 +2316,64 @@ impl Connection {
 	}	
 
     fn account_access_locked() -> bool {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(target_os = "ios"))]
         {
             Config::get_option("account-access-only") == "Y" && crate::dashboard::is_linked()
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(target_os = "ios")]
         {
             false
         }
     }
 
+    #[cfg(not(target_os = "ios"))]
+    async fn easy_access_token_ok(&mut self) -> bool {
+        if self.easy_access_verified.as_deref() == Some(self.lr.tokenex.as_str()) {
+            return true;
+        }
+        if self.lr.tokenex.len() != 32
+            || Config::get_option("enable-easy-access") != "Y"
+            || !crate::dashboard::is_linked()
+        {
+            return false;
+        }
+        log::info!("Checking Easy Access token");
+        match crate::dashboard::verify_easy_access(&self.lr.tokenex).await {
+            Some(authorized_by) => {
+                log::info!("Easy Access connection authorized by {}", authorized_by);
+                self.easy_access_verified = Some(self.lr.tokenex.clone());
+                true
+            }
+            None => {
+                log::info!(
+                    "Easy Access token verification failed for peer {}",
+                    &self.lr.my_id
+                );
+                false
+            }
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    async fn easy_access_token_ok(&mut self) -> bool {
+        false
+    }
+
+    fn click_approval_required() -> bool {
+        #[cfg(not(target_os = "ios"))]
+        if crate::dashboard::policy_requires_approval() {
+            return true;
+        }
+        password::approve_mode() == ApproveMode::Click
+    }
+
     async fn validate_password(&mut self) -> bool {
+		if self.easy_access_token_ok().await {
+			return true;
+		}
+
 		#[cfg(not(any(target_os = "android", target_os = "ios")))]
 		{
-			if !self.lr.tokenex.is_empty()
-				&& self.lr.tokenex.len() == 32
-				&& Config::get_option("enable-easy-access") == "Y"
-				&& crate::dashboard::is_linked()
-			{
-				log::info!("Checking Easy Access token");
-				if let Some(authorized_by) =
-					crate::dashboard::verify_easy_access(&self.lr.tokenex.to_string()).await
-				{
-					log::info!("Easy Access connection authorized by {}", authorized_by);
-					return true;
-				}
-				log::info!(
-					"Easy Access token verification failed for peer {}",
-					&self.lr.my_id
-				);
-			}
-
 			let sso_enabled = Config::get_option("sso-login");
 
 			if sso_enabled == "true" {
@@ -2661,6 +2715,20 @@ impl Connection {
             #[cfg(any(target_os = "android", target_os = "ios"))]
             let is_logon = || crate::platform::is_prelogin();
 
+            let mut lock_throttled = false;
+            let locked_out = if !Self::account_access_locked() {
+                false
+            } else if self.lr.tokenex.len() != 32 || Config::get_option("enable-easy-access") != "Y" {
+                true
+            } else {
+                let (failure, allowed) = self.check_failure(0).await;
+                lock_throttled = !allowed;
+                let verified = allowed && self.easy_access_token_ok().await;
+                if allowed {
+                    self.update_failure(failure, verified, 0);
+                }
+                !verified
+            };
             if !hbb_common::is_ip_str(&lr.username)
                 && !hbb_common::is_domain_port_str(&lr.username)
                 && lr.username != Config::get_id()
@@ -2673,15 +2741,14 @@ impl Connection {
                 log::info!("Policy session timeout cooldown: rejecting reconnect from {}", self.lr.my_id);
                 self.send_login_error("Connection failed due to inactivity").await;
                 return true;
-            } else if Self::account_access_locked()
-                && !(self.lr.tokenex.len() == 32
-                    && Config::get_option("enable-easy-access") == "Y")
-            {
-                log::info!("Account access only: rejecting connection without Easy Access token");
-                self.send_login_error(crate::client::LOGIN_MSG_ACCESS_LOCKED)
-                    .await;
+            } else if locked_out {
+                if !lock_throttled {
+                    log::info!("Account access only: rejecting connection without a valid Easy Access token");
+                    self.send_login_error(crate::client::LOGIN_MSG_ACCESS_LOCKED)
+                        .await;
+                }
                 return true;
-            } else if (password::approve_mode() == ApproveMode::Click
+            } else if (Self::click_approval_required()
                 && !(crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon()))
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
@@ -3208,6 +3275,58 @@ impl Connection {
                                 return true;
                             }
                         }
+                        #[cfg(target_os = "android")]
+                        {
+                            let (paths, job_id): (Vec<String>, i32) = match &fa.union {
+                                Some(file_action::Union::ReadEmptyDirs(rd)) => {
+                                    (vec![rd.path.clone()], -1)
+                                }
+                                Some(file_action::Union::SearchDir(s)) => (vec![s.path.clone()], s.id),
+                                Some(file_action::Union::AllFiles(f)) => (vec![f.path.clone()], f.id),
+                                Some(file_action::Union::Send(s))
+                                    if JobType::from_proto(s.file_type) == JobType::Generic =>
+                                {
+                                    (vec![s.path.clone()], s.id)
+                                }
+                                Some(file_action::Union::Receive(r)) => (
+                                    std::iter::once(r.path.clone())
+                                        .chain(r.files.iter().map(|f| {
+                                            std::path::Path::new(&r.path)
+                                                .join(&f.name)
+                                                .to_string_lossy()
+                                                .into_owned()
+                                        }))
+                                        .collect(),
+                                    r.id,
+                                ),
+                                Some(file_action::Union::RemoveDir(d)) => (vec![d.path.clone()], d.id),
+                                Some(file_action::Union::RemoveFile(f)) => (vec![f.path.clone()], f.id),
+                                Some(file_action::Union::Create(c)) => (vec![c.path.clone()], c.id),
+                                Some(file_action::Union::Rename(r)) => (
+                                    vec![
+                                        r.path.clone(),
+                                        std::path::Path::new(&r.path)
+                                            .parent()
+                                            .map(|p| p.join(&r.new_name).to_string_lossy().into_owned())
+                                            .unwrap_or_default(),
+                                    ],
+                                    r.id,
+                                ),
+                                _ => (Vec::new(), -1),
+                            };
+                            if paths
+                                .iter()
+                                .any(|p| !crate::common::is_peer_path_allowed(p, false))
+                            {
+                                log::warn!("Rejected a file action on a private app path");
+                                if job_id >= 0 {
+                                    let _ = self
+                                        .send(fs::new_error(job_id, "Permission denied", -1))
+                                        .await;
+                                }
+                                return true;
+                            }
+                        }
                         match fa.union {
                             Some(file_action::Union::ReadEmptyDirs(rd)) => {
                                 self.read_empty_dirs(&rd.path, rd.include_hidden);
@@ -3522,8 +3641,12 @@ impl Connection {
                         self.update_auto_disconnect_timer();
                     }
                     Some(misc::Union::SessionNote(n)) => {
-                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        #[cfg(not(target_os = "ios"))]
                         crate::dashboard::queue_session_note(n.note, n.billable, "");
+                    }
+                    Some(misc::Union::RecordingFinished(r)) => {
+                        #[cfg(not(target_os = "ios"))]
+                        crate::dashboard::queue_relayed_recording(r, &self.lr.my_name);
                     }
                     Some(misc::Union::Option(o)) => {
                         self.update_options(&o).await;
@@ -3590,6 +3713,15 @@ impl Connection {
                         }
                         _ => {}
                     },
+                    #[cfg(windows)]
+                    Some(misc::Union::RestartRemoteDeviceSafeMode(_)) => {
+                        if self.restart {
+                            match crate::platform::restart_in_safe_mode() {
+                                Ok(_) => log::info!("Restart in Safe Mode by the peer"),
+                                Err(e) => log::error!("Failed to restart in Safe Mode: {}", e),
+                            }
+                        }
+                    }
                     Some(misc::Union::AudioFormat(format)) => {
                         if !self.disable_audio {
                             // Drop the audio sender previously.
@@ -3947,7 +4079,7 @@ impl Connection {
         let make_msg = |text: String| {
             let mut msg_out = Message::new();
             let res = MessageBox {
-                msgtype: "nook-nocancel-hasclose".to_owned(),
+                msgtype: "custom-nook-nocancel-hasclose".to_owned(),
                 title: "Virtual display".to_owned(),
                 text,
                 link: "".to_owned(),
@@ -4420,11 +4552,31 @@ impl Connection {
         ""
     }
 
+    #[cfg(target_os = "macos")]
+    async fn warn_if_system_prompt_open(&mut self) {
+        if !self.is_authed_remote_conn() {
+            return;
+        }
+        let open = crate::platform::macos::is_system_prompt_on_screen();
+        if open && !self.system_prompt_open {
+            let mut msg_out = Message::new();
+            msg_out.set_message_box(MessageBox {
+                msgtype: "custom-nook-nocancel-hasclose".to_owned(),
+                title: "macOS permission prompt".to_owned(),
+                text: "A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.".to_owned(),
+                link: "".to_owned(),
+                ..Default::default()
+            });
+            let _ = self.send(msg_out).await;
+        }
+        self.system_prompt_open = open;
+    }
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     async fn send_whiteboard_support_box(&mut self, title: &str, text: &str) {
         let mut msg_out = Message::new();
         let res = MessageBox {
-            msgtype: "nook-nocancel-hasclose".to_owned(),
+            msgtype: "custom-nook-nocancel-hasclose".to_owned(),
             title: title.to_owned(),
             text: text.to_owned(),
             link: "".to_owned(),
@@ -4646,6 +4798,17 @@ impl Connection {
         }
     }
 
+    fn is_safe_mode_restart_supported() -> bool {
+        #[cfg(windows)]
+        {
+            crate::platform::is_self_service_running()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     async fn on_close(&mut self, reason: &str, lock: bool) {
         if self.closed {
             return;
@@ -4731,7 +4894,11 @@ impl Connection {
     }
     
     fn read_dir(&mut self, dir: &str, include_hidden: bool) {
-        let dir = dir.to_string();
+        let dir = if crate::common::is_peer_path_allowed(dir, true) {
+            dir.to_string()
+        } else {
+            String::new()
+        };
         self.send_fs(ipc::FS::ReadDir {
             dir,
             include_hidden,
@@ -5704,7 +5871,7 @@ mod raii {
                     .filter(|c| c.1 == AuthConnType::Remote || c.1 == AuthConnType::FileTransfer)
                     .count();
                 if session_conns == 0 {
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(target_os = "ios"))]
                     crate::dashboard::set_in_session(false, "", "", "", "");
                 }
             }

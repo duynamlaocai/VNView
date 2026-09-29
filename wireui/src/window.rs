@@ -132,10 +132,6 @@ impl Window {
     }
 
     pub fn run_app(mut self) {
-        if std::env::var_os("WIREUI_KEEP_BOOT_LOG").is_none() {
-            crate::engine::window::boot_crumb_reset();
-        }
-        crate::engine::window::boot_crumb("facade run_app: enter");
         let platform = if cfg!(target_os = "macos") {
             "OSX"
         } else if cfg!(target_os = "windows") {
@@ -153,20 +149,12 @@ impl Window {
                 crate::engine::window::PageSource::Archive { archive, page }
             }
             (Some(page), None) => {
-                crate::engine::window::boot_crumb(&format!(
-                    "FATAL: this://app/{} requested but no archive registered",
-                    page
-                ));
                 eprintln!("wireui: this://app/{} requested but no archive registered", page);
                 return;
             }
             _ => match self.resolve_page() {
                 Some((page, base)) => crate::engine::window::PageSource::Path { page, base },
                 None => {
-                    crate::engine::window::boot_crumb(&format!(
-                        "FATAL: no loadable page ({:?})",
-                        self.page_uri
-                    ));
                     eprintln!(
                         "wireui: no loadable page ({:?}); nothing to run",
                         self.page_uri
@@ -184,7 +172,6 @@ impl Window {
             self.handler,
             self.behaviors,
         ) {
-            crate::engine::window::boot_crumb(&format!("FATAL: {}", e));
             eprintln!("wireui window error: {}", e);
         }
     }

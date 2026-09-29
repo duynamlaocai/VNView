@@ -57,10 +57,17 @@ pub fn core_main() -> Option<Vec<String>> {
             std::process::exit(code);
         }
     }
-    std::thread::spawn(hbb_common::fs::sweep_stale_bundles);
-    hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
     #[cfg(windows)]
     crate::platform::sanitize_std_handles();
+    if std::env::args().nth(1).as_deref() == Some("--import-config") {
+        if let Some(path) = std::env::args().nth(2) {
+            hbb_common::init_log(false, "import-config");
+            import_config(&path);
+        }
+        return None;
+    }
+    std::thread::spawn(hbb_common::fs::sweep_stale_bundles);
+    hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
     crate::common::apply_builtin_custom_client();
     crate::common::apply_managed_enrollment_config();
     std::thread::spawn(crate::dashboard::purge_old_recordings);
@@ -273,7 +280,8 @@ pub fn core_main() -> Option<Vec<String>> {
                     log::error!("Failed to before-uninstall: {}", err);
                 }
                 return None;
-            } else if args[0] == "--silent-install" {
+            } else if args[0] == "--silent-install" || args[0] == "--silent-install-noshortcuts" {
+                let no_shortcuts = args[0] == "--silent-install-noshortcuts";
                 #[cfg(windows)]
                 if !crate::platform::is_elevated(None).unwrap_or(true) {
                     std::process::exit(crate::platform::relaunch_install_elevated(&args));
@@ -315,7 +323,7 @@ pub fn core_main() -> Option<Vec<String>> {
                     } else if arg == "--install-path" && i + 1 < args.len() {
                         install_path_override = Some(args[i + 1].clone());
                         i += 2;
-                    } else if arg == "--no-startup" {
+                    } else if arg == "--no-startup" || arg == "--nostartup" {
                         no_startup_flag = true;
                         i += 1;
                     } else if arg == "--launch-after" {
@@ -349,7 +357,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
 
                 let install_options = install_options_override
-                    .or_else(platform::installed_shortcut_options)
+                    .or_else(|| if no_shortcuts { Some(String::new()) } else { platform::installed_shortcut_options() })
                     .unwrap_or_else(|| "desktopicon startmenu".to_owned());
                 let install_result = platform::install_me(
                     &install_options,
@@ -375,19 +383,6 @@ pub fn core_main() -> Option<Vec<String>> {
                     std::process::exit(2);
                 }
                 return None;
-            } else if args[0] == "--silent-install-noshortcuts" {
-                #[cfg(windows)]
-                if !crate::platform::is_elevated(None).unwrap_or(true) {
-                    std::process::exit(crate::platform::relaunch_install_elevated(&args));
-                }
-                hbb_common::allow_err!(platform::install_me(
-                    "",
-                    "".to_owned(),
-                    true,
-                    args.len() > 2 || (args.len() > 1 && args.get(1) != Some(&"--nostartup".to_owned())),
-                    args.get(1) == Some(&"--nostartup".to_owned())
-                ));
-                return None;						
             } else if args[0] == "--extract" {
                 return None;
             } else if args[0] == "--portable-service" {
@@ -592,6 +587,8 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
+            #[cfg(windows)]
+            crate::platform::finish_safe_mode_restart();
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {
@@ -638,20 +635,6 @@ pub fn core_main() -> Option<Vec<String>> {
                 crate::tray::start_tray();
                 // prevent server exit when encountering errors from tray
                 hbb_common::allow_err!(handler.join());
-            }
-            return None;
-        } else if args[0] == "--import-config" {
-			if args.len() == 2 {
-                let filepath;
-                let path = std::path::Path::new(&args[1]);
-                if !path.is_absolute() {
-					let mut cur = std::env::current_dir().unwrap();
-                    cur.push(path);
-                    filepath = cur.to_str().unwrap().to_string();
-                } else {
-					filepath = path.to_str().unwrap().to_string();
-                }
-				import_config(&filepath);
             }
             return None;
         } else if args[0] == "--password" {

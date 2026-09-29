@@ -1084,7 +1084,6 @@ pub fn start_os_service() {
     log::info!("Exit");
 }
 
-#[cfg(target_os = "freebsd")]
 fn current_uid() -> String {
     unsafe { hbb_common::libc::getuid() }.to_string()
 }
@@ -1280,7 +1279,6 @@ where
         bail!("No valid uid");
     }
 
-    #[cfg(target_os = "freebsd")]
     if uid == current_uid() {
         return Ok(Some(Command::new(cmd).args(arg).envs(envs).spawn()?));
     }

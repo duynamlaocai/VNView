@@ -2,7 +2,10 @@
 use arboard::{ClipboardData, ClipboardFormat};
 #[cfg(target_os = "linux")]
 use arboard::{LinuxClipboardKind, SetExtLinux};
-use hbb_common::{bail, log, message_proto::*, ResultType};
+use hbb_common::message_proto::*;
+#[cfg(not(target_os = "android"))]
+use hbb_common::{bail, log, ResultType};
+#[cfg(not(target_os = "android"))]
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -699,9 +702,11 @@ mod proto {
     #[cfg(not(target_os = "android"))]
     use arboard::ClipboardData;
     use hbb_common::{
-        compress::{compress as compress_func, decompress},
+        compress::compress as compress_func,
         message_proto::{Clipboard, ClipboardFormat, Message, MultiClipboards},
     };
+    #[cfg(not(target_os = "android"))]
+    use hbb_common::compress::decompress;
 
     fn plain_to_proto(s: String, format: ClipboardFormat) -> Clipboard {
         let compressed = compress_func(s.as_bytes());

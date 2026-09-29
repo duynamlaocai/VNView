@@ -157,11 +157,7 @@ function adjustBorder() {
         }
         return;
     }
-    if (view.windowState == view.WINDOW_MAXIMIZED) {
-        self.style.set {
-            border: "window-frame-width solid transparent",
-        };
-    } else if (view.windowState == view.WINDOW_FULL_SCREEN) {
+    if (view.windowState == View.WINDOW_MAXIMIZED || view.windowState == View.WINDOW_FULL_SCREEN) {
         self.style.set {
             border: "none",
         };

@@ -8,8 +8,10 @@ use crate::{
         QualityStatus, MILLI1, SEC30,
     },
     common::get_default_sound_input,
-    ui_session_interface::{store_print_job, InvokeUiSession, Session},
+    ui_session_interface::{InvokeUiSession, Session},
 };
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+use crate::ui_session_interface::store_print_job;
 #[cfg(feature = "unix-file-copy-paste")]
 use crate::{clipboard::try_empty_clipboard_files, clipboard_file::unix_file_clip};
 #[cfg(any(
@@ -52,6 +54,34 @@ use std::{
         Arc, RwLock,
     },
 };
+
+pub static RUNNING_SESSION_LOOPS: AtomicUsize = AtomicUsize::new(0);
+const RECORDING_FINISH_WAIT: Duration = Duration::from_secs(2);
+const PEER_HANG_UP_GRACE: Duration = Duration::from_secs(2);
+
+pub fn wait_for_session_loops() {
+    let deadline = std::time::Instant::now()
+        + RECORDING_FINISH_WAIT
+        + PEER_HANG_UP_GRACE
+        + Duration::from_secs(1);
+    while RUNNING_SESSION_LOOPS.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+async fn wait_for_peer_to_hang_up(peer: &mut Stream) {
+    let deadline = Instant::now() + PEER_HANG_UP_GRACE;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match timeout(left.as_millis() as u64, peer.next()).await {
+            Ok(Some(Ok(_))) => continue,
+            _ => break,
+        }
+    }
+}
 
 pub struct Remote<T: InvokeUiSession> {
     handler: Session<T>,
@@ -131,6 +161,13 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     pub async fn io_loop(&mut self, _key: &str, _token: &str, round: u32) {
+        RUNNING_SESSION_LOOPS.fetch_add(1, Ordering::SeqCst);
+        let _running = crate::SimpleCallOnReturn {
+            b: true,
+            f: Box::new(|| {
+                RUNNING_SESSION_LOOPS.fetch_sub(1, Ordering::SeqCst);
+            }),
+        };
         #[cfg(target_os = "windows")]
         let _file_clip_context_holder = {
             // `is_port_forward()` will not reach here, but we still check it for clarity.
@@ -289,6 +326,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         _ = status_timer.tick() => {
+                            self.relay_finished_recordings(&mut peer).await;
                             let elapsed = fps_instant.elapsed().as_millis();
                             if elapsed < 1000 {
                                 continue;
@@ -560,6 +598,28 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
+    async fn finish_recordings(&mut self, peer: &mut Stream) {
+        for (_, v) in self.video_threads.iter() {
+            v.video_sender.send(MediaData::RecordScreen(false)).ok();
+        }
+        let deadline = Instant::now() + RECORDING_FINISH_WAIT;
+        while scrap::record::open_recorders() > 0 && Instant::now() < deadline {
+            hbb_common::sleep(0.05).await;
+        }
+        self.relay_finished_recordings(peer).await;
+    }
+
+    async fn relay_finished_recordings(&mut self, peer: &mut Stream) {
+        let id = self.handler.lc.read().unwrap().id.clone();
+        for recording in scrap::record::take_finished_outgoing(&id) {
+            let mut misc = Misc::new();
+            misc.set_recording_finished(recording);
+            let mut msg = Message::new();
+            msg.set_misc(misc);
+            allow_err!(peer.send(&msg).await);
+        }
+    }
+
     async fn send_close_reason(&mut self, peer: &mut Stream, reason: &str) {
 		if self.sent_close_reason {
             return;
@@ -575,7 +635,9 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
             Data::Close => {
+                self.finish_recordings(peer).await;
 				self.send_close_reason(peer, "").await;
+                wait_for_peer_to_hang_up(peer).await;
                 return false;
             }
             Data::Login((os_username, os_password, password, remember)) => {

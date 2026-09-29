@@ -278,8 +278,8 @@ mod cpal_impl {
     #[cfg(feature = "screencapturekit")]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
-        if !audio_input.is_empty() {
-            return get_audio_input(&audio_input);
+        if let Some(chosen) = get_chosen_input(&audio_input) {
+            return chosen;
         }
         if !is_screen_capture_kit_available() {
             return default_input_if_voice_call();
@@ -299,8 +299,8 @@ mod cpal_impl {
     #[cfg(windows)]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
-        if !audio_input.is_empty() {
-            return get_audio_input(&audio_input);
+        if let Some(chosen) = get_chosen_input(&audio_input) {
+            return chosen;
         }
         let device = HOST
             .default_output_device()
@@ -320,10 +320,22 @@ mod cpal_impl {
     #[cfg(not(any(windows, feature = "screencapturekit")))]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
-        if audio_input.is_empty() {
-            return default_input_if_voice_call();
+        if let Some(chosen) = get_chosen_input(&audio_input) {
+            return chosen;
         }
-        get_audio_input(&audio_input)
+        default_input_if_voice_call()
+    }
+
+    fn get_chosen_input(audio_input: &str) -> Option<ResultType<(Device, SupportedStreamConfig)>> {
+        if audio_input.is_empty() {
+            return None;
+        }
+        let chosen = get_audio_input(audio_input);
+        if chosen.is_ok() || super::is_voice_call_active() {
+            return Some(chosen);
+        }
+        log::warn!("Audio input {} is unavailable, sending system sound instead", audio_input);
+        None
     }
 
     #[cfg(not(windows))]
@@ -349,6 +361,13 @@ mod cpal_impl {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if device.is_none()
+            && !super::is_voice_call_active()
+            && !crate::platform::macos::is_microphone_authorized()
+        {
+            bail!("microphone access is not granted, not asking for it during a remote session");
+        }
         if device.is_none() && !audio_input.is_empty() {
             for d in HOST
                 .devices()
@@ -360,10 +379,13 @@ mod cpal_impl {
                 }
             }
         }
-        let device = device.unwrap_or(
-            HOST.default_input_device()
+        let device = match device {
+            Some(device) => device,
+            None if super::is_voice_call_active() => HOST
+                .default_input_device()
                 .with_context(|| "Failed to get default input device for loopback")?,
-        );
+            None => bail!("audio input {} not found", audio_input),
+        };
         log::info!("Input device: {}", device.name().unwrap_or("".to_owned()));
         let format = device
             .default_input_config()

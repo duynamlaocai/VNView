@@ -376,8 +376,15 @@ class SessionList: Reactor.Component {
 			displayname = username + "@" + hostname;
 		}
 		displaynamefull = displayname;
+		if (displayname.length > 20 && hostname) {
+			displayname = hostname;
+		}
+		var tilename = displayname;
 		if (displayname.length > 20) {
-			displayname = displayname.substring(0, 20) + "..";
+			var head = displayname.substring(0, 21);
+			var cut = Math.max(head.lastIndexOf("-"), head.lastIndexOf(".")) + 1;
+			if (cut < 8) cut = 20;
+			tilename = [<div .ellipsis>{displayname.substring(0, cut)}</div>, <div .ellipsis>{displayname.substring(cut)}</div>];
 		}
 		
         if (this.style == "list") {
@@ -399,9 +406,9 @@ class SessionList: Reactor.Component {
         }
         return <div .remote-session-link .remote-session id={id} platform={platform} title={alias ? "ID: " + id : ""} style={"background: color(bottombox)"}>
             <div .fav-heart>{heartSvg(isFav)}</div>
-            <div .platform style="color: black">
+            <div class={tilename !== displayname ? "platform two-line" : "platform"} style="color: black">
                 {platform && platformSvg(platform, "white")}
-                <div style="color: #393e46; font-weight: 600;" title={displaynamefull} .username .ellipsis>{displayname}</div>
+                <div style="color: #393e46; font-weight: 600;" title={displaynamefull} .username>{tilename}</div>
             </div>
             <div .text>
                 <div #alias .ellipsis>{alias ? alias : formatId(id)}</div>

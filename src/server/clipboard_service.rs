@@ -17,11 +17,12 @@ use clipboard::platform::unix::fuse::{init_fuse_context, uninit_fuse_context};
 use clipboard_master::CallbackResult;
 #[cfg(target_os = "android")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "android"))]
 use std::{
     io,
     sync::mpsc::{channel, RecvTimeoutError},
-    time::Duration,
 };
+use std::time::Duration;
 #[cfg(windows)]
 use tokio::runtime::Runtime;
 

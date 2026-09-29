@@ -1133,10 +1133,14 @@ fn get_valid_subkey() -> String {
     return get_subkey(&app_name, false);
 }
 
+fn url_scheme(app_name: &str) -> String {
+    app_name.to_lowercase().replace(' ', "")
+}
+
 // Return install options other than InstallLocation.
 pub fn get_install_options() -> String {
     let app_name = crate::get_app_name();
-    let subkey = format!(".{}", app_name.to_lowercase());
+    let subkey = format!(".{}", url_scheme(&app_name));
     let mut opts = HashMap::new();
 
     let desktop_shortcuts = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_DESKTOPSHORTCUTS);
@@ -1296,7 +1300,7 @@ fn get_install_info_with_subkey(subkey: String) -> (String, String, String, Stri
 
 fn get_after_install(exe: &str) -> String {
 	let app_name = crate::get_app_name();
-    let ext = app_name.to_lowercase();
+    let ext = url_scheme(&app_name);
 
     format!("
     chcp 65001
@@ -1451,7 +1455,7 @@ fn write_uninstall_reg(
 }
 
 fn write_after_install_reg(app_name: &str, exe: &str) -> ResultType<()> {
-    let ext = app_name.to_lowercase();
+    let ext = url_scheme(&app_name);
     let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
 
     let (k_ext, _) = hkcr.create_subkey(&format!(".{}", ext))?;
@@ -1897,7 +1901,7 @@ pub fn run_before_uninstall() -> ResultType<()> {
 
 fn get_before_uninstall(kill_self: bool) -> String {
     let app_name = crate::get_app_name();
-    let ext = app_name.to_lowercase();
+    let ext = url_scheme(&app_name);
     let filter = if kill_self {
         "".to_string()
     } else {
@@ -1912,6 +1916,7 @@ fn get_before_uninstall(kill_self: bool) -> String {
     taskkill /F /IM \"{app_name}.exe\"{filter}
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
+    reg delete \"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{app_name}\" /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
     ",
         app_name = app_name,
@@ -1933,7 +1938,7 @@ fn get_uninstall(kill_self: bool) -> String {
         "
     {before_uninstall}
     {uninstall_idd}
-    reg delete {subkey} /f
+    reg delete \"{subkey}\" /f
 	schtasks /delete /tn PrivacyHelper /f
     if exist \"{path}\" rd /s /q \"{path}\"
     if exist \"{start_menu}\" rd /s /q \"{start_menu}\"
@@ -3297,6 +3302,78 @@ pub fn is_service_running(service_name: &str) -> bool {
     unsafe {
         let service_name = wide_string(service_name);
         is_service_running_w(service_name.as_ptr() as _)
+    }
+}
+
+const SAFE_MODE_RESTART_VALUE: &str = "SafeModeRestart";
+
+fn service_parameters_key() -> String {
+    format!(
+        "SYSTEM\\CurrentControlSet\\Services\\{}\\Parameters",
+        crate::get_app_name()
+    )
+}
+
+fn bcdedit(args: &[&str]) -> ResultType<()> {
+    let sysnative = expand_env_vars("%SystemRoot%\\Sysnative\\bcdedit.exe");
+    let program = if Path::new(&sysnative).exists() {
+        sysnative
+    } else {
+        expand_env_vars("%SystemRoot%\\System32\\bcdedit.exe")
+    };
+    let output = std::process::Command::new(program)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "bcdedit {:?}: {}",
+            args,
+            String::from_utf8_lossy(&output.stdout).trim()
+        );
+    }
+    Ok(())
+}
+
+pub fn restart_in_safe_mode() -> ResultType<()> {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let (safe_boot, _) = hklm.create_subkey(format!(
+        "SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{}",
+        crate::get_app_name()
+    ))?;
+    safe_boot.set_value("", &"Service")?;
+    let (parameters, _) = hklm.create_subkey(service_parameters_key())?;
+    parameters.set_value(SAFE_MODE_RESTART_VALUE, &1u32)?;
+    if let Err(err) = bcdedit(&["/set", "{current}", "safeboot", "network"]) {
+        allow_err!(parameters.delete_value(SAFE_MODE_RESTART_VALUE));
+        return Err(err);
+    }
+    if let Err(err) = system_shutdown::force_reboot() {
+        allow_err!(bcdedit(&["/deletevalue", "{current}", "safeboot"]));
+        allow_err!(parameters.delete_value(SAFE_MODE_RESTART_VALUE));
+        bail!("{}", err);
+    }
+    Ok(())
+}
+
+pub fn finish_safe_mode_restart() {
+    if unsafe { GetSystemMetrics(SM_CLEANBOOT) } == 0 {
+        return;
+    }
+    let Ok(parameters) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(service_parameters_key(), KEY_READ | KEY_WRITE)
+    else {
+        return;
+    };
+    if parameters.get_value::<u32, _>(SAFE_MODE_RESTART_VALUE).is_err() {
+        return;
+    }
+    match bcdedit(&["/deletevalue", "{current}", "safeboot"]) {
+        Ok(()) => {
+            allow_err!(parameters.delete_value(SAFE_MODE_RESTART_VALUE));
+            log::info!("Safe Mode restart done, the next restart is a normal one");
+        }
+        Err(err) => log::error!("Failed to clear the Safe Mode boot flag: {}", err),
     }
 }
 

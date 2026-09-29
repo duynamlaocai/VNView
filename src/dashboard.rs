@@ -1,7 +1,8 @@
 use hbb_common::{
     allow_err,
-    config::Config,
+    config::{Config, OVERWRITE_SETTINGS},
     log,
+    message_proto::RecordingFinished,
     tokio::{self, select, time::Duration},
     ResultType,
 };
@@ -296,6 +297,9 @@ fn apply_access_lock(locked: bool) {
         Config::set_option("account-access-only".to_owned(), value.to_owned());
         log::info!("Dashboard: account access only set to {}", locked);
     }
+    if locked {
+        set_policy_option("enable-easy-access", "Y");
+    }
 }
 
 fn apply_session_notes(enabled: bool) {
@@ -322,6 +326,8 @@ pub fn policy_option_key(enable_prefix_option: &str) -> String {
 
 pub const POLICY_FORCED_RECORDING: &str = "policy-force-record-incoming";
 pub const POLICY_SESSION_TIMEOUT: &str = "policy-session-timeout";
+pub const POLICY_REQUIRE_APPROVAL: &str = "policy-require-approval";
+pub const POLICY_RECORDING_RETENTION: &str = "policy-recording-retention-days";
 
 pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(String, i64)>, peer_name: String) {
     let duid = get_dashboard_user_id();
@@ -365,6 +371,31 @@ pub fn policy_forces_recording() -> bool {
     is_linked() && Config::get_option(POLICY_FORCED_RECORDING) == "Y"
 }
 
+pub fn policy_requires_approval() -> bool {
+    is_linked()
+        && Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y"
+        && !OVERWRITE_SETTINGS.read().unwrap().contains_key("approve-mode")
+}
+
+pub fn is_option_forced(key: &str) -> bool {
+    if !is_linked() {
+        return false;
+    }
+    match key {
+        "enable-easy-access" => Config::get_option("account-access-only") == "Y",
+        "allow-auto-record-incoming" => Config::get_option(POLICY_FORCED_RECORDING) == "Y",
+        "recording-retention-days" => !Config::get_option(POLICY_RECORDING_RETENTION).is_empty(),
+        "approve-mode" => Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y",
+        "allow-auto-disconnect" | "auto-disconnect-timeout" => {
+            !Config::get_option(POLICY_SESSION_TIMEOUT).is_empty()
+        }
+        _ => {
+            POLICY_OPTIONS.iter().any(|(_, option)| *option == key)
+                && Config::get_option(&policy_option_key(key)) == "N"
+        }
+    }
+}
+
 pub fn policy_session_timeout() -> Option<u64> {
     if !is_linked() {
         return None;
@@ -406,6 +437,27 @@ fn apply_device_policy(data: &serde_json::Value) {
         restore_user_option("allow-auto-record-incoming");
     }
 
+    let was_requiring_approval = Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y";
+    let require_approval = data["require_approval"].as_bool() == Some(true);
+    set_policy_option(POLICY_REQUIRE_APPROVAL, if require_approval { "Y" } else { "" });
+    if require_approval {
+        force_user_option("approve-mode", "click", was_requiring_approval);
+    } else if was_requiring_approval {
+        restore_user_option("approve-mode");
+    }
+
+    let had_retention = !Config::get_option(POLICY_RECORDING_RETENTION).is_empty();
+    let retention = data["recording_retention_days"].as_u64().unwrap_or(0);
+    set_policy_option(
+        POLICY_RECORDING_RETENTION,
+        &if retention > 0 { retention.to_string() } else { String::new() },
+    );
+    if retention > 0 {
+        force_user_option("recording-retention-days", &retention.to_string(), had_retention);
+    } else if had_retention {
+        restore_user_option("recording-retention-days");
+    }
+
     let had_timeout = !Config::get_option(POLICY_SESSION_TIMEOUT).is_empty();
     let timeout = data["session_timeout"].as_u64().unwrap_or(0);
     set_policy_option(
@@ -419,6 +471,10 @@ fn apply_device_policy(data: &serde_json::Value) {
         restore_user_option("allow-auto-disconnect");
         restore_user_option("auto-disconnect-timeout");
     }
+}
+
+fn release_device_policy() {
+    apply_device_policy(&serde_json::Value::Null);
 }
 
 fn saved_option_key(option: &str) -> String {
@@ -1143,6 +1199,10 @@ pub async fn start() {
         return;
     }
 
+    if !is_linked() {
+        release_device_policy();
+    }
+
     apply_pending_proxy();
 
     refresh_dashboard_endpoints().await;
@@ -1258,6 +1318,7 @@ pub async fn start() {
 
         if get_dashboard_user_id().is_empty() {
             log::info!("Device unlinked from dashboard, stopping reconnection");
+            release_device_policy();
             DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
             break;
         }
@@ -2317,6 +2378,35 @@ pub fn queue_session_note(note: String, billable: bool, peer_id: &str) {
     }
 }
 
+pub fn queue_relayed_recording(r: RecordingFinished, technician: &str) {
+    let valid_name = r.file_name.len() <= 300
+        && r.file_name.starts_with("outgoing_")
+        && (r.file_name.ends_with(".webm") || r.file_name.ends_with(".mp4"))
+        && !r.file_name.contains(['/', '\\']);
+    if !valid_name || get_dashboard_user_id().is_empty() {
+        return;
+    }
+    let line = serde_json::json!({
+        "direction": "outgoing",
+        "file_name": r.file_name,
+        "file_size": r.file_size,
+        "duration_seconds": r.duration_seconds,
+        "peer_id": Config::get_id(),
+        "technician": technician,
+        "session_start": r.session_start,
+        "session_end": r.session_end,
+    })
+    .to_string();
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(scrap::record::recording_outbox_path())
+    {
+        let _ = writeln!(f, "{}", line);
+    }
+}
+
 fn take_session_notes() -> (String, Vec<(String, bool, u64, String)>) {
     let Ok(content) = std::fs::read_to_string(session_note_outbox_path()) else {
         return (String::new(), Vec::new());
@@ -2374,23 +2464,54 @@ fn clear_recording_outbox(sent_content: &str) {
 }
 
 pub fn purge_old_recordings() {
-    let days: i64 = crate::ui_interface::get_option("recording-retention-days")
-        .parse()
-        .unwrap_or(0);
+    loop {
+        purge_recordings_once();
+        std::thread::sleep(Duration::from_secs(12 * 3600));
+    }
+}
+
+fn recording_retention_days() -> i64 {
+    let forced = if is_linked() {
+        Config::get_option(POLICY_RECORDING_RETENTION)
+    } else {
+        String::new()
+    };
+    let days = if forced.is_empty() {
+        crate::ui_interface::get_option("recording-retention-days")
+    } else {
+        forced
+    };
+    days.parse().unwrap_or(0)
+}
+
+fn purge_recordings_once() {
+    let days = recording_retention_days();
     if days <= 0 {
         return;
     }
-    let dir = crate::ui_interface::video_save_directory(false);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let cutoff = std::time::SystemTime::now() - Duration::from_secs(days as u64 * 86400);
+    purge_recordings_in(&crate::ui_interface::video_save_directory(false), cutoff);
+    #[cfg(windows)]
+    if crate::platform::is_root() {
+        purge_recordings_in(&crate::ui_interface::video_save_directory(true), cutoff);
+    }
+}
+
+fn purge_recordings_in(dir: &str, cutoff: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let cutoff = std::time::SystemTime::now() - Duration::from_secs(days as u64 * 86400);
     for entry in entries.flatten() {
         let path = entry.path();
         let is_recording = path
             .extension()
             .map(|e| e == "webm" || e == "mp4")
-            .unwrap_or(false);
+            .unwrap_or(false)
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("incoming_") || n.starts_with("outgoing_"))
+                .unwrap_or(false);
         if !is_recording {
             continue;
         }

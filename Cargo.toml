@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.52"
+version = "1.46.55"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -290,6 +290,12 @@ panic = 'abort'
 strip = true
 opt-level = 'z' # only have smaller size after strip
 rpath = true
+
+[profile.release.package.tiny-skia]
+opt-level = 3
+
+[profile.release.package.tiny-skia-path]
+opt-level = 3
 
 # objc's msg_send!/class! macros still expand the retired `cargo-clippy` cfg.
 [lints.rust]

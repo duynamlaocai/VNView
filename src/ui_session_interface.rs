@@ -7,9 +7,10 @@ use bytes::Bytes;
 
 #[cfg(not(feature = "flutter"))]
 use hbb_common::fs;
+#[cfg(not(feature = "flutter"))]
+use hbb_common::{allow_err, config::Config};
 use hbb_common::{
-    allow_err,
-    config::{Config, PeerConfig},
+    config::PeerConfig,
     get_version_number, log,
     message_proto::*,
     rendezvous_proto::ConnType,
@@ -487,14 +488,14 @@ impl<T: InvokeUiSession> Session<T> {
         self.send_annotation_msg(annotation);
     }
 
-    pub fn set_dialog_key_pause(&self, active: bool) {
+    pub fn set_dialog_key_pause(&self, _active: bool) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
-            if active {
+            if _active {
                 crate::keyboard::release_remote_keys(&self.get_keyboard_mode());
             }
             crate::keyboard::client::DIALOG_KEY_PAUSE
-                .store(active, std::sync::atomic::Ordering::SeqCst);
+                .store(_active, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -530,6 +531,11 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(not(feature = "flutter"))]
     pub fn is_voice_call_supported(&self) -> bool {
         self.lc.read().unwrap().is_voice_call_supported()
+    }
+
+    #[cfg(not(feature = "flutter"))]
+    pub fn is_safe_mode_restart_supported(&self) -> bool {
+        self.lc.read().unwrap().is_safe_mode_restart_supported()
     }
 
     #[cfg(not(target_os = "ios"))]
@@ -680,6 +686,14 @@ impl<T: InvokeUiSession> Session<T> {
         let mut lc = self.lc.write().unwrap();
         lc.restarting_remote_device = true;
         let msg = lc.restart_remote_device();
+        self.send(Data::Message(msg));
+    }
+
+    #[cfg(not(feature = "flutter"))]
+    pub fn restart_remote_device_safe_mode(&self) {
+        let mut lc = self.lc.write().unwrap();
+        lc.restarting_remote_device = true;
+        let msg = lc.restart_remote_device_safe_mode();
         self.send(Data::Message(msg));
     }
 

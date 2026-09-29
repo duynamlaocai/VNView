@@ -229,6 +229,11 @@ function updateTheme() {
     }
 }
 
+function versionLabel() {
+    var build = handler.custom_build_id();
+    return handler.get_version() + (build ? " (" + translate("Build") + " " + build + ")" : "");
+}
+
 class MyIdMenu: Reactor.Component {
     function this() {
         myIdMenu = this;
@@ -307,7 +312,7 @@ class MyIdMenu: Reactor.Component {
 				<div .about-icon style=\"background-image: url('" + handler.get_icon() + "')\" /> \
 				<div .about-title> \
 					<div .about-name>" + name + "</div> \
-					<div .about-version>Version: " + handler.get_version() + "</div> \
+					<div .about-version>Version: " + versionLabel() + "</div> \
 				</div> \
 			</div> \
 			<div .about-links> \
@@ -543,8 +548,7 @@ class App: Reactor.Component
                     <div .top-bar>
                         <div .brand-name>HopToDesk</div>
                         {!isquicksupport && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
-                        {is_osx && !is_can_screen_recording ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
-                        {is_osx && is_can_screen_recording && !handler.is_process_trusted(false) ? <button .button #mac-enable-perms-acc title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
+                        {is_osx && (!is_can_screen_recording || !handler.is_process_trusted(false)) ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <button #mac-install-daemon title={translate('install_daemon_tip')}>{translate('Install')}</button> : ""}
                         <div style="width: *;" />
                         {(!isquicksupport && handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
@@ -606,9 +610,9 @@ class App: Reactor.Component
                         {is_linux && !system_error ? <EmptyMe /> : ""}
                     </div>
                     {!settingsPanelOpen ? <div .page-footer>
-                        <span>{handler.get_app_name() + " " + handler.get_version()}</span>
+                        <span>{handler.get_app_name() + " " + versionLabel()}</span>
                         <div style="width:*;" />
-                        <span #open-dashboard .link tabindex="0">{translate('Dashboard')}</span>
+                        {!handler.is_custom_build() ? <span #open-dashboard .link tabindex="0">{translate('Dashboard')}</span> : ""}
                     </div> : ""}
                 {settingsPanelOpen ? this.renderSettingsPanel() : ""}
                 {passwordSettingsOpen ? this.renderPasswordSettings() : ""}
@@ -749,7 +753,10 @@ class App: Reactor.Component
             return handler.get_option(id) != "N";
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
+        function settingRowClass(key) { return handler.is_option_fixed(key) ? "setting-row setting-locked" : "setting-row"; }
         var darkOn = handler.get_option("allow-darktheme") == "Y";
+        var microphoneAccess = is_osx ? handler.get_microphone_access() : "allowed";
+        var macMissing = is_osx ? macRequiredMissing(macPermissions()) : 0;
         var serviceOn = !service_stopped;
         var tfaOn = handler.has_valid_2fa();
         var langs = JSON.parse(handler.get_langs());
@@ -770,37 +777,40 @@ class App: Reactor.Component
                 <div .settings-body>
                     <div .settings-section>
                         <div .section-label>{translate("Remote Access")}</div>
-                        <div .setting-row tabindex="0" id="toggle-enable-keyboard" title={translate("Keyboard/Mouse") + " - " + (isEnabled("enable-keyboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Keyboard/Mouse")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-keyboard"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-clipboard" title={translate("Clipboard") + " - " + (isEnabled("enable-clipboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Clipboard")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-clipboard"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-file-transfer"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-restart"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-tunnel"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-terminal"))}><div .toggle-knob /></div></div>
-                        {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div .setting-row tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-printing"))}><div .toggle-knob /></div></div> : ""}
-                        <div .setting-row tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-wol"))}><div .toggle-knob /></div></div>
+                        {is_osx ? <div .setting-row .setting-action tabindex="0" id="action-mac-permissions" title={translate("Mac permissions")}><span .setting-name>{translate("Mac permissions")}</span>{macMissing ? <span .setting-value style="color: #FF8C00;">{translate("{} missing").replace("{}", macMissing)}</span> : ""}<span .setting-arrow>&#x203A;</span></div> : ""}
+                        <div class={settingRowClass("enable-keyboard")} tabindex="0" id="toggle-enable-keyboard" title={translate("Keyboard/Mouse") + " - " + (isEnabled("enable-keyboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Keyboard/Mouse")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-keyboard"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-clipboard")} tabindex="0" id="toggle-enable-clipboard" title={translate("Clipboard") + " - " + (isEnabled("enable-clipboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Clipboard")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-clipboard"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-file-transfer")} tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-file-transfer"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-remote-restart")} tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-restart"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-tunnel")} tabindex="0" id="toggle-enable-tunnel" title={translate("TCP Tunneling") + " - " + (isEnabled("enable-tunnel") ? translate("On") : translate("Off"))}><span .setting-name>{translate("TCP Tunneling")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-tunnel"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-terminal")} tabindex="0" id="toggle-enable-terminal" title={translate("Remote Terminal") + " - " + (isEnabled("enable-terminal") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Terminal")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-terminal"))}><div .toggle-knob /></div></div>
+                        {(is_win || is_osx || is_linux) && handler.is_remote_printing_available() ? <div class={settingRowClass("enable-remote-printing")} tabindex="0" id="toggle-enable-remote-printing" title={translate("Remote Printing") + " - " + (isEnabled("enable-remote-printing") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Printing")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-printing"))}><div .toggle-knob /></div></div> : ""}
+                        <div class={settingRowClass("enable-wol")} tabindex="0" id="toggle-enable-wol" title={translate("Wake On LAN") + " - " + (isEnabled("enable-wol") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Wake On LAN")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-wol"))}><div .toggle-knob /></div></div>
                     </div>
-                    {handler.get_sound_inputs().length ? <div .settings-section>
+                    {handler.get_sound_inputs().length || microphoneAccess != "allowed" ? <div .settings-section>
                         <div .section-label>{translate("Audio Input")}</div>
-                        <div .setting-row tabindex="0" id="toggle-enable-audio" title={translate("Enable Audio") + " - " + (isEnabled("enable-audio") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Enable Audio")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-audio"))}><div .toggle-knob /></div></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + audioSourceLabel(audioCurrentSource())}><span .setting-name>{translate("Device")}</span><span .setting-value>{audioSourceLabel(audioCurrentSource())}</span></div>
+                        <div class={settingRowClass("enable-audio")} tabindex="0" id="toggle-enable-audio" title={translate("Enable Audio") + " - " + (isEnabled("enable-audio") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Enable Audio")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-audio"))}><div .toggle-knob /></div></div>
+                        {handler.get_sound_inputs().length ? <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + audioSourceLabel(audioCurrentSource())}><span .setting-name>{translate("Device")}</span><span .setting-value>{audioSourceLabel(audioCurrentSource())}</span></div> : ""}
+                        {microphoneAccess != "allowed" ? <div .setting-row .setting-action tabindex="0" id="action-microphone-access" title={translate("Microphone") + " - " + translate("Configure")}><span .setting-name>{translate("Microphone")}</span><span .setting-value>{translate("Configure")}</span></div> : ""}
+                        {microphoneAccess == "undetermined" ? <div #microphone-access-hint .setting-hint>{translate("macOS will ask for the microphone. Only someone at this Mac can answer it.")}</div> : ""}
                     </div> : ""}
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
                         <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
-                        <div .setting-row tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("direct-server")} tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("enable-lan-discovery") + " setting-action"} tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Security")}</div>
-                        {!handler.is_close_protected() ? <div .setting-row tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
+                        {!handler.is_close_protected() ? <div class={settingRowClass("stop-service")} tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-guest-access" title={translate("Guest Access") + " - " + (handler.guest_password() != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Guest Access")}</span><span .setting-value>{handler.guest_password() != "" ? translate("On") : translate("Off")}</span></div>
-                        {handler.is_drm_capture_supported() ? <div .setting-row tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
+                        {handler.is_drm_capture_supported() ? <div class={settingRowClass("enable-drm-capture")} tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
                         {handler.get_option("dashboard_user_id") != ""
-                            ? <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
-                            : <div .setting-row tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + translate("Enter your invite code to link this device to a dashboard.")}><span .setting-name style="opacity:0.5;">{translate("Easy Access")}</span><div class="toggle-switch toggle-off" style="opacity:0.5;"><div .toggle-knob /></div></div>}
+                            ? <div class={settingRowClass("enable-easy-access")} tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
+                            : <div class={settingRowClass("enable-easy-access")} tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + translate("Enter your invite code to link this device to a dashboard.")}><span .setting-name style="opacity:0.5;">{translate("Easy Access")}</span><div class="toggle-switch toggle-off" style="opacity:0.5;"><div .toggle-knob /></div></div>}
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Display Settings")}</div>
@@ -808,15 +818,15 @@ class App: Reactor.Component
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
-                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
-                        <div .setting-row tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_local_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_local_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("allow-auto-record-incoming")} tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("allow-auto-record-outgoing")} tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_local_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_local_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-open-recordings" title={translate("Open Recordings Folder")}><span .setting-name>{translate("Open Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-recordings-folder" title={translate("Recordings Folder") + " - " + handler.recordings_directory()}><span .setting-name>{translate("Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
+                        <div class={settingRowClass("recording-retention-days") + " setting-action"} tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Appearance")}</div>
-                        <div .setting-row tabindex="0" id="toggle-allow-darktheme" title={translate("Dark Theme") + " - " + (darkOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Dark Theme")}</span><div class={"toggle-switch " + toggleClass(darkOn)}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("allow-darktheme")} tabindex="0" id="toggle-allow-darktheme" title={translate("Dark Theme") + " - " + (darkOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Dark Theme")}</span><div class={"toggle-switch " + toggleClass(darkOn)}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-language" title={translate("Language") + " - " + curLangName}><span .setting-name>{translate("Language")}</span><span .setting-value>{curLangName}</span></div>
                     </div>
                     <div .settings-section>
@@ -926,13 +936,7 @@ class App: Reactor.Component
     }
 
     event click $(button#mac-enable-perms) {
-        handler.is_can_screen_recording(true);
-        watch_screen_recording();
-    }
-
-    event click $(button#mac-enable-perms-acc) {
-        handler.is_process_trusted(true);
-        watch_trust();
+        showMacPermissions();
     }
 
     event click $(button#mac-install-daemon) {
@@ -1270,6 +1274,7 @@ class PasswordArea: Reactor.Component {
 
     function render() {
         var isunattended = handler.get_option("unattended-access");
+        var unattendedStyle = handler.is_option_fixed("unattended-access") ? "opacity:0.5;" : "";
 		var is_sso = handler.get_option("sso-login");
 		if (is_sso) {
 			return
@@ -1286,7 +1291,7 @@ class PasswordArea: Reactor.Component {
 					<PasswordEyeArea />
 					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
 					<div style="width:*;" />
-					<div .pw-toggle-inline>
+					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
 						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked />
@@ -1303,7 +1308,7 @@ class PasswordArea: Reactor.Component {
 					<PasswordEyeArea />
 					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
 					<div style="width:*;" />
-					<div .pw-toggle-inline>
+					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
 						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" />
@@ -1321,6 +1326,10 @@ class PasswordArea: Reactor.Component {
     }
 
     event click $(#unattendedcheckbox) (_, me) {
+		if (handler.is_option_fixed("unattended-access")) {
+			me.state.checked = handler.get_option("unattended-access") == "true";
+			return;
+		}
 		if (me.state.checked) {
 			handler.set_option("unattended-access", "true");
 			$(#unattendedlabel).style.set{color: "#333"};
@@ -1462,6 +1471,10 @@ function self.ready() {
     view.focus = $(#remote_id);
 	//refreshCurrentUser();
     updateTheme();
+    if (is_osx && handler.get_local_option("mac-permissions-shown") != "Y" && macRequiredMissing(macPermissions())) {
+        handler.set_local_option("mac-permissions-shown", "Y");
+        self.timer(500ms, showMacPermissions);
+    }
     if (!dashboard_linked) {
         self.timer(10s, function() {
             if (handler.get_option("dashboard_user_id") != "") {
@@ -1635,6 +1648,16 @@ function handleSettingsAction(id) {
     } else if (actionId == "audio-input") {
         showAudioInputPicker();
         return;
+    } else if (actionId == "mac-permissions") {
+        showMacPermissions();
+        return;
+    } else if (actionId == "microphone-access") {
+        if (handler.get_microphone_access() == "denied") {
+            handler.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+        } else {
+            handler.request_microphone_access();
+        }
+        return;
     } else if (actionId == "dashboard-link") {
         showDashboardLinkDialog();
     } else if (actionId == "identity-key") {
@@ -1701,18 +1724,20 @@ function showDashboardLinkDialog() {
     var isLinked = handler.get_option("dashboard_user_id") != "";
     if (isLinked) {
         var dashId = handler.get_option("dashboard_user_id");
+        var unlinkLocked = handler.get_option("account-access-only") == "Y";
         msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Dashboard"),
             "<div style='line-height: 1.8em'>" +
             "<div>" + translate("Status") + ": <b>" + translate("Linked") + "</b></div>" +
             "<div style='font-family:monospace; font-size:0.85em; color:#666; word-break:break-all; line-height:1.4em; margin-bottom:0.5em;'>" + dashId + "</div>" +
+            (unlinkLocked ? "" :
             "<div tabindex='0' .unlink-pill .custom-event action='unlink'>" +
                 "<svg viewBox='0 0 24 24'><path fill='currentColor' d='M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.97 2.63-2.29 2.99l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16zM2 4.27l3.11 3.11C3.29 8.12 2 9.91 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.59 1.21-2.9 2.76-3.07L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4.01 1.41-1.41L3.41 2.86 2 4.27z'/></svg>" +
                 translate("Unlink") +
-            "</div>" +
+            "</div>") +
             "</div>",
             null,
             function(me) {
-                if (me && me.attributes && me.attributes["action"] == "unlink") {
+                if (!unlinkLocked && me && me.attributes && me.attributes["action"] == "unlink") {
                     msgbox("custom-hasno-hasyes-nocancel-nook-dismissible", translate("Dashboard"),
                         translate("Are you sure you want to unlink this device from the dashboard?"),
                         null,
@@ -1872,6 +1897,70 @@ function showMultiMonitorPicker() {
     }, 300);
 }
 
+function macPermissions() {
+    try { return JSON.parse(handler.get_mac_permissions()); } catch (e) { return {}; }
+}
+
+function macRequiredMissing(p) {
+    return (p.screen ? 0 : 1) + (p.accessibility ? 0 : 1);
+}
+
+function macPermissionRow(id, name, why, allowed, buttonLabel, warning) {
+    var html = "<div style='flow: horizontal; vertical-align: middle; padding: 6px 16px;'><div style='width: *;'><div>" + translate(name) + "</div>";
+    if (!allowed) {
+        html += "<div style='font-size: 0.8em; color: color(light-text);'>" + translate(why) + "</div>";
+        if (warning) html += "<div .setting-hint style='padding: 0;'>" + translate(warning) + "</div>";
+    }
+    html += "</div>";
+    if (allowed) {
+        html += "<div style='color: #28A745; font-size: 0.9em; margin-left: 8px;'>&#10003; " + translate("Allowed") + "</div>";
+    } else {
+        var outline = buttonLabel == "Open System Setting" ? " .outline" : "";
+        html += "<button .button" + outline + " .custom-event perm-id='" + id + "' style='margin-left: 8px;'>" + translate(buttonLabel) + "</button>";
+    }
+    return html + "</div>";
+}
+
+var macPermissionsShown = "";
+
+function showMacPermissions() {
+    var p = macPermissions();
+    var micAllowed = p.microphone == "allowed";
+    var micDenied = p.microphone == "denied";
+    var html = "<div #mac-permissions style='max-height: 420px; overflow-y: scroll-indicator;'>";
+    html += "<div style='padding: 0 16px 4px; color: color(light-text);'>" + translate("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.") + "</div>";
+    html += "<div .section-label>" + translate("Required") + "</div>";
+    html += macPermissionRow("screen", "Screen Recording", "The other person can see this screen.", p.screen, "Allow");
+    html += macPermissionRow("accessibility", "Accessibility", "The other person can use the mouse and keyboard.", p.accessibility, "Allow");
+    html += "<div .section-label>" + translate("Recommended") + "</div>";
+    html += macPermissionRow("disk", "Full Disk Access", "File transfer opens Desktop, Documents, Downloads and USB drives with no macOS questions.", p.disk, "Open System Setting");
+    html += macPermissionRow("input", "Input Monitoring", "Lets this Mac send its keyboard when it controls another computer.", p.input, "Allow");
+    html += "<div .section-label>" + translate("Optional") + "</div>";
+    html += macPermissionRow("microphone", "Microphone", "For voice calls and headsets.", micAllowed, micDenied ? "Open System Setting" : "Allow", micDenied ? "" : "macOS will ask for the microphone. Only someone at this Mac can answer it.");
+    if (!macRequiredMissing(p)) {
+        html += "<div style='padding: 10px 16px 0; color: #28A745;'>" + translate("This Mac is ready for unattended access") + "</div>";
+    }
+    html += "</div>";
+    macPermissionsShown = JSON.stringify(p);
+    msgbox("custom-nocancel-dismissible", translate("Mac permissions"), html, "", function(el) {
+        if (el && el.attributes && el.attributes["perm-id"]) {
+            handler.request_mac_permission(el.attributes["perm-id"]);
+            return true;
+        }
+    }, 470, 480);
+    self.timer(1s, refreshMacPermissions);
+}
+
+function refreshMacPermissions() {
+    if (!$(#mac-permissions)) return;
+    if (JSON.stringify(macPermissions()) != macPermissionsShown) {
+        showMacPermissions();
+        app.update();
+        return;
+    }
+    self.timer(1s, refreshMacPermissions);
+}
+
 function showAudioInputPicker() {
     var inputs = handler.get_sound_inputs();
     if (!inputs.length) return;
@@ -1952,6 +2041,7 @@ self << event click $(#settings-panel .settings-close) {
 
 self << event click $(#settings-panel .setting-row) (_, me) {
     var id = me.id;
+    if (me.$is(.setting-locked)) return;
     if (id.indexOf("toggle-") == 0) {
         handleSettingsToggle(id);
     } else {
@@ -1962,6 +2052,7 @@ self << event click $(#settings-panel .setting-row) (_, me) {
 self << event keypress $(#settings-panel .setting-row) (evt, me) {
     if (isEnterKey(evt) || evt.keyCode == Event.VK_SPACE) {
         var id = me.id;
+        if (me.$is(.setting-locked)) return;
         if (id.indexOf("toggle-") == 0) {
             handleSettingsToggle(id);
         } else {

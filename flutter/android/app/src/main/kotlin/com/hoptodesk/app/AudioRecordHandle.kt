@@ -25,6 +25,7 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
     private var minBufferSize = 0
     private var audioRecordStat = false
     private var audioThread: Thread? = null
+    private var playbackCapturePending = false
 
 	@RequiresApi(Build.VERSION_CODES.M)
 	fun createAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): Boolean {
@@ -100,12 +101,15 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
-    fun startAudioRecorder() {
+    fun startAudioRecorder(): Boolean {
         checkAudioReader()
         if (audioReader != null && audioRecorder != null && minBufferSize != 0) {
             try {
-                FFI.setFrameRawEnable("audio", true)
                 audioRecorder!!.startRecording()
+                if (audioRecorder!!.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("AudioRecord is not recording")
+                }
+                FFI.setFrameRawEnable("audio", true)
                 audioRecordStat = true
                 audioThread = thread {
                     while (audioRecordStat) {
@@ -120,12 +124,16 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
                     FFI.setFrameRawEnable("audio", false)
                     Log.d(logTag, "Exit audio thread")
                 }
+                return true
             } catch (e: Exception) {
                 Log.d(logTag, "startAudioRecorder fail:$e")
+                audioRecorder?.release()
+                audioRecorder = null
             }
         } else {
             Log.d(logTag, "startAudioRecorder fail")
         }
+        return false
     }
 
     private fun isSupportVoiceCall(): Boolean {
@@ -148,11 +156,9 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
         if (!isSupportVoiceCall()) {
             return true
         }
-        if (isVideoStart()) {
-            switchOutVoiceCall(mediaProjection)
-        }
+        val switched = !isVideoStart() || switchOutVoiceCall(mediaProjection)
         tryReleaseAudio()
-        return true
+        return switched
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
@@ -161,6 +167,7 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
             if (it.getAudioSource() == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
                 return true
             }
+            playbackCapturePending = true
         }
         audioRecordStat = false
         audioThread?.join()
@@ -170,17 +177,19 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
             Log.e(logTag, "createAudioRecorder fail")
             return false
         }
-        startAudioRecorder()
-        return true
+        return startAudioRecorder()
+    }
+
+    private fun isVoiceCallActive(): Boolean {
+        return audioRecorder?.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
     fun switchOutVoiceCall(mediaProjection: MediaProjection?): Boolean {
-        audioRecorder?.let {
-            if (it.getAudioSource() != MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
-                return true
-            }
+        if (!isVoiceCallActive() && !playbackCapturePending) {
+            return true
         }
+        playbackCapturePending = true
         audioRecordStat = false
         audioThread?.join()
 
@@ -188,8 +197,11 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
             Log.e(logTag, "createAudioRecorder fail")
             return false
         }
-        startAudioRecorder()
-        return true
+        val started = startAudioRecorder()
+        if (started) {
+            playbackCapturePending = false
+        }
+        return started
     }
 
     fun tryReleaseAudio() {
@@ -199,6 +211,7 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
         audioRecordStat = false
         audioThread?.join()
         audioThread = null
+        playbackCapturePending = false
     }
 
     fun destroy() {

@@ -302,11 +302,24 @@ fn generate_auth_token() -> String {
 struct McpFileGuard;
 
 fn remove_discovery_file() {
-    let config_dir = hbb_common::config::Config::path("");
-    let path = config_dir.join("mcp.json");
-    if path.exists() {
+    let path = hbb_common::config::Config::path("").join("mcp.json");
+    if discovery_file_is_ours_or_stale(&path) {
         let _ = std::fs::remove_file(&path);
     }
+}
+
+fn discovery_file_is_ours_or_stale(path: &std::path::Path) -> bool {
+    use hbb_common::sysinfo::{Pid, ProcessRefreshKind, System};
+    let Some(pid) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v["pid"].as_u64())
+    else {
+        return path.exists();
+    };
+    let pid = pid as u32;
+    pid == std::process::id()
+        || !System::new().refresh_process_specifics(Pid::from_u32(pid), ProcessRefreshKind::new())
 }
 
 impl Drop for McpFileGuard {
@@ -2769,14 +2782,21 @@ fn get_window_list_platform() -> Result<Value, String> {
 
 #[cfg(target_os = "macos")]
 fn get_window_list_platform() -> Result<Value, String> {
-    use std::process::Command;
-    let output = Command::new("osascript")
-        .arg("-e")
-        .arg("tell application \"System Events\" to get {name, position, size} of every window of every process whose visible is true")
-        .output()
-        .map_err(|e| format!("osascript error: {}", e))?;
-    let text = String::from_utf8_lossy(&output.stdout).to_string();
-    Ok(json!([{ "type": "text", "text": text }]))
+    let windows: Vec<Value> = crate::platform::macos::on_screen_windows()
+        .into_iter()
+        .filter(|w| w["layer"].as_i64() == Some(0))
+        .map(|w| {
+            json!({
+                "title": w["title"],
+                "app": w["app"],
+                "x": w["x"],
+                "y": w["y"],
+                "width": w["width"],
+                "height": w["height"]
+            })
+        })
+        .collect();
+    Ok(json!(windows))
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

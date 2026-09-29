@@ -98,6 +98,11 @@ class DashboardService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        FFI.closeAllSessions()
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun startInForeground() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

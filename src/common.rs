@@ -193,6 +193,58 @@ pub fn is_server_running() -> bool {
     *SERVER_RUNNING.read().unwrap()
 }
 
+#[cfg(target_os = "android")]
+pub fn is_peer_path_allowed(path: &str, allow_empty: bool) -> bool {
+    use std::path::{Component, Path, PathBuf};
+
+    fn resolve(path: &Path) -> Option<PathBuf> {
+        let mut tail = Vec::new();
+        let mut base = path.to_path_buf();
+        loop {
+            if let Ok(mut resolved) = base.canonicalize() {
+                while let Some(name) = tail.pop() {
+                    resolved.push(name);
+                }
+                return Some(resolved);
+            }
+            tail.push(base.file_name()?.to_os_string());
+            if !base.pop() {
+                return None;
+            }
+        }
+    }
+
+    if path.is_empty() {
+        return allow_empty;
+    }
+    let path = Path::new(path);
+    if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
+        return false;
+    }
+    let Some(target) = resolve(path) else {
+        return false;
+    };
+    if target.starts_with("/data") {
+        return false;
+    }
+    let app_dir = PathBuf::from(hbb_common::config::APP_DIR.read().unwrap().clone());
+    match app_dir.parent() {
+        Some(app_data) if app_data.components().count() > 2 => {
+            let app_data = app_data
+                .canonicalize()
+                .unwrap_or_else(|_| app_data.to_path_buf());
+            !target.starts_with(app_data)
+        }
+        _ => true,
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[inline]
+pub fn is_peer_path_allowed(_path: &str, _allow_empty: bool) -> bool {
+    true
+}
+
 #[inline]
 pub fn valid_for_numlock(evt: &KeyEvent) -> bool {
     if let Some(key_event::Union::ControlKey(ck)) = evt.union {

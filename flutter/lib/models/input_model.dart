@@ -358,6 +358,7 @@ class InputModel {
   int _lastButtons = 0;
   Offset lastMousePos = Offset.zero;
   int _lastMouseDownTimeMs = 0;
+  Offset _lastMouseDownPos = Offset.zero;
 
   bool _queryOtherWindowCoords = false;
   Rect? _windowRect;
@@ -582,6 +583,9 @@ class InputModel {
         }
       }
     }
+    if (e is KeyDownEvent && _shouldReleaseStaleMobileShift(e)) {
+      _releaseTrackedShiftKeys();
+    }
     final isDesktopAndMapMode =
         isDesktop || (isWebDesktop && keyboardMode == kKeyMapMode);
     if (isMobileAndMapMode || isDesktopAndMapMode) {
@@ -596,6 +600,29 @@ class InputModel {
     }
 
     return KeyEventResult.handled;
+  }
+
+  bool _shouldReleaseStaleMobileShift(KeyDownEvent e) {
+    if (!isMobile || !shift || HardwareKeyboard.instance.isShiftPressed) {
+      return false;
+    }
+    if (toReleaseKeys.lastLShiftKeyEvent == null &&
+        toReleaseKeys.lastRShiftKeyEvent == null) {
+      return false;
+    }
+    return e.logicalKey != LogicalKeyboardKey.shiftLeft &&
+        e.logicalKey != LogicalKeyboardKey.shiftRight;
+  }
+
+  void _releaseTrackedShiftKeys() {
+    final leftShift = toReleaseKeys.lastLShiftKeyEvent;
+    final rightShift = toReleaseKeys.lastRShiftKeyEvent;
+    if (leftShift != null) {
+      handleKeyEvent(leftShift);
+    }
+    if (rightShift != null) {
+      handleKeyEvent(rightShift);
+    }
   }
 
   /// Send Key Event
@@ -616,12 +643,27 @@ class InputModel {
         .contains(KeyboardLockMode.scrollLock)) {
       lockModes |= (1 << scrolllock);
     }
+    if (isIOS) {
+      lockModes = down && _isCapsLockInferredFromCharacter(character)
+          ? (1 << capslock)
+          : 0;
+    }
     bind.sessionHandleFlutterKeyEvent(
         sessionId: sessionId,
         character: character,
         usbHid: usbHid,
         lockModes: lockModes,
         downOrUp: down);
+  }
+
+  bool _isCapsLockInferredFromCharacter(String character) {
+    if (character.length != 1) return false;
+    final isUpper = character.toUpperCase() == character &&
+        character.toLowerCase() != character;
+    final isLower = character.toLowerCase() == character &&
+        character.toUpperCase() != character;
+    if (!isUpper && !isLower) return false;
+    return isUpper != HardwareKeyboard.instance.isShiftPressed;
   }
 
   void mapKeyboardModeRaw(RawKeyEvent e) {
@@ -744,6 +786,9 @@ class InputModel {
   Map<String, dynamic> _getMouseEvent(PointerEvent evt, String type) {
     final Map<String, dynamic> out = {};
 
+    final hasStaleButtonsOnMouseUp =
+        type == _kMouseEventUp && evt.buttons == _lastButtons;
+
     // Check update event type and set buttons to be sent.
     int buttons = _lastButtons;
     if (type == _kMouseEventMove) {
@@ -768,7 +813,7 @@ class InputModel {
         buttons = evt.buttons;
       }
     }
-    _lastButtons = evt.buttons;
+    _lastButtons = hasStaleButtonsOnMouseUp ? 0 : evt.buttons;
 
     out['buttons'] = buttons;
     out['type'] = type;
@@ -855,11 +900,15 @@ class InputModel {
     _stopFling = true;
     if (isViewOnly && !showMyCursor) return;
     if (e.kind != ui.PointerDeviceKind.mouse) return;
+    if (isIOS && e.synthesized && e.position == Offset.zero && e.buttons == 0) {
+      return;
+    }
     if (!isPhysicalMouse.value) {
       isPhysicalMouse.value = true;
     }
     if (isPhysicalMouse.value) {
-      handleMouse(_getMouseEvent(e, _kMouseEventMove), e.position);
+      final canvasPosition = _pointerPositionForRemoteCanvas(e);
+      handleMouse(_getMouseEvent(e, _kMouseEventMove), canvasPosition);
     }
   }
 
@@ -1009,6 +1058,13 @@ class InputModel {
     return dt >= 0 && dt < kTouchAfterMouseWindowMs;
   }
 
+  bool shouldIgnoreTouchTap(Offset pos) {
+    if (!isIOS) return false;
+    final dt = DateTime.now().millisecondsSinceEpoch - _lastMouseDownTimeMs;
+    final distance = (_lastMouseDownPos - pos).distance;
+    return dt >= 0 && dt < 2000 && distance < 80.0;
+  }
+
   void onPointDownImage(PointerDownEvent e) {
     debugPrint("onPointDownImage ${e.kind}");
     _stopFling = true;
@@ -1023,6 +1079,7 @@ class InputModel {
         isPhysicalMouse.value = true;
       }
       _lastMouseDownTimeMs = nowMs;
+      _lastMouseDownPos = e.position;
     } else {
       if (isPhysicalMouse.value && _shouldIgnoreTouchAfterMouse(nowMs)) {
         return;
@@ -1032,7 +1089,8 @@ class InputModel {
       }
     }
     if (isPhysicalMouse.value) {
-      handleMouse(_getMouseEvent(e, _kMouseEventDown), e.position);
+      final canvasPosition = _pointerPositionForRemoteCanvas(e);
+      handleMouse(_getMouseEvent(e, _kMouseEventDown), canvasPosition);
     }
   }
 
@@ -1042,7 +1100,8 @@ class InputModel {
     if (isViewCamera) return;
     if (e.kind != ui.PointerDeviceKind.mouse) return;
     if (isPhysicalMouse.value) {
-      handleMouse(_getMouseEvent(e, _kMouseEventUp), e.position);
+      final canvasPosition = _pointerPositionForRemoteCanvas(e);
+      handleMouse(_getMouseEvent(e, _kMouseEventUp), canvasPosition);
     }
   }
 
@@ -1057,8 +1116,22 @@ class InputModel {
       _queryOtherWindowCoords = false;
     }
     if (isPhysicalMouse.value) {
-      handleMouse(_getMouseEvent(e, _kMouseEventMove), e.position);
+      final canvasPosition = _pointerPositionForRemoteCanvas(e);
+      handleMouse(_getMouseEvent(e, _kMouseEventMove), canvasPosition);
     }
+  }
+
+  Offset _pointerPositionForRemoteCanvas(PointerEvent event) {
+    if (isDesktop || isWebDesktop) {
+      return event.position;
+    }
+    final mediaData = MediaQueryData.fromView(
+        WidgetsBinding.instance.platformDispatcher.views.first);
+    final adjustY = parent.target?.canvasModel.getAdjustY() ?? 0.0;
+    return Offset(
+      event.localPosition.dx - mediaData.padding.left,
+      event.localPosition.dy - mediaData.padding.top - adjustY,
+    );
   }
 
   static Future<Rect?> fillRemoteCoordsAndGetCurFrame(
@@ -1465,7 +1538,12 @@ class InputModel {
     }
   }
 
-  void onMobileBack() => tap(MouseButtons.right);
+  void onMobileBack() {
+    final isBackButtonSupported = peerPlatform == kPeerPlatformAndroid &&
+        versionCmp(parent.target?.ffiModel.pi.version ?? '', '1.45.5') >= 0;
+    tap(isBackButtonSupported ? MouseButtons.back : MouseButtons.right);
+  }
+
   void onMobileHome() => tap(MouseButtons.wheel);
   Future<void> onMobileApps() async {
     sendMouse('down', MouseButtons.wheel);

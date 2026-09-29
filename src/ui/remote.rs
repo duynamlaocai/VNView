@@ -179,6 +179,10 @@ impl RemoteUiHandler {
         }
     }
 
+    pub fn run_local_shortcut(&self, name: &str) {
+        self.call("handleLocalShortcut", &make_args!(name));
+    }
+
     #[inline]
     fn call2(&self, func: &str, args: &[Value]) {
         if let Some(ref e) = self.element.lock().unwrap().as_ref() {
@@ -802,6 +806,7 @@ impl wireui::EventHandler for RemoteSession {
         fn t(String);
         fn set_option(String, String);
         fn input_os_password(String, bool);
+        fn type_clipboard();
         fn save_close_state(String, String);
         fn is_file_transfer();
         fn is_port_forward();
@@ -893,6 +898,7 @@ impl wireui::EventHandler for RemoteSession {
         fn is_privacy_mode_supported();
         fn is_remote_printing_supported();
         fn is_voice_call_supported();
+        fn is_safe_mode_restart_supported();
         fn toggle_option(String);
         fn get_remember();
         fn peer_platform();
@@ -904,6 +910,7 @@ impl wireui::EventHandler for RemoteSession {
         fn alternative_codecs();
         fn update_supported_decodings();
         fn restart_remote_device();
+        fn restart_remote_device_safe_mode();
         fn elevate_direct();
         fn elevate_with_logon(String, String);
         fn has_dashboard_link();
@@ -1002,6 +1009,15 @@ impl RemoteSession {
         self.session.switch_display(display);
     }
 
+    fn type_clipboard(&self) {
+        let text = arboard::Clipboard::new()
+            .and_then(|mut c| c.get_text())
+            .unwrap_or_default();
+        if !text.is_empty() {
+            self.session.input_string(&text);
+        }
+    }
+
     fn take_screenshot(&self, display: i32, sid: String) {
         let layout = MULTI_LAYOUT.lock().unwrap();
         let slots: Vec<(usize, usize, usize)> = match layout.as_ref() {
@@ -1037,6 +1053,7 @@ impl RemoteSession {
             *MULTI_LAYOUT.lock().unwrap() = None;
         }
         self.session.capture_displays(vec![], vec![], idxs);
+        self.session.refresh_video(0);
     }
 
     fn set_multi_layout(&self, bbox_w: i32, bbox_h: i32, slots: Value) {

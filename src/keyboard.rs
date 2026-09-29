@@ -63,6 +63,7 @@ static IS_RDEV_ENABLED: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {
     static ref TO_RELEASE: Arc<Mutex<HashMap<Key, Event>>> = Arc::new(Mutex::new(HashMap::new()));
+    static ref SWALLOWED_SHORTCUT_KEYS: Mutex<std::collections::HashSet<Key>> = Default::default();
     static ref MODIFIERS_STATE: Mutex<HashMap<Key, bool>> = {
         let mut m = HashMap::new();
         m.insert(Key::ShiftLeft, false);
@@ -154,6 +155,9 @@ pub mod client {
     pub fn process_event(keyboard_mode: &str, event: &Event, lock_modes: Option<i32>) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst) || DIALOG_KEY_PAUSE.load(Ordering::SeqCst) {
+            return;
+        }
+        if handle_local_shortcut(&event) {
             return;
         }
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
@@ -803,6 +807,50 @@ pub fn event_to_key_events(
         }
     }
     key_events
+}
+
+fn local_shortcut_name(key: Key) -> Option<&'static str> {
+    match key {
+        Key::KeyS => Some("screenshot"),
+        Key::KeyR => Some("record"),
+        Key::KeyT => Some("transfer"),
+        Key::KeyF => Some("fullscreen"),
+        _ => None,
+    }
+}
+
+fn is_local_shortcut_chord() -> bool {
+    let keys = MODIFIERS_STATE.lock().unwrap();
+    let pressed = |k: Key| keys.get(&k).copied().unwrap_or(false);
+    let alt = pressed(Key::Alt) || (cfg!(target_os = "macos") && pressed(Key::AltGr));
+    (pressed(Key::ControlLeft) || pressed(Key::ControlRight))
+        && alt
+        && (pressed(Key::ShiftLeft) || pressed(Key::ShiftRight))
+        && !pressed(Key::MetaLeft)
+        && !pressed(Key::MetaRight)
+}
+
+fn handle_local_shortcut(event: &Event) -> bool {
+    match event.event_type {
+        EventType::KeyPress(key) => {
+            let Some(name) = local_shortcut_name(key) else {
+                return false;
+            };
+            if !is_local_shortcut_chord() {
+                return false;
+            }
+            SWALLOWED_SHORTCUT_KEYS.lock().unwrap().insert(key);
+            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            if let Some(session) = CUR_SESSION.lock().unwrap().as_ref() {
+                session.ui_handler.run_local_shortcut(name);
+            }
+            #[cfg(any(feature = "flutter", feature = "cli"))]
+            let _ = name;
+            true
+        }
+        EventType::KeyRelease(key) => SWALLOWED_SHORTCUT_KEYS.lock().unwrap().remove(&key),
+        _ => false,
+    }
 }
 
 pub fn send_key_event(key_event: &KeyEvent) {
@@ -1465,5 +1513,62 @@ pub mod input_source {
                 CONFIG_INPUT_SOURCE_2_TIP.to_string(),
             ),
         ]
+    }
+}
+
+#[cfg(test)]
+mod local_shortcut_tests {
+    use super::*;
+
+    fn key_event(event_type: EventType) -> Event {
+        Event {
+            time: std::time::SystemTime::now(),
+            unicode: None,
+            event_type,
+            platform_code: 0,
+            position_code: 0,
+            usb_hid: 0,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            extra_data: 0,
+        }
+    }
+
+    fn hold(keys: &[Key], down: bool) {
+        for key in keys {
+            let event_type = if down { EventType::KeyPress(*key) } else { EventType::KeyRelease(*key) };
+            update_modifiers_state(&key_event(event_type));
+        }
+    }
+
+    fn press(key: Key) -> bool {
+        handle_local_shortcut(&key_event(EventType::KeyPress(key)))
+    }
+
+    fn release(key: Key) -> bool {
+        handle_local_shortcut(&key_event(EventType::KeyRelease(key)))
+    }
+
+    #[test]
+    fn ctrl_alt_shift_letters_stay_local_and_everything_else_reaches_the_remote() {
+        hold(&[Key::ControlLeft, Key::Alt, Key::ShiftLeft], true);
+        for key in [Key::KeyS, Key::KeyR, Key::KeyT, Key::KeyF] {
+            assert!(press(key));
+            assert!(release(key));
+        }
+        assert!(!press(Key::KeyA));
+
+        hold(&[Key::MetaLeft], true);
+        assert!(!press(Key::KeyS));
+        hold(&[Key::MetaLeft], false);
+
+        hold(&[Key::Alt], false);
+        assert!(!press(Key::KeyT));
+        assert!(!release(Key::KeyT));
+
+        hold(&[Key::AltGr], true);
+        assert_eq!(press(Key::KeyS), cfg!(target_os = "macos"));
+        release(Key::KeyS);
+        hold(&[Key::AltGr, Key::ControlLeft, Key::ShiftLeft], false);
+        assert!(!press(Key::KeyF));
     }
 }

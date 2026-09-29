@@ -2,6 +2,7 @@ use super::local_file::LocalFile;
 use crate::{platform::unix::local_file::construct_file_list, ClipboardFile, CliprdrError};
 use hbb_common::{
     bytes::{BufMut, BytesMut},
+    bytes_codec::MAX_PACKET_LENGTH,
     log,
 };
 use parking_lot::Mutex;
@@ -208,11 +209,19 @@ impl ClipFiles {
                         ),
                     });
                 }
-                let read_size = if offset + length > file.size {
+                let read_size = if length > file.size - offset {
                     file.size - offset
                 } else {
                     length
                 };
+                if read_size > MAX_PACKET_LENGTH as u64 {
+                    return Err(CliprdrError::InvalidRequest {
+                        description: format!(
+                            "file contents request of {} bytes exceeds the {} byte limit, conn: {}",
+                            read_size, MAX_PACKET_LENGTH, conn_id
+                        ),
+                    });
+                }
 
                 let mut buf = vec![0u8; read_size as usize];
 
@@ -261,8 +270,8 @@ pub fn read_file_contents(
             file_idx: list_index as usize,
         }
     } else if dw_flags == 0x2 {
-        let offset = (n_position_high as u64) << 32 | n_position_low as u64;
-        let length = cb_requested as u64;
+        let offset = (n_position_high as u64) << 32 | n_position_low as u32 as u64;
+        let length = cb_requested as u32 as u64;
 
         FileContentsRequest::Range {
             stream_id,
@@ -374,8 +383,11 @@ mod sig_test {
         assert!(sigs[0].is_dir);
     }
 
+    static CLIP_FILES_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn recopy_after_edit_refreshes_cached_size() {
+        let _guard = CLIP_FILES_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = TmpDir::new("recopy");
         let file = tmp.join("doc.bin");
         fs::write(&file, b"v1").unwrap();
@@ -397,6 +409,39 @@ mod sig_test {
             let idx = cache.first_file_index;
             assert_eq!(cache.file_list[idx].size, 12);
         }
+
+        clear_files();
+    }
+
+    #[test]
+    fn range_request_fields_are_unsigned() {
+        use std::os::unix::fs::FileExt;
+
+        let _guard = CLIP_FILES_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TmpDir::new("range");
+        let file = tmp.join("sparse.bin");
+        let past_2gib = (2u64 << 30) + 16;
+        let handle = fs::File::create(&file).unwrap();
+        handle.set_len(3 << 30).unwrap();
+        handle.write_all_at(b"tail", past_2gib).unwrap();
+        drop(handle);
+
+        clear_files();
+        sync_files(&[path_str(&file)]).unwrap();
+        let idx = CLIP_FILES.lock().first_file_index as i32;
+
+        let res = read_file_contents(1, 1, idx, 0x2, past_2gib as u32 as i32, 0, 4);
+        assert!(matches!(
+            res.as_slice(),
+            [Ok(crate::ClipboardFile::FileContentsResponse { requested_data, .. })]
+                if requested_data == b"tail"
+        ));
+
+        let res = read_file_contents(1, 1, idx, 0x2, 1, 0, -1);
+        assert!(matches!(
+            res.as_slice(),
+            [Err(crate::CliprdrError::InvalidRequest { .. })]
+        ));
 
         clear_files();
     }

@@ -135,6 +135,11 @@ div.permissions > div:active {
     opacity: 0.5;
 }
 
+div.permissions > div.locked {
+    opacity: 0.5;
+    cursor: default;
+}
+
 div.securitycode-area {
     padding: 4px 0;
 }

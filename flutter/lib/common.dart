@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 import 'package:uni_links/uni_links.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
@@ -2061,7 +2062,7 @@ StreamSubscription? listenUniLinks({handleByFlutter = true}) {
   }
 
   final sub = uriLinkStream.listen((Uri? uri) {
-    debugPrint("A uri was received: $uri. handleByFlutter $handleByFlutter");
+    debugPrint("A uri was received: ${uri?.scheme}://${uri?.host}. handleByFlutter $handleByFlutter");
     if (uri != null) {
       if (handleByFlutter) {
         handleUriLink(uri: uri);
@@ -2223,13 +2224,6 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     command = '--connect';
     id = uri.path.substring("/new/".length);
   } else if (uri.authority == "config") {
-    if (isAndroid || isIOS) {
-      final config = uri.path.substring("/".length);
-      // add a timer to make showToast work
-      Timer(Duration(seconds: 1), () {
-        importConfig(null, null, config);
-      });
-    }
     return null;
   } else if (uri.authority == "invite") {
     // Zero-touch enrollment for mobile, where there is no downloaded package
@@ -2312,8 +2306,14 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
       id = uri.path.substring(1);
     }
     if (isMobile && id != null) {
+      final token = uri.queryParameters['token'];
+      final tokenex = token != null && token.length == 32 ? token : null;
+      final linkPassword = uri.queryParameters['password'];
+      final password = linkPassword != null && linkPassword.isNotEmpty
+          ? linkPassword
+          : tokenex;
       if (optionIndex == 0 || optionIndex == 1) {
-        connect(Get.context!, id);
+        connect(Get.context!, id, password: password, tokenex: tokenex);
       } else if (optionIndex == 2) {
         connect(Get.context!, id, isFileTransfer: true);
       } else if (optionIndex == 3) {
@@ -2426,6 +2426,7 @@ connect(BuildContext context, String id,
     bool forceRelay = false,
     String? password,
     String? connToken,
+    String? tokenex,
     bool? isSharedPassword}) async {
   if (id == '') return;
   if (!isDesktop || desktopType == DesktopType.main) {
@@ -2546,7 +2547,10 @@ connect(BuildContext context, String id,
           context,
           MaterialPageRoute(
             builder: (BuildContext context) => RemotePage(
-                id: id, password: password, isSharedPassword: isSharedPassword),
+                id: id,
+                password: password,
+                isSharedPassword: isSharedPassword,
+                tokenex: tokenex),
           ),
         );
       }
@@ -2570,6 +2574,21 @@ Map<String, String> getHttpHeaders() {
 class SimpleWrapper<T> {
   T value;
   SimpleWrapper(this.value);
+}
+
+class WakelockManager {
+  static final Set<UniqueKey> _enabledKeys = {};
+
+  static void enable(UniqueKey key) {
+    _enabledKeys.add(key);
+    WakelockPlus.enable();
+  }
+
+  static void disable(UniqueKey key) {
+    if (_enabledKeys.remove(key) && _enabledKeys.isEmpty) {
+      WakelockPlus.disable();
+    }
+  }
 }
 
 /// call this to reload current window.

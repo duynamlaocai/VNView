@@ -3,7 +3,7 @@ use hbb_common::{
     bail, chrono,
     config::Config,
     log,
-    message_proto::{message, video_frame, EncodedVideoFrame, Message},
+    message_proto::{message, video_frame, EncodedVideoFrame, Message, RecordingFinished},
     ResultType,
 };
 use std::{
@@ -11,12 +11,30 @@ use std::{
     io,
     ops::{Deref, DerefMut},
     path::PathBuf,
-    sync::mpsc::Sender,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc::Sender,
+        Mutex,
+    },
     time::Instant,
 };
 use webm::mux::{self, Segment, Track, VideoTrack, Writer};
 
 const MIN_SECS: u64 = 1;
+
+static OPEN_RECORDERS: AtomicUsize = AtomicUsize::new(0);
+static FINISHED_OUTGOING: Mutex<Vec<(String, RecordingFinished)>> = Mutex::new(Vec::new());
+
+pub fn open_recorders() -> usize {
+    OPEN_RECORDERS.load(Ordering::SeqCst)
+}
+
+pub fn take_finished_outgoing(peer_id: &str) -> Vec<RecordingFinished> {
+    let mut finished = FINISHED_OUTGOING.lock().unwrap();
+    let (mine, rest): (Vec<_>, Vec<_>) = finished.drain(..).partition(|(id, _)| id == peer_id);
+    *finished = rest;
+    mine.into_iter().map(|(_, r)| r).collect()
+}
 
 #[derive(Debug, Clone)]
 pub struct RecorderContext {
@@ -310,6 +328,7 @@ impl RecorderApi for WebmRecorder {
                 bail!("Failed to set codec private");
             }
         }*/
+        OPEN_RECORDERS.fetch_add(1, Ordering::SeqCst);
         Ok(WebmRecorder {
             vt,
             webm: Some(webm),
@@ -351,6 +370,7 @@ impl Drop for WebmRecorder {
             queue_recording_metadata(&self.ctx, &self.ctx2, elapsed);
         }
         self.ctx.tx.as_ref().map(|tx| tx.send(state));
+        OPEN_RECORDERS.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -368,18 +388,21 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_default();
-    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let session_end = chrono::Local::now();
+    let session_start = (session_end - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339();
+    let session_end = session_end.to_rfc3339();
     let line = format!(
         "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
         if ctx.server { "incoming" } else { "outgoing" },
         json_escape(&file_name),
         json_escape(&ctx2.filename),
-        size,
+        file_size,
         duration_secs,
         json_escape(&ctx.id),
         json_escape(&ctx.label),
-        (chrono::Local::now() - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339(),
-        chrono::Local::now().to_rfc3339(),
+        session_start,
+        session_end,
     );
     match OpenOptions::new()
         .create(true)
@@ -393,6 +416,19 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
             }
         }
         Err(e) => log::warn!("failed to open recording outbox: {}", e),
+    }
+    if !ctx.server {
+        FINISHED_OUTGOING.lock().unwrap().push((
+            ctx.id.clone(),
+            RecordingFinished {
+                file_name,
+                file_size,
+                duration_seconds: duration_secs,
+                session_start,
+                session_end,
+                ..Default::default()
+            },
+        ));
     }
 }
 

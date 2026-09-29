@@ -12,22 +12,7 @@ pub fn register_remote_view(element: Element) {
 pub fn arm_zoom_hook() {
     wireui::host::set_window_created_hook(|handle| {
         install_zoom_hook(handle as *mut std::ffi::c_void);
-        wireui::engine::window::boot_crumb(&format!(
-            "pinch_zoom: install_zoom_hook ran for handle {:#x}, installed={}",
-            handle,
-            zoom_hook_installed()
-        ));
     });
-}
-
-#[cfg(windows)]
-pub fn zoom_hook_installed() -> bool {
-    windows_impl::is_installed()
-}
-
-#[cfg(not(windows))]
-pub fn zoom_hook_installed() -> bool {
-    cfg!(target_os = "macos")
 }
 
 pub fn unregister_remote_view() {
@@ -207,10 +192,6 @@ mod windows_impl {
 
     lazy_static::lazy_static! {
         static ref ZOOM_BASE: Mutex<Option<f64>> = Mutex::new(None);
-    }
-
-    pub fn is_installed() -> bool {
-        INSTALLED_HWND.load(Ordering::Acquire) != 0
     }
 
     pub fn install(raw: *mut std::ffi::c_void) {

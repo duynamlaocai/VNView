@@ -48,6 +48,60 @@ extern "C" bool IsCanScreenRecording(bool prompt) {
     #endif
 }
 
+extern "C" int MicrophoneAuthStatus() {
+    if (![AVCaptureDevice respondsToSelector:@selector(authorizationStatusForMediaType:)]) {
+        return AVAuthorizationStatusAuthorized;
+    }
+    return (int)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+}
+
+extern "C" void RequestMicrophoneAccess() {
+    if ([AVCaptureDevice respondsToSelector:@selector(requestAccessForMediaType:completionHandler:)]) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {}];
+    }
+}
+
+extern "C" char* OnScreenWindowsJson() {
+    @autoreleasepool {
+        CFArrayRef list = CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+        if (!list) {
+            return NULL;
+        }
+        NSMutableArray *windows = [NSMutableArray array];
+        NSMutableDictionary *bundles = [NSMutableDictionary dictionary];
+        for (NSDictionary *info in (__bridge NSArray *)list) {
+            CGRect bounds = CGRectZero;
+            CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds);
+            NSNumber *pid = info[(id)kCGWindowOwnerPID] ?: @0;
+            NSString *bundle = bundles[pid];
+            if (!bundle) {
+                bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:pid.intValue].bundleIdentifier ?: @"";
+                bundles[pid] = bundle;
+            }
+            [windows addObject:@{
+                @"app": info[(id)kCGWindowOwnerName] ?: @"",
+                @"bundle": bundle,
+                @"title": info[(id)kCGWindowName] ?: @"",
+                @"layer": info[(id)kCGWindowLayer] ?: @0,
+                @"x": @((int)bounds.origin.x),
+                @"y": @((int)bounds.origin.y),
+                @"width": @((int)bounds.size.width),
+                @"height": @((int)bounds.size.height),
+            }];
+        }
+        CFRelease(list);
+        NSData *json = [NSJSONSerialization dataWithJSONObject:windows options:0 error:nil];
+        if (!json) {
+            return NULL;
+        }
+        char *out = (char *)malloc(json.length + 1);
+        memcpy(out, json.bytes, json.length);
+        out[json.length] = 0;
+        return out;
+    }
+}
+
 
 // https://github.com/codebytere/node-mac-permissions/blob/main/permissions.mm
 

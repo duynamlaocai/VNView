@@ -1190,8 +1190,8 @@ pub fn session_add(
     password: String,
     is_shared_password: bool,
     conn_token: Option<String>,
+    tokenex: String,
 ) -> ResultType<FlutterSession> {
-	let tokenexp = "";
     let conn_type = if is_file_transfer {
         ConnType::FILE_TRANSFER
     } else if is_view_camera {
@@ -1252,7 +1252,7 @@ pub fn session_add(
         get_adapter_luid(),
         shared_password,
         conn_token,
-        tokenexp.to_string(),
+        tokenex,
     );
     	
     //session.lc.write().unwrap().initialize(id.to_owned(), conn_type, switch_uuid, force_relay, adapter_luid, shared_password, tokenexp.to_string());
@@ -2024,6 +2024,32 @@ pub mod sessions {
             }
         }
         SESSIONS.write().unwrap().remove(&remove_peer_key?)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub fn close_all_sessions() -> usize {
+        crate::keyboard::release_remote_keys("map");
+        let sessions: Vec<FlutterSession> = SESSIONS
+            .write()
+            .unwrap()
+            .drain()
+            .map(|(_, session)| session)
+            .collect();
+        for session in sessions.iter() {
+            let session_ids: Vec<SessionID> = session
+                .ui_handler
+                .session_handlers
+                .read()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            for session_id in session_ids {
+                session.close_event_stream(session_id);
+            }
+            session.close();
+        }
+        sessions.len()
     }
 
     fn check_remove_unused_displays(

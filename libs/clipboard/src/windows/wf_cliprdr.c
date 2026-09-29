@@ -88,6 +88,7 @@
 /* File Contents Request Flags */
 #define FILECONTENTS_SIZE 0x00000001
 #define FILECONTENTS_RANGE 0x00000002
+#define MAX_FILECONTENTS_RANGE (256 * 1024 * 1024)
 
 /* Special Clipboard Response Formats */
 
@@ -3078,6 +3079,13 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 	cbRequested = fileContentsRequest->cbRequested;
 	if (fileContentsRequest->dwFlags == FILECONTENTS_SIZE)
 		cbRequested = sizeof(UINT64);
+	else if (fileContentsRequest->dwFlags != FILECONTENTS_RANGE || cbRequested > MAX_FILECONTENTS_RANGE)
+	{
+		DEBUG_CLIPRDR("server_file_contents_request: refusing dw_flags=%u cb_requested=%u",
+			fileContentsRequest->dwFlags, cbRequested);
+		rc = ERROR_INVALID_PARAMETER;
+		goto exit;
+	}
 
 	if (cbRequested == 0)
 		cbRequested = 1; /* avoid calloc(1,0) ambiguity */

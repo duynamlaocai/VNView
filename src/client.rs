@@ -28,12 +28,15 @@ use std::{
     ops::Deref,
     str::FromStr,
     sync::{
-        mpsc::{self, RecvTimeoutError},
+        mpsc,
         Arc, Mutex, RwLock,
     },
     time::UNIX_EPOCH,
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::fs;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::mpsc::RecvTimeoutError;
 use tokio_tungstenite::{tungstenite::Message as WsMessage, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
@@ -74,8 +77,10 @@ use hbb_common::{
     ResultType, Stream
 };
 use hbb_common::{
-    tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver},
+    tokio::sync::mpsc::UnboundedReceiver,
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use hbb_common::tokio::sync::mpsc::unbounded_channel;
 pub use helper::*;
 use scrap::{
     codec::Decoder,
@@ -1675,7 +1680,7 @@ impl AudioHandler {
         let timeout = None;
         let stream = device.build_output_stream(
             config,
-            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            move |data: &mut [T], _info: &cpal::OutputCallbackInfo| {
                 if !*ready.lock().unwrap() {
                     *ready.lock().unwrap() = true;
                 }
@@ -1686,7 +1691,7 @@ impl AudioHandler {
                 // android two timestamps, one from zero, another not
                 #[cfg(not(target_os = "android"))]
                 if having < n {
-                    let tms = info.timestamp();
+                    let tms = _info.timestamp();
                     let how_long = tms
                         .playback
                         .duration_since(&tms.callback)
@@ -1760,10 +1765,10 @@ impl VideoHandler {
         let luid = Self::get_adapter_luid();
         log::info!("new video handler for display #{_display}, format: {format:?}, luid: {luid:?}");
         let rgba_format =
-            if cfg!(feature = "flutter") && (cfg!(windows) || cfg!(target_os = "linux")) {
-                ImageFormat::ABGR
-            } else {
+            if cfg!(feature = "flutter") && !(cfg!(windows) || cfg!(target_os = "linux")) {
                 ImageFormat::ARGB
+            } else {
+                ImageFormat::ABGR
             };
         VideoHandler {
             decoder: Decoder::new(format, luid),
@@ -2582,6 +2587,14 @@ impl LoginConfigHandler {
         }
     }
 
+    pub fn is_safe_mode_restart_supported(&self) -> bool {
+        if let Some(features) = &self.features {
+            features.safe_mode_restart
+        } else {
+            false
+        }
+    }
+
     pub fn refresh() -> Message {
         let mut misc = Misc::new();
         misc.set_refresh_video(true);
@@ -2872,8 +2885,6 @@ impl LoginConfigHandler {
             }
         }
 
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        let mut tokenex = "".to_string();
         // A branded build can bake (and thus force) the name; otherwise the user's
         // own setting wins, so the Windows login name is never leaked by default.
         let mut display_name = crate::common::configured_display_name();
@@ -2990,6 +3001,14 @@ impl LoginConfigHandler {
     pub fn restart_remote_device(&self) -> Message {
         let mut misc = Misc::new();
         misc.set_restart_remote_device(true);
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        msg_out
+    }
+
+    pub fn restart_remote_device_safe_mode(&self) -> Message {
+        let mut misc = Misc::new();
+        misc.set_restart_remote_device_safe_mode(true);
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
         msg_out

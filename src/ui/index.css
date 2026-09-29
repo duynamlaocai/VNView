@@ -803,12 +803,7 @@ span.search-icon {
 }
 
 span.clear-input {
-    display: none;
     right: 0px;
-}
-
-div.search-id:hover span.clear-input {
-    display: inline-block;
 }
 
 span.clear-input:hover {
@@ -1474,6 +1469,10 @@ div.remote-session .platform svg {
     background: none;
 }
 
+div.remote-session .platform.two-line svg {
+    margin-top: 4px;
+}
+
 div.remote-session-list {
     background: white;
     width: *;
@@ -1887,6 +1886,11 @@ li:disabled, li:disabled:hover {
     background: #F1F5F9;
 }
 
+.setting-row.setting-locked {
+    opacity: 0.5;
+    cursor: default;
+}
+
 .setting-name {
     width: *;
     font-size: 0.85em;
@@ -1902,6 +1906,12 @@ li:disabled, li:disabled:hover {
     font-size: 0.8em;
     color: #64748B;
     margin-right: 4px;
+}
+
+.setting-hint {
+    font-size: 0.75em;
+    color: #FF8C00;
+    padding: 0 16px 8px;
 }
 
 .dashboard-id {

@@ -43,6 +43,9 @@ extern "C" {
     fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> BOOL;
     fn InputMonitoringAuthStatus(_: BOOL) -> BOOL;
     fn IsCanScreenRecording(_: BOOL) -> BOOL;
+    fn MicrophoneAuthStatus() -> i32;
+    fn RequestMicrophoneAccess();
+    fn OnScreenWindowsJson() -> *mut std::os::raw::c_char;
     fn CanUseNewApiForScreenCaptureCheck() -> BOOL;
     fn PostEventAuthStatus() -> BOOL;
     fn MacCheckAdminAuthorization() -> BOOL;
@@ -87,6 +90,61 @@ pub fn is_can_input_monitoring(prompt: bool) -> bool {
         let value = if prompt { YES } else { NO };
         InputMonitoringAuthStatus(value) == YES
     }
+}
+
+const MICROPHONE_NOT_DETERMINED: i32 = 0;
+const MICROPHONE_AUTHORIZED: i32 = 3;
+const SYSTEM_PROMPT_BUNDLE: &str = "com.apple.UserNotificationCenter";
+
+pub fn is_microphone_authorized() -> bool {
+    unsafe { MicrophoneAuthStatus() == MICROPHONE_AUTHORIZED }
+}
+
+pub fn is_microphone_undetermined() -> bool {
+    unsafe { MicrophoneAuthStatus() == MICROPHONE_NOT_DETERMINED }
+}
+
+pub fn microphone_access() -> &'static str {
+    match unsafe { MicrophoneAuthStatus() } {
+        MICROPHONE_AUTHORIZED => "allowed",
+        MICROPHONE_NOT_DETERMINED => "undetermined",
+        _ => "denied",
+    }
+}
+
+pub fn request_microphone_access() {
+    unsafe { RequestMicrophoneAccess() }
+}
+
+pub fn is_full_disk_access() -> bool {
+    std::env::var_os("HOME").map_or(false, |home| {
+        std::fs::File::open(PathBuf::from(home).join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
+    })
+}
+
+pub fn open_privacy_pane(pane: &str) {
+    std::process::Command::new("open")
+        .arg(format!("x-apple.systempreferences:com.apple.preference.security?{}", pane))
+        .spawn()
+        .ok();
+}
+
+pub fn on_screen_windows() -> Vec<serde_json::Value> {
+    unsafe {
+        let json = OnScreenWindowsJson();
+        if json.is_null() {
+            return vec![];
+        }
+        let windows = serde_json::from_slice(std::ffi::CStr::from_ptr(json).to_bytes()).unwrap_or_default();
+        scrap::libc::free(json as _);
+        windows
+    }
+}
+
+pub fn is_system_prompt_on_screen() -> bool {
+    on_screen_windows()
+        .iter()
+        .any(|w| w["bundle"] == SYSTEM_PROMPT_BUNDLE)
 }
 
 pub fn is_can_screen_recording(prompt: bool) -> bool {

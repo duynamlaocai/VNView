@@ -63,26 +63,19 @@ fn premake_event_loop() {
     if std::env::var_os("WIREUI_GPU_PROBE").is_some() {
         return;
     }
-    boot_crumb("ctor premake_event_loop: enter");
     // winit's EventLoop::new PANICS (not Err) if NSApplication was already
     // initialized as the plain AppKit class before this ctor ran (a ctor-order
     // hazard). Catch it so the process degrades to creating the loop later
-    // instead of aborting at load, and record why.
-    let made = std::panic::catch_unwind(|| EventLoop::new());
-    match made {
-        Ok(Ok(el)) => {
-            boot_crumb("ctor premake_event_loop: EventLoop::new ok");
-            unsafe {
-                use objc::runtime::Object;
-                use objc::{class, msg_send, sel, sel_impl};
-                let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-                let del: *mut Object = msg_send![app, delegate];
-                WINIT_DELEGATE.store(del as usize, std::sync::atomic::Ordering::SeqCst);
-            }
-            PREMADE_LOOP.with(|p| *p.borrow_mut() = Some(el));
+    // instead of aborting at load.
+    if let Ok(Ok(el)) = std::panic::catch_unwind(|| EventLoop::new()) {
+        unsafe {
+            use objc::runtime::Object;
+            use objc::{class, msg_send, sel, sel_impl};
+            let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+            let del: *mut Object = msg_send![app, delegate];
+            WINIT_DELEGATE.store(del as usize, std::sync::atomic::Ordering::SeqCst);
         }
-        Ok(Err(e)) => boot_crumb(&format!("ctor premake_event_loop: EventLoop::new err: {}", e)),
-        Err(_) => boot_crumb("ctor premake_event_loop: EventLoop::new PANICKED (principal class?)"),
+        PREMADE_LOOP.with(|p| *p.borrow_mut() = Some(el));
     }
 }
 
@@ -293,12 +286,7 @@ fn native_window_handle(_window: &Window) -> usize {
 }
 
 fn publish_main_window_handle(window: &Window) {
-    let handle = native_window_handle(window);
-    boot_crumb(&format!(
-        "run_window_source: publishing window handle {:#x}",
-        handle
-    ));
-    crate::host::set_main_window_handle(handle);
+    crate::host::set_main_window_handle(native_window_handle(window));
 }
 
 // A custom-chrome (decorations-off) window has square corners on Windows 11 by
@@ -988,6 +976,46 @@ fn heal_fullscreen_taskbar(window: &Window) {
     window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod raise {
+    use winit::window::{Window, WindowId};
+
+    const FRAMES: u8 = 60;
+    thread_local! {
+        static PENDING: std::cell::Cell<Option<(WindowId, u8)>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    pub fn request(w: &Window) {
+        PENDING.with(|c| c.set(Some((w.id(), FRAMES))));
+    }
+
+    pub fn when_mapped(w: &Window) {
+        let Some((id, left)) = PENDING.with(|c| c.get()) else {
+            return;
+        };
+        if id != w.id() {
+            return;
+        }
+        if w.is_visible() == Some(true) && w.is_minimized() != Some(true) {
+            w.focus_window();
+            PENDING.with(|c| c.set(None));
+        } else if left == 1 {
+            PENDING.with(|c| c.set(None));
+        } else {
+            PENDING.with(|c| c.set(Some((id, left - 1))));
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+mod raise {
+    use winit::window::Window;
+
+    pub fn request(_: &Window) {}
+    pub fn when_mapped(_: &Window) {}
+}
+
 fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
     match cmd {
         // Publish the target state immediately: script sequences read
@@ -997,8 +1025,8 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
             host::set_current_window_state(s);
             match s {
                 1 => {
-                    let was_hidden =
-                        w.is_visible() == Some(false) && w.is_minimized() != Some(true);
+                    let was_minimized = w.is_minimized() == Some(true);
+                    let was_hidden = w.is_visible() == Some(false) && !was_minimized;
                     w.set_minimized(false);
                     w.set_fullscreen(None);
                     w.set_maximized(false);
@@ -1006,6 +1034,9 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
                         bring_onto_a_monitor(w);
                     }
                     w.set_visible(true);
+                    if was_hidden || was_minimized {
+                        raise::request(w);
+                    }
                 }
                 2 => {
                     let hidden = w.is_visible() == Some(false);
@@ -1133,10 +1164,6 @@ fn os_needs_cpu_backend() -> bool {
         let mut info: OsVersionInfoW = std::mem::zeroed();
         info.size = std::mem::size_of::<OsVersionInfoW>() as u32;
         let ok = RtlGetVersion(&mut info) == 0;
-        boot_crumb(&format!(
-            "os_version: ok={} major={} minor={} build={} -> cpu={}",
-            ok, info.major, info.minor, info.build, ok && info.major < 10
-        ));
         ok && info.major < 10
     }
 }
@@ -1187,10 +1214,6 @@ fn macos_gpu_needs_cpu_backend() -> bool {
         let amd_discrete = matches!(info.device_type, wgpu::DeviceType::DiscreteGpu)
             && (name.contains("amd") || name.contains("radeon"));
         let needs_cpu = intel_integrated_before_monterey || amd_discrete;
-        boot_crumb(&format!(
-            "macos gpu: name={:?} type={:?} -> cpu={}",
-            info.name, info.device_type, needs_cpu
-        ));
         needs_cpu
     })
 }
@@ -1283,12 +1306,6 @@ fn adapter_is_suitable(a: &wgpu::Adapter) -> bool {
     let name = info.name.to_lowercase();
     let broadwell = intel_broadwell_on_dx12(&info)
         && std::env::var("WIREUI_FORCE_GPU").map_or(true, |v| v != "1");
-    if broadwell {
-        boot_crumb(&format!(
-            "gpu: {} ({:#06x}) is an intel broadwell gpu on dx12 -> cpu",
-            info.name, info.device
-        ));
-    }
     !broadwell
         && !matches!(info.backend, wgpu::Backend::Gl)
         && !matches!(info.device_type, wgpu::DeviceType::Cpu)
@@ -1321,7 +1338,7 @@ enum GpuPrewarm {
 
 fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new()
+    let _ = std::thread::Builder::new()
         .name("wireui-gpu-prewarm".into())
         .spawn(move || {
             let force_cpu = crate::cpu_backend_forced()
@@ -1330,7 +1347,6 @@ fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
                 || gpu_is_blocked()
                 || macos_gpu_needs_cpu_backend()
                 || !gpu_probe_passes();
-            boot_crumb(&format!("gpu prewarm: force_cpu={}", force_cpu));
             if force_cpu {
                 let _ = tx.send(GpuPrewarm::ForceCpu);
                 return;
@@ -1341,9 +1357,6 @@ fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
             gpu_mark_attempt();
             let _ = tx.send(pollster::block_on(Gpu::prewarm_async()));
         });
-    if spawned.is_err() {
-        boot_crumb("gpu prewarm: thread spawn failed");
-    }
     rx
 }
 
@@ -1351,23 +1364,18 @@ impl Gpu {
     fn new(window: Arc<Window>, prewarm: std::sync::mpsc::Receiver<GpuPrewarm>) -> Result<Gpu, String> {
         match prewarm.recv() {
             Ok(GpuPrewarm::Ready { instance, adapter, device, queue, renderer, format }) => {
-                boot_crumb("Gpu::new: adopting prewarmed wgpu");
                 match Self::from_prewarm(window.clone(), instance, adapter, device, queue, renderer, format) {
                     Ok(gpu) => {
-                        boot_crumb("Gpu::new: wgpu ok");
                         super::paint_backend::set_backend_cpu(false);
                         return Ok(gpu);
                     }
-                    Err(e) => {
-                        boot_crumb(&format!("Gpu::new: prewarm adoption failed ({}), full retry", e));
+                    Err(_) => {
                         match pollster::block_on(Self::new_async(window.clone())) {
                             Ok(gpu) => {
-                                boot_crumb("Gpu::new: wgpu ok");
                                 super::paint_backend::set_backend_cpu(false);
                                 return Ok(gpu);
                             }
                             Err(e) => {
-                                boot_crumb(&format!("Gpu::new: wgpu failed ({}), cpu fallback", e));
                                 eprintln!("wireui: gpu init failed ({}), falling back to cpu rendering", e);
                                 gpu_mark_success();
                             }
@@ -1376,15 +1384,12 @@ impl Gpu {
                 }
             }
             Ok(GpuPrewarm::Failed(e)) => {
-                boot_crumb(&format!("Gpu::new: wgpu failed ({}), cpu fallback", e));
                 eprintln!("wireui: gpu init failed ({}), falling back to cpu rendering", e);
                 gpu_mark_success();
             }
             Ok(GpuPrewarm::ForceCpu) | Err(_) => {}
         }
-        boot_crumb("Gpu::new: creating cpu backend (softbuffer)");
         let gpu = Self::new_cpu(window)?;
-        boot_crumb("Gpu::new: cpu backend ok");
         super::paint_backend::set_backend_cpu(true);
         Ok(gpu)
     }
@@ -1407,11 +1412,6 @@ impl Gpu {
                 )
             }
         };
-        boot_crumb(&format!(
-            "gpu prewarm: using adapter {} ({:?})",
-            adapter.get_info().name,
-            adapter.get_info().backend
-        ));
         let (device, queue) = match adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -1523,11 +1523,6 @@ impl Gpu {
             .await
             .filter(adapter_is_suitable)
             .ok_or("no hardware gpu adapter; using cpu rendering")?;
-        boot_crumb(&format!(
-            "Gpu::new: using adapter {} ({:?})",
-            adapter.get_info().name,
-            adapter.get_info().backend
-        ));
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -2221,6 +2216,10 @@ fn hit_is_interactive(doc: &Document, hit: NodeKey) -> bool {
     false
 }
 
+fn has_resize_edges(window: &Window) -> bool {
+    !window.is_maximized() && window.fullscreen().is_none()
+}
+
 // Resize edge/corner the cursor is over, within `EDGE` logical px of a border.
 fn resize_direction(x: f32, y: f32, w: f32, h: f32) -> Option<winit::window::ResizeDirection> {
     use winit::window::ResizeDirection::*;
@@ -2519,44 +2518,6 @@ fn run_window_inner(
     run_window_source(source, platform, size, title, eval, handler, behaviors)
 }
 
-#[allow(clippy::too_many_arguments)]
-// Crash-surviving startup breadcrumbs: append+flush a line to
-// %TEMP%/wireui-boot.log at each risky milestone. On a machine we cannot attach
-// a debugger to (a customer's Windows 7), the last line written before an access
-// violation names the exact step that died. Cheap and always-on.
-static BOOT_LOG: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
-
-fn boot_log_path() -> std::path::PathBuf {
-    std::env::temp_dir().join("wireui-boot.log")
-}
-
-pub fn boot_crumb(msg: &str) {
-    use std::io::Write;
-    if let Ok(mut g) = BOOT_LOG.lock() {
-        if g.is_none() {
-            *g = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(boot_log_path())
-                .ok();
-        }
-        if let Some(f) = g.as_mut() {
-            let _ = writeln!(f, "{}", msg);
-        }
-    }
-}
-
-pub fn boot_crumb_reset() {
-    if let Ok(mut g) = BOOT_LOG.lock() {
-        *g = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(boot_log_path())
-            .ok();
-    }
-}
-
 // GPU crash sentinel. wgpu/vello driving a broken GPU (an old/patched Mac's
 // Metal, a bad Windows driver) can hard-abort during device creation or the
 // first frame -- an OS-level abort we cannot catch and fall back from in
@@ -2604,7 +2565,6 @@ fn gpu_block_active() -> bool {
     }
     let _ = std::fs::remove_file(gpu_blocked_marker());
     let _ = std::fs::remove_file(gpu_strikes_marker());
-    boot_crumb("gpu sentinel: different binary -> retrying GPU");
     false
 }
 
@@ -2625,11 +2585,9 @@ fn gpu_is_blocked() -> bool {
         if strikes >= 2 {
             let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
             let _ = std::fs::remove_file(gpu_strikes_marker());
-            boot_crumb("gpu sentinel: two GPU launches died pre-frame -> blocking GPU (cpu backend)");
             return true;
         }
         let _ = std::fs::write(gpu_strikes_marker(), strikes.to_string());
-        boot_crumb("gpu sentinel: previous GPU launch died pre-frame -> one more GPU try");
         return false;
     }
     false
@@ -2668,29 +2626,21 @@ fn gpu_first_frame_drops_content(
     };
     let reference_px = super::cpu_raster::rasterize(list, w, h).take();
     if !super::paint_backend::frame_has_content(&reference_px, w, h) {
-        boot_crumb("gpu blank check: reference frame is flat, skipped");
         return false;
     }
     let scene = build_main_scene(w, h, engine, ts, cache, scale);
     let fake_blank = std::env::var("WIREUI_FAKE_BLANK_GPU").map_or(false, |v| v == "1");
-    for attempt in 1..=2 {
+    for _ in 0..2 {
         let Some(px) = gpu.render_offscreen(&scene, w, h) else {
-            boot_crumb("gpu blank check: readback unavailable, skipped");
             return false;
         };
         let loss = super::paint_backend::content_loss(&reference_px, &px, w, h);
-        boot_crumb(&format!(
-            "gpu blank check: attempt {}: {} of {} content blocks missing",
-            attempt, loss.missing, loss.content
-        ));
         if !fake_blank && !loss.is_broken() {
             let _ = std::fs::create_dir_all(sentinel_dir());
             let _ = std::fs::write(gpu_verified_marker(), &stamp);
-            boot_crumb(&format!("gpu blank check: pass on attempt {}", attempt));
             return false;
         }
     }
-    boot_crumb("gpu blank check: gpu frame drops content twice while the cpu frame has it");
     true
 }
 
@@ -2702,21 +2652,11 @@ fn relaunch_with_cpu_backend() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
-    match std::process::Command::new(exe)
+    std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env("WIREUI_FORCE_CPU", "1")
-        .env("WIREUI_KEEP_BOOT_LOG", "1")
         .spawn()
-    {
-        Ok(_) => {
-            boot_crumb("gpu blank check: relaunched on the cpu backend");
-            true
-        }
-        Err(e) => {
-            boot_crumb(&format!("gpu blank check: relaunch failed ({})", e));
-            false
-        }
-    }
+        .is_ok()
 }
 
 // GPU probe (macOS). Some old/patched Intel Macs have a Metal shader compiler
@@ -2761,44 +2701,20 @@ fn probe_gpu_child() -> bool {
         Ok(p) => p,
         Err(_) => return true,
     };
-    boot_crumb("gpu probe: spawning child");
-    let status = std::process::Command::new(exe)
+    std::process::Command::new(exe)
         .env("WIREUI_GPU_PROBE", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status();
-    match status {
-        Ok(s) if s.success() => {
-            boot_crumb("gpu probe: child ok -> gpu");
-            true
-        }
-        Ok(s) => {
-            boot_crumb(&format!("gpu probe: child failed ({:?}) -> cpu", s));
-            false
-        }
-        Err(e) => {
-            boot_crumb(&format!("gpu probe: spawn err {} -> assume gpu", e));
-            true
-        }
-    }
+        .status()
+        .map_or(true, |s| s.success())
 }
 
 #[cfg(target_os = "macos")]
 fn run_gpu_probe() -> ! {
-    boot_crumb("gpu probe: child start");
     let res = std::panic::catch_unwind(|| pollster::block_on(probe_render_async()))
         .unwrap_or_else(|_| Err("probe panicked".to_string()));
-    match res {
-        Ok(()) => {
-            boot_crumb("gpu probe: child render ok");
-            std::process::exit(0);
-        }
-        Err(e) => {
-            boot_crumb(&format!("gpu probe: child render err: {}", e));
-            std::process::exit(3);
-        }
-    }
+    std::process::exit(if res.is_ok() { 0 } else { 3 })
 }
 
 #[cfg(target_os = "macos")]
@@ -2909,10 +2825,8 @@ pub fn run_window_source(
     handler: Option<crate::bridge::SharedHandler>,
     behaviors: Vec<(String, BehaviorFactory)>,
 ) -> Result<(), String> {
-    boot_crumb("run_window_source: enter");
     pin_winsock();
     let event_loop = take_event_loop()?;
-    boot_crumb("run_window_source: got event loop");
     let gpu_prewarm = spawn_gpu_prewarm();
     // Seed the monitor work-area BEFORE the page loads: self.ready() runs at
     // load time and sizes/positions the window from view.screenBox. Without
@@ -2932,7 +2846,6 @@ pub fn run_window_source(
             host::set_workarea_rect((wx / sf, wy / sf, ww / sf, wh / sf));
         }
     }
-    boot_crumb("run_window_source: loading page");
     let LoadedPage {
         engine,
         mut interp,
@@ -3048,29 +2961,24 @@ pub fn run_window_source(
         let (x, y) = visible_logical_position(&monitors, primary, (x, y, initial_w, initial_h), sf);
         builder = builder.with_position(winit::dpi::LogicalPosition::new(x, y));
     }
-    boot_crumb("run_window_source: building window");
     let window = Arc::new(
         builder
             .build(&event_loop)
             .map_err(|e| format!("window: {}", e))?,
     );
-    boot_crumb("run_window_source: window built; applying rounded corners");
     publish_main_window_handle(&window);
     #[cfg(windows)]
     own_cursor_messages(&window);
     apply_rounded_corners(&window);
     apply_window_icon(&window);
     set_window_cloak(&window, true);
-    boot_crumb("run_window_source: creating gpu/cpu backend");
     // gpu / text_system / last_rects / layout_cache are shared between the
     // event-loop closure and the modal-drag + snapshot hooks (which run while
     // the closure is blocked inside script), hence Rc<RefCell<...>>.
     let gpu = Rc::new(std::cell::RefCell::new(Gpu::new(window.clone(), gpu_prewarm)?));
-    boot_crumb("run_window_source: building text system");
     let text_system = Rc::new(std::cell::RefCell::new(TextSystem::new_with(
         os_system_fonts_ok(),
     )));
-    boot_crumb("run_window_source: registering fonts");
     {
         let e = engine.borrow();
         let mut ts = text_system.borrow_mut();
@@ -3080,7 +2988,6 @@ pub fn run_window_source(
             }
         }
     }
-    boot_crumb("run_window_source: fonts registered");
 
     let start = Instant::now();
     let mut cursor = (0.0f32, 0.0f32);
@@ -3333,7 +3240,6 @@ pub fn run_window_source(
         stale
     };
     sync_surface(&gpu);
-    boot_crumb("run_window_source: first repaint");
     repaint_main(
         &mut gpu.borrow_mut(),
         &engine,
@@ -3350,7 +3256,6 @@ pub fn run_window_source(
     // cache is warm. Block until the GPU is done so the window appears already
     // painted (no-op on the CPU backend, which fills its buffer synchronously).
     gpu.borrow().flush();
-    boot_crumb("run_window_source: first repaint done; showing window");
     if gpu_first_frame_drops_content(
         &gpu.borrow(),
         &engine,
@@ -3412,7 +3317,6 @@ pub fn run_window_source(
     window.request_redraw();
     let mut uncloak_pending = true;
 
-    boot_crumb("run_window_source: entering event loop");
     event_loop
         .run(move |event, elwt| {
             elwt.set_control_flow(ControlFlow::Wait);
@@ -3433,6 +3337,7 @@ pub fn run_window_source(
                 if host::run_window_closing(&mut interp, &engine) {
                     window.set_visible(false);
                     host::clear_window_hooks();
+                    host::detach_behaviors(&engine);
                     elwt.exit();
                     return;
                 }
@@ -3820,6 +3725,7 @@ pub fn run_window_source(
                         if host::run_window_closing(&mut interp, &engine) {
                             window.set_visible(false);
                             host::clear_window_hooks();
+                            host::detach_behaviors(&engine);
                             elwt.exit();
                         }
                     }
@@ -4011,7 +3917,7 @@ pub fn run_window_source(
                             let e = engine.borrow();
                             hit_is_interactive(&e.doc, t)
                         });
-                        let edge = if extended_frame && !over_control {
+                        let edge = if extended_frame && !over_control && has_resize_edges(&window) {
                             let ls = window.inner_size().to_logical::<f32>(window.scale_factor());
                             resize_direction(cursor.0, cursor.1, ls.width, ls.height)
                         } else {
@@ -4219,10 +4125,10 @@ pub fn run_window_source(
                         let mut chrome = false;
                         if extended_frame && !interactive {
                             let ls = window.inner_size().to_logical::<f32>(window.scale_factor());
-                            let edge = if window.is_maximized() {
-                                None
-                            } else {
+                            let edge = if has_resize_edges(&window) {
                                 resize_direction(cursor.0, cursor.1, ls.width, ls.height)
+                            } else {
+                                None
                             };
                             if let Some(dir) = edge {
                                 window.drag_resize_window(dir).ok();
@@ -5080,6 +4986,10 @@ pub fn run_window_source(
                         1
                     };
                     host::set_current_window_state(st);
+                    raise::when_mapped(&window);
+                    if let Some(cw) = child.as_ref() {
+                        raise::when_mapped(&cw.window);
+                    }
                     // Sciter fires `statechange` on the view when the OS window
                     // state flips; header.tis relies on it to hide the toolbar on
                     // entering fullscreen and to toggle the button states. The fire

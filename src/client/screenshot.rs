@@ -1,6 +1,8 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::clipboard::{update_clipboard, ClipboardSide};
-use hbb_common::{message_proto::*, ResultType};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use hbb_common::message_proto::*;
+use hbb_common::ResultType;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;

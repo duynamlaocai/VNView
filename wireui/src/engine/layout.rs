@@ -598,7 +598,8 @@ fn build_node(
         } else {
             FlexDirection::Column
         },
-        flex_wrap: if style.flow == Flow::HorizontalWrap || (children_inline && style.flow == Flow::Default)
+        flex_wrap: if style.flow == Flow::HorizontalWrap
+            || (children_inline && style.flow == Flow::Default && !style.white_space_nowrap)
         {
             FlexWrap::Wrap
         } else {

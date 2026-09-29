@@ -112,6 +112,7 @@ message Features {
   bool annotation = 4;
   bool voice_call = 5;
   bool switch_sides_disabled = 6;
+  bool safe_mode_restart = 7;
 }
 
 message CodecAbility {
@@ -877,6 +878,14 @@ message SessionNote {
   bool billable = 2;
 }
 
+message RecordingFinished {
+  string file_name = 1;
+  uint64 file_size = 2;
+  uint64 duration_seconds = 3;
+  string session_start = 4;
+  string session_end = 5;
+}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -918,6 +927,8 @@ message Misc {
     LinkDashboardResponse link_dashboard_response = 42;
     Annotation annotation = 43;
     SessionNote session_note = 44;
+    RecordingFinished recording_finished = 45;
+    bool restart_remote_device_safe_mode = 46;
   }
 }
 

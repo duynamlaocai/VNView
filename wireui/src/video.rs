@@ -28,9 +28,6 @@ pub struct FrameData {
     pub version: u64,
     pub streaming: bool,
     pub wake: Option<FrameWaker>,
-    // The desktop client feeds Rgb32 == libyuv ARGB == BGRA byte order; peniko
-    // only uploads Rgba8, so swap R<->B per pixel to avoid a red/blue swap.
-    pub swap_rb: bool,
     pub cached_image: Option<(u64, vello::peniko::Image)>,
 }
 
@@ -64,7 +61,7 @@ impl video_destination {
     pub fn start_streaming(
         &mut self,
         frame_size: (i32, i32),
-        color_space: COLOR_SPACE,
+        _color_space: COLOR_SPACE,
         src: Option<&video_source>,
     ) -> Result<(), ()> {
         let _ = src;
@@ -73,7 +70,6 @@ impl video_destination {
             f.width = frame_size.0;
             f.height = frame_size.1;
             f.streaming = true;
-            f.swap_rb = matches!(color_space, COLOR_SPACE::Rgb32);
             f.wake.clone()
         };
         if let Some(w) = wake {
@@ -99,11 +95,6 @@ impl video_destination {
             let mut f = self.sink.lock().unwrap();
             f.rgba.clear();
             f.rgba.extend_from_slice(data);
-            if f.swap_rb {
-                for px in f.rgba.chunks_exact_mut(4) {
-                    px.swap(0, 2);
-                }
-            }
             f.version = f.version.wrapping_add(1);
             f.wake.clone()
         };

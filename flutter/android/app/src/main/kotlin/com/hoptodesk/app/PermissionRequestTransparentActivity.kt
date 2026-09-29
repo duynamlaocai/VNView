@@ -6,6 +6,8 @@ import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 
 class PermissionRequestTransparentActivity: Activity() {
@@ -44,7 +46,7 @@ class PermissionRequestTransparentActivity: Activity() {
             }
         }
 
-        finish()
+        Handler(Looper.getMainLooper()).post { finish() }
     }
 
     private fun launchService(mediaProjectionResultIntent: Intent) {

@@ -1304,6 +1304,8 @@ void showDashboardLink(
     final uid = bind.mainGetOptionSync(key: "dashboard_user_id");
     final linked = uid.isNotEmpty;
     final account = bind.mainGetOptionSync(key: "dashboard_account_name");
+    final unlinkLocked =
+        bind.mainGetOptionSync(key: "account-access-only") == "Y";
     return CustomAlertDialog(
       title: Text(translate(linked ? "Dashboard" : "Add to Dashboard")),
       content: linked
@@ -1361,16 +1363,17 @@ void showDashboardLink(
       actions: linked
           ? [
               dialogButton("Close", onPressed: close, isOutline: true),
-              dialogButton("Unlink", onPressed: () async {
-                await bind.mainSetOption(key: "dashboard_user_id", value: "");
-                await bind.mainSetOption(key: "dashboard-device-key", value: "");
-                await bind.mainSetOption(key: "dashboard_device_id", value: "");
-                await bind.mainSetOption(key: "dashboard_account_name", value: "");
-                await bind.mainSetOption(key: "invite_code", value: "");
-                gFFI.invokeMethod("stop_dashboard_service");
-                close();
-                refresh();
-              }),
+              if (!unlinkLocked)
+                dialogButton("Unlink", onPressed: () async {
+                  await bind.mainSetOption(key: "dashboard_user_id", value: "");
+                  await bind.mainSetOption(key: "dashboard-device-key", value: "");
+                  await bind.mainSetOption(key: "dashboard_device_id", value: "");
+                  await bind.mainSetOption(key: "dashboard_account_name", value: "");
+                  await bind.mainSetOption(key: "invite_code", value: "");
+                  gFFI.invokeMethod("stop_dashboard_service");
+                  close();
+                  refresh();
+                }),
             ]
           : [
               dialogButton("Cancel", onPressed: close, isOutline: true),

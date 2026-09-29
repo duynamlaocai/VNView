@@ -7,6 +7,7 @@ use winapi;
 use crate::win::keycodes::*;
 use crate::{Key, KeyboardControllable, MouseButton, MouseControllable};
 use std::mem::*;
+use std::time::Duration;
 
 extern "system" {
     pub fn GetLastError() -> DWORD;
@@ -19,6 +20,8 @@ static mut LAYOUT: HKL = std::ptr::null_mut();
 
 /// The dwExtraInfo value in keyboard and mouse structure that used in SendInput()
 pub const ENIGO_INPUT_EXTRA_VALUE: ULONG_PTR = 100;
+
+const KEY_SEQUENCE_CHAR_GAP: Duration = Duration::from_millis(12);
 
 fn mouse_event(flags: u32, data: u32, dx: i32, dy: i32) -> DWORD {
     let mut u = INPUT_u::default();
@@ -37,6 +40,14 @@ fn mouse_event(flags: u32, data: u32, dx: i32, dy: i32) -> DWORD {
         u,
     };
     unsafe { SendInput(1, &mut input as LPINPUT, size_of::<INPUT>() as c_int) }
+}
+
+fn to_absolute(v: i32, origin: i32, extent: i32) -> Option<i32> {
+    if extent <= 0 {
+        return None;
+    }
+    let abs = (v as i64 - origin as i64) * 65535 / extent as i64;
+    Some(abs.clamp(0, 65535) as i32)
 }
 
 fn is_extended_vk(vk: u16) -> bool {
@@ -151,13 +162,23 @@ impl MouseControllable for Enigo {
     }
 
     fn mouse_move_to(&mut self, x: i32, y: i32) {
+        let (left, top, width, height) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        let (Some(dx), Some(dy)) = (to_absolute(x, left, width), to_absolute(y, top, height))
+        else {
+            return;
+        };
         mouse_event(
             MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
             0,
-            (x - unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) }) * 65535
-                / unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) },
-            (y - unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) }) * 65535
-                / unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) },
+            dx,
+            dy,
         );
     }
 
@@ -244,7 +265,10 @@ impl KeyboardControllable for Enigo {
     fn key_sequence(&mut self, sequence: &str) {
         let mut buffer = [0; 2];
 
-        for c in sequence.chars() {
+        for (i, c) in sequence.chars().enumerate() {
+            if i > 0 {
+                std::thread::sleep(KEY_SEQUENCE_CHAR_GAP);
+            }
             // Windows uses uft-16 encoding. We need to check
             // for variable length characters. As such some
             // characters can be 32 bit long and those are

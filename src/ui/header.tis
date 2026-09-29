@@ -327,9 +327,11 @@ class Header: Reactor.Component {
                 {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert Ctrl + Alt + Del')}</li> : ""}
                 {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}</li> : ""}
+                {keyboard_enabled ? <li #type-clipboard>{translate('Type clipboard')}</li> : ""}
                 <li #tunnel>{translate('TCP Tunneling')}</li>
                 <div .separator />
                 {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
+                {restart_enabled && handler.is_safe_mode_restart_supported() ? <li #restart_remote_device_safe_mode>{translate('Restart in Safe Mode')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
                 <li #note>{translate('Note')}</li>
@@ -416,31 +418,6 @@ class Header: Reactor.Component {
         }
         if (evt.ctrlKey && evt.keyCode == 80) {
             showPrinterDialog();
-        }
-    }
-
-    event keydown (evt) {
-        if (evt.ctrlKey && evt.shiftKey) {
-            switch (evt.keyCode) {
-                case 0x53: // Ctrl+Shift+S = Screenshot
-                    if (handler.is_screenshot_supported()) {
-                        screenshot_auto_clipboard = true;
-                        handler.take_screenshot(screenshotDisplay(), "");
-                    }
-                    return true;
-                case 0x52: // Ctrl+Shift+R = Toggle Recording
-                    if (!is_view_camera && recording_enabled) {
-                        handler.record_screen(!recording);
-                        header.update();
-                    }
-                    return true;
-                case 0x54: // Ctrl+Shift+T = File Transfer
-                    if (!is_view_camera) handler.transfer_file();
-                    return true;
-                case 0x46: // Ctrl+Shift+F = Toggle Fullscreen
-                    toggleFullscreen();
-                    return true;
-            }
         }
     }
 
@@ -541,6 +518,10 @@ class Header: Reactor.Component {
         else handler.input_os_password(p, true);
     }
 
+    event click $(#type-clipboard) {
+        handler.type_clipboard();
+    }
+
     event click $(#tunnel) {
         handler.tunnel();
     }
@@ -572,6 +553,22 @@ class Header: Reactor.Component {
             function(res=null) {
                 if (res != null) handler.restart_remote_device();
             }
+        );
+    }
+
+    event click $(#restart_remote_device_safe_mode) {
+        msgbox(
+            "restart-confirmation",
+            translate("Restart in Safe Mode"),
+            <div .form>
+                <div>{translate("safe_mode_restart_tip")}</div>
+                <div style="margin-top: 12px;">{pi.username + "@" + pi.hostname + " (" + get_id() + ")"}</div>
+            </div>,
+            "",
+            function(res=null) {
+                if (res != null) handler.restart_remote_device_safe_mode();
+            },
+            260
         );
     }
 
@@ -938,6 +935,7 @@ function clickSubmenuItem(menuId, itemId) {
             if (!p) editOSPassword(true);
             else handler.input_os_password(p, true);
         }
+        else if (itemId == "type-clipboard") { handler.type_clipboard(); }
         else if (itemId == "tunnel") { handler.tunnel(); }
         else if (itemId == "ctrl-alt-del") { handler.ctrl_alt_del(); }
         else if (itemId == "restart_remote_device") { handler.restart_remote_device(); }
@@ -1225,6 +1223,24 @@ handler.msgbox_retry = function(type, title, text, link, hasRetry) {
         chatbox.windowState = View.WINDOW_HIDDEN;
     }
     _base_msgbox_retry(type, title, text, link, hasRetry);
+}
+
+handler.handleLocalShortcut = function(name) {
+    if (name == "screenshot") {
+        if (handler.is_screenshot_supported()) {
+            screenshot_auto_clipboard = true;
+            handler.take_screenshot(screenshotDisplay(), "");
+        }
+    } else if (name == "record") {
+        if (!is_view_camera && recording_enabled) {
+            handler.record_screen(!recording);
+            header.update();
+        }
+    } else if (name == "transfer") {
+        if (!is_view_camera) handler.transfer_file();
+    } else if (name == "fullscreen") {
+        toggleFullscreen();
+    }
 }
 
 handler.setConnectionType = function(secured, direct, security_numbers, avatar_image) {

@@ -7,7 +7,6 @@ import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
@@ -38,6 +37,7 @@ class ServerModel with ChangeNotifier {
   String _verificationMethod = "";
   String _temporaryPasswordLength = "";
   String _approveMode = "";
+  bool _accountLocked = false;
   int _zeroClientLengthCounter = 0;
 
   late String _emptyIdShow;
@@ -50,6 +50,8 @@ class ServerModel with ChangeNotifier {
   final List<Client> _clients = [];
 
   Timer? cmHiddenTimer;
+
+  final _wakelockKey = UniqueKey();
 
   bool get isStart => _isStart;
 
@@ -88,6 +90,8 @@ class ServerModel with ChangeNotifier {
   }
 
   String get approveMode => _approveMode;
+
+  bool get accountLocked => _accountLocked;
 
   setVerificationMethod(String method) async {
     await bind.mainSetOption(key: kOptionVerificationMethod, value: method);
@@ -248,9 +252,18 @@ class ServerModel with ChangeNotifier {
       _approveMode = approveMode;
       update = true;
     }
+    final accountLocked =
+        await bind.mainGetOption(key: 'account-access-only') == 'Y' &&
+            (await bind.mainGetOption(key: 'dashboard_user_id')).isNotEmpty;
+    if (_accountLocked != accountLocked) {
+      _accountLocked = accountLocked;
+      update = true;
+    }
     var stopped = await mainGetBoolOption(kOptionStopService);
     final oldPwdText = _serverPasswd.text;
-    if (stopped ||
+    if (_accountLocked) {
+      _serverPasswd.text = '\u2022' * 6;
+    } else if (stopped ||
         verificationMethod == kUsePermanentPassword ||
         _approveMode == 'click') {
       _serverPasswd.text = '-';
@@ -388,7 +401,9 @@ class ServerModel with ChangeNotifier {
 
 
 toggleService() async {
-  if (_isStart) {
+  if (_isStart && !_mediaOk) {
+    await parent.target?.invokeMethod("init_service");
+  } else if (_isStart) {
     stopService();
   } else {
     startService();
@@ -424,7 +439,7 @@ toggleService() async {
     if (isAndroid) {
       androidUpdatekeepScreenOn();
     } else if (isIOS) {
-      WakelockPlus.enable();
+      WakelockManager.enable(_wakelockKey);
     }
   }
 
@@ -436,7 +451,7 @@ Future<void> stopService() async {
   await bind.mainStopService();
   notifyListeners();
   if (!isLinux) {
-    WakelockPlus.disable();
+    WakelockManager.disable(_wakelockKey);
   }
 }
 
@@ -777,12 +792,10 @@ Future<void> stopService() async {
     final on = ((keepScreenOn == KeepScreenOn.serviceOn) && _isStart) ||
         (keepScreenOn == KeepScreenOn.duringControlled &&
             _clients.map((e) => !e.disconnected).isNotEmpty);
-    if (on != await WakelockPlus.enabled) {
-      if (on) {
-        WakelockPlus.enable();
-      } else {
-        WakelockPlus.disable();
-      }
+    if (on) {
+      WakelockManager.enable(_wakelockKey);
+    } else {
+      WakelockManager.disable(_wakelockKey);
     }
   }
 }

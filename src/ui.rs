@@ -378,6 +378,7 @@ pub fn start(args: &mut [String]) {
         page
     ));
 	frame.run_app();
+	crate::client::io_loop::wait_for_session_loops();
 	#[cfg(windows)]
 	{
 		if let (6, 1, _) = nt_version::get() {
@@ -546,6 +547,61 @@ impl UI {
         Value::from_iter(get_sound_inputs())
     }
 
+    fn get_microphone_access(&self) -> String {
+        #[cfg(target_os = "macos")]
+        return crate::platform::macos::microphone_access().to_owned();
+        #[cfg(not(target_os = "macos"))]
+        return "allowed".to_owned();
+    }
+
+    fn request_microphone_access(&self) {
+        #[cfg(target_os = "macos")]
+        crate::platform::macos::request_microphone_access();
+    }
+
+    fn get_mac_permissions(&self) -> String {
+        #[cfg(target_os = "macos")]
+        {
+            use crate::platform::macos::*;
+            return serde_json::json!({
+                "screen": is_can_screen_recording(false),
+                "accessibility": is_process_trusted(false),
+                "input": is_can_input_monitoring(false),
+                "disk": is_full_disk_access(),
+                "microphone": microphone_access(),
+            })
+            .to_string();
+        }
+        #[cfg(not(target_os = "macos"))]
+        return "{}".to_owned();
+    }
+
+    fn request_mac_permission(&self, name: String) {
+        #[cfg(target_os = "macos")]
+        {
+            use crate::platform::macos::*;
+            match name.as_str() {
+                "screen" => {
+                    is_can_screen_recording(true);
+                    open_privacy_pane("Privacy_ScreenCapture");
+                }
+                "accessibility" => {
+                    is_process_trusted(true);
+                    open_privacy_pane("Privacy_Accessibility");
+                }
+                "input" => {
+                    is_can_input_monitoring(true);
+                }
+                "disk" => open_privacy_pane("Privacy_AllFiles"),
+                "microphone" if microphone_access() == "denied" => open_privacy_pane("Privacy_Microphone"),
+                "microphone" => request_microphone_access(),
+                _ => {}
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = name;
+    }
+
     fn set_options(&self, v: Value) {
         let mut m = HashMap::new();
         for (k, v) in v.items() {
@@ -597,12 +653,28 @@ impl UI {
 		hbb_common::config::is_incoming_only()
 	}
 
+	fn is_option_fixed(&self, key: String) -> bool {
+		use hbb_common::config::{OVERWRITE_DISPLAY_SETTINGS, OVERWRITE_LOCAL_SETTINGS, OVERWRITE_SETTINGS};
+		OVERWRITE_SETTINGS.read().unwrap().contains_key(&key)
+			|| OVERWRITE_LOCAL_SETTINGS.read().unwrap().contains_key(&key)
+			|| OVERWRITE_DISPLAY_SETTINGS.read().unwrap().contains_key(&key)
+			|| crate::dashboard::is_option_forced(&key)
+	}
+
 	fn is_close_protected(&self) -> bool {
 		hbb_common::config::is_close_protected()
 	}
 
 	fn is_prompt_device_name(&self) -> bool {
 		hbb_common::config::is_prompt_device_name()
+	}
+
+	fn custom_build_id(&self) -> String {
+		hbb_common::config::custom_build_id()
+	}
+
+	fn is_custom_build(&self) -> bool {
+		!hbb_common::config::custom_build_id().is_empty()
 	}
 
 	fn is_help_desk_hidden(&self) -> bool {
@@ -1296,6 +1368,10 @@ impl wireui::EventHandler for UI {
         //fn get_license();
         fn test_if_valid_server(String);
         fn get_sound_inputs();
+        fn get_microphone_access();
+        fn request_microphone_access();
+        fn get_mac_permissions();
+        fn request_mac_permission(String);
         fn set_options(Value);
         fn set_option(String, String);
         //fn get_software_update_url();
@@ -1336,8 +1412,11 @@ impl wireui::EventHandler for UI {
         fn requires_update();
         fn running_qs();
         fn is_incoming_only();
+        fn is_option_fixed(String);
         fn is_close_protected();
         fn is_prompt_device_name();
+        fn is_custom_build();
+        fn custom_build_id();
         fn is_help_desk_hidden();
         fn get_hostname();
         fn get_dashboard_url();
@@ -1500,6 +1579,10 @@ fn get_sound_inputs() -> Vec<String> {
     let mut out = Vec::new();
     if has_system_sound() {
         out.push(SYSTEM_SOUND.to_owned());
+    }
+    #[cfg(target_os = "macos")]
+    if !crate::platform::macos::is_microphone_authorized() {
+        return out;
     }
     use cpal::traits::{DeviceTrait, HostTrait};
     let host = cpal::default_host();

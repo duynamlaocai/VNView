@@ -8,11 +8,15 @@ use hbb_common::{
     //futures::future::join_all,
     log, 
     tokio,
-    ResultType,
-    anyhow::{anyhow},
-    message_proto::{InviteRequest, Message, message},
 };
-
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use hbb_common::{
+    anyhow::anyhow,
+    message_proto::{message, InviteRequest, Message},
+    protobuf::Message as _,
+    ResultType,
+};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::Duration;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{
@@ -28,8 +32,6 @@ use std::{
     process::Child,
     sync::{Arc, Mutex},
 };
-
-use hbb_common::protobuf::Message as _;
 
 use crate::{common::SOFTWARE_UPDATE_URL};
 //#[cfg(feature = "flutter")]
@@ -1608,11 +1610,11 @@ pub fn get_unlock_pin() -> String {
 }
 
 #[cfg(feature = "flutter")]
-pub fn set_unlock_pin(pin: String) -> String {
+pub fn set_unlock_pin(_pin: String) -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     return String::default();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    match ipc::set_unlock_pin(pin, true) {
+    match ipc::set_unlock_pin(_pin, true) {
         Ok(_) => String::default(),
         Err(err) => err.to_string(),
     }

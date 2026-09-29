@@ -277,6 +277,7 @@ class ServerInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isPermanent = model.verificationMethod == kUsePermanentPassword;
+    final showPasswordActions = !isPermanent && !model.accountLocked;
     final serverModel = Provider.of<ServerModel>(context);
 
     const Color colorPositive = Colors.green;
@@ -397,12 +398,13 @@ class ServerInfo extends StatelessWidget {
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text(
-                isPermanent ? '-' : model.serverPasswd.value.text,
+                isPermanent && !model.accountLocked
+                    ? '-'
+                    : model.serverPasswd.value.text,
                 style: textStyleValue,
               ),
-              isPermanent
-                  ? SizedBox.shrink()
-                  : Row(children: [
+              showPasswordActions
+                  ? Row(children: [
                       IconButton(
                           visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.refresh),
@@ -415,6 +417,7 @@ class ServerInfo extends StatelessWidget {
                                 model.serverPasswd.value.text.trim());
                           })
                     ])
+                  : SizedBox.shrink()
             ]).marginOnly(left: 40, bottom: 15),
             ConnectionStateNotification(),
           ],
@@ -444,13 +447,13 @@ class _PermissionCheckerState extends State<PermissionChecker> {
     return PaddingCard(
         title: translate("Permissions"),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          serverModel.mediaOk
+          serverModel.isStart
               ? ElevatedButton.icon(
                       style: ButtonStyle(
                           backgroundColor:
                               MaterialStateProperty.all(Colors.red)),
                       icon: const Icon(Icons.stop),
-                      onPressed: serverModel.toggleService,
+                      onPressed: serverModel.stopService,
                       label: Text(translate("Stop Screen Share")))
                   .marginOnly(bottom: 8)
               : SizedBox.shrink(),

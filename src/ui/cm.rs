@@ -267,6 +267,10 @@ impl CmConnectionManager {
         crate::ui_interface::get_option(key)
     }
 
+    fn is_permission_locked(&self, name: String) -> bool {
+        crate::server::permission_locked(&name)
+    }
+
     fn is_cm_hidden(&self) -> bool {
         std::env::args().any(|a| a == "--hide")
     }    
@@ -321,6 +325,13 @@ impl CmConnectionManager {
     fn voice_call_response(&self, id: i32, accept: bool) {
         crate::ui_cm_interface::handle_incoming_voice_call(id, accept);
     }
+
+    fn will_ask_for_microphone(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return crate::platform::macos::is_microphone_undetermined();
+        #[cfg(not(target_os = "macos"))]
+        return false;
+    }
 }
 
 impl wireui::EventHandler for CmConnectionManager {
@@ -344,10 +355,12 @@ impl wireui::EventHandler for CmConnectionManager {
         fn elevate_portable(i32);
         fn get_option(String);
         fn is_cm_hidden();
+        fn is_permission_locked(String);
         fn accept_invite(i32);
         fn decline_invite(i32);
         fn answer_link_dashboard(i32, bool);
         fn voice_call_response(i32, bool);
+        fn will_ask_for_microphone();
     }
 
     fn on_script_call(&mut self, root: HELEMENT, name: &str, args: &[Value]) -> Option<Value> {

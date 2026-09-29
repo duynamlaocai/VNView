@@ -40,6 +40,7 @@ static PROCESS_START: StdMutex<Option<Instant>> = StdMutex::new(None);
 const RELAY_FAIL_THRESHOLD: usize = 5;
 const RELAY_FAIL_WINDOW_SECS: u64 = 120;
 const MIN_UPTIME_BEFORE_RESTART_SECS: u64 = 300;
+const SIGNAL_PREFER_TLS: &str = "signal-prefer-tls";
 
 pub fn mark_process_start() {
     if let Ok(mut start) = PROCESS_START.lock() {
@@ -283,7 +284,9 @@ impl RendezvousMediator {
         let mut last_timer = Instant::now();
         let mut timer = interval(TIMER_OUT);
 
-        let mut last_healthcheck_sent = None;
+        hbb_common::timeout(10_000, sender.send(WsMessage::Text(HEALTHCHECK.to_owned()))).await??;
+        let mut last_healthcheck_sent = Some(chrono::Utc::now());
+        let mut server_answered = false;
         let mut last_data_received = chrono::Utc::now();
         let connected_lan_ip = socket_client::get_lan_ipv4().ok();
 
@@ -323,6 +326,10 @@ impl RendezvousMediator {
                     if let Some(last_healthcheck_sent) = last_healthcheck_sent {
                         if now_utc - last_healthcheck_sent > chrono::Duration::seconds(30) {
                             log::info!("Server is unresponding, disconnect.");
+                            if !server_answered && host.starts_with("ws:") {
+                                log::info!("{} never answered after connecting, using TLS for the signal connection from now on", host);
+                                Config::set_option(SIGNAL_PREFER_TLS.to_owned(), "Y".to_owned());
+                            }
                             break;
                         }
                     }
@@ -519,6 +526,7 @@ impl RendezvousMediator {
                         } else if msg == HEALTHCHECK {
                             last_healthcheck_sent = None;
                             last_data_received = chrono::Utc::now();
+                            server_answered = true;
                         } else if msg == HEALTHCHECK_ERROR {
                             log::info!("Connection removed on server, disconnect.");
                             break;
@@ -544,13 +552,8 @@ async fn create_websocket(
     //let hosts = host_list.split(';');
 	
     let mut hosts: Vec<&str> = host_list.split(';').collect();
-    
-    // Sort the hosts by protocol, "ws" first, then "wss"
-    hosts.sort_by(|a, b| {
-        let a_protocol = if a.starts_with("ws:") { 0 } else { 1 };
-        let b_protocol = if b.starts_with("ws:") { 0 } else { 1 };
-        a_protocol.cmp(&b_protocol)
-    });
+    let tls_first = Config::get_option(SIGNAL_PREFER_TLS) == "Y";
+    hosts.sort_by_key(|host| host.starts_with("ws:") == tls_first);
 
 	
     for host in hosts {

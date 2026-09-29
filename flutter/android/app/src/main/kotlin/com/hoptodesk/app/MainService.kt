@@ -265,6 +265,9 @@ class MainService : Service() {
 
     // video
     private var mediaProjection: MediaProjection? = null
+    private var mediaProjectionCallback: MediaProjection.Callback? = null
+    private var captureRestartPending = false
+    private var mediaProjectionForegroundService = false
     private var surface: Surface? = null
     private val sendVP9Thread = Executors.newSingleThreadExecutor()
     private var videoEncoder: MediaCodec? = null
@@ -306,6 +309,11 @@ class MainService : Service() {
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        FFI.closeAllSessions()
+        super.onTaskRemoved(rootIntent)
     }
 
     private var isHalfScale: Boolean? = null;
@@ -391,10 +399,7 @@ class MainService : Service() {
                 getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
             intent.getParcelableExtra<Intent>(EXT_MEDIA_PROJECTION_RES_INTENT)?.let {
-                mediaProjection =
-                    mediaProjectionManager.getMediaProjection(Activity.RESULT_OK, it)
-                checkMediaPermission()
-                _isReady = true
+                replaceMediaProjection(mediaProjectionManager, it)
             } ?: let {
                 Log.d(logTag, "getParcelableExtra intent null, invoke requestMediaProjection")
                 requestMediaProjection()
@@ -460,6 +465,65 @@ class MainService : Service() {
         }
     }
 
+    private fun releaseMediaProjection() {
+        mediaProjectionCallback?.let { mediaProjection?.unregisterCallback(it) }
+        mediaProjection?.stop()
+        mediaProjection = null
+        mediaProjectionCallback = null
+    }
+
+    @Synchronized
+    private fun handleMediaProjectionStopped(stoppedProjection: MediaProjection) {
+        if (mediaProjection !== stoppedProjection) {
+            return
+        }
+        Log.d(logTag, "MediaProjection stopped")
+        setMediaProjectionForegroundService(false)
+        stopCapture()
+        virtualDisplay?.release()
+        virtualDisplay = null
+        mediaProjection = null
+        mediaProjectionCallback = null
+        _isReady = false
+        checkMediaPermission()
+    }
+
+    @Synchronized
+    private fun replaceMediaProjection(mediaProjectionManager: MediaProjectionManager, resultIntent: Intent) {
+        val restartCapture = isStart || captureRestartPending
+        if (!setMediaProjectionForegroundService(true)) {
+            return
+        }
+        val projection = mediaProjectionManager.getMediaProjection(Activity.RESULT_OK, resultIntent)
+        if (projection == null) {
+            Log.w(logTag, "getMediaProjection returned null")
+            if (mediaProjection == null) {
+                setMediaProjectionForegroundService(false)
+            }
+            return
+        }
+        if (isStart) {
+            stopCapture()
+        }
+        virtualDisplay?.release()
+        virtualDisplay = null
+        releaseMediaProjection()
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                handleMediaProjectionStopped(projection)
+            }
+        }
+        projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+        mediaProjection = projection
+        mediaProjectionCallback = callback
+        _isReady = true
+        checkMediaPermission()
+        if (restartCapture) {
+            captureRestartPending = false
+            startCapture()
+        }
+    }
+
     fun onVoiceCallStarted(): Boolean {
         return audioRecordHandle.onVoiceCallStarted(mediaProjection)
     }
@@ -467,6 +531,8 @@ class MainService : Service() {
     fun onVoiceCallClosed(): Boolean {
         return audioRecordHandle.onVoiceCallClosed(mediaProjection)
     }
+
+    @Synchronized
     fun startCapture(): Boolean {
         if (isStart) {
             return true
@@ -476,31 +542,18 @@ class MainService : Service() {
             return false
         }
         acquireSessionLocks()
-        mediaProjection!!.registerCallback(
-            object : MediaProjection.Callback() {
-                override fun onStop() {
-                    Log.d(logTag, "callback: onStop")
-                    super.onStop()
-                }
-
-                override fun onCapturedContentResize(width: Int, height: Int) {
-                    Log.d(logTag, "callback: onCapturedContentResize " + width + "x" + height)
-                }
-
-                override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
-                    Log.d(logTag, "callback: onCapturedContentVisibilityChanged $isVisible")
-                }
-            },
-            serviceHandler
-        )
         updateScreenInfo(resources.configuration.orientation)
         Log.d(logTag, "Start Capture")
         surface = createSurface()
 
-        if (useVP9) {
+        val videoStarted = if (useVP9) {
             startVP9VideoRecorder(mediaProjection!!)
         } else {
             startRawVideoRecorder(mediaProjection!!)
+        }
+        if (!videoStarted) {
+            releaseFailedVideoCapture()
+            return false
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -518,9 +571,24 @@ class MainService : Service() {
         return true
     }
 
+    private fun releaseFailedVideoCapture() {
+        imageReader?.setOnImageAvailableListener(null, null)
+        imageReader?.close()
+        imageReader = null
+        videoEncoder?.let {
+            it.signalEndOfInputStream()
+            it.stop()
+            it.release()
+        }
+        videoEncoder = null
+        surface?.release()
+        surface = null
+    }
+
     @Synchronized
     fun stopCapture() {
         Log.d(logTag, "Stop Capture")
+        captureRestartPending = false
         _isStart = false
         releaseSessionLocks()
         FFI.setFrameRawEnable("video",false)
@@ -571,7 +639,8 @@ class MainService : Service() {
             virtualDisplay = null
         }
 
-        mediaProjection = null
+        releaseMediaProjection()
+        mediaProjectionForegroundService = false
         checkMediaPermission()
         stopForeground(true)
         stopService(Intent(this, FloatingWindowService::class.java))
@@ -594,18 +663,18 @@ class MainService : Service() {
         return isReady
     }
 
-    private fun startRawVideoRecorder(mp: MediaProjection) {
+    private fun startRawVideoRecorder(mp: MediaProjection): Boolean {
         Log.d(logTag, "startRawVideoRecorder,screen info:$SCREEN_INFO")
         if (surface == null) {
             Log.d(logTag, "startRawVideoRecorder failed,surface is null")
-            return
+            return false
         }
-        createOrSetVirtualDisplay(mp, surface!!)
+        return createOrSetVirtualDisplay(mp, surface!!)
     }
 
-    private fun startVP9VideoRecorder(mp: MediaProjection) {
+    private fun startVP9VideoRecorder(mp: MediaProjection): Boolean {
         createMediaCodec()
-        videoEncoder?.let {
+        return videoEncoder?.let {
             surface = it.createInputSurface()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 surface!!.setFrameRate(1F, FRAME_RATE_COMPATIBILITY_DEFAULT)
@@ -613,12 +682,12 @@ class MainService : Service() {
             it.setCallback(cb)
             it.start()
             createOrSetVirtualDisplay(mp, surface!!)
-        }
+        } ?: false
     }
 
     // https://github.com/bk138/droidVNC-NG/blob/b79af62db5a1c08ed94e6a91464859ffed6f4e97/app/src/main/java/net/christianbeier/droidvnc_ng/MediaProjectionService.java#L250
     // Reuse virtualDisplay if it exists, to avoid media projection confirmation dialog every connection.
-    private fun createOrSetVirtualDisplay(mp: MediaProjection, s: Surface) {
+    private fun createOrSetVirtualDisplay(mp: MediaProjection, s: Surface): Boolean {
         try {
             virtualDisplay?.let {
                 it.resize(SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi)
@@ -632,9 +701,25 @@ class MainService : Service() {
             }
         } catch (e: SecurityException) {
             Log.w(logTag, "createOrSetVirtualDisplay: got SecurityException, re-requesting confirmation");
-            // This initiates a prompt dialog for the user to confirm screen projection.
-            requestMediaProjection()
+            return handleVirtualDisplayFailure()
         }
+        if (virtualDisplay == null) {
+            Log.e(logTag, "createOrSetVirtualDisplay failed")
+            return handleVirtualDisplayFailure()
+        }
+        return true
+    }
+
+    private fun handleVirtualDisplayFailure(): Boolean {
+        captureRestartPending = true
+        virtualDisplay?.release()
+        virtualDisplay = null
+        releaseMediaProjection()
+        setMediaProjectionForegroundService(false)
+        _isReady = false
+        checkMediaPermission()
+        requestMediaProjection()
+        return false
     }
 
     private val cb: MediaCodec.Callback = object : MediaCodec.Callback() {
@@ -701,8 +786,32 @@ class MainService : Service() {
         notificationBuilder = NotificationCompat.Builder(this, notificationChannel)
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun foregroundServiceType(): Int {
+        var serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        if (mediaProjectionForegroundService) {
+            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        }
+        return serviceType
+    }
+
+    private fun setMediaProjectionForegroundService(enabled: Boolean): Boolean {
+        if (mediaProjectionForegroundService == enabled) {
+            return true
+        }
+        mediaProjectionForegroundService = enabled
+        if (createForegroundNotification()) {
+            return true
+        }
+        mediaProjectionForegroundService = !enabled
+        return false
+    }
+
 	@SuppressLint("UnspecifiedImmutableFlag")
-	private fun createForegroundNotification() {
+	private fun createForegroundNotification(): Boolean {
 		val intent = Intent(this, MainActivity::class.java).apply {
 			flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
 			action = Intent.ACTION_MAIN
@@ -728,39 +837,16 @@ class MainService : Service() {
 			.build()
 
 		Log.d(logTag, "Attempting to start foreground service")
-		try {
-			// For Android 14+, always start without specifying service type initially
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-				startForeground(DEFAULT_NOTIFY_ID, notification)
-			} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
-				Log.d(logTag, "Starting foreground service with mediaProjection type")
-				startForeground(
-					DEFAULT_NOTIFY_ID,
-					notification,
-					ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-				)
+		return try {
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				startForeground(DEFAULT_NOTIFY_ID, notification, foregroundServiceType())
 			} else {
-				Log.d(logTag, "Starting foreground service without specific type")
 				startForeground(DEFAULT_NOTIFY_ID, notification)
 			}
-		} catch (e: SecurityException) {
-			Log.e(logTag, "SecurityException caught: $e")
-			// Fallback: Start without type
-			try {
-				startForeground(DEFAULT_NOTIFY_ID, notification)
-			} catch (e2: Exception) {
-				Log.e(logTag, "Failed to start foreground service: $e2")
-				// If we can't start as foreground, we need to handle this gracefully
-				stopSelf()
-			}
+			true
 		} catch (e: Exception) {
-			Log.e(logTag, "Unexpected exception: $e")
-			try {
-				startForeground(DEFAULT_NOTIFY_ID, notification)
-			} catch (e2: Exception) {
-				Log.e(logTag, "Failed to start foreground service: $e2")
-				stopSelf()
-			}
+			Log.e(logTag, "Failed to start foreground service: $e")
+			false
 		}
 	}  
 

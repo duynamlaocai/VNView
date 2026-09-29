@@ -11,7 +11,6 @@ import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../common.dart';
 import '../../common/widgets/overlay.dart';
@@ -52,6 +51,7 @@ class ViewCameraPage extends StatefulWidget {
 
 class _ViewCameraPageState extends State<ViewCameraPage>
     with WidgetsBindingObserver {
+  final _wakelockKey = UniqueKey();
   Timer? _timer;
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
@@ -95,7 +95,7 @@ class _ViewCameraPageState extends State<ViewCameraPage>
           .showLoading(translate('Connecting...'), onCancel: closeConnection);
     });
     if (!isWeb) {
-      WakelockPlus.enable();
+      WakelockManager.enable(_wakelockKey);
     }
     _physicalFocusNode.requestFocus();
     gFFI.inputModel.listenToMouse(true);
@@ -118,6 +118,7 @@ class _ViewCameraPageState extends State<ViewCameraPage>
   @override
   Future<void> dispose() async {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
     gFFI.dialogManager.hideMobileActionsOverlay(store: false);
@@ -134,7 +135,7 @@ class _ViewCameraPageState extends State<ViewCameraPage>
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
     if (!isWeb) {
-      await WakelockPlus.disable();
+      WakelockManager.disable(_wakelockKey);
     }
     removeSharedStates(widget.id);
     // `on_voice_call_closed` should be called when the connection is ended.
