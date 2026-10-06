@@ -94,14 +94,9 @@ pub fn is_can_input_monitoring(prompt: bool) -> bool {
 
 const MICROPHONE_NOT_DETERMINED: i32 = 0;
 const MICROPHONE_AUTHORIZED: i32 = 3;
-const SYSTEM_PROMPT_BUNDLE: &str = "com.apple.UserNotificationCenter";
 
 pub fn is_microphone_authorized() -> bool {
     unsafe { MicrophoneAuthStatus() == MICROPHONE_AUTHORIZED }
-}
-
-pub fn is_microphone_undetermined() -> bool {
-    unsafe { MicrophoneAuthStatus() == MICROPHONE_NOT_DETERMINED }
 }
 
 pub fn microphone_access() -> &'static str {
@@ -139,12 +134,6 @@ pub fn on_screen_windows() -> Vec<serde_json::Value> {
         scrap::libc::free(json as _);
         windows
     }
-}
-
-pub fn is_system_prompt_on_screen() -> bool {
-    on_screen_windows()
-        .iter()
-        .any(|w| w["bundle"] == SYSTEM_PROMPT_BUNDLE)
 }
 
 pub fn is_can_screen_recording(prompt: bool) -> bool {

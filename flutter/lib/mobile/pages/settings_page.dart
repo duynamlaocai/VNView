@@ -664,6 +664,18 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               showThemeSettings(gFFI.dialogManager);
             },
           ),
+          if (bind.mainGetBuildinOption(key: kOptionDisplayName).isEmpty)
+            SettingsTile(
+              title: Text(translate('Display Name')),
+              leading: Icon(Icons.badge),
+              value: Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(displayNameLabel()),
+              ),
+              onPressed: (context) => showDisplayName(() {
+                if (mounted) setState(() {});
+              }),
+            ),
           if (isAndroid)
             SettingsTile(
               title: Text(translate('Dashboard')),
@@ -1273,6 +1285,39 @@ SettingsTile _getPopupDialogRadioEntry({
       child: Obx(() => Text(translate(valueText.value))),
     ),
   );
+}
+
+String displayNameLabel() {
+  final name = bind.mainGetLocalOption(key: kOptionDisplayName);
+  return name.isEmpty ? translate('Not set') : name;
+}
+
+void showDisplayName(VoidCallback refresh) {
+  final controller = TextEditingController(
+      text: bind.mainGetLocalOption(key: kOptionDisplayName));
+  gFFI.dialogManager.show((setState, close, context) {
+    submit() async {
+      await bind.mainSetLocalOption(
+          key: kOptionDisplayName, value: controller.text.trim());
+      close();
+      refresh();
+    }
+
+    return CustomAlertDialog(
+      title: Text(translate('Display Name')),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLength: 64,
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: submit),
+      ],
+      onSubmit: submit,
+      onCancel: close,
+    );
+  });
 }
 
 String dashboardStatusLabel(bool linking) {

@@ -140,7 +140,16 @@ pub fn update_next_job_id(id: i32) {
     NEXT_JOB_ID.store(id, Ordering::SeqCst);
 }
 
+fn expand_home(path: &Path) -> PathBuf {
+    match path.strip_prefix("~") {
+        Ok(rest) if rest.as_os_str().is_empty() => Config::get_home(),
+        Ok(rest) => Config::get_home().join(rest),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
 pub fn read_dir(path: &Path, include_hidden: bool) -> ResultType<FileDirectory> {
+    let path = &expand_home(path);
     let mut dir = FileDirectory {
         path: get_string(path),
         ..Default::default()
@@ -1196,7 +1205,7 @@ impl TransferJob {
         });
         msg.set_file_response(resp);
         stream.send(&msg).await?;
-        log::info!(
+        log::debug!(
             "id: {}, file_num: {}, digest message is sent. waiting for confirm. msg: {:?}",
             self.id,
             self.file_num,
@@ -1214,7 +1223,7 @@ impl TransferJob {
     }
 
     pub fn set_file_confirmed(&mut self, file_confirmed: bool) {
-        log::info!("id: {}, file_confirmed: {}", self.id, file_confirmed);
+        log::debug!("id: {}, file_confirmed: {}", self.id, file_confirmed);
         self.file_confirmed = file_confirmed;
         self.file_skipped = false;
     }
@@ -1743,5 +1752,19 @@ mod search_tests {
         let root = temp_root("empty");
         assert!(search_dir_recursive(root.to_str().unwrap(), "", false).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    #[test]
+    fn read_dir_expands_a_leading_tilde() {
+        let home = Config::get_home();
+        assert_eq!(expand_home(Path::new("~")), home);
+        assert_eq!(expand_home(Path::new("~/a/b")), home.join("a").join("b"));
+        assert_eq!(expand_home(Path::new("~a/b")), PathBuf::from("~a/b"));
+        assert_eq!(expand_home(Path::new("/a/~")), PathBuf::from("/a/~"));
+        assert_eq!(read_dir(Path::new("~"), false).unwrap().path, get_string(&home));
     }
 }

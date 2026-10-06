@@ -25,6 +25,11 @@ const MAX_SERVICES: usize = 100; // Maximum number of persistent terminal servic
 const SERVICE_IDLE_TIMEOUT: Duration = Duration::from_secs(3600); // 1 hour idle timeout
 const CHANNEL_BUFFER_SIZE: usize = 100; // Number of messages to buffer in channel
 const COMPRESS_THRESHOLD: usize = 512; // Compress terminal data larger than this
+#[cfg(target_os = "windows")]
+const HOST_CTRL_HANDLER_WAIT: Duration = Duration::from_secs(2);
+
+#[cfg(target_os = "windows")]
+static HOST_CTRL_EVENT_HANDLED: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {
     // Global registry of persistent terminal services indexed by service_id
@@ -917,30 +922,23 @@ impl TerminalServiceProxy {
             session.writer_thread = Some(writer_thread);
         }
 
-        // Windows: use piped process. CREATE_NEW_CONSOLE gives the child its own console
-        // (invisible in Session 0) so GenerateConsoleCtrlEvent can send Ctrl+C to it.
+        // Windows: use piped process. CREATE_NO_WINDOW gives the child its own console
+        // with no window, so GenerateConsoleCtrlEvent can send Ctrl+C to it.
         #[cfg(target_os = "windows")]
         {
             use std::os::windows::process::CommandExt;
-            const CREATE_NEW_CONSOLE: u32 = 0x00000010;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
 
             log::info!("Spawning piped shell process for terminal {}", open.terminal_id);
             let mut child_proc = std::process::Command::new(&shell)
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
-                .creation_flags(CREATE_NEW_CONSOLE)
+                .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .context("Failed to spawn shell process")?;
 
             session.pid = child_proc.id();
-            let hide_pid = session.pid;
-            thread::spawn(move || {
-                for _ in 0..60 {
-                    Self::hide_console_window(hide_pid);
-                    thread::sleep(Duration::from_millis(50));
-                }
-            });
 
             let stdin = child_proc.stdin.take().context("Failed to get stdin")?;
             let stdout = child_proc.stdout.take().context("Failed to get stdout")?;
@@ -1071,32 +1069,6 @@ impl TerminalServiceProxy {
     }
 
     #[cfg(target_os = "windows")]
-    fn hide_console_window(pid: u32) {
-        extern "system" {
-            fn FreeConsole() -> i32;
-            fn AttachConsole(dwProcessId: u32) -> i32;
-            fn GetConsoleWindow() -> *mut std::ffi::c_void;
-            fn ShowWindow(hWnd: *mut std::ffi::c_void, nCmdShow: i32) -> i32;
-        }
-        const SW_HIDE: i32 = 0;
-        unsafe {
-            if !GetConsoleWindow().is_null() {
-                return;
-            }
-        }
-        Self::with_console_detached(|| unsafe {
-            FreeConsole();
-            if AttachConsole(pid) != 0 {
-                let hwnd = GetConsoleWindow();
-                if !hwnd.is_null() {
-                    ShowWindow(hwnd, SW_HIDE);
-                }
-                FreeConsole();
-            }
-        });
-    }
-
-    #[cfg(target_os = "windows")]
     fn with_console_detached<F: FnOnce()>(f: F) {
         extern "system" {
             fn GetStdHandle(nStdHandle: u32) -> *mut std::ffi::c_void;
@@ -1127,31 +1099,24 @@ impl TerminalServiceProxy {
             fn FreeConsole() -> i32;
             fn AttachConsole(dwProcessId: u32) -> i32;
             fn GenerateConsoleCtrlEvent(dwCtrlEvent: u32, dwProcessGroupId: u32) -> i32;
+            fn SetConsoleCtrlHandler(
+                HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
+                Add: i32,
+            ) -> i32;
         }
         const CTRL_C_EVENT: u32 = 0;
-        Self::ensure_ctrl_handler_installed();
         Self::with_console_detached(|| unsafe {
             FreeConsole();
             if AttachConsole(pid) != 0 {
-                GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
-                FreeConsole();
-            }
-        });
-    }
-
-    #[cfg(target_os = "windows")]
-    fn ensure_ctrl_handler_installed() {
-        use std::sync::Once;
-        static INSTALL: Once = Once::new();
-        INSTALL.call_once(|| {
-            extern "system" {
-                fn SetConsoleCtrlHandler(
-                    HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
-                    Add: i32,
-                ) -> i32;
-            }
-            unsafe {
                 SetConsoleCtrlHandler(Some(Self::host_console_ctrl_handler), 1);
+                HOST_CTRL_EVENT_HANDLED.store(false, Ordering::SeqCst);
+                if GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0 {
+                    let deadline = Instant::now() + HOST_CTRL_HANDLER_WAIT;
+                    while !HOST_CTRL_EVENT_HANDLED.load(Ordering::SeqCst) && Instant::now() < deadline {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                }
+                FreeConsole();
             }
         });
     }
@@ -1161,6 +1126,7 @@ impl TerminalServiceProxy {
         const CTRL_C_EVENT: u32 = 0;
         const CTRL_BREAK_EVENT: u32 = 1;
         if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT {
+            HOST_CTRL_EVENT_HANDLED.store(true, Ordering::SeqCst);
             1
         } else {
             0

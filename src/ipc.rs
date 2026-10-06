@@ -310,6 +310,7 @@ pub enum Data {
     DataPortableService(DataPortableService),
     SwitchSidesRequest(String),
     ShowMyScreenRequest(String),
+    SwitchSidesReturn(String),
     SwitchSidesAuth(String),
     SwitchSidesBack,
     UrlLink(String),
@@ -367,6 +368,8 @@ pub enum Data {
     PrinterData(Vec<u8>),
     #[cfg(target_os = "linux")]
     PrivacyBacklight { blank: bool, block_input: bool },
+    #[cfg(target_os = "linux")]
+    RestartService { name: String, output: Option<String>, error: Option<String> },
     #[cfg(all(target_os = "linux", feature = "drm"))]
     DrmStart { display: i32, need_cpu: bool },
     #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -705,12 +708,11 @@ async fn handle(data: Data, stream: &mut Connection) {
                 allow_err!(stream.send(&Data::Options(Some(v))).await);
             }
             Some(value) => {
-                let _chk = CheckIfRestart::new().await;
+                let chk = CheckIfRestart::new().await;
                 if let Some(v) = value.get("privacy-mode-impl-key") {
                     crate::privacy_mode::switch(v);
                 }
                 let pre_opts = Config::get_options();
-                let new_audio_input = pre_opts.get("audio-input");
                 let clears_dashboard_link = pre_opts
                     .get("dashboard_user_id")
                     .map(|v| !v.is_empty())
@@ -723,9 +725,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 if clears_dashboard_link {
                     crate::dashboard::remove_enrollment_artifacts();
                 }
-                if new_audio_input != pre_opts.get("audio-input") {
-                    crate::audio_service::restart();
-                }
+                chk.check().await;
                 allow_err!(stream.send(&Data::Options(None)).await);
             }
         },
@@ -756,6 +756,20 @@ async fn handle(data: Data, stream: &mut Connection) {
                     })
                     .await
             );
+        }
+        #[cfg(target_os = "linux")]
+        Data::RestartService { name, .. } => {
+            let unit = name.clone();
+            let (output, error) = match tokio::task::spawn_blocking(move || {
+                crate::mcp_server::restart_service_as_root(&unit)
+            })
+            .await
+            {
+                Ok(Ok(output)) => (Some(output), None),
+                Ok(Err(error)) => (None, Some(error)),
+                Err(_) => (None, Some("Service request failed".to_string())),
+            };
+            allow_err!(stream.send(&Data::RestartService { name, output, error }).await);
         }
         Data::SyncConfig(Some((config, config2))) => {
             let _chk = CheckIfRestart::new();
@@ -789,7 +803,7 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::SwitchSidesRequest(id) => {
             let uuid = uuid::Uuid::new_v4();
-            crate::server::insert_switch_sides_uuid(id, uuid.clone(), false);
+            crate::server::insert_switch_sides_uuid(id, uuid.clone(), crate::server::SwitchKind::Control);
             allow_err!(
                 stream
                     .send(&Data::SwitchSidesRequest(uuid.to_string()))
@@ -798,12 +812,18 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::ShowMyScreenRequest(id) => {
             let uuid = uuid::Uuid::new_v4();
-            crate::server::insert_switch_sides_uuid(id, uuid.clone(), true);
+            crate::server::insert_switch_sides_uuid(id, uuid.clone(), crate::server::SwitchKind::ViewOnly);
             allow_err!(
                 stream
                     .send(&Data::ShowMyScreenRequest(uuid.to_string()))
                     .await
             );
+        }
+        Data::SwitchSidesReturn(id) => {
+            let uuid = crate::server::issue_switch_return_uuid(&id)
+                .map(|uuid| uuid.to_string())
+                .unwrap_or_default();
+            allow_err!(stream.send(&Data::SwitchSidesReturn(uuid)).await);
         }
         Data::SwitchSidesAuth(peer_id) => {
             let granted = crate::server::outgoing_switch_allowed(&peer_id);

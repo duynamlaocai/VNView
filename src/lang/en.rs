@@ -481,9 +481,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Screen sharing was approved on the remote device, but the PipeWire connection could not be opened", "Screen sharing was approved on the remote device, but the PipeWire connection could not be opened"),
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old"),
         ("{} is working on this computer", "{} is working on this computer"),
-        ("macOS permission prompt", "macOS permission prompt"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "macOS will ask for the microphone. Only someone at this Mac can answer it."),
         ("Mac permissions", "Mac permissions"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "Allow these once, while you are at this Mac, so HopToDesk works when no one is here."),
         ("Required", "Required"),
@@ -502,5 +499,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "Allow"),
         ("{} missing", "{} missing"),
         ("This Mac is ready for unattended access", "This Mac is ready for unattended access"),
+        ("Send Server Name", "Send Server Name"),
     ].iter().cloned().collect();
 }

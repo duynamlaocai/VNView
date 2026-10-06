@@ -219,6 +219,7 @@ struct ChildWin {
     scale: f32,
     cursor: (f32, f32),
     press_hit: Option<NodeKey>,
+    scrollbar_drag: Option<host::ScrollDrag>,
 }
 
 pub fn is_shortcut_chord(alt: bool, ctrl: bool, cmd: bool, mac: bool) -> bool {
@@ -2038,7 +2039,7 @@ static ACTIVE_CURSOR: std::sync::atomic::AtomicIsize = std::sync::atomic::Atomic
 static BASE_WNDPROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 #[cfg(windows)]
-unsafe extern "system" fn cursor_wndproc(
+unsafe extern "system" fn engine_wndproc(
     hwnd: isize,
     msg: u32,
     wparam: usize,
@@ -2056,9 +2057,16 @@ unsafe extern "system" fn cursor_wndproc(
         fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
     }
     const WM_SETCURSOR: u32 = 0x0020;
+    const WM_POINTERUPDATE: u32 = 0x0245;
+    const WM_POINTERUP: u32 = 0x0247;
     const HTCLIENT: isize = 1;
     let ordering = std::sync::atomic::Ordering::Relaxed;
-    if msg == WM_SETCURSOR && (lparam & 0xffff) == HTCLIENT {
+    let touch_or_pen_input = (WM_POINTERUPDATE..=WM_POINTERUP).contains(&msg);
+    if touch_or_pen_input {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    let is_main_window = hwnd as usize == crate::host::main_window_handle();
+    if is_main_window && msg == WM_SETCURSOR && (lparam & 0xffff) == HTCLIENT {
         let active = ACTIVE_CURSOR.load(ordering);
         if active != 0 {
             winapi::um::winuser::SetCursor(active as winapi::shared::windef::HCURSOR);
@@ -2073,7 +2081,7 @@ unsafe extern "system" fn cursor_wndproc(
 }
 
 #[cfg(windows)]
-fn own_cursor_messages(window: &Window) {
+fn subclass_window(window: &Window) {
     #[cfg(target_pointer_width = "64")]
     #[link(name = "user32")]
     extern "system" {
@@ -2084,12 +2092,17 @@ fn own_cursor_messages(window: &Window) {
     extern "system" {
         fn SetWindowLongW(hwnd: isize, index: i32, value: i32) -> i32;
     }
+    #[link(name = "user32")]
+    extern "system" {
+        fn UnregisterTouchWindow(hwnd: isize) -> i32;
+    }
     const GWLP_WNDPROC: i32 = -4;
     let hwnd = native_window_handle(window) as isize;
     if hwnd == 0 {
         return;
     }
-    let installed = cursor_wndproc as *const () as usize as isize;
+    unsafe { UnregisterTouchWindow(hwnd) };
+    let installed = engine_wndproc as *const () as usize as isize;
     #[cfg(target_pointer_width = "64")]
     let previous = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, installed) };
     #[cfg(target_pointer_width = "32")]
@@ -2968,7 +2981,7 @@ pub fn run_window_source(
     );
     publish_main_window_handle(&window);
     #[cfg(windows)]
-    own_cursor_messages(&window);
+    subclass_window(&window);
     apply_rounded_corners(&window);
     apply_window_icon(&window);
     set_window_cloak(&window, true);
@@ -3023,10 +3036,6 @@ pub fn run_window_source(
     let mut col_drag: Option<host::ColumnDrag> = None;
     let mut scrollbar_drag: Option<host::ScrollDrag> = None;
     let mut slider_drag: Option<NodeKey> = None;
-    // OS file drag-and-drop (Explorer -> the file-transfer pane). winit fires
-    // one HoveredFile/DroppedFile per file with no batch boundary and no
-    // position, so accumulate paths and flush a single drop in AboutToWait,
-    // locating the target pane via the polled OS pointer.
     let mut os_drop_files: Vec<std::path::PathBuf> = Vec::new();
     let mut os_drop_hovering = false;
     let mut os_drop_ready = false;
@@ -3135,6 +3144,17 @@ pub fn run_window_source(
         let lc = layout_cache.clone();
         host::set_layout_hook(Box::new(move |target| {
             if !Rc::ptr_eq(target, &main_engine) {
+                let viewport = {
+                    let e = target.borrow();
+                    e.last_rects.get(&e.doc.root).map(|r| (r.2, r.3, e.scale))
+                };
+                let Some((vw, vh, sc)) = viewport else { return };
+                let styles = host::cached_computed_styles(target);
+                let layout = {
+                    let e = target.borrow();
+                    super::layout::layout_document(&e.doc, &styles, &mut ts.borrow_mut(), (vw, vh), sc)
+                };
+                host::update_layout_rects(target, &layout.rects);
                 return;
             }
             let (dev_w, dev_h) = {
@@ -3360,6 +3380,8 @@ pub fn run_window_source(
                 if let Ok(w) = child_builder.build(elwt)
                 {
                     let w = Arc::new(w);
+                    #[cfg(windows)]
+                    subclass_window(&w);
                     apply_rounded_corners(&w);
                     apply_window_icon(&w);
                     if let Ok(mut cgpu) = Gpu::for_window(gpu.borrow().core(), w.clone()) {
@@ -3392,6 +3414,7 @@ pub fn run_window_source(
                             scale: cscale,
                             cursor: (0.0, 0.0),
                             press_hit: None,
+                            scrollbar_drag: None,
                         });
                     }
                 }
@@ -3521,21 +3544,42 @@ pub fn run_window_source(
                                         position.x as f32 / cw.scale,
                                         position.y as f32 / cw.scale,
                                     );
+                                    if let Some(d) = &cw.scrollbar_drag {
+                                        if host::scrollbar_drag_to(&cw.engine, d, cw.cursor.1) {
+                                            cw.window.request_redraw();
+                                        }
+                                    }
+                                }
+                                WindowEvent::MouseWheel { delta, .. } => {
+                                    let dy = match delta {
+                                        winit::event::MouseScrollDelta::LineDelta(_, y) => -y * host::scroll_step(),
+                                        winit::event::MouseScrollDelta::PixelDelta(p) => -(p.y as f32 / cw.scale),
+                                    };
+                                    let styles = host::cached_computed_styles(&cw.engine);
+                                    let screen = cw.engine.borrow().screen_rects.clone();
+                                    if host::scroll_at(&cw.engine, &screen, cw.cursor.0, cw.cursor.1, dy, &styles) {
+                                        cw.window.request_redraw();
+                                    }
                                 }
                                 WindowEvent::MouseInput {
                                     state: ElementState::Pressed,
                                     button: MouseButton::Left,
                                     ..
                                 } => {
-                                    let hit = {
-                                        let e = cw.engine.borrow();
-                                        hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cw.cursor.0, cw.cursor.1)
-                                    };
-                                    host::set_active(&cw.engine, hit);
-                                    host::set_focus(&cw.engine, hit);
-                                    cw.press_hit = hit;
-                                    if let Some(t) = hit {
-                                        host::dispatch_dom_event(&mut interp, &cw.engine, "mousedown", t).ok();
+                                    if let Some(d) = host::scrollbar_hit(&cw.engine, cw.cursor.0, cw.cursor.1) {
+                                        host::scrollbar_drag_to(&cw.engine, &d, cw.cursor.1);
+                                        cw.scrollbar_drag = Some(d);
+                                    } else {
+                                        let hit = {
+                                            let e = cw.engine.borrow();
+                                            hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cw.cursor.0, cw.cursor.1)
+                                        };
+                                        host::set_active(&cw.engine, hit);
+                                        host::set_focus(&cw.engine, hit);
+                                        cw.press_hit = hit;
+                                        if let Some(t) = hit {
+                                            host::dispatch_dom_event(&mut interp, &cw.engine, "mousedown", t).ok();
+                                        }
                                     }
                                     cw.window.request_redraw();
                                 }
@@ -3544,21 +3588,23 @@ pub fn run_window_source(
                                     button: MouseButton::Left,
                                     ..
                                 } => {
-                                    host::set_active(&cw.engine, None);
-                                    let press = cw.press_hit.take();
-                                    let hit = {
-                                        let e = cw.engine.borrow();
-                                        hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cw.cursor.0, cw.cursor.1)
-                                    };
-                                    let target = match (press, hit) {
-                                        (Some(p), Some(r)) => {
+                                    if cw.scrollbar_drag.take().is_none() {
+                                        host::set_active(&cw.engine, None);
+                                        let press = cw.press_hit.take();
+                                        let hit = {
                                             let e = cw.engine.borrow();
-                                            click_target_for(&e.doc, p, r)
+                                            hit_test_ordered(&e.doc, &e.screen_rects, &e.screen_order, cw.cursor.0, cw.cursor.1)
+                                        };
+                                        let target = match (press, hit) {
+                                            (Some(p), Some(r)) => {
+                                                let e = cw.engine.borrow();
+                                                click_target_for(&e.doc, p, r)
+                                            }
+                                            _ => None,
+                                        };
+                                        if let Some(t) = target {
+                                            host::dispatch_dom_event(&mut interp, &cw.engine, "click", t).ok();
                                         }
-                                        _ => None,
-                                    };
-                                    if let Some(t) = target {
-                                        host::dispatch_dom_event(&mut interp, &cw.engine, "click", t).ok();
                                     }
                                     cw.window.request_redraw();
                                 }
@@ -4868,16 +4914,12 @@ pub fn run_window_source(
                             window.request_redraw();
                         }
                     }
-                    // OS file drag from the desktop file manager onto the
-                    // file-transfer pane. winit gives no position with these, so
-                    // poll the OS pointer to find the target pane; the highlight
-                    // follows the hover, and the drop uploads to the remote side.
                     WindowEvent::HoveredFile(path) => {
                         os_drop_files.push(path);
                         if let Some((x, y, _)) = os_mouse_state(&window) {
-                            if let Some(t) = host::folder_view_at(&engine, x, y) {
+                            if let Some(t) = host::file_drop_target_at(&engine, x, y) {
                                 host::dispatch_os_file_drag(
-                                    &mut interp, &engine, "dragenter", t, &os_drop_files,
+                                    &mut interp, &engine, "dragenter", t, x, y, &os_drop_files,
                                 );
                                 os_drop_hovering = true;
                                 window.request_redraw();
@@ -4887,9 +4929,9 @@ pub fn run_window_source(
                     WindowEvent::HoveredFileCancelled => {
                         if os_drop_hovering {
                             if let Some((x, y, _)) = os_mouse_state(&window) {
-                                if let Some(t) = host::folder_view_at(&engine, x, y) {
+                                if let Some(t) = host::file_drop_target_at(&engine, x, y) {
                                     host::dispatch_os_file_drag(
-                                        &mut interp, &engine, "dragleave", t, &[],
+                                        &mut interp, &engine, "dragleave", t, x, y, &[],
                                     );
                                 }
                             }
@@ -4959,14 +5001,12 @@ pub fn run_window_source(
                         gpu.borrow().flush();
                         set_window_cloak(&window, false);
                     }
-                    // Flush a completed OS file drop: dispatch one `drop` to the
-                    // pane under the pointer with all the paths.
                     if os_drop_ready {
                         os_drop_ready = false;
                         if let Some((x, y, _)) = os_mouse_state(&window) {
-                            if let Some(t) = host::folder_view_at(&engine, x, y) {
+                            if let Some(t) = host::file_drop_target_at(&engine, x, y) {
                                 host::dispatch_os_file_drag(
-                                    &mut interp, &engine, "drop", t, &os_drop_files,
+                                    &mut interp, &engine, "drop", t, x, y, &os_drop_files,
                                 );
                             }
                         }
@@ -5046,7 +5086,8 @@ pub fn run_window_source(
                         let child_refresh =
                             std::mem::take(&mut cw.engine.borrow_mut().repaint_requested);
                         let epoch_now = super::dom::layout_epoch();
-                        if child_due || child_refresh || epoch_now != child_seen_epoch {
+                        let child_scrolling = host::animate_scroll(&cw.engine);
+                        if child_due || child_refresh || child_scrolling || epoch_now != child_seen_epoch {
                             cw.window.request_redraw();
                         }
                         child_seen_epoch = epoch_now;

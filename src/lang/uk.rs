@@ -1042,9 +1042,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk не зміг отримати придатний екран від XDG Desktop Portal, бібліотека PipeWire може бути надто старою"),
         ("{} is working on this computer", "{} працює на цьому комп'ютері"),
         ("Install or update the app on the remote computer to use this.", "Установіть або оновіть застосунок на віддаленому комп'ютері, щоб користуватися цією функцією."),
-        ("macOS permission prompt", "Запит дозволу macOS"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "На віддаленому Mac відкрито запит дозволу або безпеки macOS. macOS не приймає на ньому віддалені натискання, тому відповісти на нього має людина біля Mac."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "macOS попросить доступ до мікрофона. Відповісти може лише людина біля цього Mac."),
         ("Mac permissions", "Дозволи Mac"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "Надайте їх один раз, поки ви біля цього Mac, щоб HopToDesk працював, коли тут нікого немає."),
         ("Required", "Обов'язково"),
@@ -1063,5 +1060,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "Дозволити"),
         ("{} missing", "Бракує: {}"),
         ("This Mac is ready for unattended access", "Цей Mac готовий до автоматичного доступу"),
+        ("Send Server Name", "Надсилати імʼя сервера"),
     ].iter().cloned().collect();
 }

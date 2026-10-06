@@ -154,7 +154,6 @@ class Body: Reactor.Component
                 {c.incoming_voice_call || c.in_voice_call ?
                 <div style="margin-top: 6px;">
                     <div style="font-weight: bold; margin-bottom: 4px;" title={c.incoming_voice_call ? translate('android_new_voice_call_tip') : ""}>{translate('Voice call')}</div>
-                    {c.incoming_voice_call && handler.will_ask_for_microphone() ? <div #voice_mic_warning style="margin-bottom: 4px; font-size: 0.9em; color: #FF8C00;">{translate('macOS will ask for the microphone. Only someone at this Mac can answer it.')}</div> : ""}
                     {c.incoming_voice_call ?
                     <div .buttons>
                         <button #voice_accept .control .button>{translate('Accept')}</button>

@@ -756,7 +756,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Full Screen", "Tela Cheia"),
         ("ID (Click to Copy)", "Identificação (Clique para Copiar)"),
         ("Password (Click to Copy)", "Senha (clique para copiar)"),
-        ("Unattended Access", "Senha de Bloqueio"),
+        ("Unattended Access", "Acesso não supervisionado"),
         ("An update is available, do you want to update to the new version?", "Uma atualização está disponível, você deseja atualizar para a nova versão?"),
         ("Invite", "Convidar"),
         ("Invite A Device", "Convidar um dispositivo"),
@@ -1048,9 +1048,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "O HopToDesk não conseguiu obter uma tela utilizável do XDG Desktop Portal, a biblioteca PipeWire pode ser antiga demais"),
         ("{} is working on this computer", "{} está trabalhando neste computador"),
         ("Install or update the app on the remote computer to use this.", "Instale ou atualize o aplicativo no computador remoto para usar este recurso."),
-        ("macOS permission prompt", "Solicitação de permissão do macOS"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "Há uma solicitação de permissão ou de segurança do macOS aberta no Mac remoto. O macOS não aceita cliques remotos nela, então alguém na frente do Mac precisa respondê-la."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "O macOS vai pedir acesso ao microfone. Só alguém na frente deste Mac pode responder."),
         ("Mac permissions", "Permissões do Mac"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "Permita uma vez, enquanto estiver neste Mac, para que o HopToDesk funcione quando não houver ninguém aqui."),
         ("Required", "Obrigatórias"),
@@ -1069,5 +1066,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "Permitir"),
         ("{} missing", "{} faltando"),
         ("This Mac is ready for unattended access", "Este Mac está pronto para acesso não supervisionado"),
+        ("Enter the uninstall code from your IT provider", "Digite o código de desinstalação do seu provedor de TI"),
+        ("That code is not correct.", "Esse código não está correto."),
+        ("Too many incorrect attempts. Try again later.", "Muitas tentativas incorretas. Tente novamente mais tarde."),
+        ("Send Server Name", "Enviar nome do servidor"),
     ].iter().cloned().collect();
 }

@@ -304,6 +304,10 @@ pub fn get_default_sound_input() -> Option<String> {
     None
 }
 
+pub fn get_voice_call_microphone(chosen: String) -> Option<String> {
+    Some(chosen).filter(|c| !c.is_empty()).or_else(get_default_sound_input)
+}
+
 #[cfg(feature = "use_rubato")]
 pub fn resample_channels(
     data: &[f32],
@@ -1230,9 +1234,21 @@ pub fn make_empty_dirs_response_to_json(res: &ReadEmptyDirsResponse) -> String {
 pub fn handle_url_scheme(url: String) {
     #[cfg(not(target_os = "ios"))]
     if let Err(err) = crate::ipc::send_url_scheme(url.clone()) {
-        log::debug!("Send the url to the existing flutter process failed, {}. Let's open a new program to handle this.", err);
-        let _ = crate::run_me(vec![url]);
+        log::debug!("No main window took the url, {}. Opening a new one to handle it.", err);
+        let _ = if is_session_link(&url) {
+            crate::run_me(vec!["--connect".to_owned(), url])
+        } else {
+            crate::run_me(vec![url])
+        };
     }
+}
+
+#[cfg(not(target_os = "ios"))]
+fn is_session_link(url: &str) -> bool {
+    let link_path = url.split_once("://").map_or("", |(_, path)| path);
+    ["sso-login/", "file-transfer/", "terminal/"]
+        .iter()
+        .any(|kind| link_path.starts_with(kind))
 }
 
 #[inline]

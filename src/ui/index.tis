@@ -551,7 +551,7 @@ class App: Reactor.Component
                         {is_osx && (!is_can_screen_recording || !handler.is_process_trusted(false)) ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <button #mac-install-daemon title={translate('install_daemon_tip')}>{translate('Install')}</button> : ""}
                         <div style="width: *;" />
-                        {(!isquicksupport && handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
+                        {(handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
                             <svg #ticket-icon tabindex="0" title={translate("Open support tickets")} viewBox="0 0 24 24"><path fill="currentColor" d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
                             : ""
                         }
@@ -791,8 +791,8 @@ class App: Reactor.Component
                         <div .section-label>{translate("Audio Input")}</div>
                         <div class={settingRowClass("enable-audio")} tabindex="0" id="toggle-enable-audio" title={translate("Enable Audio") + " - " + (isEnabled("enable-audio") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Enable Audio")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-audio"))}><div .toggle-knob /></div></div>
                         {handler.get_sound_inputs().length ? <div .setting-row .setting-action tabindex="0" id="action-audio-input" title={translate("Device") + " - " + audioSourceLabel(audioCurrentSource())}><span .setting-name>{translate("Device")}</span><span .setting-value>{audioSourceLabel(audioCurrentSource())}</span></div> : ""}
+                        {voiceCallMicrophones().length ? <div .setting-row .setting-action tabindex="0" id="action-voice-call-microphone" title={translate("Voice call") + " - " + audioSourceLabel(handler.get_local_option("voice-call-microphone"))}><span .setting-name>{translate("Voice call")}</span><span .setting-value>{audioSourceLabel(handler.get_local_option("voice-call-microphone"))}</span></div> : ""}
                         {microphoneAccess != "allowed" ? <div .setting-row .setting-action tabindex="0" id="action-microphone-access" title={translate("Microphone") + " - " + translate("Configure")}><span .setting-name>{translate("Microphone")}</span><span .setting-value>{translate("Configure")}</span></div> : ""}
-                        {microphoneAccess == "undetermined" ? <div #microphone-access-hint .setting-hint>{translate("macOS will ask for the microphone. Only someone at this Mac can answer it.")}</div> : ""}
                     </div> : ""}
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
@@ -800,11 +800,13 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div class={settingRowClass("direct-server")} tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("allow-sni")} tabindex="0" id="toggle-allow-sni" title={translate("Send Server Name") + " - " + (handler.get_option("allow-sni") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Send Server Name")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-sni") == "Y")}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("enable-lan-discovery") + " setting-action"} tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Security")}</div>
                         {!handler.is_close_protected() ? <div class={settingRowClass("stop-service")} tabindex="0" id="toggle-stop-service" title={translate("Allow Incoming Connections") + " - " + (serviceOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Allow Incoming Connections")}</span><div class={"toggle-switch " + toggleClass(serviceOn)}><div .toggle-knob /></div></div> : ""}
+                        {is_linux && handler.is_installed() ? <div .setting-row tabindex="0" id="toggle-start-on-boot" title={translate("Start on Boot") + " - " + (handler.is_start_on_boot() ? translate("On") : translate("Off"))}><span .setting-name>{translate("Start on Boot")}</span><div class={"toggle-switch " + toggleClass(handler.is_start_on_boot())}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-guest-access" title={translate("Guest Access") + " - " + (handler.guest_password() != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Guest Access")}</span><span .setting-value>{handler.guest_password() != "" ? translate("On") : translate("Off")}</span></div>
                         {handler.is_drm_capture_supported() ? <div class={settingRowClass("enable-drm-capture")} tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
@@ -814,14 +816,14 @@ class App: Reactor.Component
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Display Settings")}</div>
-                        <div .setting-row .setting-action tabindex="0" id="action-multi-monitor" title={translate("Multiple Monitors") + " - " + multiMonitorLabel()}><span .setting-name>{translate("Multiple Monitors")}</span><span .setting-value>{multiMonitorLabel()}</span></div>
+                        <div class={settingRowClass("multi-monitor-layout") + " setting-action"} tabindex="0" id="action-multi-monitor" title={translate("Multiple Monitors") + " - " + multiMonitorLabel()}><span .setting-name>{translate("Multiple Monitors")}</span><span .setting-value>{multiMonitorLabel()}</span></div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
                         <div class={settingRowClass("allow-auto-record-incoming")} tabindex="0" id="toggle-allow-auto-record-incoming" title={translate("Automatically record incoming sessions") + " - " + (handler.get_option("allow-auto-record-incoming") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record incoming sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-auto-record-incoming") == "Y")}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("allow-auto-record-outgoing")} tabindex="0" id="toggle-allow-auto-record-outgoing" title={translate("Automatically record outgoing sessions") + " - " + (handler.get_local_option("allow-auto-record-outgoing") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Automatically record outgoing sessions")}</span><div class={"toggle-switch " + toggleClass(handler.get_local_option("allow-auto-record-outgoing") == "Y")}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-open-recordings" title={translate("Open Recordings Folder")}><span .setting-name>{translate("Open Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
-                        <div .setting-row .setting-action tabindex="0" id="action-recordings-folder" title={translate("Recordings Folder") + " - " + handler.recordings_directory()}><span .setting-name>{translate("Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
+                        <div class={settingRowClass("video-save-directory") + " setting-action"} tabindex="0" id="action-recordings-folder" title={translate("Recordings Folder") + " - " + handler.recordings_directory()}><span .setting-name>{translate("Recordings Folder")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div class={settingRowClass("recording-retention-days") + " setting-action"} tabindex="0" id="action-recording-retention" title={translate("Delete Recordings After")}><span .setting-name>{translate("Delete Recordings After")}</span><span .setting-value>{(function() { var d = handler.get_option("recording-retention-days"); return (d && d != "0") ? d + " " + translate("days") : translate("Never"); })()}</span></div>
                     </div>
                     <div .settings-section>
@@ -1527,6 +1529,8 @@ function handleSettingsToggle(id) {
     if (protectedSettings.indexOf(optionId) >= 0 && isRemoteControlled()) return;
     if (optionId == "stop-service") {
         handler.set_option("stop-service", service_stopped ? "" : "Y");
+    } else if (optionId == "start-on-boot") {
+        handler.set_start_on_boot(!handler.is_start_on_boot());
     } else if (optionId == "allow-darktheme") {
         handler.set_option("allow-darktheme", handler.get_option("allow-darktheme") == "Y" ? "" : "Y");
         updateTheme();
@@ -1554,17 +1558,9 @@ function handleSettingsToggle(id) {
     } else if (optionId == "enable-terminal") {
         handler.set_option("enable-terminal", handler.get_option("enable-terminal") == "Y" ? "" : "Y");
     } else if (optionId == "enable-easy-access") {
-        if (handler.get_option("dashboard_user_id") == "") {
-            closeSettingsPanel();
-            self.timer(100ms, showDashboardLinkDialog);
-            return;
-        }
-        var eaWasOn = handler.get_option("enable-easy-access") == "Y";
-        handler.set_option("enable-easy-access", eaWasOn ? "" : "Y");
-        if (!eaWasOn) {
-            closeSettingsPanel();
-            self.timer(100ms, showEasyAccessInfo);
-        }
+        closeSettingsPanel();
+        self.timer(100ms, showDashboardLinkDialog);
+        return;
     } else if (optionId == "enable-drm-capture") {
         if (handler.get_option("enable-drm-capture") == "Y") {
             handler.set_option("enable-drm-capture", "");
@@ -1581,14 +1577,6 @@ function handleSettingsToggle(id) {
         handler.set_option(optionId, handler.get_option(optionId) == "N" ? "" : "N");
     }
     app.update();
-}
-
-function showEasyAccessInfo() {
-    msgbox("custom-nocancel-dismissible", translate("Easy Access"),
-        <div .form>
-            <div style="margin-bottom:10px;">{translate("Easy Access lets your dashboard team connect to this device without entering a password. Every session is authorized by your dashboard account first.")}</div>
-            <div>{translate("To finish setup, also enable Easy Access for this device in your dashboard.")}</div>
-        </div>);
 }
 
 function showWolInstructions() {
@@ -1647,6 +1635,9 @@ function handleSettingsAction(id) {
         return;
     } else if (actionId == "audio-input") {
         showAudioInputPicker();
+        return;
+    } else if (actionId == "voice-call-microphone") {
+        showVoiceCallMicrophonePicker();
         return;
     } else if (actionId == "mac-permissions") {
         showMacPermissions();
@@ -1858,8 +1849,8 @@ function showRecordingRetentionPicker() {
     var cur = handler.get_option("recording-retention-days") || "0";
     var html = "<div .form>";
     for (var c in choices) {
-        var selected = (c[0] == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div tabindex='0' .custom-event retention-id='" + c[0] + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + c[1] + "</div>";
+        var selected = (c[0] == cur) ? "font-weight:bold; color: #2C8CFF;" : "";
+        html += "<div tabindex='0' .custom-event retention-id='" + c[0] + "' style='padding: 6px 10px; cursor:pointer;" + selected + "'>" + c[1] + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook-dismissible", translate("Delete Recordings After"), html, "", function(el) {
@@ -1884,8 +1875,8 @@ function showMultiMonitorPicker() {
     var cur = handler.get_option("multi-monitor-layout");
     var html = "<div .form>";
     for (var m in MULTI_MONITOR_MODES) {
-        var selected = (m == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div tabindex='0' .custom-event mm-id='" + m + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + multiMonitorLabel(m) + "</div>";
+        var selected = (m == cur) ? "font-weight:bold; color: #2C8CFF;" : "";
+        html += "<div tabindex='0' .custom-event mm-id='" + m + "' style='padding: 6px 10px; cursor:pointer;" + selected + "'>" + multiMonitorLabel(m) + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook-dismissible", translate("Multiple Monitors"), html, "", function(el) {
@@ -1905,11 +1896,10 @@ function macRequiredMissing(p) {
     return (p.screen ? 0 : 1) + (p.accessibility ? 0 : 1);
 }
 
-function macPermissionRow(id, name, why, allowed, buttonLabel, warning) {
+function macPermissionRow(id, name, why, allowed, buttonLabel) {
     var html = "<div style='flow: horizontal; vertical-align: middle; padding: 6px 16px;'><div style='width: *;'><div>" + translate(name) + "</div>";
     if (!allowed) {
         html += "<div style='font-size: 0.8em; color: color(light-text);'>" + translate(why) + "</div>";
-        if (warning) html += "<div .setting-hint style='padding: 0;'>" + translate(warning) + "</div>";
     }
     html += "</div>";
     if (allowed) {
@@ -1936,7 +1926,7 @@ function showMacPermissions() {
     html += macPermissionRow("disk", "Full Disk Access", "File transfer opens Desktop, Documents, Downloads and USB drives with no macOS questions.", p.disk, "Open System Setting");
     html += macPermissionRow("input", "Input Monitoring", "Lets this Mac send its keyboard when it controls another computer.", p.input, "Allow");
     html += "<div .section-label>" + translate("Optional") + "</div>";
-    html += macPermissionRow("microphone", "Microphone", "For voice calls and headsets.", micAllowed, micDenied ? "Open System Setting" : "Allow", micDenied ? "" : "macOS will ask for the microphone. Only someone at this Mac can answer it.");
+    html += macPermissionRow("microphone", "Microphone", "For voice calls and headsets.", micAllowed, micDenied ? "Open System Setting" : "Allow");
     if (!macRequiredMissing(p)) {
         html += "<div style='padding: 10px 16px 0; color: #28A745;'>" + translate("This Mac is ready for unattended access") + "</div>";
     }
@@ -1968,8 +1958,8 @@ function showAudioInputPicker() {
     var cur = handler.get_option("audio-input") || curDefault;
     var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
     for (var name in inputs) {
-        var selected = (name == cur) ? " style='font-weight:bold; color: #2C8CFF;'" : "";
-        html += "<div tabindex='0' .custom-event audio-id='" + name + "'" + selected + " style='padding: 6px 10px; cursor:pointer;'>" + audioSourceLabel(name) + "</div>";
+        var selected = (name == cur) ? "font-weight:bold; color: #2C8CFF;" : "";
+        html += "<div tabindex='0' .custom-event audio-id='" + name + "' style='padding: 6px 10px; cursor:pointer;" + selected + "'>" + audioSourceLabel(name) + "</div>";
     }
     html += "</div>";
     msgbox("custom-nocancel-nook-dismissible", translate("Audio Input"), html, "", function(el) {
@@ -1977,6 +1967,29 @@ function showAudioInputPicker() {
             var v = el.attributes["audio-id"];
             if (v == curDefault) v = "";
             handler.set_option("audio-input", v);
+            closeMsgbox();
+            app.update();
+        }
+    }, 300);
+}
+
+function voiceCallMicrophones() {
+    return handler.get_sound_inputs().filter(function(name) { return name != "System Sound"; });
+}
+
+function showVoiceCallMicrophonePicker() {
+    var cur = handler.get_local_option("voice-call-microphone");
+    var html = "<div .form style='max-height: 300px; overflow-y: scroll-indicator;'>";
+    for (var name in [""].concat(voiceCallMicrophones())) {
+        var selected = (name == cur) ? "font-weight:bold; color: #2C8CFF;" : "";
+        html += "<div tabindex='0' .custom-event mic-id='" + name + "' style='padding: 6px 10px; cursor:pointer;" + selected + "'>" + audioSourceLabel(name) + "</div>";
+    }
+    html += "</div>";
+    msgbox("custom-nocancel-nook-dismissible", translate("Voice call"), html, "", function(el) {
+        if (el && el.attributes && el.attributes["mic-id"] !== undefined) {
+            var v = el.attributes["mic-id"];
+            handler.set_local_option("voice-call-microphone", v);
+            handler.set_option("voice-call-microphone", v);
             closeMsgbox();
             app.update();
         }

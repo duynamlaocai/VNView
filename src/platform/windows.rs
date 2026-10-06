@@ -1476,7 +1476,26 @@ fn write_after_install_reg(app_name: &str, exe: &str) -> ResultType<()> {
     Ok(())
 }
 
+const TAMPER_PROTECT_SDDL: &str = "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCLCSWRPLORCWD;;;BA)(A;;CCLCSWLORC;;;IU)";
+const TAMPER_DEFAULT_SDDL: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
+fn run_sc(args: &[&str]) {
+    let _ = helper_command("sc").args(args).status();
+}
+
+fn apply_service_protection(name: &str) {
+    run_sc(&["failure", name, "reset=", "0", "actions=", "restart/5000"]);
+    run_sc(&["sdset", name, TAMPER_PROTECT_SDDL]);
+}
+
+fn reset_service_protection(name: &str) {
+    run_sc(&["sdset", name, TAMPER_DEFAULT_SDDL]);
+}
+
 fn stop_and_delete_service(name: &str) {
+    if hbb_common::config::is_tamper_protected() {
+        reset_service_protection(name);
+    }
     let manager = match ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT) {
         Ok(m) => m,
         Err(e) => {
@@ -1532,6 +1551,9 @@ fn create_and_start_service(
     let service = manager.create_service(&info, access)?;
     let empty: &[&OsStr] = &[];
     let _ = service.start(empty);
+    if args.contains(&"--service") && hbb_common::config::is_tamper_protected() {
+        apply_service_protection(name);
+    }
     Ok(())
 }
 
@@ -1907,10 +1929,15 @@ fn get_before_uninstall(kill_self: bool) -> String {
     } else {
         format!(" /FI \"PID ne {}\"", get_current_pid())
     };
+    let reset_protection = if hbb_common::config::is_tamper_protected() {
+        format!("    sc sdset \"{}\" {}\n", app_name, TAMPER_DEFAULT_SDDL)
+    } else {
+        String::new()
+    };
     format!(
         "
     chcp 65001
-    sc stop \"{app_name}\"
+{reset_protection}    sc stop \"{app_name}\"
     sc delete \"{app_name}\"
 	taskkill /F /IM {broker_exe}
     taskkill /F /IM \"{app_name}.exe\"{filter}
@@ -1923,6 +1950,7 @@ fn get_before_uninstall(kill_self: bool) -> String {
 		broker_exe = rbexe(),
         ext = ext,
         filter = filter,
+        reset_protection = reset_protection,
     )
 }
 
@@ -2996,10 +3024,15 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     log::info!("Uninstalling service...");
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     Config::set_option("stop-service".into(), "Y".into());
+    let reset_protection = if hbb_common::config::is_tamper_protected() {
+        format!("    sc sdset \"{}\" {}\n", crate::get_app_name(), TAMPER_DEFAULT_SDDL)
+    } else {
+        String::new()
+    };
     let cmds = format!(
         "
     chcp 65001
-    sc stop \"{app_name}\"
+{reset_protection}    sc stop \"{app_name}\"
     sc delete \"{app_name}\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     taskkill /F /IM {broker_exe}
@@ -3007,6 +3040,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     ",
         app_name = crate::get_app_name(),
         broker_exe = rbexe(),
+        reset_protection = reset_protection,
     );
     if let Err(err) = run_cmds(cmds, false, "uninstall") {
         Config::set_option("stop-service".into(), "".into());

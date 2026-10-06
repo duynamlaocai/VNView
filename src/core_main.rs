@@ -204,6 +204,11 @@ pub fn core_main() -> Option<Vec<String>> {
         println!("{}", crate::VERSION);
         return None;
     }
+    if cfg!(any(target_os = "linux", target_os = "freebsd"))
+        && args.first().map_or(false, |arg| arg.contains("://"))
+    {
+        args.insert(0, "--connect".to_owned());
+    }
     let mut log_name = "".to_owned();
     const NO_LOG_DIR_ARGS: &[&str] = &["--check-hwcodec-config", "--get-id", "--version"];
     if args.len() > 0 && args[0].starts_with("--") && !NO_LOG_DIR_ARGS.contains(&args[0].as_str()) {
@@ -261,6 +266,35 @@ pub fn core_main() -> Option<Vec<String>> {
         {
             use crate::platform;
             if args[0] == "--uninstall" {
+                if hbb_common::config::is_tamper_protected() {
+                    let supplied = args
+                        .iter()
+                        .position(|a| a == "--uninstall-code")
+                        .and_then(|i| args.get(i + 1))
+                        .cloned()
+                        .or_else(|| {
+                            args.iter().find_map(|a| {
+                                a.strip_prefix("--uninstall-code=").map(|s| s.to_owned())
+                            })
+                        });
+                    match supplied {
+                        Some(code) => {
+                            if crate::dashboard::verify_uninstall_code(&code) {
+                                if let Err(err) = platform::uninstall_me(true) {
+                                    log::error!("Failed to uninstall: {}", err);
+                                }
+                            } else {
+                                crate::dashboard::queue_tamper_attempt("uninstall");
+                                log::error!("Uninstall refused: incorrect code");
+                                std::process::exit(5);
+                            }
+                            return None;
+                        }
+                        None => {
+                            return Some(vec!["--uninstall".to_owned()]);
+                        }
+                    }
+                }
                 if let Err(err) = platform::uninstall_me(true) {
                     log::error!("Failed to uninstall: {}", err);
                 }
@@ -413,7 +447,7 @@ pub fn core_main() -> Option<Vec<String>> {
 						new_args[1] = id.to_string();
 					}
 					if let Some(password) = parts.next() {
-						new_args.push(password.to_owned());
+						new_args.push(crate::dashboard::percent_decode_path(password));
 						
 					}
 

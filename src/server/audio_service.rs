@@ -373,7 +373,9 @@ mod cpal_impl {
                 .devices()
                 .with_context(|| "Failed to get audio devices")?
             {
-                if d.name().unwrap_or("".to_owned()) == audio_input {
+                if d.name().unwrap_or("".to_owned()) == audio_input
+                    && d.default_input_config().is_ok()
+                {
                     device = Some(d);
                     break;
                 }

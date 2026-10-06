@@ -139,6 +139,10 @@ pub fn start(args: &mut [String]) {
 		frame.event_handler(UI {});
         frame.set_host_handler(UIHostHandler {});
         page = "install.html";
+    } else if args[0] == "--uninstall" {
+		frame.event_handler(UI {});
+        frame.set_host_handler(UIHostHandler {});
+        page = "uninstall.html";
     } else if args[0] == "--cm" {
         wireui::force_cpu_backend();
         frame.register_behavior("connection-manager", move || {
@@ -191,7 +195,7 @@ pub fn start(args: &mut [String]) {
         || args[0] == "--terminal")
         && args.len() > 1
     {
-        log::info!("[UI::start] args: {:?}", args);
+        log::info!("[UI::start] {}", args[0]);
         #[cfg(windows)]
         {
             let hw = frame.get_host().get_hwnd();
@@ -260,7 +264,10 @@ pub fn start(args: &mut [String]) {
 				
 		if args[0] == "--connect" { 
 			if let Some(full_arg) = args.get(1) {
-				if full_arg.starts_with("hoptodesk://sso-login/") || full_arg.starts_with("hoptodesk://file-transfer/") {
+				if full_arg.starts_with("hoptodesk://sso-login/")
+					|| full_arg.starts_with("hoptodesk://file-transfer/")
+					|| full_arg.starts_with("hoptodesk://terminal/")
+				{
 					let parts: Vec<&str> = full_arg.split('/').collect();
 					
 					if parts.len() >= 5 {
@@ -303,7 +310,7 @@ pub fn start(args: &mut [String]) {
             let args_stringn = args_string.replace("hoptodesk://connect/", "");
             let mut iter = args_stringn.split('/');
             let id = iter.next().unwrap_or("").to_owned();
-            let pass = iter.next().unwrap_or("").to_owned();
+            let pass = crate::dashboard::percent_decode_path(iter.next().unwrap_or(""));
             let token = iter.next().unwrap_or("").to_owned();
             let tokenexp = iter.next().unwrap_or("").to_owned();
             let alias = crate::dashboard::percent_decode_path(iter.next().unwrap_or(""));
@@ -665,6 +672,25 @@ impl UI {
 		hbb_common::config::is_close_protected()
 	}
 
+	fn verify_uninstall_code(&self, code: String) -> bool {
+		crate::dashboard::verify_uninstall_code(&code)
+	}
+
+	fn perform_uninstall(&self) -> bool {
+		#[cfg(windows)]
+		{
+			match crate::platform::uninstall_me(true) {
+				Ok(_) => return true,
+				Err(err) => {
+					log::error!("Failed to uninstall: {}", err);
+					return false;
+				}
+			}
+		}
+		#[allow(unreachable_code)]
+		false
+	}
+
 	fn is_prompt_device_name(&self) -> bool {
 		hbb_common::config::is_prompt_device_name()
 	}
@@ -716,6 +742,18 @@ impl UI {
 
     fn is_installed(&self) -> bool {
         is_installed()
+    }
+
+    fn is_start_on_boot(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return crate::platform::is_start_on_boot();
+        #[cfg(not(target_os = "linux"))]
+        return true;
+    }
+
+    fn set_start_on_boot(&self, _on: bool) {
+        #[cfg(target_os = "linux")]
+        crate::platform::set_start_on_boot(_on);
     }
 
     fn is_drm_capture_supported(&self) -> bool {
@@ -1341,6 +1379,8 @@ impl wireui::EventHandler for UI {
         fn is_installed();
         fn is_remote_printing_available();
         fn is_drm_capture_supported();
+        fn is_start_on_boot();
+        fn set_start_on_boot(bool);
         fn is_root();
         fn is_release();
         fn set_socks(String, String, String, String);
@@ -1414,6 +1454,8 @@ impl wireui::EventHandler for UI {
         fn is_incoming_only();
         fn is_option_fixed(String);
         fn is_close_protected();
+        fn verify_uninstall_code(String);
+        fn perform_uninstall();
         fn is_prompt_device_name();
         fn is_custom_build();
         fn custom_build_id();

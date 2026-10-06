@@ -302,6 +302,11 @@ fn apply_access_lock(locked: bool) {
     }
 }
 
+fn apply_easy_access(enabled: bool) {
+    let on = enabled || Config::get_option("account-access-only") == "Y";
+    set_policy_option("enable-easy-access", if on { "Y" } else { "" });
+}
+
 fn apply_session_notes(enabled: bool) {
     let value = if enabled { "Y" } else { "" };
     if Config::get_option("session-notes-enabled") != value {
@@ -382,7 +387,7 @@ pub fn is_option_forced(key: &str) -> bool {
         return false;
     }
     match key {
-        "enable-easy-access" => Config::get_option("account-access-only") == "Y",
+        "enable-easy-access" => true,
         "allow-auto-record-incoming" => Config::get_option(POLICY_FORCED_RECORDING) == "Y",
         "recording-retention-days" => !Config::get_option(POLICY_RECORDING_RETENTION).is_empty(),
         "approve-mode" => Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y",
@@ -608,6 +613,10 @@ pub async fn register_device(
     if !device_key.is_empty() {
         params.push(("device_key", &device_key));
     }
+    let build_id = hbb_common::config::custom_build_id();
+    if !build_id.is_empty() {
+        params.push(("build_id", &build_id));
+    }
     let resp: serde_json::Value = client.post(&url).form(&params).send().await?.json().await?;
     apply_region_from_response(&resp);
     if resp["success"].as_bool() != Some(true) {
@@ -649,6 +658,14 @@ pub async fn register_device(
         if settings["enable_easy_access"].as_bool() == Some(true) {
             Config::set_option("enable-easy-access".to_owned(), "Y".to_owned());
             log::info!("Deployment profile: enabled Easy Access");
+        }
+        if let Some(code) = settings["tamper_code"].as_str() {
+            if !code.is_empty() && Config::get_option("tamper-code-hash").is_empty() {
+                let salt = Config::get_auto_password(16);
+                Config::set_option("tamper-code-hash".to_owned(), tamper_code_hash(&salt, code));
+                Config::set_option("tamper-code-salt".to_owned(), salt);
+                log::info!("Deployment profile: stored device uninstall code");
+            }
         }
     }
 
@@ -1830,6 +1847,17 @@ where
         }
         clear_recording_outbox(&outbox_content);
     }
+
+    let (tamper_content, tamper_reasons) = take_tamper_attempts();
+    if !tamper_content.is_empty() {
+        for reason in tamper_reasons {
+            send_socketio_event(sender, "tamper_attempt", &serde_json::json!({
+                "device_id": device_id,
+                "reason": reason
+            })).await?;
+        }
+        clear_tamper_attempts(&tamper_content);
+    }
     Ok(())
 }
 
@@ -1904,6 +1932,12 @@ fn handle_incoming_message(
                                     || data["account_access_only"].as_bool() == Some(true);
                                 apply_access_lock(locked);
                             }
+                            if !data["easy_access"].is_null() {
+                                apply_easy_access(
+                                    data["easy_access"].as_i64() == Some(1)
+                                        || data["easy_access"].as_bool() == Some(true),
+                                );
+                            }
                             if !data["device_policy"].is_null() {
                                 apply_device_policy(&data["device_policy"]);
                             }
@@ -1963,6 +1997,11 @@ fn handle_incoming_message(
                         if let Some(data) = arr.get(1) {
                             let locked = data["locked"].as_bool() == Some(true);
                             apply_access_lock(locked);
+                        }
+                    }
+                    "settings:easy_access" => {
+                        if let Some(data) = arr.get(1) {
+                            apply_easy_access(data["enabled"].as_bool() == Some(true));
                         }
                     }
                     "settings:session_notes" => {
@@ -2355,6 +2394,73 @@ const AVATAR_PNG_MAX_LEN: usize = 400_000;
 
 fn session_note_outbox_path() -> std::path::PathBuf {
     Config::path("session-notes-outbox.jsonl")
+}
+
+fn canonical_tamper_code(code: &str) -> String {
+    code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+}
+
+pub fn tamper_code_hash(salt: &str, code: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(canonical_tamper_code(code).as_bytes());
+    hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+pub fn verify_uninstall_code(code: &str) -> bool {
+    let candidate = canonical_tamper_code(code);
+    if candidate.is_empty() {
+        return false;
+    }
+    let master_salt = hbb_common::config::tamper_master_salt();
+    let master_hash = hbb_common::config::tamper_master_hash();
+    if !master_hash.is_empty() && tamper_code_hash(&master_salt, &candidate) == master_hash {
+        return true;
+    }
+    let service_options = crate::ipc::get_options();
+    let device_salt = service_options.get("tamper-code-salt").cloned().unwrap_or_default();
+    let device_hash = service_options.get("tamper-code-hash").cloned().unwrap_or_default();
+    !device_hash.is_empty() && tamper_code_hash(&device_salt, &candidate) == device_hash
+}
+
+fn tamper_attempt_outbox_path() -> std::path::PathBuf {
+    Config::shared_path("tamper-attempt-outbox.jsonl")
+}
+
+pub fn queue_tamper_attempt(reason: &str) {
+    let reason = match reason {
+        "uninstall" | "service_stop" | "install_over" => reason,
+        _ => "uninstall",
+    };
+    let line = serde_json::json!({ "reason": reason }).to_string();
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(tamper_attempt_outbox_path())
+    {
+        let _ = writeln!(f, "{}", line);
+    }
+}
+
+fn take_tamper_attempts() -> (String, Vec<String>) {
+    let Ok(content) = std::fs::read_to_string(tamper_attempt_outbox_path()) else {
+        return (String::new(), Vec::new());
+    };
+    let entries = content
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|v| v["reason"].as_str().map(|s| s.to_string()))
+        .collect();
+    (content, entries)
+}
+
+fn clear_tamper_attempts(consumed: &str) {
+    if let Ok(current) = std::fs::read_to_string(tamper_attempt_outbox_path()) {
+        if current == consumed {
+            let _ = std::fs::remove_file(tamper_attempt_outbox_path());
+        }
+    }
 }
 
 pub fn queue_session_note(note: String, billable: bool, peer_id: &str) {

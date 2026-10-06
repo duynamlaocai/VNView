@@ -441,20 +441,13 @@ pub fn set_option(key: String, value: String) {
                 return;
             }
         }
-        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
+        #[cfg(target_os = "windows")]
+        if value != "Y"
+            && crate::platform::is_installed()
+            && !crate::platform::is_self_service_running()
         {
-            if crate::platform::is_installed() {
-                if value == "Y" {
-                    /*if crate::platform::uninstall_service(true, false) {
-                        return;
-                    }*/
-                } else {
-                    if crate::platform::install_service() {
-                        return;
-                    }
-                }
-                return;
-            }
+            crate::platform::install_service();
+            return;
         }
     } else if &key == "audio-input" {
         #[cfg(not(target_os = "ios"))]

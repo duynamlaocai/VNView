@@ -829,6 +829,8 @@ impl wireui::EventHandler for RemoteSession {
         fn transfer_file();
         fn switch_sides_handler();
         fn show_my_screen_handler();
+        fn return_switched_session();
+        fn is_watching_shared_screen();
         fn remote_print();
         fn tunnel();
         fn lock_screen();
@@ -921,6 +923,8 @@ impl wireui::EventHandler for RemoteSession {
         fn set_selected_windows_session_id(String);
         fn is_recording();
         fn has_file_clipboard();
+        fn copy_dropped_files(Value);
+        fn paste_on_remote();
         fn get_printer_names();
         fn get_default_printer();
         fn get_pending_printer_request();
@@ -1161,6 +1165,44 @@ impl RemoteSession {
     
     fn has_file_clipboard(&self) -> bool {
         cfg!(any(target_os = "windows", feature = "unix-file-copy-paste"))
+    }
+
+    fn copy_dropped_files(&self, files: Value) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            if !self.is_default()
+                || self.peer_platform() != "Windows"
+                || self.lc.read().unwrap().view_only.v
+                || !self.is_file_clipboard_required()
+            {
+                return false;
+            }
+            let paths: Vec<String> = (0..files.len())
+                .filter_map(|i| files.get(i).as_string())
+                .collect();
+            if paths.is_empty() {
+                return false;
+            }
+            let Ok(_clipboard) = clipboard_win::Clipboard::new_attempts(10) else {
+                return false;
+            };
+            clipboard_win::raw::set_file_list_with(&paths, clipboard_win::options::DoClear).is_ok()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = files;
+            false
+        }
+    }
+
+    fn paste_on_remote(&self) {
+        for (scancode, down) in [(0x1D, true), (0x2F, true), (0x2F, false), (0x1D, false)] {
+            let mut key_event = KeyEvent::new();
+            key_event.mode = KeyboardMode::Map.into();
+            key_event.set_chr(scancode);
+            key_event.down = down;
+            self.send_key_event(&key_event);
+        }
     }
 
     fn get_port_forwards(&mut self) -> Value {

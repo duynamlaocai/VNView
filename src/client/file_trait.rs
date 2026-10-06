@@ -45,7 +45,7 @@ pub trait FileManager: Interface {
             Ok(fd) => {
                 use crate::ui::remote::make_fd;
                 let mut m = make_fd(0, &fd.entries.to_vec(), false);
-                m.set_item("path", path);
+                m.set_item("path", fd.path);
                 m
             }
         }

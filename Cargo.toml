@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.55"
+version = "1.46.60"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -120,6 +120,7 @@ winapi = { version = "0.3", features = [
 	"winbase",
 	"winnt",
 	"fileapi"] }
+clipboard-win = "5.4.0"
 windows = { version = "0.61.1", features = [
     "Win32",
     "Win32_System",
@@ -224,6 +225,7 @@ system_shutdown = { path = "libs/system_shutdown" }
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
 muda = { path = "libs/muda" }
 stun = { path = "libs/stun" }
+winit = { path = "libs/winit" }
 
 [patch."https://github.com/rustdesk-org/arboard"]
 arboard = { path = "libs/arboard" }

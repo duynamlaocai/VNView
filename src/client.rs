@@ -163,7 +163,8 @@ pub struct Client;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum InitialPublicKeySource {
-    Trusted,
+    Signal,
+    Saved,
     PeerSupplied,
 }
 
@@ -196,10 +197,6 @@ lazy_static::lazy_static! {
 #[cfg(not(target_os = "ios"))]
 lazy_static::lazy_static! {
     static ref CLIPBOARD_STATE: Arc<Mutex<ClipboardState>> = Arc::new(Mutex::new(ClipboardState::new()));
-}
-
-lazy_static::lazy_static! {
-    static ref PEER_PK_PENDING_LOGIN: Mutex<std::collections::HashMap<String, Vec<u8>>> = Default::default();
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -335,6 +332,7 @@ impl Client {
         bool,
         String,
         String,
+        Option<Vec<u8>>,
     )> {
         match Self::_start(peer, conn_type).await {
             Err(err) => {
@@ -387,6 +385,7 @@ impl Client {
         bool,
         String,
         String,
+        Option<Vec<u8>>,
     )> {
         if config::is_incoming_only() && !Self::switch_sides_authorized(peer_id).await {
             bail!("Incoming only mode");
@@ -399,9 +398,9 @@ impl Client {
 			log::info!("peer_id is an IP address, connecting directly without fetching peer info");
 			let peer = Peer::from_peer_id(peer_id).await?;
 			let mut conn = Self::connect_directly(peer_id, &peer).await?;
-			let (security_numbers, avatar_image) =
+			let (security_numbers, avatar_image, changed_peer_pk) =
 				Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-			Ok((conn, None, true, security_numbers, avatar_image))
+			Ok((conn, None, true, security_numbers, avatar_image, changed_peer_pk))
 		} else {
 			match Self::get_peer_info(peer_id).await {
 				Ok((peer, sender)) => {
@@ -411,17 +410,17 @@ impl Client {
 					}
 					let (mut conn, relay, direct) =
 						Self::_connect_both(peer_id, &peer, sender, conn_type).await?;
-					let (security_numbers, avatar_image) =
+					let (security_numbers, avatar_image, changed_peer_pk) =
 						Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-					Ok((conn, relay, direct, security_numbers, avatar_image))
+					Ok((conn, relay, direct, security_numbers, avatar_image, changed_peer_pk))
 				}
 				Err(err) => {
 					log::info!("get_peer_info failed with error: {}, may be no internet access, try access directly.", err);
 					let peer = Peer::from_peer_id(peer_id).await?;
 					let mut conn = Self::connect_directly(peer_id, &peer).await?;
-					let (security_numbers, avatar_image) =
+					let (security_numbers, avatar_image, changed_peer_pk) =
 						Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
-					Ok((conn, None, true, security_numbers, avatar_image))
+					Ok((conn, None, true, security_numbers, avatar_image, changed_peer_pk))
 				}
 			}
 		}
@@ -836,14 +835,14 @@ async fn _connect_both(
     ) -> ResultType<Option<(sign::PublicKey, InitialPublicKeySource)>> {
         match get_pk(&id_pk) {
             Some(pk) => {
-                Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Trusted)))
+                Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Signal)))
             }
             None => {
                 log::error!("Couldn't get initial public key from rendezvous server");
                 match get_pk(&PeerConfig::load(peer_id).public_key) {
                     Some(pk) => {
                         log::info!("Got initial public key from peer config");
-                        Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Trusted)))
+                        Ok(Some((sign::PublicKey(pk), InitialPublicKeySource::Saved)))
                     }
                     None => {
                         log::info!("Couldn't get initial public key from peer config");
@@ -911,9 +910,10 @@ async fn _connect_both(
         peer_id: &str,
         id_pk: Vec<u8>,
         conn: &mut Stream,
-    ) -> ResultType<(String, String)> {
+    ) -> ResultType<(String, String, Option<Vec<u8>>)> {
         let mut security_numbers = String::new();
         let avatar_image = String::new();
+        let mut changed_peer_pk = None;
         
         let signed_id = match timeout(CONNECT_TIMEOUT, conn.next()).await? {
             Some(res) => {
@@ -925,13 +925,13 @@ async fn _connect_both(
                     else {
                         log::error!("Handshake failed: invalid message type");
                         conn.send(&Message::new()).await?;
-                        return Ok((security_numbers, avatar_image));
+                        return Ok((security_numbers, avatar_image, changed_peer_pk));
                     }
                 }
                 else {
                     log::error!("Handshake failed: invalid message format");
                     conn.send(&Message::new()).await?;
-                    return Ok((security_numbers, avatar_image));
+                    return Ok((security_numbers, avatar_image, changed_peer_pk));
                 }
             }
             None => {
@@ -944,15 +944,15 @@ async fn _connect_both(
                 log::error!("Handshake failed."); 
                 conn.send(&Message::new()).await?;
                 // Couldn't get the public key, so return without actually securing the connection
-                Ok((security_numbers, avatar_image))
+                Ok((security_numbers, avatar_image, changed_peer_pk))
             },
             Some((sign_pk, pk_source)) => {
                 log::info!("Start secure connection");
                 let mut sign_pk = sign_pk;
                 let mut pk_source = pk_source;
                 let mut decoded = decode_id_pk(&signed_id.id, &sign_pk);
-                if decoded.is_err() {
-                    log::warn!("signal pk did not verify signed_id; requesting peer's current pk");
+                if decoded.is_err() && pk_source == InitialPublicKeySource::Saved {
+                    log::warn!("saved pk did not verify signed_id; requesting peer's current pk");
                     let mut req = Message::new();
                     set_direct_initial_public_key_request(&mut req);
                     if timeout(CONNECT_TIMEOUT, conn.send(&req)).await.is_ok() {
@@ -1008,15 +1008,12 @@ async fn _connect_both(
                             peer_config.public_key = sign_pk.0.to_vec();
                             peer_config.store(peer_id);
                         } else if peer_config.public_key != sign_pk.0.to_vec() {
-                            PEER_PK_PENDING_LOGIN
-                                .lock()
-                                .unwrap()
-                                .insert(peer_id.to_owned(), sign_pk.0.to_vec());
+                            changed_peer_pk = Some(sign_pk.0.to_vec());
                         }
                     } else {
                         log::error!("Handshake failed: signed id {} does not match {}", id, peer_id);
                         conn.send(&Message::new()).await?;
-                        if pk_source == InitialPublicKeySource::Trusted {
+                        if pk_source != InitialPublicKeySource::PeerSupplied {
                             bail!("encrypted handshake failed: peer identity mismatch");
                         }
                     }
@@ -1026,7 +1023,7 @@ async fn _connect_both(
                     let _ = timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await;
                     bail!("encrypted handshake failed: peer identity could not be verified");
                 }
-                Ok((security_numbers, avatar_image))
+                Ok((security_numbers, avatar_image, changed_peer_pk))
             }
         }
     }
@@ -1192,6 +1189,9 @@ async fn _connect_both(
                 let id_pk_for_secure = synthesized_peer.id_pk.clone();
                 Self::secure_connection(peer_id_to_invite, id_pk_for_secure.clone(), &mut stream).await
                     .map_err(|sec_err| anyhow!("Secure connection failed for {} after direct connect: {}", peer_id_to_invite, sec_err))?;
+                if !stream.is_secured() {
+                    bail!("encrypted handshake failed: connection is not secured");
+                }
                 return Ok((stream, id_pk_for_secure));
             }
         };
@@ -1207,6 +1207,9 @@ async fn _connect_both(
         };
         match Self::secure_connection(peer_id_to_invite, peer_id_pk.clone(), &mut stream).await {
             Ok(_) => {
+                if !stream.is_secured() {
+                    bail!("encrypted handshake failed: connection is not secured");
+                }
                 Ok((stream, peer_id_pk))
             }
             Err(e) => {
@@ -1950,6 +1953,7 @@ pub struct LoginConfigHandler {
     pub direct: Option<bool>,
     pub received: bool,
     switch_uuid: Option<String>,
+    pub from_switch: bool,
     pub save_ab_password_to_recent: bool, // true: connected with ab password
     pub other_server: Option<(String, String, String)>,
     pub custom_fps: Arc<Mutex<Option<usize>>>,
@@ -1964,6 +1968,7 @@ pub struct LoginConfigHandler {
     pub record_state: bool,
     pub record_permission: bool,
     pub record_codec_pinned: bool,
+    pub changed_peer_pk: Option<Vec<u8>>,
 }
 
 impl Deref for LoginConfigHandler {
@@ -2048,11 +2053,13 @@ impl LoginConfigHandler {
 
 		let args: Vec<String> = args().collect();
 
-		if args.len() > 2 && args[1] == "--connect" { 
-			let full_arg = &args[2];
-			if full_arg.starts_with("hoptodesk://file-transfer/") {
+		if args.len() > 2 && args[1] == "--connect" {
+			let link_path = args[2].split_once("://").map_or("", |(_, path)| path);
+			if link_path.starts_with("file-transfer/") {
 				self.conn_type = ConnType::FILE_TRANSFER;
-			}			
+			} else if link_path.starts_with("terminal/") {
+				self.conn_type = ConnType::TERMINAL;
+			}
 		}
 		
         let conn_token = conn_token
@@ -2086,6 +2093,7 @@ impl LoginConfigHandler {
         self.direct = None;
         self.received = false;
 
+        self.from_switch = switch_uuid.is_some();
         self.switch_uuid = switch_uuid.clone();
         //log::info!("LoginConfigHandler::initialize called for id: {}, conn_type: {:?}, received switch_uuid: {:?}", id, conn_type, switch_uuid);
         
@@ -2751,7 +2759,7 @@ impl LoginConfigHandler {
         };
         let mut config = self.load_config();
         config.info = serde;
-        if let Some(pk) = PEER_PK_PENDING_LOGIN.lock().unwrap().remove(&self.id) {
+        if let Some(pk) = self.changed_peer_pk.take() {
             config.public_key = pk;
         }
         let password = self.password.clone();

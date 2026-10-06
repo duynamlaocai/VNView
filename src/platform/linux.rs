@@ -955,7 +955,7 @@ fn force_stop_server() {
 }
 
 pub fn start_os_service() {
-    check_if_stop_service();
+    check_start_on_boot();
     stop_rustdesk_servers();
     stop_subprocess();
     start_uinput_service();
@@ -2382,8 +2382,33 @@ pub fn install_service() -> bool {
     true
 }
 
-fn check_if_stop_service() {
-    if Config::get_option("stop-service".into()) == "Y" {
+fn no_start_on_boot_marker() -> String {
+    format!("/etc/{}/no-start-on-boot", crate::get_app_name().to_lowercase())
+}
+
+pub fn is_start_on_boot() -> bool {
+    !std::path::Path::new(&no_start_on_boot_marker()).exists()
+}
+
+pub fn set_start_on_boot(on: bool) {
+    if !has_cmd("systemctl") {
+        return;
+    }
+    let app_name = crate::get_app_name().to_lowercase();
+    let marker = no_start_on_boot_marker();
+    let cmds = if on {
+        format!("rm -f {marker}; systemctl enable --now {app_name};")
+    } else {
+        format!("mkdir -p /etc/{app_name}; touch {marker}; systemctl disable --now {app_name};")
+    };
+    if run_cmds_privileged(&cmds) {
+        run_me_with(2);
+        std::process::exit(0);
+    }
+}
+
+fn check_start_on_boot() {
+    if !is_start_on_boot() {
         let app_name = crate::get_app_name().to_lowercase();
         allow_err!(run_cmds(&format!(
             "systemctl disable {app_name}; systemctl stop {app_name}"

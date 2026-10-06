@@ -239,7 +239,7 @@ pub(crate) async fn create_websocket_(
         native_tls::TlsConnector::builder()
             .danger_accept_invalid_certs(allow_invalid_certs)
             .danger_accept_invalid_hostnames(allow_invalid_certs)
-			.use_sni(false)
+            .use_sni(Config::get_option("allow-sni") == "Y")
             .build()?,
     ));
 	log::info!("Connecting to signal server: {}://{}", scheme, host);

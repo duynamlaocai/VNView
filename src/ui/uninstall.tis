@@ -1,0 +1,50 @@
+function self.ready() {
+    centerize(scaleIt(520), scaleIt(300));
+    var root_element = self;
+    if (handler.get_option("allow-darktheme") == "Y") {
+        root_element.attributes.toggleClass("darktheme", true);
+        try { view.nativeTheme(true); } catch (e) {}
+    } else {
+        root_element.attributes.toggleClass("darktheme", false);
+        try { view.nativeTheme(false); } catch (e) {}
+    }
+}
+
+var attempts = 0;
+
+class Uninstall: Reactor.Component {
+    function render() {
+        return <div .content>
+            <div style="font-size: 1.6em; margin-bottom: 0.8em;">{handler.get_app_name()}</div>
+            <div style="margin-bottom: 0.8em;">{translate('Enter the uninstall code from your IT provider')}</div>
+            <div style="margin-bottom: 0.4em;"><input|text #code style="width:*; height:34px; font-size: 16px;" /></div>
+            <div #error style="color: #d9534f; visibility: hidden; margin-bottom: 0.4em;">{translate('That code is not correct.')}</div>
+            <div style="text-align: right; margin-top: 0.8em;">
+                <button .button #cancel .outline style="margin-right: 1em;" title={translate('Cancel')}>{translate('Cancel')}</button>
+                <button .button #submit title={translate('Uninstall')}>{translate('Uninstall')}</button>
+            </div>
+        </div>;
+    }
+
+    event click $(#cancel) {
+        view.close();
+    }
+
+    event click $(#submit) {
+        if (attempts >= 5) return;
+        var code = $(#code).value || "";
+        if (handler.verify_uninstall_code(code)) {
+            for (var el in $$(button)) el.state.disabled = true;
+            handler.perform_uninstall();
+        } else {
+            attempts++;
+            $(#error).style.set{ visibility: "visible" };
+            if (attempts >= 5) {
+                $(#error).text = translate('Too many incorrect attempts. Try again later.');
+                $(#submit).state.disabled = true;
+            }
+        }
+    }
+}
+
+$(body).content(<Uninstall />);

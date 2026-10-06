@@ -123,7 +123,7 @@ async fn connect_and_login(
     } else {
         ConnType::PORT_FORWARD
     };
-    let (mut stream, relay, ..) = Client::start(id, conn_type).await?;
+    let (mut stream, relay, .., changed_peer_pk) = Client::start(id, conn_type).await?;
     if !stream.is_secured() && !allow_insecure {
         interface.msgbox(
             "input-insecure-nocancel-nook-hasyes-hasno",
@@ -155,6 +155,7 @@ async fn connect_and_login(
 								}
                             }
                             Some(login_response::Union::PeerInfo(pi)) => {
+                                interface.get_lch().write().unwrap().changed_peer_pk = changed_peer_pk;
                                 interface.handle_peer_info(pi);
                                 break;
                             }

@@ -138,6 +138,10 @@ impl ConnectionRoundState {
         self.closed
     }
 
+    pub fn is_connected(&self) -> bool {
+        !self.closed && matches!(self.state, ConnectionState::Connected)
+    }
+
     pub fn is_round_gt(&self, round: u32) -> bool {
         if round == u32::MAX && self.round == 0 {
             true
@@ -1695,38 +1699,55 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn request_add_to_dashboard(&self) {}
 
+    pub fn is_watching_shared_screen(&self) -> bool {
+        self.lc.read().unwrap().from_switch && !*self.server_keyboard_enabled.read().unwrap()
+    }
+
     #[cfg(any(target_os = "ios"))]
     pub fn switch_sides(&self) {}
 
     #[cfg(any(target_os = "ios"))]
     pub fn show_my_screen(&self) {}
 
+    #[cfg(any(target_os = "ios"))]
+    pub fn return_switched_session(&self) -> bool {
+        false
+    }
+
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn switch_sides(&self) {
-        self.request_switch(false).await;
+        self.request_switch(crate::ipc::Data::SwitchSidesRequest(self.get_id()))
+            .await;
     }
 
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn show_my_screen(&self) {
-        self.request_switch(true).await;
+        self.request_switch(crate::ipc::Data::ShowMyScreenRequest(self.get_id()))
+            .await;
     }
 
     #[cfg(not(any(target_os = "ios")))]
-    async fn request_switch(&self, view_only: bool) {
+    #[tokio::main(flavor = "current_thread")]
+    pub async fn return_switched_session(&self) -> bool {
+        if !self.is_watching_shared_screen() || !self.connection_round_state.lock().unwrap().is_connected() {
+            return false;
+        }
+        self.request_switch(crate::ipc::Data::SwitchSidesReturn(self.get_id()))
+            .await
+    }
+
+    #[cfg(not(any(target_os = "ios")))]
+    async fn request_switch(&self, request: crate::ipc::Data) -> bool {
         match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {
-                let request = if view_only {
-                    crate::ipc::Data::ShowMyScreenRequest(self.get_id())
-                } else {
-                    crate::ipc::Data::SwitchSidesRequest(self.get_id())
-                };
                 if conn.send(&request).await.is_ok() {
                     if let Ok(Some(data)) = conn.next_timeout(1000).await {
                         let str_uuid = match data {
                             crate::ipc::Data::SwitchSidesRequest(u)
-                            | crate::ipc::Data::ShowMyScreenRequest(u) => u,
+                            | crate::ipc::Data::ShowMyScreenRequest(u)
+                            | crate::ipc::Data::SwitchSidesReturn(u) => u,
                             _ => String::new(),
                         };
                         if let Ok(uuid) = Uuid::from_str(&str_uuid) {
@@ -1739,6 +1760,7 @@ impl<T: InvokeUiSession> Session<T> {
                             msg_out.set_misc(misc);
                             self.connection_round_state.lock().unwrap().set_closed();
                             self.send(Data::Message(msg_out));
+                            return true;
                         }
                     }
                 }
@@ -1747,6 +1769,7 @@ impl<T: InvokeUiSession> Session<T> {
                 log::info!("server not started (will try to start): {}", err);
             }
         }
+        false
     }
 
     fn set_custom_resolution(&self, display: &SwitchDisplay) {

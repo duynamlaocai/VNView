@@ -219,6 +219,7 @@ class Header: Reactor.Component {
         self.timer(1ms, toggleMenuState);
 		privacyon = handler.get_toggle_option("privacy-mode");
         var remoteIdTooltip = get_id() != handler.get_id() ? handler.get_id() : "";
+        var can_switch = !is_view_camera && handler.is_switchsides_supported() && !handler.is_watching_shared_screen() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD");
         return <div style={style}>
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
@@ -232,16 +233,16 @@ class Header: Reactor.Component {
             {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
             {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
             <button #display title={translate("Display Settings")}>{svg_display}</button>
-            {is_view_camera ? "" : <button #keyboard title={translate("Keyboard mode")}>{svg_keyboard}</button>}
+            {is_view_camera || !keyboard_enabled ? "" : <button #keyboard title={translate("Keyboard mode")}>{svg_keyboard}</button>}
             <span .toolbar-sep />
             {!is_view_camera && recording_enabled ? <button #recording title={recording_failed ? translate("Recording unavailable: video codec not supported") : translate("Recording")}>{recording_failed ? svg_recording_warn : (recording ? svg_recording_on : svg_recording_off)}</button> : ""}
             {code ? <button #securitycode title={translate("Security Code")}>{svg_security_code}</button> : ""}
-			{is_view_camera ? "" : <button #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</button>}
+			{is_view_camera || !file_enabled ? "" : <button #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</button>}
             {!is_view_camera && handler.is_remote_printing_supported() ? <button #remote-print title={translate('Remote Print')}>{svg_printer}</button> : ""}
             {handler.is_screenshot_supported() ? <button #screenshot title={translate('Screenshot')}>{svg_screenshot}</button> : ""}
-            {!is_view_camera && handler.is_annotation_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
-			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
-			{!is_view_camera && handler.is_switchsides_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #show-my-screen style="display:block" title={translate('Show my screen')}>{svg_showscreen}</button> : ""}
+            {!is_view_camera && keyboard_enabled && handler.is_annotation_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
+			{can_switch ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
+			{can_switch ? <button #show-my-screen style="display:block" title={translate('Show my screen')}>{svg_showscreen}</button> : ""}
 			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
@@ -310,6 +311,7 @@ class Header: Reactor.Component {
                 <div .separator />
                 {keyboard_enabled ? <li #view-only .toggle-option title={translate("View only")}><span .toggle-track><span .toggle-knob /></span>{translate('View only')}</li> : ""}
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show remote cursor')}</li>}
+                <li #show-quality-monitor .toggle-option title={translate("Show quality monitor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show quality monitor')}</li>
                 {handler.version_cmp(pi.version, '1.46.6') >= 0 && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <li #show-my-cursor .toggle-option title={translate("Show my cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show my cursor')}</li> : ""}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
                 {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
@@ -1112,7 +1114,7 @@ function togglePrivacyMode(privacy_id) {
 }
 
 function canBlockInput() {
-    return pi.platform == "Windows" ? pi.sas_enabled : pi.block_input;
+    return pi.sas_enabled || pi.block_input;
 }
 
 function toggleBlockInput() {

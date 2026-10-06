@@ -2444,6 +2444,21 @@ pub fn is_close_protected() -> bool {
 }
 
 #[inline]
+pub fn is_tamper_protected() -> bool {
+    is_some_hard_opton("tamper-protection")
+}
+
+#[inline]
+pub fn tamper_master_hash() -> String {
+    HARD_SETTINGS.read().unwrap().get("tamper-master-hash").cloned().unwrap_or_default()
+}
+
+#[inline]
+pub fn tamper_master_salt() -> String {
+    HARD_SETTINGS.read().unwrap().get("tamper-master-salt").cloned().unwrap_or_default()
+}
+
+#[inline]
 pub fn is_prompt_device_name() -> bool {
     is_some_hard_opton("prompt-device-name")
 }

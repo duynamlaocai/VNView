@@ -1052,9 +1052,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk가 XDG Desktop Portal에서 사용 가능한 화면을 얻지 못했습니다. PipeWire 라이브러리가 너무 오래되었을 수 있습니다"),
         ("{} is working on this computer", "{}이(가) 이 컴퓨터에서 작업 중입니다"),
         ("Install or update the app on the remote computer to use this.", "이 기능을 사용하려면 원격 컴퓨터에 앱을 설치하거나 업데이트하세요."),
-        ("macOS permission prompt", "macOS 권한 요청"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "원격 Mac에 macOS 권한 또는 보안 요청이 열려 있습니다. macOS는 이 요청에 대한 원격 클릭을 받지 않으므로 Mac 앞에 있는 사람이 응답해야 합니다."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "macOS가 마이크 접근 권한을 요청합니다. 이 Mac 앞에 있는 사람만 응답할 수 있습니다."),
         ("Mac permissions", "Mac 권한"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "이 Mac 앞에 있을 때 한 번만 허용하면, 아무도 없을 때도 HopToDesk가 작동합니다."),
         ("Required", "필수"),
@@ -1073,5 +1070,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "허용"),
         ("{} missing", "{}개 누락"),
         ("This Mac is ready for unattended access", "이 Mac에서 무인 액세스를 사용할 준비가 되었습니다"),
+        ("Send Server Name", "서버 이름 보내기"),
     ].iter().cloned().collect();
 }

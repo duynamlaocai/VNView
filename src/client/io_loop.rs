@@ -7,7 +7,7 @@ use crate::{
         self, new_voice_call_request, Client, Data, Interface, MediaData, MediaSender,
         QualityStatus, MILLI1, SEC30,
     },
-    common::get_default_sound_input,
+    common::get_voice_call_microphone,
     ui_session_interface::{InvokeUiSession, Session},
 };
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
@@ -108,6 +108,7 @@ pub struct Remote<T: InvokeUiSession> {
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
+    changed_peer_pk: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -157,6 +158,7 @@ impl<T: InvokeUiSession> Remote<T> {
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
+            changed_peer_pk: None,
         }
     }
 
@@ -215,7 +217,8 @@ impl<T: InvokeUiSession> Remote<T> {
         )
         .await
         {
-            Ok((mut peer, _relay, direct, security_numbers, avatar_image)) => {
+            Ok((mut peer, _relay, direct, security_numbers, avatar_image, changed_peer_pk)) => {
+                self.changed_peer_pk = changed_peer_pk;
                 self.handler
                     .connection_round_state
                     .lock()
@@ -533,7 +536,10 @@ impl<T: InvokeUiSession> Remote<T> {
             // It's better to distinguish the server side and client side.
             // But it' not necessary for now, because it's not a common case.
             // And it is immediately known when the input device is changed.
-            crate::audio_service::set_voice_call_input_device(get_default_sound_input(), false);
+            crate::audio_service::set_voice_call_input_device(
+                get_voice_call_microphone(LocalConfig::get_option("voice-call-microphone")),
+                false,
+            );
             // Create a channel to receive error or closed message
             let (tx, rx) = std::sync::mpsc::channel();
             let (tx_audio_data, mut rx_audio_data) =
@@ -1431,6 +1437,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
                         self.set_peer_info(&pi);
+                        self.handler.lc.write().unwrap().changed_peer_pk = self.changed_peer_pk.take();
                         if self.handler.is_view_camera() {
                             if !self.check_view_camera_support(&peer_version, &peer_platform) {
                                 self.handler.lc.write().unwrap().handle_peer_info(&pi);
@@ -2037,7 +2044,9 @@ impl<T: InvokeUiSession> Remote<T> {
                             "already_linked" => ("custom-info", "This device is already linked to your dashboard.", ""),
                             _ => ("custom-info", "Request declined", ""),
                         };
+                        #[cfg(not(target_os = "ios"))]
                         let upgrade = crate::dashboard::upgrade_url();
+                        #[cfg(not(target_os = "ios"))]
                         let link = if resp.reason == "device_limit" { upgrade.as_str() } else { link };
                         self.handler.msgbox(msgtype, "Add to my Dashboard", text, link);
                     }

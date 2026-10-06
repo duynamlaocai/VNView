@@ -165,6 +165,8 @@ const String kOptionDisableFloatingWindow = "disable-floating-window";
 
 const String kOptionKeepScreenOn = "keep-screen-on";
 
+const String kOptionDisplayName = "display-name";
+
 const String kOptionShowMobileAction = "showMobileActions";
 
 const String kUniLinksPrefix = "hoptodesk://";

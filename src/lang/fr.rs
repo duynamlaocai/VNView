@@ -1050,9 +1050,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "HopToDesk n'a pas pu obtenir d'écran utilisable auprès du XDG Desktop Portal, la bibliothèque PipeWire est peut-être trop ancienne"),
         ("{} is working on this computer", "{} travaille sur cet ordinateur"),
         ("Install or update the app on the remote computer to use this.", "Installez ou mettez à jour l'application sur l'ordinateur distant pour utiliser cette fonction."),
-        ("macOS permission prompt", "Demande d'autorisation macOS"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "Une demande d'autorisation ou de sécurité macOS est ouverte sur le Mac distant. macOS n'accepte pas les clics à distance sur cette fenêtre, une personne devant le Mac doit donc y répondre."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "macOS va demander l'accès au micro. Seule une personne devant ce Mac peut y répondre."),
         ("Mac permissions", "Autorisations Mac"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "Accordez-les une fois, devant ce Mac, pour que HopToDesk fonctionne même quand personne n'est là."),
         ("Required", "Requis"),
@@ -1071,5 +1068,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "Autoriser"),
         ("{} missing", "{} manquante(s)"),
         ("This Mac is ready for unattended access", "Ce Mac est prêt pour l'accès sans surveillance"),
+        ("Enter the uninstall code from your IT provider", "Saisissez le code de désinstallation fourni par votre prestataire informatique"),
+        ("That code is not correct.", "Ce code n'est pas correct."),
+        ("Too many incorrect attempts. Try again later.", "Trop de tentatives incorrectes. Réessayez plus tard."),
+        ("Send Server Name", "Envoyer le nom du serveur"),
     ].iter().cloned().collect();
 }

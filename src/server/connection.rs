@@ -76,7 +76,8 @@ lazy_static::lazy_static! {
     static ref SESSIONS: Arc::<Mutex<HashMap<SessionKey, Session>>> = Default::default();
     static ref ALIVE_CONNS: Arc::<Mutex<Vec<i32>>> = Default::default();
 	pub static ref AUTHED_CONNS: Arc::<Mutex<Vec<(i32, AuthConnType, SessionKey)>>> = Default::default();
-    static ref SWITCH_SIDES_UUID: Arc::<Mutex<HashMap<String, (Instant, uuid::Uuid, bool)>>> = Default::default();
+    static ref SWITCH_SIDES_UUID: Arc::<Mutex<HashMap<String, (Instant, uuid::Uuid, SwitchKind)>>> = Default::default();
+    static ref SWITCH_RETURN: Arc::<Mutex<HashMap<String, (Instant, SessionGrant)>>> = Default::default();
     static ref OUTGOING_SWITCH: Arc::<Mutex<HashMap<String, Instant>>> = Default::default();
 }
 
@@ -274,10 +275,9 @@ pub struct Connection {
     #[cfg(windows)]
     portable: PortableState,
     from_switch: bool,
+    switch_view_only: bool,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
-    #[cfg(target_os = "macos")]
-    system_prompt_open: bool,
     pending_link_invite_code: Option<String>,
     pending_link_request_at: Option<std::time::Instant>,
     options_in_login: Option<OptionMessage>,
@@ -360,6 +360,25 @@ const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
 const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 const SWITCH_SIDES_VALID_DURATION: Duration = Duration::from_secs(60);
+const SWITCH_RETURN_VALID_DURATION: Duration = Duration::from_secs(8 * 3600);
+
+#[derive(Clone, Copy, Debug)]
+pub struct SessionGrant {
+    keyboard: bool,
+    clipboard: bool,
+    audio: bool,
+    file: bool,
+    restart: bool,
+    recording: bool,
+    block_input: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum SwitchKind {
+    Control,
+    ViewOnly,
+    Return(SessionGrant),
+}
 const PEER_HANG_UP_GRACE: Duration = Duration::from_secs(2);
 
 #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -528,11 +547,10 @@ impl Connection {
             #[cfg(windows)]
             portable: Default::default(),
             from_switch: false,
+            switch_view_only: false,
             audio_sender: None,
             voice_call_request_timestamp: None,
             voice_calling: false,
-            #[cfg(target_os = "macos")]
-            system_prompt_open: false,
             pending_link_invite_code: None,
             pending_link_request_at: None,
             options_in_login: None,
@@ -584,28 +602,7 @@ impl Connection {
         #[cfg(target_os = "android")]
         conn.send_permission(Permission::Keyboard, conn.keyboard)
             .await;
-        #[cfg(not(target_os = "android"))]
-        if !conn.keyboard {
-            conn.send_permission(Permission::Keyboard, false).await;
-        }
-        if !conn.clipboard {
-            conn.send_permission(Permission::Clipboard, false).await;
-        }
-        if !conn.audio {
-            conn.send_permission(Permission::Audio, false).await;
-        }
-        if !conn.file {
-            conn.send_permission(Permission::File, false).await;
-        }
-        if !conn.restart {
-            conn.send_permission(Permission::Restart, false).await;
-        }
-        if !conn.recording {
-            conn.send_permission(Permission::Recording, false).await;
-        }
-        if !conn.block_input {
-            conn.send_permission(Permission::BlockInput, false).await;
-        }
+        conn.send_denied_permissions().await;
         let mut test_delay_timer =
             crate::rustdesk_interval(time::interval_at(Instant::now(), TEST_DELAY_TIMEOUT));
         let mut last_recv_time = Instant::now();
@@ -1062,8 +1059,6 @@ impl Connection {
                         }
                     }
                     conn.maybe_timeout_pending_link_dashboard().await;
-                    #[cfg(target_os = "macos")]
-                    conn.warn_if_system_prompt_open().await;
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
                     #[cfg(feature = "nativecodec")]
                     conn.update_supported_encoding();
@@ -1640,6 +1635,9 @@ impl Connection {
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
             );
+            if crate::platform::is_elevated(None).unwrap_or(false) {
+                platform_additions.insert("block_input".into(), json!(true));
+            }
         }
         #[cfg(target_os = "macos")]
         {
@@ -2074,7 +2072,7 @@ impl Connection {
             guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { 0 },
             guest_auto_accept: password::guest_auto_accept(),
         };
-        log::info!("#{} Sending to CM: {:?}", self.inner.id(), login_data);
+        log::info!("#{} Sending login to CM: is_invite={}, authorized={}", self.inner.id(), is_invite, authorized);
         self.send_to_cm(login_data);
 
         #[cfg(not(target_os = "ios"))]
@@ -2904,20 +2902,28 @@ impl Connection {
                     .unwrap()
                     .retain(|_, v| v.0.elapsed() < SWITCH_SIDES_VALID_DURATION);
                 let uuid_old = SWITCH_SIDES_UUID.lock().unwrap().remove(&lr.my_id);
-                let switch_view_only = match (
+                let switch_kind = match (
                     uuid::Uuid::from_slice(_s.uuid.to_vec().as_ref()),
                     uuid_old,
                 ) {
-                    (Ok(uuid), Some((_, uuid_old, view_only))) if uuid == uuid_old => Some(view_only),
+                    (Ok(uuid), Some((_, uuid_old, kind))) if uuid == uuid_old => Some(kind),
                     _ => None,
                 };
-                if let Some(view_only) = switch_view_only {
+                if let Some(kind) = switch_kind {
                     self.from_switch = true;
-                    if view_only {
-                        self.keyboard = false;
-                        self.file = false;
+                    match kind {
+                        SwitchKind::Control => {}
+                        SwitchKind::ViewOnly => {
+                            self.switch_view_only = true;
+                            self.keyboard = false;
+                            self.file = false;
+                            self.restart = false;
+                            self.recording = false;
+                        }
+                        SwitchKind::Return(grant) => self.limit_to_grant(grant),
                     }
                     self.send_logon_response().await;
+                    self.send_denied_permissions().await;
                     self.try_start_cm(
                         lr.my_id.clone(),
                         lr.my_name.clone(),
@@ -3411,6 +3417,7 @@ impl Connection {
                                         self.read_jobs.push(job);
                                         self.file_timer =
                                             crate::rustdesk_interval(time::interval(MILLI1));
+                                        #[cfg(not(target_os = "ios"))]
                                         crate::dashboard::log_file_transfer(
                                             "download",
                                             &s.path,
@@ -3454,6 +3461,7 @@ impl Connection {
                                     conn_id: self.inner.id(),
                                     is_bundle: r.is_bundle,
                                 });
+                                #[cfg(not(target_os = "ios"))]
                                 crate::dashboard::log_file_transfer(
                                     "upload",
                                     &r.path,
@@ -3741,6 +3749,9 @@ impl Connection {
                         } else if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
                             let peer_id = self.lr.my_id.clone();
                             let uuid_str = uuid.to_string();
+                            let grant = (self.is_authed_remote_conn() && !self.switch_view_only)
+                                .then(|| self.session_grant());
+                            remember_switch_return(&peer_id, grant);
                             crate::server::authorize_outgoing_switch(peer_id.clone());
                             // Close old session FIRST so the remote server is free to accept
                             // the new incoming connection (fixes first-attempt failure)
@@ -4073,7 +4084,7 @@ impl Connection {
 
     #[cfg(windows)]
     async fn toggle_virtual_display(&mut self, t: ToggleVirtualDisplay) {
-        if !self.is_authed_remote_conn() {
+        if !self.is_authed_remote_conn() || !self.keyboard {
             return;
         }
         let make_msg = |text: String| {
@@ -4117,7 +4128,7 @@ impl Connection {
     }
     
     async fn toggle_privacy_mode(&mut self, t: TogglePrivacyMode) {
-        if !self.is_authed_remote_conn() {
+        if !self.is_authed_remote_conn() || (t.on && !self.keyboard) {
             return;
         }
         if t.on {
@@ -4184,7 +4195,8 @@ impl Connection {
             let msg = new_voice_call_response(ts.get(), accepted);
             if accepted {
                 crate::audio_service::set_voice_call_input_device(
-                    crate::get_default_sound_input().or(Some(String::new())),
+                    crate::common::get_voice_call_microphone(Config::get_option("voice-call-microphone"))
+                        .or(Some(String::new())),
                     false,
                 );
                 self.send_to_cm(Data::StartVoiceCall);
@@ -4552,26 +4564,6 @@ impl Connection {
         ""
     }
 
-    #[cfg(target_os = "macos")]
-    async fn warn_if_system_prompt_open(&mut self) {
-        if !self.is_authed_remote_conn() {
-            return;
-        }
-        let open = crate::platform::macos::is_system_prompt_on_screen();
-        if open && !self.system_prompt_open {
-            let mut msg_out = Message::new();
-            msg_out.set_message_box(MessageBox {
-                msgtype: "custom-nook-nocancel-hasclose".to_owned(),
-                title: "macOS permission prompt".to_owned(),
-                text: "A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.".to_owned(),
-                link: "".to_owned(),
-                ..Default::default()
-            });
-            let _ = self.send(msg_out).await;
-        }
-        self.system_prompt_open = open;
-    }
-
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     async fn send_whiteboard_support_box(&mut self, title: &str, text: &str) {
         let mut msg_out = Message::new();
@@ -4589,7 +4581,8 @@ impl Connection {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     async fn handle_annotation(&mut self, a: Annotation) {
         use crate::whiteboard;
-        if !self.is_authed_remote_conn() {
+        let turning_off = matches!(a.union, Some(annotation::Union::Active(false)));
+        if !self.is_authed_remote_conn() || (!self.keyboard && !turning_off) {
             return;
         }
         let key = whiteboard::get_key_draw(self.inner.id);
@@ -5090,6 +5083,48 @@ impl Connection {
         }
     }
 
+    async fn send_denied_permissions(&mut self) {
+        #[cfg(not(target_os = "android"))]
+        if !self.keyboard {
+            self.send_permission(Permission::Keyboard, false).await;
+        }
+        let denied = [
+            (Permission::Clipboard, self.clipboard),
+            (Permission::Audio, self.audio),
+            (Permission::File, self.file),
+            (Permission::Restart, self.restart),
+            (Permission::Recording, self.recording),
+            (Permission::BlockInput, self.block_input),
+        ];
+        for (permission, enabled) in denied {
+            if !enabled {
+                self.send_permission(permission, false).await;
+            }
+        }
+    }
+
+    fn session_grant(&self) -> SessionGrant {
+        SessionGrant {
+            keyboard: self.keyboard,
+            clipboard: self.clipboard,
+            audio: self.audio,
+            file: self.file,
+            restart: self.restart,
+            recording: self.recording,
+            block_input: self.block_input,
+        }
+    }
+
+    fn limit_to_grant(&mut self, grant: SessionGrant) {
+        self.keyboard &= grant.keyboard;
+        self.clipboard &= grant.clipboard;
+        self.audio &= grant.audio;
+        self.file &= grant.file;
+        self.restart &= grant.restart;
+        self.recording &= grant.recording;
+        self.block_input &= grant.block_input;
+    }
+
     fn is_authed_remote_conn(&self) -> bool {
         if let Some(id) = self.authed_conn_id.as_ref() {
             return id.conn_type() == AuthConnType::Remote;
@@ -5141,12 +5176,33 @@ impl Connection {
 
 }
 
-pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid, view_only: bool) {
-    log::info!("insert_switch_sides_uuid, uuid: {}, view_only: {}", uuid, view_only);
+pub fn insert_switch_sides_uuid(id: String, uuid: uuid::Uuid, kind: SwitchKind) {
+    log::info!("insert_switch_sides_uuid, uuid: {}, kind: {:?}", uuid, kind);
     SWITCH_SIDES_UUID
         .lock()
         .unwrap()
-        .insert(id, (tokio::time::Instant::now(), uuid, view_only));
+        .insert(id, (tokio::time::Instant::now(), uuid, kind));
+}
+
+fn remember_switch_return(peer_id: &str, grant: Option<SessionGrant>) {
+    let mut tickets = SWITCH_RETURN.lock().unwrap();
+    tickets.retain(|_, v| v.0.elapsed() < SWITCH_RETURN_VALID_DURATION);
+    match grant {
+        Some(grant) => tickets.insert(peer_id.to_owned(), (Instant::now(), grant)),
+        None => tickets.remove(peer_id),
+    };
+}
+
+pub fn issue_switch_return_uuid(peer_id: &str) -> Option<uuid::Uuid> {
+    let (created, grant) = SWITCH_RETURN.lock().unwrap().remove(peer_id)?;
+    if created.elapsed() >= SWITCH_RETURN_VALID_DURATION
+        || !Connection::permission("enable-switch-sides")
+    {
+        return None;
+    }
+    let uuid = uuid::Uuid::new_v4();
+    insert_switch_sides_uuid(peer_id.to_owned(), uuid, SwitchKind::Return(grant));
+    Some(uuid)
 }
 
 pub fn authorize_outgoing_switch(peer_id: String) {

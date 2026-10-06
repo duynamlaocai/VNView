@@ -1044,9 +1044,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old", "A HopToDesk nem kapott használható képernyőt az XDG Desktop Portaltól, a PipeWire könyvtár túl régi lehet"),
         ("{} is working on this computer", "{} dolgozik ezen a számítógépen"),
         ("Install or update the app on the remote computer to use this.", "A funkció használatához telepítse vagy frissítse az alkalmazást a távoli számítógépen."),
-        ("macOS permission prompt", "macOS engedélykérés"),
-        ("A macOS permission or security prompt is open on the remote Mac. macOS does not accept remote clicks on it, so someone at the Mac must answer it.", "A távoli Macen meg van nyitva egy macOS engedély- vagy biztonsági kérés. A macOS nem fogad el rajta távoli kattintást, ezért valakinek a Mac mellett kell válaszolnia rá."),
-        ("macOS will ask for the microphone. Only someone at this Mac can answer it.", "A macOS engedélyt fog kérni a mikrofonhoz. Csak valaki ennél a Macnél tud válaszolni rá."),
         ("Mac permissions", "Mac-engedélyek"),
         ("Allow these once, while you are at this Mac, so HopToDesk works when no one is here.", "Engedélyezze ezeket egyszer, amíg ennél a Macnél van, hogy a HopToDesk akkor is működjön, ha senki sincs itt."),
         ("Required", "Kötelező"),
@@ -1065,5 +1062,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Allow", "Engedélyezés"),
         ("{} missing", "{} hiányzik"),
         ("This Mac is ready for unattended access", "Ez a Mac készen áll a felügyelet nélküli hozzáférésre"),
+        ("Send Server Name", "Kiszolgálónév küldése"),
     ].iter().cloned().collect();
 }

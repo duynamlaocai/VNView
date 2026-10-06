@@ -192,17 +192,15 @@ pub async fn run_ws_local(port: u16) {
 
     let addr = format!("127.0.0.1:{}", port);
     let mut listener = None;
-    for attempt in 0..BIND_MAX_ATTEMPTS {
+    let mut bind_error = String::new();
+    for _ in 0..BIND_MAX_ATTEMPTS {
         match TcpListener::bind(&addr).await {
             Ok(l) => {
                 listener = Some(l);
                 break;
             }
             Err(e) => {
-                hbb_common::log::warn!(
-                    "MCP local server could not bind {} (attempt {}/{}): {}",
-                    addr, attempt + 1, BIND_MAX_ATTEMPTS, e
-                );
+                bind_error = e.to_string();
                 hbb_common::sleep(BIND_RETRY_SECS as f32).await;
             }
         }
@@ -210,7 +208,7 @@ pub async fn run_ws_local(port: u16) {
     let listener = match listener {
         Some(l) => l,
         None => {
-            hbb_common::log::error!("MCP local server gave up binding {}", addr);
+            hbb_common::log::warn!("MCP local server did not start on {}: {}", addr, bind_error);
             remove_discovery_file();
             return;
         }
@@ -908,14 +906,16 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check", "update_client"],
+                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service"],
                                 "description": "The operation to execute"
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
                             "limit": { "type": "integer", "description": "For list_processes: max number of processes" },
                             "lines": { "type": "integer", "description": "For get_service_logs: number of log lines (max 200)" },
                             "host": { "type": "string", "description": "For ping_test: hostname or IP to ping" },
-                            "count": { "type": "integer", "description": "For ping_test: number of pings (max 10)" },
+                            "count": { "type": "integer", "description": "For ping_test: number of pings (max 10). For get_event_logs: number of events (max 200)" },
+                            "log": { "type": "string", "enum": ["System", "Application"], "description": "For get_event_logs: which log to read" },
+                            "level": { "type": "string", "enum": ["error", "warning", "all"], "description": "For get_event_logs: error, warning and worse, or all events" },
                             "process_name": { "type": "string", "description": "For kill_process: name of process to kill" },
                             "pid": { "type": "integer", "description": "For kill_process: PID to kill" }
                         },
@@ -2807,20 +2807,23 @@ fn get_window_list_platform() -> Result<Value, String> {
         .output()
         .map_err(|e| format!("wmctrl error (install with: apt install wmctrl): {}", e))?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut windows = Vec::new();
-    for line in text.lines() {
-        let parts: Vec<&str> = line.splitn(8, char::is_whitespace).collect();
-        if parts.len() >= 8 {
-            windows.push(json!({
-                "title": parts[7].trim(),
-                "x": parts[2].trim().parse::<i32>().unwrap_or(0),
-                "y": parts[3].trim().parse::<i32>().unwrap_or(0),
-                "width": parts[4].trim().parse::<i32>().unwrap_or(0),
-                "height": parts[5].trim().parse::<i32>().unwrap_or(0)
-            }));
-        }
-    }
+    let windows: Vec<Value> = text.lines().filter_map(parse_wmctrl_line).collect();
     Ok(json!(windows))
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn parse_wmctrl_line(line: &str) -> Option<Value> {
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    if fields.len() < 7 {
+        return None;
+    }
+    Some(json!({
+        "title": fields[7..].join(" "),
+        "x": fields[2].parse::<i32>().ok()?,
+        "y": fields[3].parse::<i32>().ok()?,
+        "width": fields[4].parse::<i32>().ok()?,
+        "height": fields[5].parse::<i32>().ok()?
+    }))
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd")))]
@@ -2856,6 +2859,9 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "reboot_device" => exec_reboot_device(),
         "clear_temp_files" => exec_clear_temp_files(),
         "run_update_check" => exec_run_update_check(),
+        "list_services" => exec_list_services(),
+        "get_event_logs" => exec_get_event_logs(args),
+        "restart_service" => exec_restart_service(args),
         "update_client" => exec_update_client(args),
         _ => Err(format!("Unknown operation: {}", operation)),
     };
@@ -2883,9 +2889,14 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
 fn run_command(cmd: &str, args: &[&str], _timeout_secs: u64) -> Result<String, String> {
     use std::process::Command;
 
-    let output = Command::new(cmd)
-        .args(args)
-        .stdin(std::process::Stdio::null())
+    let mut command = Command::new(cmd);
+    command.args(args).stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW);
+    }
+    let output = command
         .output()
         .map_err(|e| format!("Failed to execute {}: {}", cmd, e))?;
 
@@ -2957,19 +2968,19 @@ fn exec_list_processes(args: &Value) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let sort_flag = if sort_by == "memory" { "-m" } else { "-r" };
-        let cmd = format!("ps aux {} | head -n {}", sort_flag, limit + 1);
+        let cmd = format!("ps aux {} | head -n {} | cut -c1-240", sort_flag, limit + 1);
         run_command("sh", &["-c", &cmd], 10)
     }
     #[cfg(target_os = "linux")]
     {
         let sort_key = if sort_by == "memory" { "--sort=-%mem" } else { "--sort=-%cpu" };
-        let cmd = format!("ps aux {} | head -n {}", sort_key, limit + 1);
+        let cmd = format!("ps aux {} | head -n {} | cut -c1-240", sort_key, limit + 1);
         run_command("sh", &["-c", &cmd], 10)
     }
     #[cfg(target_os = "freebsd")]
     {
         let sort_flag = if sort_by == "memory" { "-m" } else { "-r" };
-        let cmd = format!("ps aux {} | head -n {}", sort_flag, limit + 1);
+        let cmd = format!("ps aux {} | head -n {} | cut -c1-240", sort_flag, limit + 1);
         run_command("sh", &["-c", &cmd], 10)
     }
 }
@@ -3384,6 +3395,271 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
     }
 }
 
+fn exec_list_services() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        const LIST_SERVICES: &str = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$t=[char]9;\
+            Get-CimInstance Win32_Service|Sort-Object DisplayName|ForEach-Object{\
+            $_.Name+$t+$_.DisplayName+$t+$_.State+$t+$_.StartMode}";
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", LIST_SERVICES],
+            30,
+        )
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let units = run_command(
+            "systemctl",
+            &["list-units", "--type=service", "--all", "--no-pager", "--no-legend", "--plain"],
+            15,
+        )?;
+        Ok(units.lines().filter_map(systemd_unit_row).collect::<Vec<_>>().join("\n"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let agents = run_command("launchctl", &["list"], 15)?;
+        Ok(agents.lines().skip(1).filter_map(launchd_row).collect::<Vec<_>>().join("\n"))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    { Err("Not supported on this system".to_string()) }
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_row(line: &str) -> Option<String> {
+    let mut fields = line.split('\t');
+    let pid = fields.next()?;
+    let _status = fields.next()?;
+    let label = fields.next()?.trim();
+    if label.is_empty() {
+        return None;
+    }
+    let state = if pid.trim().parse::<u32>().is_ok() { "running" } else { "stopped" };
+    Some(format!("{}\t{}\t{}\t", label, label, state))
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_state(label: &str) -> String {
+    run_command("launchctl", &["list"], 15)
+        .ok()
+        .and_then(|agents| {
+            agents
+                .lines()
+                .skip(1)
+                .filter_map(launchd_row)
+                .find(|row| row.starts_with(&format!("{}\t", label)))
+        })
+        .and_then(|row| row.split('\t').nth(2).map(str::to_string))
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn systemd_unit_row(line: &str) -> Option<String> {
+    let mut fields = line.split_whitespace();
+    let unit = fields.next()?;
+    let _load = fields.next()?;
+    let _active = fields.next()?;
+    let state = fields.next()?;
+    let description = fields.collect::<Vec<_>>().join(" ");
+    Some(format!("{}\t{}\t{}\t", unit, description, state))
+}
+
+#[allow(unused_variables)]
+fn exec_get_event_logs(args: &Value) -> Result<String, String> {
+    let log = if args["log"].as_str() == Some("Application") { "Application" } else { "System" };
+    let level = args["level"].as_str().unwrap_or("error");
+    let count = args["count"].as_u64().unwrap_or(50).clamp(1, 200).to_string();
+
+    #[cfg(windows)]
+    {
+        let level_filter = match level {
+            "error" => ";Level=1,2",
+            "warning" => ";Level=1,2,3",
+            _ => "",
+        };
+        let script = [
+            "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$t=[char]9;\
+             Get-WinEvent -FilterHashtable @{LogName='",
+            log,
+            "'",
+            level_filter,
+            "} -MaxEvents ",
+            &count,
+            " -ErrorAction SilentlyContinue|ForEach-Object{\
+             $m=[string]$_.Message -replace '\\s+',' ';\
+             if($m.Length -gt 300){$m=$m.Substring(0,300)};\
+             $_.TimeCreated.ToUniversalTime().ToString('yyyy-MM-dd\\THH:mm:ss\\Z')\
+             +$t+$_.Level+$t+$_.Id+$t+$_.ProviderName+$t+$m};exit 0",
+        ]
+        .concat();
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script],
+            30,
+        )
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut journal_args = vec!["-n", count.as_str(), "-r", "--no-pager", "-o", "json"];
+        if log == "Application" {
+            journal_args.push("--user");
+        }
+        match level {
+            "error" => journal_args.extend(["-p", "3"]),
+            "warning" => journal_args.extend(["-p", "4"]),
+            _ => {}
+        }
+        let entries = run_command("journalctl", &journal_args, 30)?;
+        Ok(entries.lines().filter_map(journal_entry_row).collect::<Vec<_>>().join("\n"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let only_errors = "(messageType == error OR messageType == fault)";
+        let not_apple = "process != \"kernel\" AND NOT (subsystem BEGINSWITH \"com.apple.\")";
+        let predicate = match (log, level) {
+            ("Application", "all") => format!("eventType == logEvent AND {}", not_apple),
+            ("Application", _) => format!("eventType == logEvent AND {} AND {}", only_errors, not_apple),
+            (_, "all") => "eventType == logEvent".to_string(),
+            _ => format!("eventType == logEvent AND {}", only_errors),
+        };
+        let window = if level == "all" { "5m" } else { "15m" };
+        let rows_plus_summary_line = count.parse::<u64>().unwrap_or(50) + 1;
+        let script = format!(
+            "/usr/bin/log show --last {} --style ndjson --predicate '{}' 2>/dev/null | tail -n {}",
+            window, predicate, rows_plus_summary_line
+        );
+        let entries = run_command("sh", &["-c", &script], 30)?;
+        Ok(entries.lines().rev().filter_map(unified_log_row).collect::<Vec<_>>().join("\n"))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    { Err("Not supported on this system".to_string()) }
+}
+
+#[cfg(target_os = "macos")]
+fn unified_log_row(line: &str) -> Option<String> {
+    let entry: Value = serde_json::from_str(line).ok()?;
+    let time = chrono::DateTime::parse_from_str(entry["timestamp"].as_str()?, "%Y-%m-%d %H:%M:%S%.f%z")
+        .ok()?
+        .with_timezone(&chrono::Utc)
+        .format("%Y-%m-%dT%H:%M:%SZ");
+    let level = match entry["messageType"].as_str() {
+        Some("Fault") => 1,
+        Some("Error") => 2,
+        _ => 4,
+    };
+    let source = entry["processImagePath"]
+        .as_str()
+        .and_then(|path| path.rsplit('/').next())
+        .unwrap_or("");
+    let pid = entry["processID"].as_u64().map(|pid| pid.to_string()).unwrap_or_default();
+    let message: String = entry["eventMessage"]
+        .as_str()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(300)
+        .collect();
+    Some(format!("{}\t{}\t{}\t{}\t{}", time, level, pid, source, message))
+}
+
+fn exec_restart_service(args: &Value) -> Result<String, String> {
+    let name = args["name"].as_str().unwrap_or("").trim();
+    if !is_service_name(name) {
+        return Err("Invalid service name".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';Restart-Service -Name '{}' -Force -ErrorAction Stop;(Get-Service -Name '{}').Status",
+            name, name
+        );
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script],
+            60,
+        )
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let unit = name.to_string();
+        std::thread::spawn(move || restart_service_through_root_service(unit))
+            .join()
+            .map_err(|_| "Service request failed".to_string())?
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let uid = run_command("id", &["-u"], 5)?.trim().to_string();
+        let target = format!("gui/{}/{}", uid, name);
+        run_command("launchctl", &["kickstart", "-k", &target], 60)
+            .map_err(|e| format!("{} (a system service needs an administrator on this Mac)", e))?;
+        Ok(launchd_state(name))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    { Err("Not supported on this system".to_string()) }
+}
+
+pub fn is_service_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || " _.@()-".contains(c))
+}
+
+#[cfg(target_os = "linux")]
+pub fn restart_service_as_root(name: &str) -> Result<String, String> {
+    if !is_service_name(name) {
+        return Err("Invalid service name".to_string());
+    }
+    run_command("systemctl", &["restart", name], 60)?;
+    run_command("systemctl", &["is-active", name], 10).map(|state| state.trim().to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "current_thread")]
+async fn restart_service_through_root_service(name: String) -> Result<String, String> {
+    let mut stream = crate::ipc::connect(1000, crate::POSTFIX_SERVICE)
+        .await
+        .map_err(|e| format!("Service not reachable: {}", e))?;
+    stream
+        .send(&crate::ipc::Data::RestartService { name, output: None, error: None })
+        .await
+        .map_err(|e| format!("Service request failed: {}", e))?;
+    match stream.next_timeout(70_000).await {
+        Ok(Some(crate::ipc::Data::RestartService { output: Some(output), .. })) => Ok(output),
+        Ok(Some(crate::ipc::Data::RestartService { error: Some(error), .. })) => Err(error),
+        _ => Err("No answer from the service".to_string()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn journal_entry_row(line: &str) -> Option<String> {
+    let entry: Value = serde_json::from_str(line).ok()?;
+    let micros: i64 = entry["__REALTIME_TIMESTAMP"].as_str()?.parse().ok()?;
+    let time = chrono::DateTime::<chrono::Utc>::from_timestamp(micros / 1_000_000, 0)?
+        .format("%Y-%m-%dT%H:%M:%SZ");
+    let level = match entry["PRIORITY"].as_str().and_then(|p| p.parse::<u8>().ok()) {
+        Some(0..=2) => 1,
+        Some(3) => 2,
+        Some(4) => 3,
+        _ => 4,
+    };
+    let source = entry["SYSLOG_IDENTIFIER"]
+        .as_str()
+        .or_else(|| entry["_COMM"].as_str())
+        .unwrap_or("");
+    let message: String = entry["MESSAGE"]
+        .as_str()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(300)
+        .collect();
+    Some(format!("{}\t{}\t\t{}\t{}", time, level, source, message))
+}
+
 fn exec_run_update_check() -> Result<String, String> {
     #[cfg(windows)]
     {
@@ -3424,11 +3700,15 @@ fn tool_run_command(args: &Value) -> Result<Value, String> {
         use std::process::Command;
 
         #[cfg(windows)]
-        let child = Command::new("cmd")
-            .args(&["/C", command])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn();
+        let child = {
+            use std::os::windows::process::CommandExt;
+            Command::new("cmd")
+                .args(&["/C", command])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+                .spawn()
+        };
 
         #[cfg(not(windows))]
         let child = Command::new("sh")
