@@ -371,6 +371,8 @@ pub enum Data {
     #[cfg(target_os = "linux")]
     RestartService { name: String, output: Option<String>, error: Option<String> },
     #[cfg(all(target_os = "linux", feature = "drm"))]
+    DrmHello { wake: bool },
+    #[cfg(all(target_os = "linux", feature = "drm"))]
     DrmStart { display: i32, need_cpu: bool },
     #[cfg(all(target_os = "linux", feature = "drm"))]
     DrmDisplayList(Vec<DrmDisplayInfo>),
@@ -405,7 +407,11 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                         target_os = "linux",
                         target_os = "macos"
                     ))]
-                    if ipc_auth::peer_is_another_executable(stream.peer_pid(), postfix) {
+                    if ipc_auth::peer_is_another_executable(
+                        stream.peer_pid(),
+                        stream.peer_uid(),
+                        postfix,
+                    ) {
                         continue;
                     }
                     let postfix = postfix.to_owned();
@@ -950,6 +956,14 @@ async fn handle(data: Data, stream: &mut Connection) {
 pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
     let path = Config::ipc_path(postfix);
     let client = timeout(ms_timeout, Endpoint::connect(&path)).await??;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::io::AsRawFd;
+        let server_uid = ipc_auth::peer_uid_from_fd(client.as_raw_fd());
+        if !ipc_auth::ipc_server_user_is_trusted(server_uid) {
+            bail!("ipc{} is served by another user: uid={:?}", postfix, server_uid);
+        }
+    }
     Ok(ConnectionTmpl::new(client))
 }
 
@@ -1103,6 +1117,18 @@ impl Connection {
             ipc_auth::peer_pid_from_fd(self.inner.get_ref().as_raw_fd())
         }
     }
+
+    fn peer_uid(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            None
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::io::AsRawFd;
+            ipc_auth::peer_uid_from_fd(self.inner.get_ref().as_raw_fd())
+        }
+    }
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -1125,6 +1151,12 @@ where
     async fn send_config(&mut self, name: &str, value: String) -> ResultType<()> {
         self.send(&Data::Config((name.to_owned(), Some(value))))
             .await
+    }
+
+    async fn wait_until_handled(&mut self) {
+        if self.send(&Data::ClickTime(0)).await.is_ok() {
+            self.next_timeout(1000).await.ok();
+        }
     }
 
     pub async fn next_timeout(&mut self, ms_timeout: u64) -> ResultType<Option<Data>> {
@@ -1193,6 +1225,7 @@ async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<Stri
 pub async fn set_config_async(name: &str, value: String) -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send_config(name, value).await?;
+    c.wait_until_handled().await;
     Ok(())
 }
 

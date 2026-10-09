@@ -233,6 +233,7 @@ pub struct Connection {
     login_conn_kind: Option<u8>,
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
     port_forward_address: String,
+    port_forward_rdp: bool,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
     easy_access_verified: Option<String>,
@@ -509,6 +510,7 @@ impl Connection {
             login_conn_kind: None,
             port_forward_socket: None,
             port_forward_address: "".to_owned(),
+            port_forward_rdp: false,
             tx_to_cm,
             authorized: false,
             easy_access_verified: None,
@@ -650,7 +652,9 @@ impl Connection {
                             conn.require_2fa.take();
                             conn.insecure_accepted = true;
                             conn.guest_deadline = None;
-                            conn.send_logon_response().await;
+                            if !conn.send_logon_response().await {
+                                break;
+                            }
                             if conn.port_forward_socket.is_some() {
                                 break;
                             }
@@ -1048,7 +1052,9 @@ impl Connection {
                                     "#{} accepted automatically: the guest wait time passed with no answer",
                                     conn.inner.id()
                                 );
-                                conn.send_logon_response().await;
+                                if !conn.send_logon_response().await {
+                                    break;
+                                }
                                 conn.try_start_cm(
                                     conn.lr.my_id.clone(),
                                     conn.lr.my_name.clone(),
@@ -1342,13 +1348,21 @@ impl Connection {
     }
 
     async fn check_privacy_mode_on(&mut self) -> bool {
-        if privacy_mode::is_in_privacy_mode() {
-            self.send_login_error("Someone turned on privacy mode, exiting.")
-                .await;
-            false
-        } else {
-            true
+        if !privacy_mode::is_in_privacy_mode() {
+            return true;
         }
+        let owner = privacy_mode::get_privacy_mode_conn_id()
+            .unwrap_or(privacy_mode::INVALID_PRIVACY_MODE_CONN_ID);
+        if !Self::alive_conns().contains(&owner) {
+            log::warn!("Privacy mode was left on by closed connection #{owner}, turning it off");
+            match privacy_mode::turn_off_privacy(owner, None) {
+                Some(Err(e)) => log::error!("Failed to turn off stale privacy mode: {e}"),
+                _ => return true,
+            }
+        }
+        self.send_login_error("Someone turned on privacy mode, exiting.")
+            .await;
+        false
     }
 /*
     async fn check_whitelist(&mut self, addr: &SocketAddr) -> bool {
@@ -1502,9 +1516,9 @@ impl Connection {
 	    
 	}
     
-    async fn send_logon_response(&mut self) {
+    async fn send_logon_response(&mut self) -> bool {
         if self.authorized {
-            return;
+            return true;
         }
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
@@ -1536,10 +1550,30 @@ impl Connection {
                 }
             });
             self.send_login_error(crate::client::REQUIRE_2FA).await;
-            return;
+            return true;
         }
         if !self.stream.is_secured() && !self.insecure_accepted && !self.from_switch {
-            return;
+            return true;
+        }
+        if !self.port_forward_address.is_empty() && self.port_forward_socket.is_none() {
+            match timeout(3000, TcpStream::connect(&self.port_forward_address)).await {
+                Ok(Ok(sock)) => {
+                    self.port_forward_socket = Some(Framed::new(sock, BytesCodec::new()));
+                }
+                _ => {
+                    let addr = if self.port_forward_rdp {
+                        "RDP".to_owned()
+                    } else {
+                        self.port_forward_address.clone()
+                    };
+                    self.send_login_error(format!(
+                        "Could not connect to {}. Make sure the service is running on that port.",
+                        addr
+                    ))
+                    .await;
+                    return false;
+                }
+            }
         }
         self.authorized = true;
         let (conn_type, auth_conn_type) = if self.file_transfer.is_some() {
@@ -1693,7 +1727,7 @@ impl Connection {
             if let Err(e) = self.send(msg_out).await {
                 log::error!("Failed to send logon response (port forward): {:?}", e);
             }
-            return;
+            return true;
         }
         #[cfg(target_os = "linux")]
         if self.is_remote() {
@@ -1725,7 +1759,7 @@ impl Connection {
                 if let Err(e) = self.send(msg_out).await {
                     log::error!("Failed to send logon response (linux display server error): {:?}", e);
                 }
-                return;
+                return true;
             }
         }
         #[allow(unused_mut)]
@@ -1907,6 +1941,7 @@ impl Connection {
 				}
             }
         }
+        true
     }
 
     fn try_sub_camera_displays(&mut self) {
@@ -1921,7 +1956,7 @@ impl Connection {
     #[inline]
     fn is_remote(&self) -> bool {
         self.file_transfer.is_none()
-            && self.port_forward_socket.is_none()
+            && self.port_forward_address.is_empty()
             && !self.view_camera
             && !self.terminal
     }
@@ -2611,33 +2646,15 @@ impl Connection {
                             sleep(1.).await;
                             return false;
                         }
-                        let mut is_rdp = false;
                         if pf.host == "RDP" && pf.port == 0 {
                             pf.host = "localhost".to_owned();
                             pf.port = 3389;
-                            is_rdp = true;
+                            self.port_forward_rdp = true;
                         }
                         if pf.host.is_empty() {
                             pf.host = "localhost".to_owned();
                         }
-                        let mut addr = format!("{}:{}", pf.host, pf.port);
-                        self.port_forward_address = addr.clone();
-                        match timeout(3000, TcpStream::connect(&addr)).await {
-                            Ok(Ok(sock)) => {
-                                self.port_forward_socket = Some(Framed::new(sock, BytesCodec::new()));
-                            }
-                            _ => {
-                                if is_rdp {
-                                    addr = "RDP".to_owned();
-                                }
-                                self.send_login_error(format!(
-                                    "Could not connect to {}. Make sure the service is running on that port.",
-                                    addr
-                                ))
-                                .await;
-                                return false;
-                            }
-                        }
+                        self.port_forward_address = format!("{}:{}", pf.host, pf.port);
                     }
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(login_request::Union::Terminal(t)) => {
@@ -2672,7 +2689,7 @@ impl Connection {
             }
 
             self.stream.set_send_timeout(
-                if self.file_transfer.is_some() || self.port_forward_socket.is_some() || self.terminal {
+                if self.file_transfer.is_some() || !self.port_forward_address.is_empty() || self.terminal {
                     SEND_TIMEOUT_OTHER
                 } else {
                     SEND_TIMEOUT_VIDEO
@@ -2763,7 +2780,9 @@ impl Connection {
                 if err_msg.is_empty() {
                     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     self.linux_headless_handle.wait_desktop_cm_ready().await;
-                    self.send_logon_response().await;
+                    if !self.send_logon_response().await {
+                        return false;
+                    }
                     self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), lr.avatar_image, self.authorized);
                 } else {
                     self.send_login_error(err_msg).await;
@@ -2820,7 +2839,9 @@ impl Connection {
                             }
                             return true;
                         }
-                        self.send_logon_response().await;
+                        if !self.send_logon_response().await {
+                            return false;
+                        }
                         self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, self.authorized);
                     } else {
                         self.send_login_error(err_msg).await;
@@ -2838,7 +2859,9 @@ impl Connection {
                         self.update_failure(failure, true, 1);
                         self.require_2fa.take();
                         raii::AuthedConnID::set_session_2fa(self.session_key());
-                        self.send_logon_response().await;
+                        if !self.send_logon_response().await {
+                            return false;
+                        }
                         self.try_start_cm(
                             self.lr.my_id.to_owned(),
                             self.lr.my_name.to_owned(),
@@ -2922,7 +2945,9 @@ impl Connection {
                         }
                         SwitchKind::Return(grant) => self.limit_to_grant(grant),
                     }
-                    self.send_logon_response().await;
+                    if !self.send_logon_response().await {
+                        return false;
+                    }
                     self.send_denied_permissions().await;
                     self.try_start_cm(
                         lr.my_id.clone(),
@@ -5575,7 +5600,10 @@ impl Default for PortableState {
 impl Drop for Connection {
     fn drop(&mut self) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        self.release_pressed_modifiers();
+        {
+            self.release_pressed_modifiers();
+            release_mouse_owner(self.inner.id());
+        }
     }
 }
 

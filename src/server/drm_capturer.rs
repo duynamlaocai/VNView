@@ -63,6 +63,7 @@ pub struct IpcDrmCapturer {
     cur_h: usize,
     cur_fmt: Pixfmt,
     got_frame: bool,
+    saved_raw_data: Vec<u8>,
 }
 
 fn connector_key(d: &DrmDisplayInfo) -> String {
@@ -219,6 +220,7 @@ impl IpcDrmCapturer {
                 cur_h: 0,
                 cur_fmt: Pixfmt::BGRA,
                 got_frame: false,
+            saved_raw_data: Vec::new(),
             },
             displays,
             wire_idx,
@@ -324,6 +326,7 @@ impl TraitCapturer for IpcDrmCapturer {
                 return Err(io::Error::new(io::ErrorKind::Other, err));
             }
         }
+        scrap::would_block_if_equal(&mut self.saved_raw_data, &self.cur)?;
         Ok(Frame::PixelBuffer(PixelBuffer::new(
             &self.cur,
             self.cur_fmt,
@@ -349,6 +352,10 @@ async fn recv_thread(
             return;
         }
     };
+    if let Err(err) = conn.send_msg(&Data::DrmHello { wake: true }, None).await {
+        let _ = tx.send(Err(err));
+        return;
+    }
     let displays = match conn.recv_msg_timeout2(DISPLAY_LIST_TIMEOUT_MS).await {
         Some(Ok((Data::DrmDisplayList(v), _fd))) => v,
         Some(Ok((other, _fd))) => {
@@ -696,12 +703,12 @@ static DRM_STATE: Mutex<ProbeState> = Mutex::new(ProbeState::Unknown);
 const NEGATIVE_TTL: Duration = Duration::from_secs(30);
 const POSITIVE_TTL: Duration = Duration::from_secs(15);
 
-fn query_displays() -> ResultType<Vec<DrmDisplayInfo>> {
+fn query_displays(wake: bool) -> ResultType<Vec<DrmDisplayInfo>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("drm-query".into())
         .spawn(move || {
-            let _ = tx.send(query_displays_async());
+            let _ = tx.send(query_displays_async(wake));
         })
         .map_err(|err| anyhow!("could not spawn the drm display query thread: {err}"))?;
     rx.recv_timeout(Duration::from_millis(HANDSHAKE_WAIT_MS))
@@ -709,12 +716,13 @@ fn query_displays() -> ResultType<Vec<DrmDisplayInfo>> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn query_displays_async() -> ResultType<Vec<DrmDisplayInfo>> {
-    query_displays_inner().await
+async fn query_displays_async(wake: bool) -> ResultType<Vec<DrmDisplayInfo>> {
+    query_displays_inner(wake).await
 }
 
-async fn query_displays_inner() -> ResultType<Vec<DrmDisplayInfo>> {
+async fn query_displays_inner(wake: bool) -> ResultType<Vec<DrmDisplayInfo>> {
     let mut conn = connect_drm(DRM_CONNECT_TIMEOUT_MS).await?;
+    conn.send_msg(&Data::DrmHello { wake }, None).await?;
     match conn.recv_msg_timeout2(DISPLAY_LIST_TIMEOUT_MS).await {
         Some(Ok((Data::DrmDisplayList(v), _fd))) => Ok(v),
         Some(Ok((other, _fd))) => Err(anyhow!("expected DrmDisplayList, got {:?}", other)),
@@ -823,7 +831,7 @@ fn availability() -> Availability {
 
 fn probe_and_publish() -> Availability {
     let t = Instant::now();
-    let result = query_displays();
+    let result = query_displays(true);
     let mut st = DRM_STATE.lock().unwrap();
     let answer = match result {
         Ok(list) if !list.is_empty() => {
@@ -892,7 +900,7 @@ fn refresh_unavailable_async() {
         .name("drm-unavail-refresh".into())
         .spawn(move || {
             let _in_flight = in_flight;
-            let result = query_displays();
+            let result = query_displays(true);
             let mut st = DRM_STATE.lock().unwrap();
             if DRM_STATE_GEN.load(Ordering::Acquire) != sampled_gen {
                 return;
@@ -936,7 +944,7 @@ fn refresh_available_async() {
         .name("drm-avail-refresh".into())
         .spawn(move || {
             let _in_flight = in_flight;
-            let result = query_displays();
+            let result = query_displays(true);
             let mut st = DRM_STATE.lock().unwrap();
             if DRM_STATE_GEN.load(Ordering::Acquire) != sampled_gen {
                 return;
@@ -1006,16 +1014,27 @@ fn warm_consumer_cache() {
             std::thread::sleep(Duration::from_millis(300));
             continue;
         }
-        if matches!(&*DRM_STATE.lock().unwrap(), ProbeState::Available(..)) {
-            return;
-        }
-        match query_displays() {
-            Ok(list) if !list.is_empty() => {
-                log::info!("drm: consumer cache warmed ({} displays) at startup", list.len());
-                publish_probe_state(&mut DRM_STATE.lock().unwrap(), ProbeState::Available(Instant::now(), list));
+        let sampled_gen = {
+            let st = DRM_STATE.lock().unwrap();
+            if matches!(&*st, ProbeState::Available(..)) {
                 return;
             }
-            _ => std::thread::sleep(Duration::from_millis(300)),
+            DRM_STATE_GEN.load(Ordering::Acquire)
+        };
+        match query_displays(false) {
+            Ok(list) if !list.is_empty() => {
+                let mut st = DRM_STATE.lock().unwrap();
+                if DRM_STATE_GEN.load(Ordering::Acquire) == sampled_gen {
+                    log::info!("drm: consumer cache warmed ({} displays) at startup", list.len());
+                    publish_probe_state(&mut st, ProbeState::Available(Instant::now(), list));
+                }
+                return;
+            }
+            Ok(_) => {
+                log::info!("drm: no display is lit at startup; the first login probes again");
+                return;
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(300)),
         }
     }
     log::info!("drm: consumer cache warm found no producer at startup (will probe lazily)");
@@ -1030,7 +1049,7 @@ pub(super) async fn refresh_displays_for_login() {
         DRM_STATE_GEN.load(Ordering::Acquire)
     };
     let t = Instant::now();
-    match query_displays_inner().await {
+    match query_displays_inner(true).await {
         Ok(list) if !list.is_empty() => {
             let changed = {
                 let mut st = DRM_STATE.lock().unwrap();
@@ -1380,6 +1399,7 @@ mod drm_capturer_tests {
             cur_h: 0,
             cur_fmt: Pixfmt::BGRA,
             got_frame: false,
+            saved_raw_data: Vec::new(),
         }
     }
 
@@ -1394,11 +1414,31 @@ mod drm_capturer_tests {
     }
 
     fn put_frame(c: &IpcDrmCapturer, w: usize, h: usize) {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        put_frame_bytes(c, w, h, &SEQ.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    }
+
+    fn put_frame_bytes(c: &IpcDrmCapturer, w: usize, h: usize, head: &[u8]) {
         let mut buf = c.shared.slot.lock().unwrap().take_free().unwrap_or_default();
         buf.clear();
         buf.resize(w * h * 4, 0);
+        buf[..head.len()].copy_from_slice(head);
         let mut slot = c.shared.slot.lock().unwrap();
         slot.publish(w, h, Pixfmt::BGRA, buf);
+    }
+
+    #[test]
+    fn a_frame_equal_to_the_last_one_is_not_encoded_again() {
+        let mut c = capturer_with(Some((4, 2)));
+        put_frame_bytes(&c, 4, 2, &[1]);
+        assert!(c.frame(Duration::from_millis(50)).is_ok());
+        put_frame_bytes(&c, 4, 2, &[1]);
+        assert!(matches!(
+            c.frame(Duration::from_millis(50)),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock
+        ));
+        put_frame_bytes(&c, 4, 2, &[2]);
+        assert!(c.frame(Duration::from_millis(50)).is_ok());
     }
 
     #[test]
@@ -1528,6 +1568,7 @@ mod drm_capturer_tests {
             height: h,
             logical_size: Some((w, h)),
             refresh_rate: 60,
+            transform: 0,
         }
     }
 

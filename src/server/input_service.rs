@@ -24,7 +24,7 @@ use std::sync::mpsc;
 use std::{
     convert::TryFrom,
     ops::{Deref, DerefMut},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicI32, Ordering},
     thread,
     time::{self, Instant},
 };
@@ -469,6 +469,7 @@ lazy_static::lazy_static! {
 }
 
 static EXITING: AtomicBool = AtomicBool::new(false);
+static MOUSE_OWNER_CONN: AtomicI32 = AtomicI32::new(0);
 
 //const MOUSE_MOVE_PROTECTION_TIMEOUT: Duration = Duration::from_millis(1_000);
 // Actual diff of (x,y) is (1,1) here. But 5 may be tolerant.
@@ -710,8 +711,34 @@ fn get_modifier_state(key: Key, en: &mut Enigo) -> bool {
     }
 }
 
-#[allow(unreachable_code)]
 pub fn handle_mouse(
+    evt: &MouseEvent,
+    conn: i32,
+    username: String,
+    argb: u32,
+    mut simulate: bool,
+    show_cursor: bool,
+) {
+    if simulate {
+        match claim_mouse(evt, conn) {
+            MouseClaim::Denied => simulate = false,
+            MouseClaim::TakenByClick => {
+                let move_to_click = MouseEvent {
+                    mask: MOUSE_TYPE_MOVE,
+                    x: evt.x,
+                    y: evt.y,
+                    ..Default::default()
+                };
+                dispatch_mouse(&move_to_click, conn, username.clone(), argb, true, false);
+            }
+            MouseClaim::Held => {}
+        }
+    }
+    dispatch_mouse(evt, conn, username, argb, simulate, show_cursor);
+}
+
+#[allow(unreachable_code)]
+fn dispatch_mouse(
     evt: &MouseEvent,
     conn: i32,
     username: String,
@@ -734,6 +761,31 @@ pub fn handle_mouse(
     crate::portable_service::client::handle_mouse(evt, conn, username, argb, simulate, show_cursor);
     #[cfg(not(windows))]
     handle_mouse_(evt, conn, username, argb, simulate, show_cursor);
+}
+
+enum MouseClaim {
+    Held,
+    TakenByClick,
+    Denied,
+}
+
+fn claim_mouse(evt: &MouseEvent, conn: i32) -> MouseClaim {
+    let owner = MOUSE_OWNER_CONN.load(Ordering::SeqCst);
+    if owner == 0 || owner == conn {
+        MOUSE_OWNER_CONN.store(conn, Ordering::SeqCst);
+        MouseClaim::Held
+    } else if evt.mask & 0x7 == MOUSE_TYPE_DOWN {
+        MOUSE_OWNER_CONN.store(conn, Ordering::SeqCst);
+        MouseClaim::TakenByClick
+    } else {
+        MouseClaim::Denied
+    }
+}
+
+pub fn release_mouse_owner(conn: i32) {
+    MOUSE_OWNER_CONN
+        .compare_exchange(conn, 0, Ordering::SeqCst, Ordering::SeqCst)
+        .ok();
 }
 
 // to-do: merge handle_mouse and handle_pointer

@@ -11,6 +11,7 @@ var pf_conn_start_time = null;
 var pf_duration_timer = null;
 
 var pf_tunnel_status = {};
+var svg_pf_error = <svg viewBox="0 0 12 12"><rect x="5" y="2.5" width="2" height="4.5" fill="#fff"/><rect x="5" y="8" width="2" height="2" fill="#fff"/></svg>;
 
 function formatDuration(ms) {
     var secs = (ms / 1000).toInteger();
@@ -57,7 +58,7 @@ class PortForward: Reactor.Component {
             var dot_class = "pf-status-dot " + status.state;
             var dot_title = status.state == "error" ? status.error : translate(status.state);
             return <tr key={i} .value>
-                {args.length ? "" : <td .status-cell><div class={dot_class} title={dot_title} /></td>}
+                {args.length ? "" : <td .status-cell><div class={dot_class} title={dot_title}>{status.state == "error" ? svg_pf_error : ""}</div></td>}
                 <td>{pf[0]}</td>
                 <td .right-arrow style="text-align: center; padding-left: 0">{args.length ? svg_arrow : ""}</td>
                 <td>{pf[1] || "localhost"}</td>

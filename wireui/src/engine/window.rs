@@ -1074,7 +1074,18 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
             buttons.set(winit::window::WindowButtons::MAXIMIZE, t);
             w.set_enabled_buttons(buttons);
         }
+        host::WindowCommand::Activate => {
+            w.set_minimized(false);
+            w.set_visible(true);
+            w.focus_window();
+        }
         host::WindowCommand::Caption(s) => w.set_title(&s),
+        host::WindowCommand::Monitor(n) => {
+            let target = usize::try_from(n).ok().and_then(|i| w.available_monitors().nth(i));
+            if let Some(m) = target {
+                w.set_outer_position(m.position());
+            }
+        }
         host::WindowCommand::Icon(iw, ih, rgba) => {
             if let Ok(icon) = winit::window::Icon::from_rgba(rgba.as_ref().clone(), iw, ih) {
                 w.set_window_icon(Some(icon));
@@ -2039,6 +2050,51 @@ static ACTIVE_CURSOR: std::sync::atomic::AtomicIsize = std::sync::atomic::Atomic
 static BASE_WNDPROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 #[cfg(windows)]
+static OS_DROPPED_FILES: std::sync::Mutex<Vec<std::path::PathBuf>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[cfg(windows)]
+unsafe fn read_dropped_files(wparam: usize) {
+    use std::os::windows::ffi::OsStringExt;
+    use winapi::um::shellapi::{DragFinish, DragQueryFileW, HDROP};
+    let hdrop = wparam as HDROP;
+    let count = DragQueryFileW(hdrop, u32::MAX, std::ptr::null_mut(), 0);
+    let files = (0..count)
+        .map(|i| {
+            let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0) as usize;
+            let mut buf = vec![0u16; len + 1];
+            let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32);
+            buf.truncate(copied as usize);
+            std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf))
+        })
+        .collect();
+    DragFinish(hdrop);
+    if let Ok(mut pending) = OS_DROPPED_FILES.lock() {
+        *pending = files;
+    }
+}
+
+#[cfg(windows)]
+fn take_dropped_files() -> Vec<std::path::PathBuf> {
+    OS_DROPPED_FILES
+        .lock()
+        .map(|mut pending| std::mem::take(&mut *pending))
+        .unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn accept_os_file_drops(window: &Window) {
+    #[link(name = "ole32")]
+    extern "system" {
+        fn OleInitialize(reserved: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        OleInitialize(std::ptr::null_mut());
+        winapi::um::shellapi::DragAcceptFiles(native_window_handle(window) as _, 1);
+    }
+}
+
+#[cfg(windows)]
 unsafe extern "system" fn engine_wndproc(
     hwnd: isize,
     msg: u32,
@@ -2057,6 +2113,7 @@ unsafe extern "system" fn engine_wndproc(
         fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
     }
     const WM_SETCURSOR: u32 = 0x0020;
+    const WM_DROPFILES: u32 = 0x0233;
     const WM_POINTERUPDATE: u32 = 0x0245;
     const WM_POINTERUP: u32 = 0x0247;
     const HTCLIENT: isize = 1;
@@ -2064,6 +2121,10 @@ unsafe extern "system" fn engine_wndproc(
     let touch_or_pen_input = (WM_POINTERUPDATE..=WM_POINTERUP).contains(&msg);
     if touch_or_pen_input {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    if msg == WM_DROPFILES {
+        read_dropped_files(wparam);
+        return 0;
     }
     let is_main_window = hwnd as usize == crate::host::main_window_handle();
     if is_main_window && msg == WM_SETCURSOR && (lparam & 0xffff) == HTCLIENT {
@@ -2966,6 +3027,11 @@ pub fn run_window_source(
             .with_decorations(!extended_frame)
             .with_theme(Some(winit::window::Theme::Light));
     }
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::WindowBuilderExtWindows;
+        builder = builder.with_drag_and_drop(false);
+    }
     builder = with_desktop_app_id(builder);
     if let Some((x, y, _, _)) = initial_move {
         let monitors: Vec<_> = event_loop.available_monitors().collect();
@@ -2982,6 +3048,8 @@ pub fn run_window_source(
     publish_main_window_handle(&window);
     #[cfg(windows)]
     subclass_window(&window);
+    #[cfg(windows)]
+    accept_os_file_drops(&window);
     apply_rounded_corners(&window);
     apply_window_icon(&window);
     set_window_cloak(&window, true);
@@ -3376,6 +3444,11 @@ pub fn run_window_source(
                 {
                     child_builder =
                         child_builder.with_theme(Some(winit::window::Theme::Light));
+                }
+                #[cfg(windows)]
+                {
+                    use winit::platform::windows::WindowBuilderExtWindows;
+                    child_builder = child_builder.with_drag_and_drop(false);
                 }
                 if let Ok(w) = child_builder.build(elwt)
                 {
@@ -5001,6 +5074,14 @@ pub fn run_window_source(
                         gpu.borrow().flush();
                         set_window_cloak(&window, false);
                     }
+                    #[cfg(windows)]
+                    {
+                        let dropped = take_dropped_files();
+                        if !dropped.is_empty() {
+                            os_drop_files = dropped;
+                            os_drop_ready = true;
+                        }
+                    }
                     if os_drop_ready {
                         os_drop_ready = false;
                         if let Some((x, y, _)) = os_mouse_state(&window) {
@@ -5047,6 +5128,9 @@ pub fn run_window_source(
                         window.request_redraw();
                     }
                     if let Some(m) = window.current_monitor() {
+                        let monitors: Vec<_> = window.available_monitors().collect();
+                        let current = monitors.iter().position(|x| *x == m).unwrap_or(0);
+                        host::set_screens(monitors.len().max(1) as i64, current as i64);
                         let sf = window.scale_factor();
                         let p = m.position();
                         let s = m.size();

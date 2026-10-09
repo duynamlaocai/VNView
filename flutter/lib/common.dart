@@ -2260,8 +2260,10 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
           );
           if (confirmed == true) {
             await bind.mainSetOption(key: "invite_code", value: code);
-            gFFI.invokeMethod("start_dashboard_service");
-            AndroidPermissionManager.request(kRequestIgnoreBatteryOptimizations);
+            if (isAndroid) {
+              gFFI.invokeMethod("start_dashboard_service");
+              AndroidPermissionManager.request(kRequestIgnoreBatteryOptimizations);
+            }
             showToast(translate('Successful'));
           }
         });

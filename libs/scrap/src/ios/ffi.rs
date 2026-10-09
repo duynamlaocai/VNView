@@ -77,6 +77,23 @@ pub unsafe extern "C" fn ios_free_diagnostic_string(ptr: *mut std::os::raw::c_ch
     }
 }
 
+static MANAGED_ENROLLMENT_TOKEN: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+#[no_mangle]
+pub unsafe extern "C" fn ios_set_managed_enrollment_token(token: *const std::os::raw::c_char) {
+    if token.is_null() {
+        return;
+    }
+    let token = std::ffi::CStr::from_ptr(token).to_string_lossy().trim().to_string();
+    if !token.is_empty() {
+        *MANAGED_ENROLLMENT_TOKEN.write().unwrap() = Some(token);
+    }
+}
+
+pub fn get_managed_enrollment_token() -> Option<String> {
+    MANAGED_ENROLLMENT_TOKEN.read().unwrap().clone()
+}
+
 /// Stub — kept for ABI compat with Swift call in AppDelegate.
 #[no_mangle]
 pub extern "C" fn ios_set_log_callback(_cb: Option<unsafe extern "C" fn(*const std::os::raw::c_char)>) {

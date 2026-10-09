@@ -676,7 +676,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 if (mounted) setState(() {});
               }),
             ),
-          if (isAndroid)
+          if (isAndroid || isIOS)
             SettingsTile(
               title: Text(translate('Dashboard')),
               leading: Icon(Icons.dashboard),
@@ -1415,7 +1415,7 @@ void showDashboardLink(
                   await bind.mainSetOption(key: "dashboard_device_id", value: "");
                   await bind.mainSetOption(key: "dashboard_account_name", value: "");
                   await bind.mainSetOption(key: "invite_code", value: "");
-                  gFFI.invokeMethod("stop_dashboard_service");
+                  if (isAndroid) gFFI.invokeMethod("stop_dashboard_service");
                   close();
                   refresh();
                 }),
@@ -1430,9 +1430,11 @@ void showDashboardLink(
                 }
                 await bind.mainSetOption(key: "invite_code", value: code);
                 close();
-                gFFI.invokeMethod("start_dashboard_service");
-                AndroidPermissionManager.request(
-                    kRequestIgnoreBatteryOptimizations);
+                if (isAndroid) {
+                  gFFI.invokeMethod("start_dashboard_service");
+                  AndroidPermissionManager.request(
+                      kRequestIgnoreBatteryOptimizations);
+                }
                 pollLinked();
               }),
             ],

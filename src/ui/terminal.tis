@@ -87,6 +87,12 @@ class TerminalView: Reactor.Component {
         }
     }
 
+    event mouseup (evt) {
+        var vp = this.$(#terminal-viewport);
+        if (vp) vp.state.focus = true;
+        return false;
+    }
+
     event click $(button.disconnect-btn) {
         if (terminal_opened) {
             handler.send_terminal_close(terminal_id);
@@ -295,7 +301,6 @@ function initializeTerminal() {
         last_terminal_cols = size.cols;
         last_terminal_rows = size.rows;
         buildGrid(term_rows);
-        handler.send_terminal_open(terminal_id, size.rows, size.cols);
     });
     view.on("size", function() {
         if (!terminal_opened) return;
@@ -326,11 +331,6 @@ handler.terminalOpened = function(id, success, message) {
         }
         var vp = $(#terminal-viewport);
         if (vp) vp.state.focus = true;
-        // Resize the PTY to the actual viewport dimensions. The Rust side
-        // auto-opens with a hardcoded 24x80 on connect; the resize we sent
-        // from the init timer raced the sender channel and was dropped.
-        // Resending it after TerminalOpened reaches us guarantees the PTY
-        // matches the visible viewport so top/vim fill the whole window.
         var size = calculateTerminalSize();
         last_terminal_cols = size.cols;
         last_terminal_rows = size.rows;

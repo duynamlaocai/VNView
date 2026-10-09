@@ -429,13 +429,14 @@ table#port-forward tr.value td {
 
 
 .pf-status-dot {
-  size: 8px;
+  size: 12px;
   border-radius: 50%;
   margin: auto;
 }
 
 .pf-status-dot.listening {
-  background: #FBC02D;
+  size: 8px;
+  border: 2px solid #FBC02D;
 }
 
 .pf-status-dot.connected {
@@ -445,6 +446,10 @@ table#port-forward tr.value td {
 .pf-status-dot.error {
   background: #EF5350;
   cursor: pointer;
+}
+
+.pf-status-dot svg {
+  size: 12px;
 }
 
 td.status-cell {

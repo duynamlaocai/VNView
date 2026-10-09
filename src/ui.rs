@@ -48,7 +48,7 @@ lazy_static::lazy_static! {
 lazy_static::lazy_static! {
     pub static ref CUR_SESSION: Arc<Mutex<Option<Session<remote::RemoteUiHandler>>>> = Default::default();
     static ref CHILDREN : Children = Default::default();
-    static ref CHILD_STDINS: Mutex<HashMap<String, std::process::ChildStdin>> = Mutex::new(HashMap::new());
+    static ref CHILD_STDINS: Mutex<HashMap<(String, String), std::process::ChildStdin>> = Mutex::new(HashMap::new());
 }
 
 struct UIHostHandler;
@@ -234,6 +234,18 @@ pub fn start(args: &mut [String]) {
                     if let Some(d) = iter.next() {
                         if let Ok(n) = d.parse::<i32>() {
                             crate::ui::remote::set_launch_display(n);
+                        }
+                    }
+                } else if arg == "--monitor" {
+                    if let Some(m) = iter.next() {
+                        if let Ok(n) = m.parse::<i32>() {
+                            crate::ui::remote::set_launch_monitor(n);
+                        }
+                    }
+                } else if arg == "--cascade" {
+                    if let Some(c) = iter.next() {
+                        if let Ok(n) = c.parse::<i32>() {
+                            crate::ui::remote::set_launch_cascade(n);
                         }
                     }
                 } else if !id_found && !arg.starts_with("--") {
@@ -1037,6 +1049,10 @@ impl UI {
 						return false;
 					}
 				};
+				if !response.status().is_success() {
+					log::error!("Error downloading update: HTTP {}", response.status());
+					return false;
+				}
 				let bytes = match response.bytes().await {
 					Ok(bytes) => bytes,
 					Err(err) => {
@@ -1044,8 +1060,15 @@ impl UI {
 						return false;
 					}
 				};
+				if !bytes.starts_with(b"MZ") {
+					log::error!("Error downloading update: not an executable ({} bytes)", bytes.len());
+					return false;
+				}
 				let _ = std::fs::remove_file(tempexepath.clone());
-				let _ = std::fs::write(tempexepath.clone(), bytes);
+				if let Err(err) = std::fs::write(tempexepath.clone(), bytes) {
+					log::error!("Error saving update: {}", err);
+					return false;
+				}
 				log::info!("Update saved.");
 				true
 			});
@@ -1702,6 +1725,11 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
                 c.try_wait().ok();
                 lock.1.remove(&key);
             } else {
+                #[cfg(windows)]
+                unsafe { winapi::um::winuser::AllowSetForegroundWindow(c.id()) };
+                if let Some(stdin) = CHILD_STDINS.lock().unwrap().get_mut(&key) {
+                    write_child_line(&id, stdin, "focus");
+                }
                 return;
             }
         }
@@ -1730,7 +1758,7 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
         Ok(mut child) => {
             let stdin = child.stdin.take();
             if let Some(s) = stdin {
-                CHILD_STDINS.lock().unwrap().insert(id.clone(), s);
+                CHILD_STDINS.lock().unwrap().insert(key.clone(), s);
             }
             lock.1.insert(key, child);
         }
@@ -1753,7 +1781,7 @@ pub fn recent_sessions_updated() -> bool {
 
 /// Kill child process for a specific peer connection (used by MCP server)
 pub fn close_remote_connection(id: &str) {
-    CHILD_STDINS.lock().unwrap().remove(id);
+    CHILD_STDINS.lock().unwrap().retain(|k, _| k.0 != id);
     CHILDREN.lock().unwrap().1.retain(|k, child| {
         if k.0 == id {
             match child.kill() {
@@ -1767,30 +1795,35 @@ pub fn close_remote_connection(id: &str) {
 
 /// Send a command to a child connection process via its stdin pipe (used by MCP server)
 pub fn send_to_child(peer_id: &str, msg: &str) -> bool {
-    if let Some(stdin) = CHILD_STDINS.lock().unwrap().get_mut(peer_id) {
-        if let Err(e) = writeln!(stdin, "{}", msg) {
-            log::error!("Failed to send to child {}: {}", peer_id, e);
-            return false;
-        }
-        let _ = stdin.flush();
-        return true;
+    let mut stdins = CHILD_STDINS.lock().unwrap();
+    let key = stdins
+        .keys()
+        .filter(|k| k.0 == peer_id)
+        .max_by_key(|k| k.1 == "connect")
+        .cloned();
+    match key.and_then(|k| stdins.get_mut(&k)) {
+        Some(stdin) => write_child_line(peer_id, stdin, msg),
+        None => false,
     }
-    false
+}
+
+fn write_child_line(peer_id: &str, stdin: &mut std::process::ChildStdin, msg: &str) -> bool {
+    if let Err(e) = writeln!(stdin, "{}", msg) {
+        log::error!("Failed to send to child {}: {}", peer_id, e);
+        return false;
+    }
+    let _ = stdin.flush();
+    true
 }
 
 /// Send dismiss command to all active child connections (used by MCP server)
 pub fn send_dismiss_to_all_children() -> usize {
-    let mut count = 0;
     let mut stdins = CHILD_STDINS.lock().unwrap();
-    for (id, stdin) in stdins.iter_mut() {
-        if let Err(e) = writeln!(stdin, "dismiss") {
-            log::error!("Failed to send dismiss to child {}: {}", id, e);
-        } else {
-            let _ = stdin.flush();
-            count += 1;
-        }
-    }
-    count
+    stdins
+        .iter_mut()
+        .map(|(k, stdin)| write_child_line(&k.0, stdin, "dismiss"))
+        .filter(|sent| *sent)
+        .count()
 }
 
 /// List active connections with their alive status (used by MCP server)

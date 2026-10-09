@@ -78,6 +78,18 @@ fn initialize(app_dir: &str) {
         // when the user starts screen sharing via the broadcast picker.
         config::Config::set_option("stop-service".into(), "Y".into());
         std::thread::spawn(move || crate::server::start_server(true));
+        if crate::dashboard::get_dashboard_user_id().is_empty()
+            && crate::dashboard::get_prefilled_enrollment_token().is_empty()
+        {
+            if let Some(token) = scrap::ios::get_managed_enrollment_token() {
+                crate::dashboard::set_prefilled_enrollment_token(&token);
+            }
+        }
+        if crate::dashboard::is_linked()
+            || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
+        {
+            std::thread::spawn(|| crate::dashboard::start());
+        }
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -923,7 +935,7 @@ pub fn main_show_option(_key: String) -> SyncReturn<bool> {
 }
 
 pub fn main_set_option(key: String, value: String) {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     if key.eq("invite_code") && !value.is_empty() {
         set_option(key, value);
         std::thread::spawn(|| crate::dashboard::start());

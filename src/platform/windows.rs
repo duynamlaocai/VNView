@@ -2808,11 +2808,36 @@ pub fn current_resolution(name: &str) -> ResultType<Resolution> {
     }
 }
 
+pub fn current_refresh_rate(name: &str) -> u32 {
+    let device_name = str_to_device_name(name);
+    unsafe {
+        let mut dm: DEVMODEW = std::mem::zeroed();
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
+        if EnumDisplaySettingsW(device_name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) == 0 {
+            return 0;
+        }
+        dm.dmDisplayFrequency
+    }
+}
+
+pub fn restore_display_mode(name: &str, width: usize, height: usize, hz: u32) -> ResultType<()> {
+    let cur = current_resolution(name)?;
+    let same_size = cur.width as usize == width && cur.height as usize == height;
+    if same_size && (hz <= 1 || current_refresh_rate(name) == hz) {
+        return Ok(());
+    }
+    set_display_mode(name, width, height, hz)
+}
+
 pub(super) fn change_resolution_directly(
     name: &str,
     width: usize,
     height: usize,
 ) -> ResultType<()> {
+    set_display_mode(name, width, height, 0)
+}
+
+fn set_display_mode(name: &str, width: usize, height: usize, hz: u32) -> ResultType<()> {
     let device_name = str_to_device_name(name);
     unsafe {
         let mut dm: DEVMODEW = std::mem::zeroed();
@@ -2820,6 +2845,10 @@ pub(super) fn change_resolution_directly(
         dm.dmPelsWidth = width as _;
         dm.dmPelsHeight = height as _;
         dm.dmFields = DM_PELSHEIGHT | DM_PELSWIDTH;
+        if hz > 1 {
+            dm.dmDisplayFrequency = hz;
+            dm.dmFields |= DM_DISPLAYFREQUENCY;
+        }
         let res = ChangeDisplaySettingsExW(
             device_name.as_ptr(),
             &mut dm,

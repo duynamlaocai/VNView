@@ -459,7 +459,7 @@ async fn _connect_both(
         || peer_c.peer_addr.port() != 0
         || peer_c.peer_public_addr.port() != 0;
     let turn_delay = if has_direct_candidate && !relay_443_only {
-        Duration::from_millis(1000)
+        Duration::from_millis(500)
     } else {
         Duration::ZERO
     };

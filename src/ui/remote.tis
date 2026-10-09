@@ -15,6 +15,7 @@ var user_zoom_factor = 1.0;
 const USER_ZOOM_MIN = 0.25;
 const USER_ZOOM_MAX = 8.0;
 const PAN_WHEEL_SPEED = 20;
+const WIN_WHEEL_DELTA = 120;
 var draw_mode = false;
 var draw_tool = 5;
 var draw_dragging = false;
@@ -386,6 +387,7 @@ for (var (k, v) in Event) {
 
 var entered = false;
 var snapshot_down_seen = false;
+var space_down_seen = false;
 var window_focused = true;
 
 view << event windowblur {
@@ -449,6 +451,17 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
                         evt.altKey, evt.ctrlKey, evt.shiftKey, evt.commandKey);
                 }
                 snapshot_down_seen = false;
+            }
+        }
+        if (evt.keyCode == 0x20) {
+            if (down_or_up == 0) space_down_seen = true;
+            else if (down_or_up == 1) space_down_seen = false;
+            else if (!space_down_seen) {
+                handler.send_key_to_remote(0, vk_name, evt.keyCode,
+                    evt.altKey, evt.ctrlKey, evt.shiftKey, evt.commandKey);
+                handler.send_key_to_remote(1, vk_name, evt.keyCode,
+                    evt.altKey, evt.ctrlKey, evt.shiftKey, evt.commandKey);
+                return true;
             }
         }
         handler.send_key_to_remote(down_or_up, vk_name, evt.keyCode,
@@ -873,6 +886,10 @@ function handler.onMouse(evt)
         mask = 3;
         {
             var (dx, dy) = evt.wheelDeltas;
+            if (is_win) {
+                dx = Math.round(dx * WIN_WHEEL_DELTA);
+                dy = Math.round(dy * WIN_WHEEL_DELTA);
+            }
             var now_ms = getTime();
             var ms_since_last = last_wheel_time > 0 ? (now_ms - last_wheel_time) : 999;
 
@@ -1134,6 +1151,8 @@ handler.setCursorPosition = function(x, y) {
     }
 }
 
+var launch_monitor = handler.get_launch_monitor();
+var launch_cascade = handler.get_launch_cascade();
 function self.ready() {
     applyDarkTheme();
     var w = scaleIt(960);
@@ -1150,6 +1169,13 @@ function self.ready() {
         } else {
             centerize(w, h);
         }
+    } else if (launch_monitor >= 0) {
+        view.windowMonitor = launch_monitor;
+        view.windowState = View.WINDOW_MAXIMIZED;
+    } else if (launch_cascade > 0) {
+        var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+        var d = scaleIt(40) * launch_cascade;
+        view.move(sx + d, sy + d, sw - d, sh - d);
     } else {
         centerize(w, h);
     }
@@ -1162,7 +1188,7 @@ function self.ready() {
 var workarea_offset = 0;
 var size_adapted;
 handler.adaptSize = function() {
-    if (size_adapted) return;
+    if (size_adapted || launch_monitor >= 0 || launch_cascade > 0) return;
     size_adapted = true;
     var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
     var (fx, fy, fw, fh) = view.screenBox(#frame, #rectw);

@@ -279,6 +279,10 @@ pub mod client {
             std::env::var(XDG_CURRENT_DESKTOP)
                 .map(|desktop| desktop == DISPLAY_DESKTOP_KDE || desktop_is_niri(&desktop))
                 .unwrap_or(false);
+        static ref PORTAL_INVERTS_VERTICAL_SCROLL: bool =
+            std::env::var(XDG_CURRENT_DESKTOP)
+                .map(|desktop| desktop == DISPLAY_DESKTOP_KDE)
+                .unwrap_or(false);
     }
 
     pub struct RdpInputMouse {
@@ -403,6 +407,11 @@ pub mod client {
             );
         }
         fn mouse_scroll_y(&mut self, length: i32) {
+            let length = if *PORTAL_INVERTS_VERTICAL_SCROLL {
+                -length
+            } else {
+                length
+            };
             let portal = get_portal(&self.conn);
             let _ = remote_desktop_portal::notify_pointer_axis(
                 &portal,

@@ -43,10 +43,39 @@ pub(crate) fn active_uid_cached() -> Option<u32> {
     crate::platform::linux::get_active_userid_cached()
 }
 
-#[cfg(all(target_os = "linux", feature = "drm"))]
+#[cfg(target_os = "linux")]
 #[inline]
 pub(crate) fn peer_uid_from_fd(fd: RawFd) -> Option<u32> {
     peer_cred_from_fd(fd).map(|cred| cred.uid as u32)
+}
+
+#[cfg(target_os = "macos")]
+#[inline]
+pub(crate) fn peer_uid_from_fd(fd: RawFd) -> Option<u32> {
+    let mut uid: libc::uid_t = 0;
+    let mut gid: libc::gid_t = 0;
+    let rc = unsafe { libc::getpeereid(fd, &mut uid, &mut gid) };
+    (rc == 0).then_some(uid as u32)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[inline]
+fn peer_user_is_trusted(peer_uid: Option<u32>) -> bool {
+    let own_uid = unsafe { libc::geteuid() } as u32;
+    peer_uid.is_some_and(|uid| uid == 0 || uid == own_uid)
+}
+
+#[cfg(windows)]
+#[inline]
+fn peer_user_is_trusted(_peer_uid: Option<u32>) -> bool {
+    false
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[inline]
+pub(crate) fn ipc_server_user_is_trusted(server_uid: Option<u32>) -> bool {
+    let own_uid = unsafe { libc::geteuid() };
+    own_uid == 0 || peer_user_is_trusted(server_uid)
 }
 
 #[cfg(target_os = "linux")]
@@ -110,10 +139,21 @@ pub(crate) fn peer_pid_from_handle(handle: std::os::windows::io::RawHandle) -> O
     }
 }
 
+#[cfg(target_os = "linux")]
+#[inline]
+fn without_deleted_suffix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_suffix(" (deleted)")) {
+        Some(text) => PathBuf::from(text),
+        None => path,
+    }
+}
+
 #[inline]
 fn current_exe_canonical_path() -> ResultType<PathBuf> {
     let current = std::env::current_exe()
         .map_err(|err| anyhow::anyhow!("Failed to resolve current executable path: {}", err))?;
+    #[cfg(target_os = "linux")]
+    let current = without_deleted_suffix(current);
     fs::canonicalize(&current).map_err(|err| {
         anyhow::anyhow!(
             "Failed to canonicalize current executable path '{}': {}",
@@ -135,6 +175,7 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
             err
         )
     })?;
+    let peer_exe = without_deleted_suffix(peer_exe);
     fs::canonicalize(&peer_exe).map_err(|err| {
         anyhow::anyhow!(
             "Failed to canonicalize peer executable path '{}': {}",
@@ -312,40 +353,55 @@ fn executable_contents_match(peer_exe: &Path, current_exe: &Path) -> bool {
     same
 }
 
-pub(crate) fn peer_is_another_executable(peer_pid: Option<u32>, postfix: &str) -> bool {
-    #[cfg(target_os = "linux")]
-    if running_from_appimage() {
-        return false;
-    }
-    let Some(peer_pid) = peer_pid else {
+fn unidentified_peer_is_rejected(peer_uid: Option<u32>, postfix: &str, reason: String) -> bool {
+    if peer_user_is_trusted(peer_uid) {
         log::debug!(
-            "Unidentified peer on ipc channel '{}': no peer pid, allowing",
-            postfix
+            "Unidentified peer on ipc channel '{}' allowed for its user: peer_uid={:?}, {}",
+            postfix,
+            peer_uid,
+            reason
         );
         return false;
+    }
+    log::warn!(
+        "Rejected unidentified peer on ipc channel '{}': peer_uid={:?}, {}",
+        postfix,
+        peer_uid,
+        reason
+    );
+    true
+}
+
+pub(crate) fn peer_is_another_executable(
+    peer_pid: Option<u32>,
+    peer_uid: Option<u32>,
+    postfix: &str,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    if running_from_appimage() {
+        return unidentified_peer_is_rejected(peer_uid, postfix, "running from an AppImage".into());
+    }
+    let Some(peer_pid) = peer_pid else {
+        return unidentified_peer_is_rejected(peer_uid, postfix, "no peer pid".into());
     };
     let peer_exe = match peer_exe_canonical_path_by_pid(peer_pid) {
         Ok(path) => path,
         Err(err) => {
-            log::debug!(
-                "Unidentified peer on ipc channel '{}': peer_pid={}, allowing, {}",
+            return unidentified_peer_is_rejected(
+                peer_uid,
                 postfix,
-                peer_pid,
-                err
+                format!("peer_pid={}, {}", peer_pid, err),
             );
-            return false;
         }
     };
     let current_exe = match current_exe_canonical_path() {
         Ok(path) => path,
         Err(err) => {
-            log::debug!(
-                "Cannot identify our own executable for ipc channel '{}', allowing peer_pid={}, {}",
+            return unidentified_peer_is_rejected(
+                peer_uid,
                 postfix,
-                peer_pid,
-                err
+                format!("peer_pid={}, own executable unknown, {}", peer_pid, err),
             );
-            return false;
         }
     };
     if executable_paths_match(&peer_exe, &current_exe)

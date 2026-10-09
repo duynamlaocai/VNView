@@ -179,6 +179,10 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
+                "get_managed_api_url" -> {
+                    val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
+                    result.success(rm?.applicationRestrictions?.getString("custom_api_url")?.trim() ?: "")
+                }
                 "start_dashboard_service" -> {
                     getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                         .edit().putBoolean(KEY_DASHBOARD_LINKED, true).apply()

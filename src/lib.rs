@@ -54,7 +54,6 @@ mod tray;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod whiteboard;
 
-#[cfg(not(target_os = "ios"))]
 pub mod dashboard;
 #[cfg(target_os = "android")]
 pub mod mcp_android;

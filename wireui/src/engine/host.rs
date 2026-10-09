@@ -2364,6 +2364,12 @@ fn make_view_mock(engine: &EngineRef, handler: Option<crate::bridge::SharedHandl
             if name == "windowState" {
                 return Some(SV::Int(current_window_state()));
             }
+            if name == "screens" {
+                return Some(SV::Int(screens().0));
+            }
+            if name == "screen" {
+                return Some(SV::Int(screens().1));
+            }
             self.overrides.get(name).cloned()
         }
         fn set(&self, _interp: &mut Interp, name: &str, value: SV) -> bool {
@@ -2382,6 +2388,18 @@ fn make_view_mock(engine: &EngineRef, handler: Option<crate::bridge::SharedHandl
                 "windowState" => {
                     if let Some(n) = as_int(&value) {
                         push_window_command(id, WindowCommand::State(n));
+                    }
+                    return true;
+                }
+                "windowMonitor" => {
+                    if let Some(n) = as_int(&value) {
+                        push_window_command(id, WindowCommand::Monitor(n));
+                    }
+                    return true;
+                }
+                "windowActivate" => {
+                    if crate::script::interp::truthy(&value) {
+                        push_window_command(id, WindowCommand::Activate);
                     }
                     return true;
                 }
@@ -2910,6 +2928,8 @@ pub enum WindowCommand {
     Maximizable(bool),
     Caption(String),
     Icon(u32, u32, std::sync::Arc<Vec<u8>>),
+    Activate,
+    Monitor(i64),
 }
 
 // Identify which window (engine) a command targets, so a chat-window command
@@ -2954,6 +2974,16 @@ pub fn set_monitor_rect(r: (f64, f64, f64, f64)) {
 }
 pub fn monitor_rect() -> Option<(f64, f64, f64, f64)> {
     MONITOR_RECT.with(|c| c.get())
+}
+
+thread_local! {
+    static SCREENS: std::cell::Cell<(i64, i64)> = const { std::cell::Cell::new((1, 0)) };
+}
+pub fn set_screens(count: i64, current: i64) {
+    SCREENS.with(|c| c.set((count, current)));
+}
+pub fn screens() -> (i64, i64) {
+    SCREENS.with(|c| c.get())
 }
 
 thread_local! {

@@ -757,6 +757,9 @@ function checkMcpCommands() {
         if (handler.check_mcp_dismiss()) {
             closeMsgbox();
         }
+        if (handler.take_focus_request()) {
+            view.windowActivate = true;
+        }
         var btnId = handler.get_mcp_click_button();
         if (btnId) {
             clickToolbarButton(btnId);
@@ -1025,8 +1028,15 @@ function openMonitorWindows() {
     if (pi.current_display == -1) {
         enterSingleDisplay(keep);
     }
+    var screens = view.screens;
+    var opened = 0;
+    var cascade = 0;
     for (var i = 0; i < pi.displays.length; i++) {
-        if (i != keep) handler.open_display_window(i);
+        if (i == keep) continue;
+        opened++;
+        var monitor = (view.screen + opened) % screens;
+        if (monitor == view.screen) handler.open_display_window(i, -1, ++cascade);
+        else handler.open_display_window(i, monitor, 0);
     }
 }
 

@@ -41,6 +41,8 @@ lazy_static::lazy_static! {
 
 pub static LAUNCH_DISPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 pub static DISPLAY_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static LAUNCH_MONITOR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+pub static LAUNCH_CASCADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 pub static PEER_WINDOW_START_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -57,6 +59,14 @@ pub fn set_launch_display(display: i32) {
     PEER_WINDOW_START_MS.store(unix_millis(), Ordering::SeqCst);
 }
 
+pub fn set_launch_monitor(monitor: i32) {
+    LAUNCH_MONITOR.store(monitor, Ordering::SeqCst);
+}
+
+pub fn set_launch_cascade(step: i32) {
+    LAUNCH_CASCADE.store(step, Ordering::SeqCst);
+}
+
 fn peer_close_signal_path(id: &str) -> std::path::PathBuf {
     let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     hbb_common::config::Config::path(format!("close-peer-{}.flag", safe))
@@ -70,6 +80,7 @@ lazy_static::lazy_static! {
 static MCP_DISMISS_FLAG: AtomicBool = AtomicBool::new(false);
 // MCP query state flag: set by stdin reader, TIS gathers state and writes back
 static MCP_QUERY_STATE_FLAG: AtomicBool = AtomicBool::new(false);
+static FOCUS_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {
     // MCP click button command: button ID to click, consumed by the UI timer
@@ -96,6 +107,8 @@ pub fn start_stdin_command_reader() {
                     let cmd = cmd.trim().to_string();
                     if cmd == "dismiss" {
                         MCP_DISMISS_FLAG.store(true, Ordering::SeqCst);
+                    } else if cmd == "focus" {
+                        FOCUS_REQUESTED.store(true, Ordering::SeqCst);
                     } else if cmd == "query_state" {
                         MCP_STATE_RESULT.lock().unwrap().clear();
                         MCP_QUERY_STATE_FLAG.store(true, Ordering::SeqCst);
@@ -680,15 +693,6 @@ impl DerefMut for RemoteSession {
 }
 
 impl RemoteSession {
-    fn send_terminal_open(&self, terminal_id: i32, rows: i32, cols: i32) {
-        self.session.ui_handler.ensure_terminal(
-            terminal_id,
-            rows.max(1) as u16,
-            cols.max(1) as u16,
-        );
-        self.session.send_terminal_open(terminal_id, rows, cols);
-    }
-
     fn send_terminal_resize(&self, terminal_id: i32, rows: i32, cols: i32) {
         self.session.ui_handler.ensure_terminal(
             terminal_id,
@@ -813,7 +817,6 @@ impl wireui::EventHandler for RemoteSession {
         fn is_view_camera();
         fn is_rdp();
         fn is_terminal();
-        fn send_terminal_open(i32, i32, i32);
         fn send_terminal_input(i32, String);
         fn send_terminal_close(i32);
         fn send_terminal_resize(i32, i32, i32);
@@ -854,7 +857,9 @@ impl wireui::EventHandler for RemoteSession {
         fn switch_display_set(Value);
         fn set_multi_layout(i32, i32, Value);
         fn get_launch_display();
-        fn open_display_window(i32);
+        fn get_launch_monitor();
+        fn get_launch_cascade();
+        fn open_display_window(i32, i32, i32);
         fn remove_dir_all(i32, String, bool, bool);
         fn confirm_delete_files(i32, i32);
         fn set_no_confirm(i32);
@@ -931,6 +936,7 @@ impl wireui::EventHandler for RemoteSession {
         fn save_printer_selection(String, bool);
         fn on_printer_selected(i32, String, String);
         fn check_mcp_dismiss();
+        fn take_focus_request();
         fn get_mcp_click_button();
         fn get_mcp_transfer_file();
         fn get_mcp_open_tunnel();
@@ -1502,6 +1508,14 @@ impl RemoteSession {
         LAUNCH_DISPLAY.swap(-1, Ordering::SeqCst)
     }
 
+    fn get_launch_monitor(&self) -> i32 {
+        LAUNCH_MONITOR.load(Ordering::SeqCst)
+    }
+
+    fn get_launch_cascade(&self) -> i32 {
+        LAUNCH_CASCADE.load(Ordering::SeqCst)
+    }
+
     fn is_display_child(&self) -> bool {
         DISPLAY_CHILD.load(Ordering::SeqCst)
     }
@@ -1526,9 +1540,11 @@ impl RemoteSession {
             && unix_millis().saturating_sub(signalled_ms) < 10_000
     }
 
-    fn open_display_window(&self, display: i32) {
+    fn open_display_window(&self, display: i32, monitor: i32, cascade: i32) {
         let id = self.get_id();
         let display = display.to_string();
+        let monitor = (monitor >= 0).then(|| monitor.to_string());
+        let cascade = (cascade > 0).then(|| cascade.to_string());
         let mut args = vec!["--connect", &id];
         let mut secrets: Vec<(&str, String)> = Vec::new();
         if !self.password.is_empty() {
@@ -1539,6 +1555,14 @@ impl RemoteSession {
         }
         args.push("--display");
         args.push(&display);
+        if let Some(monitor) = &monitor {
+            args.push("--monitor");
+            args.push(monitor);
+        }
+        if let Some(cascade) = &cascade {
+            args.push("--cascade");
+            args.push(cascade);
+        }
         if let Err(err) = crate::run_me_with_secrets(args, secrets) {
             log::error!("Failed to spawn display window: {}", err);
         }
@@ -1681,6 +1705,10 @@ impl RemoteSession {
 
     fn check_mcp_dismiss(&self) -> bool {
         MCP_DISMISS_FLAG.swap(false, Ordering::SeqCst)
+    }
+
+    fn take_focus_request(&self) -> bool {
+        FOCUS_REQUESTED.swap(false, Ordering::SeqCst)
     }
 
     fn get_mcp_click_button(&self) -> String {

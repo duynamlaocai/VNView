@@ -13,6 +13,8 @@ void ios_set_frame_rotation(unsigned int degrees);
 typedef void (*RustLogCallback)(const char* msg);
 void ios_set_log_callback(RustLogCallback cb);
 
+void ios_set_managed_enrollment_token(const char* token);
+
 // Rust diagnostic state — returns a malloc'd C string, caller must free with ios_free_diagnostic_string
 char* ios_get_diagnostic_state(void);
 void ios_free_diagnostic_string(char* ptr);

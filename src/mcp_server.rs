@@ -96,6 +96,9 @@ pub fn run_tcp(port: u16) {
                 continue;
             }
         };
+        if stream.set_read_timeout(Some(MCP_AUTH_DEADLINE)).is_err() {
+            continue;
+        }
         let reader = io::BufReader::new(match stream.try_clone() {
             Ok(s) => s,
             Err(_) => continue,
@@ -116,6 +119,7 @@ pub fn run_tcp(port: u16) {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if v["auth"].as_str() == Some(&token) {
                         authenticated = true;
+                        let _ = writer.set_read_timeout(None);
                         let _ = writeln!(writer, r#"{{"authenticated":true}}"#);
                         let _ = writer.flush();
                         continue;
@@ -226,9 +230,15 @@ pub async fn run_ws_local(port: u16) {
                 continue;
             }
         };
-        let ws_stream = match tokio_tungstenite::accept_async(stream).await {
-            Ok(ws) => ws,
-            Err(_) => {
+        let auth_deadline = Instant::now() + MCP_AUTH_DEADLINE;
+        let ws_stream = match tokio::time::timeout(
+            MCP_AUTH_DEADLINE,
+            tokio_tungstenite::accept_async(stream),
+        )
+        .await
+        {
+            Ok(Ok(ws)) => ws,
+            _ => {
                 continue;
             }
         };
@@ -237,7 +247,19 @@ pub async fn run_ws_local(port: u16) {
         let mut authenticated = false;
         let token_clone = token.clone();
 
-        while let Some(msg) = ws_receiver.next().await {
+        loop {
+            let next = if authenticated {
+                ws_receiver.next().await
+            } else {
+                let remaining = auth_deadline.saturating_duration_since(Instant::now());
+                match tokio::time::timeout(remaining, ws_receiver.next()).await {
+                    Ok(next) => next,
+                    Err(_) => break,
+                }
+            };
+            let Some(msg) = next else {
+                break;
+            };
             let msg = match msg {
                 Ok(m) => m,
                 Err(_) => {
@@ -281,6 +303,8 @@ pub async fn run_ws_local(port: u16) {
         }
     }
 }
+
+const MCP_AUTH_DEADLINE: Duration = Duration::from_secs(10);
 
 fn generate_auth_token() -> String {
     use hbb_common::rand::Rng;
@@ -2886,18 +2910,100 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
     }
 }
 
-fn run_command(cmd: &str, args: &[&str], _timeout_secs: u64) -> Result<String, String> {
-    use std::process::Command;
+fn cut_at_char_boundary(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
 
-    let mut command = Command::new(cmd);
-    command.args(args).stdin(std::process::Stdio::null());
+fn read_to_end_in_background<R: std::io::Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            pipe.read_to_end(&mut bytes).ok();
+        }
+        tx.send(bytes).ok();
+    });
+    rx
+}
+
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("taskkill")
+            .args(&["/T", "/F", "/PID", &child.id().to_string()])
+            .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+            .output()
+            .ok();
+    }
+    #[cfg(unix)]
+    unsafe {
+        hbb_common::libc::kill(-(child.id() as hbb_common::libc::pid_t), hbb_common::libc::SIGKILL);
+    }
+    child.kill().ok();
+    child.wait().ok();
+}
+
+fn run_with_timeout(
+    mut command: std::process::Command,
+    timeout_secs: u64,
+) -> Result<std::process::Output, String> {
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW);
     }
-    let output = command
-        .output()
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Failed to spawn command: {}", e))?;
+    let stdout = read_to_end_in_background(child.stdout.take());
+    let stderr = read_to_end_in_background(child.stderr.take());
+    let timed_out = || format!("Command timed out after {}s", timeout_secs);
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                kill_process_tree(&mut child);
+                return Err(timed_out());
+            }
+            Err(e) => return Err(format!("Command failed: {}", e)),
+        }
+    };
+    let output_deadline = deadline.max(Instant::now() + Duration::from_secs(1));
+    let collect = |pipe: std::sync::mpsc::Receiver<Vec<u8>>| {
+        pipe.recv_timeout(output_deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| timed_out())
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: collect(stdout)?,
+        stderr: collect(stderr)?,
+    })
+}
+
+fn run_command(cmd: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+    let mut command = std::process::Command::new(cmd);
+    command.args(args).stdin(std::process::Stdio::null());
+    let output = run_with_timeout(command, timeout_secs)
         .map_err(|e| format!("Failed to execute {}: {}", cmd, e))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -2918,7 +3024,7 @@ fn exec_get_system_info() -> Result<String, String> {
     #[cfg(windows)]
     {
         let mut info = String::new();
-        if let Ok(o) = run_command("cmd", &["/C", "systeminfo"], 15) {
+        if let Ok(o) = run_command("cmd", &["/C", "systeminfo"], 60) {
             info.push_str(&o);
         }
         Ok(info)
@@ -3058,9 +3164,9 @@ fn exec_ping_test(args: &Value) -> Result<String, String> {
     let count = args["count"].as_u64().unwrap_or(4).min(10);
 
     #[cfg(windows)]
-    { run_command("ping", &["-n", &count.to_string(), host], 20) }
+    { run_command("ping", &["-n", &count.to_string(), host], 60) }
     #[cfg(not(windows))]
-    { run_command("ping", &["-c", &count.to_string(), host], 20) }
+    { run_command("ping", &["-c", &count.to_string(), host], 60) }
 }
 
 fn exec_installed_software() -> Result<String, String> {
@@ -3215,7 +3321,7 @@ fn exec_restart_hoptodesk() -> Result<String, String> {
                     service_name, service_name
                 ),
             ],
-            30,
+            120,
         )
     }
     #[cfg(target_os = "macos")]
@@ -3696,54 +3802,18 @@ fn tool_run_command(args: &Value) -> Result<Value, String> {
 
     eprintln!("[mcp] run_command: {:?} (timeout: {}s)", command, timeout_secs);
 
-    let output = {
-        use std::process::Command;
+    let (program, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
+    let mut shell = std::process::Command::new(program);
+    shell.args(&[flag, command]);
 
-        #[cfg(windows)]
-        let child = {
-            use std::os::windows::process::CommandExt;
-            Command::new("cmd")
-                .args(&["/C", command])
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
-                .spawn()
-        };
-
-        #[cfg(not(windows))]
-        let child = Command::new("sh")
-            .args(&["-c", command])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn();
-
-        match child {
-            Ok(child) => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = tx.send(child.wait_with_output());
-                });
-                match rx.recv_timeout(Duration::from_secs(timeout_secs)) {
-                    Ok(Ok(output)) => Ok(output),
-                    Ok(Err(e)) => Err(format!("Command failed: {}", e)),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                        Err(format!("Command timed out after {}s", timeout_secs))
-                    }
-                    Err(_) => Err("Command thread disconnected".to_string()),
-                }
-            }
-            Err(e) => Err(format!("Failed to spawn command: {}", e)),
-        }
-    };
-
-    match output {
+    match run_with_timeout(shell, timeout_secs) {
         Ok(output) => {
             let max_bytes = 64 * 1024;
             let stdout_raw = String::from_utf8_lossy(&output.stdout);
             let stderr_raw = String::from_utf8_lossy(&output.stderr);
             let truncated = stdout_raw.len() > max_bytes || stderr_raw.len() > max_bytes;
-            let stdout = if stdout_raw.len() > max_bytes { &stdout_raw[..max_bytes] } else { &stdout_raw };
-            let stderr = if stderr_raw.len() > max_bytes { &stderr_raw[..max_bytes] } else { &stderr_raw };
+            let stdout = cut_at_char_boundary(&stdout_raw, max_bytes);
+            let stderr = cut_at_char_boundary(&stderr_raw, max_bytes);
             let exit_code = output.status.code().unwrap_or(-1);
 
             let response = json!({

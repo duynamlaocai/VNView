@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.60"
+version = "1.46.64"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -225,7 +225,6 @@ system_shutdown = { path = "libs/system_shutdown" }
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
 muda = { path = "libs/muda" }
 stun = { path = "libs/stun" }
-winit = { path = "libs/winit" }
 
 [patch."https://github.com/rustdesk-org/arboard"]
 arboard = { path = "libs/arboard" }

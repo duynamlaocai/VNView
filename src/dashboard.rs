@@ -2079,7 +2079,15 @@ fn handle_incoming_message(
                             let payload_str = payload.to_string();
                             log::info!("Dashboard: MCP request (id={})", request_id);
                             note_ai_activity(data);
-                            #[cfg(not(target_os = "android"))]
+                            #[cfg(target_os = "ios")]
+                            {
+                                let _ = payload_str;
+                                return Ok(Some(("mcp:response".to_string(), serde_json::json!({
+                                    "request_id": request_id,
+                                    "response": {"error": "not supported on iOS"}
+                                }))));
+                            }
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             {
                                 let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
                                     .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
@@ -2417,7 +2425,10 @@ pub fn verify_uninstall_code(code: &str) -> bool {
     if !master_hash.is_empty() && tamper_code_hash(&master_salt, &candidate) == master_hash {
         return true;
     }
+    #[cfg(not(target_os = "ios"))]
     let service_options = crate::ipc::get_options();
+    #[cfg(target_os = "ios")]
+    let service_options = Config::get_options();
     let device_salt = service_options.get("tamper-code-salt").cloned().unwrap_or_default();
     let device_hash = service_options.get("tamper-code-hash").cloned().unwrap_or_default();
     !device_hash.is_empty() && tamper_code_hash(&device_salt, &candidate) == device_hash

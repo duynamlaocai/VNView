@@ -21,6 +21,9 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     // Register NSLog callback so Rust code can write to the iOS system log.
     // (env_logger's stderr output is not visible in release/TestFlight builds.)
     ios_set_log_callback(rustLogBridge)
+    if let token = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed")?["enrollment_token"] as? String {
+        ios_set_managed_enrollment_token(token)
+    }
 
     let controller = window?.rootViewController as! FlutterViewController
 
@@ -36,6 +39,10 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
             result(nil)
         case "get_broadcast_status":
             result(BroadcastManager.shared.isRunning)
+        case "get_managed_api_url":
+            let managed = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed")
+            let url = (managed?["custom_api_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            result(url)
         default:
             result(FlutterMethodNotImplemented)
         }

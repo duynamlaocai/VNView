@@ -17,6 +17,8 @@ const DUMMY_DISPLAY_SIDE_MAX_SIZE: usize = 1024;
 struct ChangedResolution {
     original: (i32, i32),
     changed: (i32, i32),
+    #[cfg(windows)]
+    original_hz: u32,
 }
 
 lazy_static::lazy_static! {
@@ -241,7 +243,12 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
         None => {
             lock.insert(
                 display_name.to_owned(),
-                ChangedResolution { original, changed },
+                ChangedResolution {
+                    original,
+                    changed,
+                    #[cfg(windows)]
+                    original_hz: crate::platform::windows::current_refresh_rate(display_name),
+                },
             );
         }
     }
@@ -250,21 +257,49 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn restore_resolutions() {
-    for (name, res) in CHANGED_RESOLUTIONS.read().unwrap().iter() {
-        let (w, h) = res.original;
-        log::info!("Restore resolution of display '{}' to ({}, {})", name, w, h);
-        if let Err(e) = crate::platform::change_resolution(name, w as _, h as _) {
-            log::error!(
-                "Failed to restore resolution of display '{}' to ({},{}): {}",
-                name,
-                w,
-                h,
-                e
-            );
-        }
+    let changed: Vec<_> = CHANGED_RESOLUTIONS.write().unwrap().drain().collect();
+    let mut failed: Vec<_> = changed
+        .into_iter()
+        .filter(|(name, res)| !restore_resolution(name, res))
+        .collect();
+    if failed.is_empty() {
+        return;
     }
-    // Can be cleared because restore resolutions is called when there is no client connected.
-    CHANGED_RESOLUTIONS.write().unwrap().clear();
+    std::thread::spawn(move || {
+        for _ in 0..RESTORE_RESOLUTION_RETRIES {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            failed.retain(|(name, res)| {
+                !CHANGED_RESOLUTIONS.read().unwrap().contains_key(name)
+                    && !restore_resolution(name, res)
+            });
+            if failed.is_empty() {
+                return;
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const RESTORE_RESOLUTION_RETRIES: usize = 10;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn restore_resolution(name: &str, res: &ChangedResolution) -> bool {
+    let (w, h) = res.original;
+    log::info!("Restore resolution of display '{}' to ({}, {})", name, w, h);
+    #[cfg(windows)]
+    let result = crate::platform::windows::restore_display_mode(name, w as _, h as _, res.original_hz);
+    #[cfg(not(windows))]
+    let result = crate::platform::change_resolution(name, w as _, h as _);
+    if let Err(e) = &result {
+        log::error!(
+            "Failed to restore resolution of display '{}' to ({},{}): {}",
+            name,
+            w,
+            h,
+            e
+        );
+    }
+    result.is_ok()
 }
 
 #[inline]
