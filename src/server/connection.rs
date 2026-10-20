@@ -62,8 +62,6 @@ use std::{
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::atomic::AtomicUsize;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use system_shutdown;
 
 #[cfg(windows)]
 use crate::virtual_display_manager;
@@ -237,6 +235,8 @@ pub struct Connection {
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
     easy_access_verified: Option<String>,
+    relayed: bool,
+    desk_peer: Option<(String, Instant)>,
     insecure_accepted: bool,
     guest: bool,
     guest_deadline: Option<Instant>,
@@ -462,6 +462,7 @@ impl Connection {
         id: i32,
         server: super::ServerPtrWeak,
         security_numbers: String,
+        relayed: bool,
     ) {
         let _raii_id = raii::ConnectionID::new(id);
         let hash = Hash {
@@ -514,6 +515,8 @@ impl Connection {
             tx_to_cm,
             authorized: false,
             easy_access_verified: None,
+            relayed,
+            desk_peer: None,
             insecure_accepted: false,
             guest: false,
             guest_deadline: None,
@@ -1024,6 +1027,11 @@ impl Connection {
                 _ = second_timer.tick() => {
                     #[cfg(windows)]
                     conn.portable_check();
+                    if conn.desk_peer.as_ref().map_or(false, |(peer, _)| !crate::desk::accepts(peer)) {
+                        conn.send_close_reason_no_retry("The desk link ended.").await;
+                        conn.on_close("desk link no longer allowed", false).await;
+                        break;
+                    }
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
                         if instant.elapsed().as_secs() > minute * 60 {
                             #[cfg(not(target_os = "ios"))]
@@ -1576,6 +1584,8 @@ impl Connection {
             }
         }
         self.authorized = true;
+        self.stream
+            .set_max_packet_length(hbb_common::bytes_codec::MAX_PACKET_LENGTH);
         let (conn_type, auth_conn_type) = if self.file_transfer.is_some() {
             (1, AuthConnType::FileTransfer)
         } else if self.port_forward_socket.is_some() {
@@ -1791,6 +1801,7 @@ impl Connection {
             voice_call: true,
             switch_sides_disabled: !Connection::permission("enable-switch-sides"),
             safe_mode_restart: Self::is_safe_mode_restart_supported(),
+            os_login: cfg!(any(target_os = "windows", target_os = "macos")),
             ..Default::default()
         })
         .into();
@@ -2042,6 +2053,27 @@ impl Connection {
                 }
             }
         }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    async fn type_auto_login_password(&self, password: String) {
+        let at_logon_screen =
+            hbb_common::tokio::task::spawn_blocking(crate::platform::is_logon_screen)
+                .await
+                .unwrap_or(false);
+        if !at_logon_screen {
+            log::info!("Auto login dropped, not at the logon or lock screen");
+            return;
+        }
+        let mut key_event = KeyEvent::new();
+        key_event.mode = KeyboardMode::Legacy.into();
+        key_event.press = true;
+        key_event.set_seq(password);
+        self.input_key(key_event.clone(), false);
+        key_event.set_control_key(ControlKey::Return);
+        CLICK_TIME.store(get_time(), Ordering::SeqCst);
+        MOUSE_MOVE_TIME.store(get_time(), Ordering::SeqCst);
+        self.input_key(key_event, true);
     }
 
     fn peer_keyboard_enabled(&self) -> bool {
@@ -2392,6 +2424,35 @@ impl Connection {
         false
     }
 
+    #[cfg(not(target_os = "ios"))]
+    async fn desk_refusal(&mut self) -> Option<&'static str> {
+        if self.lr.union.is_some() {
+            return Some("not a desktop session");
+        }
+        if self.relayed {
+            return Some("relayed connection");
+        }
+        if !self.ip.parse().map_or(false, crate::desk::is_private) {
+            return Some("not a local address");
+        }
+        if crate::desk::switched_off(&Config::get_options()) {
+            return Some("KVM is switched off on this PC");
+        }
+        if !crate::dashboard::desk_link_verify(&self.lr.tokenex, &self.lr.my_id).await {
+            return Some("not confirmed by the dashboard");
+        }
+        if !crate::desk::accepts(&self.lr.my_id) {
+            return Some("not the main PC of this desk");
+        }
+        self.desk_peer = Some((self.lr.my_id.clone(), Instant::now()));
+        None
+    }
+
+    #[cfg(target_os = "ios")]
+    async fn desk_refusal(&mut self) -> Option<&'static str> {
+        Some("not supported")
+    }
+
     fn click_approval_required() -> bool {
         #[cfg(not(target_os = "ios"))]
         if crate::dashboard::policy_requires_approval() {
@@ -2730,8 +2791,9 @@ impl Connection {
             #[cfg(any(target_os = "android", target_os = "ios"))]
             let is_logon = || crate::platform::is_prelogin();
 
+            let desk_link = crate::desk::is_token(&lr.tokenex);
             let mut lock_throttled = false;
-            let locked_out = if !Self::account_access_locked() {
+            let locked_out = if desk_link || !Self::account_access_locked() {
                 false
             } else if self.lr.tokenex.len() != 32 || Config::get_option("enable-easy-access") != "Y" {
                 true
@@ -2756,6 +2818,20 @@ impl Connection {
                 log::info!("Policy session timeout cooldown: rejecting reconnect from {}", self.lr.my_id);
                 self.send_login_error("Connection failed due to inactivity").await;
                 return true;
+            } else if desk_link {
+                if !err_msg.is_empty() {
+                    self.send_login_error(err_msg).await;
+                } else if let Some(reason) = self.desk_refusal().await {
+                    log::info!("Desk link from {} refused: {}", lr.my_id, reason);
+                    self.send_login_error("Desk link refused").await;
+                } else {
+                    log::info!("Desk link from {} accepted", lr.my_id);
+                    self.require_2fa = None;
+                    if !self.send_logon_response().await {
+                        return false;
+                    }
+                    self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, self.authorized);
+                }
             } else if locked_out {
                 if !lock_throttled {
                     log::info!("Account access only: rejecting connection without a valid Easy Access token");
@@ -3168,6 +3244,13 @@ impl Connection {
                         } else {
                             self.input_key(me, false);
                         }
+                    }
+                    self.update_auto_disconnect_timer();
+                }
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                Some(message::Union::OsLogin(login)) => {
+                    if self.peer_keyboard_enabled() {
+                        self.type_auto_login_password(login.password).await;
                     }
                     self.update_auto_disconnect_timer();
                 }
@@ -3719,17 +3802,20 @@ impl Connection {
                     Some(misc::Union::RestartRemoteDevice(_)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.restart {
-                            // force_reboot, not work on linux vm and macos 14
-                            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
-                            match system_shutdown::force_reboot() {
-                                Ok(_) => log::info!("Restart by the peer"),
-                                Err(e) => log::error!("Failed to restart: {}", e),
-                            }
-                            #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
-                            match system_shutdown::reboot() {
-                                Ok(_) => log::info!("Restart by the peer"),
-                                Err(e) => log::error!("Failed to restart: {}", e),
-                            }
+                            let mut inner = self.inner.clone();
+                            tokio::spawn(async move {
+                                match crate::platform::reboot().await {
+                                    Ok(_) => log::info!("Restart by the peer"),
+                                    Err(e) => {
+                                        log::error!("Failed to restart: {}", e);
+                                        inner.send(Arc::new(message_box(
+                                            "custom-error-nocancel-nook-hasclose",
+                                            "Restart Remote Device",
+                                            crate::client::RESTART_FAILED_TIP,
+                                        )));
+                                    }
+                                }
+                            });
                         }
                     }
                     #[cfg(windows)]
@@ -4591,16 +4677,9 @@ impl Connection {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     async fn send_whiteboard_support_box(&mut self, title: &str, text: &str) {
-        let mut msg_out = Message::new();
-        let res = MessageBox {
-            msgtype: "custom-nook-nocancel-hasclose".to_owned(),
-            title: title.to_owned(),
-            text: text.to_owned(),
-            link: "".to_owned(),
-            ..Default::default()
-        };
-        msg_out.set_message_box(res);
-        let _ = self.send(msg_out).await;
+        let _ = self
+            .send(message_box("custom-nook-nocancel-hasclose", title, text))
+            .await;
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -4832,6 +4911,10 @@ impl Connection {
             return;
         }
         self.closed = true;
+        #[cfg(not(target_os = "ios"))]
+        if let Some((peer, since)) = self.desk_peer.take() {
+            crate::dashboard::desk_link_ended(peer, since.elapsed().as_secs());
+        }
         // If voice A,B -> C, and A,B has voice call
         // B disconnects, C will reset the voice call input.
         //
@@ -5975,7 +6058,9 @@ mod raii {
                 #[cfg(windows)]
                 let _ = virtual_display_manager::reset_all();
                 #[cfg(target_os = "linux")]
-                scrap::wayland::pipewire::try_close_session();
+                if self.1 == AuthConnType::Remote || self.1 == AuthConnType::ViewCamera {
+                    crate::server::wayland::try_close_portal_session();
+                }
                 // Stop the print pipe server when last remote session ends.
                 // Keep the virtual printer installed to avoid clipboard conflicts
                 // caused by AddPrinterW/DeletePrinter triggering clipboard events
@@ -6032,4 +6117,17 @@ mod test {
         assert_eq!(pos.x, 510);
         assert_eq!(pos.y, 510);
     }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn message_box(msgtype: &str, title: &str, text: &str) -> Message {
+    let mut msg_out = Message::new();
+    msg_out.set_message_box(MessageBox {
+        msgtype: msgtype.to_owned(),
+        title: title.to_owned(),
+        text: text.to_owned(),
+        link: "".to_owned(),
+        ..Default::default()
+    });
+    msg_out
 }

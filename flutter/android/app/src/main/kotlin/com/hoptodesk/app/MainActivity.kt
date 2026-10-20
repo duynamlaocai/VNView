@@ -114,9 +114,14 @@ class MainActivity : FlutterActivity() {
         }
         try {
             val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
-            val token = rm?.applicationRestrictions?.getString("enrollment_token")?.trim()
+            val restrictions = rm?.applicationRestrictions
+            val token = restrictions?.getString("enrollment_token")?.trim()
             if (!token.isNullOrEmpty()) {
                 FFI.setManagedEnrollmentToken(token)
+            }
+            val apiUrl = restrictions?.getString("custom_api_url")?.trim()
+            if (!apiUrl.isNullOrEmpty()) {
+                FFI.setManagedApiUrl(apiUrl)
             }
         } catch (e: Throwable) {
             Log.e(logTag, "managed config read failed: ${e.message}")
@@ -178,10 +183,6 @@ class MainActivity : FlutterActivity() {
                     } ?: let {
                         result.success(false)
                     }
-                }
-                "get_managed_api_url" -> {
-                    val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager
-                    result.success(rm?.applicationRestrictions?.getString("custom_api_url")?.trim() ?: "")
                 }
                 "start_dashboard_service" -> {
                     getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)

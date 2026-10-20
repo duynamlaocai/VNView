@@ -52,9 +52,10 @@ fn initialize(app_dir: &str) {
         hbb_common::init_log(false, "");
         #[cfg(feature = "mediacodec")]
         scrap::mediacodec::check_mediacodec();
+        apply_managed_api_url(scrap::android::get_managed_api_url());
+        crate::common::apply_builtin_custom_client();
         crate::common::test_rendezvous_server();
         crate::common::test_nat_type();
-        crate::common::apply_builtin_custom_client();
         if crate::dashboard::get_dashboard_user_id().is_empty()
             && crate::dashboard::get_prefilled_enrollment_token().is_empty()
         {
@@ -62,6 +63,7 @@ fn initialize(app_dir: &str) {
                 crate::dashboard::set_prefilled_enrollment_token(&token);
             }
         }
+        std::thread::spawn(crate::dashboard::release_network_if_unlinked);
         if crate::dashboard::is_linked()
             || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
         {
@@ -72,6 +74,7 @@ fn initialize(app_dir: &str) {
     {
         use hbb_common::env_logger::*;
         init_from_env(Env::default().filter_or(DEFAULT_FILTER_ENV, "debug"));
+        apply_managed_api_url(scrap::ios::get_managed_api_url());
         crate::common::test_rendezvous_server();
         crate::common::test_nat_type();
         // Start with service stopped; main_start_service() will clear this
@@ -85,6 +88,7 @@ fn initialize(app_dir: &str) {
                 crate::dashboard::set_prefilled_enrollment_token(&token);
             }
         }
+        std::thread::spawn(crate::dashboard::release_network_if_unlinked);
         if crate::dashboard::is_linked()
             || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
         {
@@ -95,6 +99,24 @@ fn initialize(app_dir: &str) {
     {
         // core_main's init_log does not work for flutter since it is only applied to its load_library in main.c
         hbb_common::init_log(false, "flutter_ffi");
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn apply_managed_api_url(url: Option<String>) {
+    let Some(url) = url else {
+        return;
+    };
+    if config::Config::get_option("custom-api-url") != url {
+        config::Config::set_option("custom-api-url".into(), url);
+        config::Config::set_option("api-cache".into(), "".into());
+        std::thread::spawn(|| {
+            if let Ok(rt) = hbb_common::tokio::runtime::Runtime::new() {
+                rt.block_on(hbb_common::api::erase_api());
+            }
+        });
+        #[cfg(target_os = "android")]
+        crate::rendezvous_mediator::RendezvousMediator::restart();
     }
 }
 
@@ -2435,6 +2457,10 @@ pub fn main_get_buildin_option(key: String) -> SyncReturn<String> {
     SyncReturn(get_builtin_option(&key))
 }
 
+pub fn main_get_local_network_host() -> SyncReturn<String> {
+    SyncReturn(hbb_common::api::local_network_host())
+}
+
 pub fn main_check_hwcodec() {
     check_hwcodec()
 }
@@ -2549,6 +2575,7 @@ pub mod server_side {
                 crate::read_custom_client(&custom_client_config);
             }
         }*/
+        super::apply_managed_api_url(scrap::android::get_managed_api_url());
         std::thread::spawn(move || start_server(true));
         if crate::dashboard::is_linked() {
             std::thread::spawn(|| crate::dashboard::start());

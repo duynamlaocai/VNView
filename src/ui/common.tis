@@ -627,7 +627,7 @@ function popupMenuOpen() {
     if (!_activePopup) return false;
     var el = _activePopup;
     while (el) {
-        if (el.tag == "body") return true;
+        if (el.tag == "body" || el.tag == "html") return true;
         el = el.parent;
     }
     closePopupMenu();

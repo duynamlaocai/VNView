@@ -17,6 +17,17 @@ use hbb_common::bytes::Bytes;
 use std::os::raw::{c_int, c_uint};
 use std::{ptr, slice};
 
+#[derive(Debug)]
+pub struct VpxNoOutput;
+
+impl std::fmt::Display for VpxNoOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no valid frame")
+    }
+}
+
+impl std::error::Error for VpxNoOutput {}
+
 generate_call_macro!(call_vpx, false);
 generate_call_ptr_macro!(call_vpx_ptr);
 
@@ -188,7 +199,7 @@ impl EncoderApi for VpxEncoder {
         if frames.len() > 0 {
             Ok(VpxEncoder::create_video_frame(self.id, frames))
         } else {
-            Err(anyhow!("no valid frame"))
+            Err(VpxNoOutput.into())
         }
     }
 

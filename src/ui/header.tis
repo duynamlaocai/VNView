@@ -10,6 +10,7 @@ var svg_action = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 var svg_display = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8m-4-4v4"/>
 </svg>;
+var svg_kvm = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="8" height="7" rx="1"/><rect x="15" y="4" width="8" height="7" rx="1"/><path d="M9 7.5h6"/><path d="M5 11v4"/><path d="M19 11v4"/><path d="M3 15h4"/><path d="M17 15h4"/></svg>;
 var svg_secure = <svg viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
 var svg_insecure = <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>;
 var svg_insecure_relay = <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/><circle cx="12" cy="16.5" r="1.5"/></svg>;
@@ -107,6 +108,11 @@ var recording_failed = false;
 var privacyon = handler.get_toggle_option("privacy-mode") || false;
 var portable_service_running = false;
 var voice_call_state = "off";
+var kvm_on = false;
+var kvm_notice = null;
+var kvm_missed_chat = false;
+var kvm_fullscreen = false;
+const KVM_SIDES = { "left": "Left of my screen", "right": "Right of my screen", "top": "Above my screen", "bottom": "Below my screen" };
 
 function setVoiceCallState(state) {
     voice_call_state = state;
@@ -220,6 +226,7 @@ class Header: Reactor.Component {
 		privacyon = handler.get_toggle_option("privacy-mode");
         var remoteIdTooltip = get_id() != handler.get_id() ? handler.get_id() : "";
         var can_switch = !is_view_camera && handler.is_switchsides_supported() && !handler.is_watching_shared_screen() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD");
+        var kvm_ok = kvmShown();
         return <div style={style}>
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
@@ -233,6 +240,7 @@ class Header: Reactor.Component {
             {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
             {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
             <button #display title={translate("Display Settings")}>{svg_display}</button>
+            {kvm_ok ? <button #kvm title={translate("KVM mode")}>{svg_kvm}</button> : ""}
             {is_view_camera || !keyboard_enabled ? "" : <button #keyboard title={translate("Keyboard mode")}>{svg_keyboard}</button>}
             <span .toolbar-sep />
             {!is_view_camera && recording_enabled ? <button #recording title={recording_failed ? translate("Recording unavailable: video codec not supported") : translate("Recording")}>{recording_failed ? svg_recording_warn : (recording ? svg_recording_on : svg_recording_off)}</button> : ""}
@@ -246,6 +254,7 @@ class Header: Reactor.Component {
 			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
+            {kvm_ok ? this.renderKvmPop() : ""}
             {is_view_camera ? "" : this.renderActionPop()}
         </div>;
     }
@@ -323,6 +332,15 @@ class Header: Reactor.Component {
         return menu;
     }
 
+    function renderKvmPop() {
+        return <menu.context #kvm-options>
+                <li #kvm-left>{translate("Left of my screen")}</li>
+                <li #kvm-right>{translate("Right of my screen")}</li>
+                <li #kvm-top>{translate("Above my screen")}</li>
+                <li #kvm-bottom>{translate("Below my screen")}</li>
+            </menu>;
+    }
+
     function renderActionPop() {
         var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera() && !is_terminal;
         var menu = <menu.context #action-options>
@@ -382,6 +400,14 @@ class Header: Reactor.Component {
     event click $(#keyboard) (_, me) {
         var menu = $(menu#keyboard-options);
         showPopupMenu(me, menu);
+    }
+
+    event click $(#kvm) (_, me) {
+        showPopupMenu(me, $(menu#kvm-options));
+    }
+
+    event click $(menu#kvm-options li) (_, me) {
+        startKvm(me.id.substr(4));
     }
 
     event click $(#annotate) {
@@ -604,6 +630,7 @@ class Header: Reactor.Component {
         } else if (me.attributes.hasClass("toggle-option")) {
             handler.toggle_option(me.id);
             toggleMenuState();
+            if (me.id == "view-only") header.update();
         } else if (!me.attributes.hasClass("selected")) {
             var type =  me.attributes["type"];
             if (type == "image-quality") {
@@ -869,6 +896,7 @@ function gatherAndWriteMcpState() {
                 image_quality: imageQuality,
                 codec_preference: codecPref,
                 keyboard_mode: keyboardMode,
+                kvm: kvm_on,
             },
             toolbar: (function() {
                 try {
@@ -979,6 +1007,10 @@ function clickSubmenuItem(menuId, itemId) {
     else if (menuId == "annotate") {
         annotateMenuAction(itemId);
     }
+    else if (menuId == "kvm") {
+        if (itemId == "stop") stopKvm();
+        else startKvm(itemId);
+    }
     // unknown menus are silently ignored (validated by MCP server)
 }
 
@@ -997,6 +1029,10 @@ handler.updatePi = function(v) {
     pi = v;
     recording = handler.is_recording();
     header.update();
+    if (kvm_link) {
+        startKvmLink();
+        return;
+    }
     var caption = get_id();
     if (caption && caption != handler.get_id()) {
         try { view.windowCaption = caption; } catch (e) {}
@@ -1062,6 +1098,7 @@ handler.setMultipleWindowsSession = function(sessions) {
 handler.setCurrentDisplay = function(v) {
     if (multi_display_mode) return;
     pi.current_display = v;
+    if (kvm_on) return;
     handler.switch_display(v);
     header.update();
     if (is_port_forward) {
@@ -1200,6 +1237,10 @@ function sendMsg(text) {
 
 var chatbox;
 function startChat() {
+    if (kvm_on) {
+        kvm_missed_chat = true;
+        return;
+    }
     if (chatbox) {
         chatbox.windowState = View.WINDOW_SHOWN;
         chatbox.windowTopmost = true;
@@ -1278,4 +1319,133 @@ handler.updateRecordFailed = function(_) {
 handler.portableServiceRunning = function(running) {
     portable_service_running = running;
     header.update();
+}
+
+function kvmShown() {
+    return !handler.is_display_child()
+        && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD")
+        && handler.kvm_available();
+}
+
+function startKvm(side) {
+    if (kvm_on || !KVM_SIDES[side]) return;
+    var res = handler.kvm_start(side, pi.current_display);
+    if (res == "permission") {
+        msgbox("custom", translate("KVM mode"), translate("kvm_permission_tip"), "", function(r=null) {
+            if (r != null) handler.kvm_open_settings();
+        });
+        return;
+    }
+    if (res == "taken") {
+        msgbox("nocancel", translate("KVM mode"), translate("This side is already in use by another session."), "", function() {});
+        return;
+    }
+    if (res) {
+        header.update();
+        return;
+    }
+    kvm_on = true;
+    if (chatbox) {
+        kvm_missed_chat = true;
+        chatbox.windowState = View.WINDOW_HIDDEN;
+        chatbox = null;
+    }
+    var hide = function() {
+        if (!kvm_on) return;
+        view.windowState = View.WINDOW_HIDDEN;
+        openKvmNotice(side);
+    };
+    if (view.windowState == View.WINDOW_FULL_SCREEN) {
+        kvm_fullscreen = true;
+        toggleFullscreen();
+        self.timer(is_osx ? 900ms : 100ms, hide);
+    } else {
+        hide();
+    }
+}
+
+function openKvmNotice(side) {
+    kvm_notice = view.window({
+        type: View.FRAME_WINDOW,
+        width: scaleIt(360),
+        height: scaleIt(220),
+        client: true,
+        parameters: {
+            name: get_id(),
+            side: KVM_SIDES[side],
+            hotkey: translate(is_osx ? "Control+Option+Esc" : "Ctrl+Alt+Esc"),
+            icon: handler.get_icon(),
+            dark: isDarkTheme(),
+            onstop: function() { stopKvm(); },
+            onclose: function() { kvm_notice = null; stopKvm(); },
+        },
+        caption: translate("KVM mode"),
+        url: self.url("kvm.html"),
+    });
+    if (!kvm_notice) stopKvm();
+}
+
+function stopKvm() {
+    if (kvm_link) {
+        closeKvmLink("stopped");
+        return;
+    }
+    if (!kvm_on) return;
+    kvm_on = false;
+    handler.kvm_stop();
+    var notice = kvm_notice;
+    kvm_notice = null;
+    if (notice) {
+        try { notice.windowState = View.WINDOW_HIDDEN; } catch (e) {}
+    }
+    view.windowActivate = true;
+    if (kvm_fullscreen) {
+        kvm_fullscreen = false;
+        view.windowState = View.WINDOW_FULL_SCREEN;
+    }
+    if (multi_display_mode && pi.displays && pi.displays.length > 1) enterAllDisplays();
+    else enterSingleDisplay(pi.current_display >= 0 ? pi.current_display : 0);
+    header.update();
+    if (kvm_missed_chat) {
+        kvm_missed_chat = false;
+        startChat();
+    }
+}
+
+handler.kvmEvent = function(name) {
+    if (name == "stopped") stopKvm();
+    else header.update();
+}
+
+var kvm_link_tries = 0;
+function startKvmLink() {
+    if (kvm_on) return;
+    if (!handler.kvm_available()) {
+        if (++kvm_link_tries > 50) closeKvmLink("not available");
+        else self.timer(200ms, startKvmLink);
+        return;
+    }
+    var res = handler.kvm_start(kvm_link, pi.current_display);
+    if (res) {
+        closeKvmLink(res);
+        return;
+    }
+    kvm_on = true;
+}
+
+function closeKvmLink(reason) {
+    kvm_on = false;
+    handler.kvm_link_closed(reason);
+}
+
+function kvmLinkMsgbox(type, text) {
+    if (type.indexOf("error") >= 0 || type.indexOf("password") >= 0 || type.indexOf("2fa") >= 0
+        || type.indexOf("login") >= 0 || type == "relay-hint") {
+        closeKvmLink(type + " " + text);
+    }
+}
+
+if (kvm_link) {
+    handler.msgbox = function(type, title, text, link = "", hasRetry = false) { kvmLinkMsgbox(type, text); };
+    handler.msgbox_retry = function(type, title, text, link, hasRetry) { kvmLinkMsgbox(type, text); };
 }

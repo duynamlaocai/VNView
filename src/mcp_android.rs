@@ -78,10 +78,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         #[cfg(not(feature = "playstore"))]
         "android_global_action" => {
             let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("home");
-            match scrap::android::call_main_service_set_by_name("global_action", Some(action), None) {
-                Ok(_) => Ok(json!([{ "type": "text", "text": format!("global_action {} dispatched", action) }])),
-                Err(e) => Err(format!("global_action failed: {:?}", e)),
-            }
+            agent_call("global_action", &json!({ "action": action }))?;
+            Ok(json!([{ "type": "text", "text": format!("global_action {} dispatched", action) }]))
         }
         #[cfg(not(feature = "playstore"))]
         "android_tap" | "mouse_click" | "click_text" => agent_text("tap", args),
@@ -105,10 +103,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "recents" | "app_switch" => "recents",
                 _ => return Err("On Android key_press supports back, home and recents. Use type_text for text.".to_string()),
             };
-            match scrap::android::call_main_service_set_by_name("global_action", Some(action), None) {
-                Ok(_) => Ok(json!([{ "type": "text", "text": format!("{} pressed", action) }])),
-                Err(e) => Err(format!("key_press failed: {:?}", e)),
-            }
+            agent_call("global_action", &json!({ "action": action }))?;
+            Ok(json!([{ "type": "text", "text": format!("{} pressed", action) }]))
         }
         #[cfg(not(feature = "playstore"))]
         "type_text" => agent_text("type_text", args),

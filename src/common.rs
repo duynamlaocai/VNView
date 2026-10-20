@@ -962,8 +962,13 @@ pub fn is_rustdesk() -> bool {
 }
 
 #[inline]
+pub fn get_app_name_lower() -> String {
+    get_app_name().to_lowercase().replace(' ', "")
+}
+
+#[inline]
 pub fn get_uri_prefix() -> String {
-    format!("{}://", get_app_name().to_lowercase())
+    format!("{}://", get_app_name_lower())
 }
 
 #[cfg(target_os = "macos")]
@@ -1577,9 +1582,17 @@ fn read_managed_enrollment_token() -> Option<String> {
     None
 }
 
+const BUILTIN_CUSTOM_CLIENT: &str = include_str!("../custom-client.json");
+
+pub fn builtin_network() -> Option<serde_json::Value> {
+    let data = serde_json::from_str::<serde_json::Value>(BUILTIN_CUSTOM_CLIENT.trim()).ok()?;
+    let network = &data["network"];
+    (network["network_type"] == "custom" && network["api_json"].is_object())
+        .then(|| network["api_json"].clone())
+}
+
 pub fn apply_builtin_custom_client() {
-    const RAW: &str = include_str!("../custom-client.json");
-    let trimmed = RAW.trim();
+    let trimmed = BUILTIN_CUSTOM_CLIENT.trim();
     if trimmed.is_empty() || trimmed == "{}" {
         return;
     }

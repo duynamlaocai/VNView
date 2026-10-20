@@ -226,6 +226,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     .set_connected();
                 self.handler.set_connection_type(peer.is_secured(), direct, security_numbers, avatar_image); // flutter -> connection_ready
                 self.handler.update_direct(Some(direct));
+                #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+                if direct && self.handler.is_default() {
+                    crate::kvm::prefetch_policy();
+                }
                 /*if conn_type == ConnType::DEFAULT_CONN || conn_type == ConnType::VIEW_CAMERA {
                     self.handler
                         .set_fingerprint(crate::common::pk_to_fingerprint(pk.unwrap_or_default()));
@@ -281,6 +285,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                     Ok(ref bytes) => {
                                         last_recv_time = Instant::now();
+                                        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+                                        crate::kvm::peer_alive();
                                         if !received {
                                             received = true;
                                             self.handler.update_received(true);
@@ -292,13 +298,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                 }
                             } else {
-                                if self.handler.is_restarting_remote_device() {
-                                    log::info!("Restart remote device");
-                                    self.handler.msgbox("restarting", "Restarting remote device", "remote_restarting_tip", "");
-                                } else {
-                                    log::info!("Connection lost");
-                                    self.handler.msgbox("error", "Connection Error", "Connection lost", "");
-                                }
+                                log::info!("Connection lost");
+                                self.handler.msgbox("error", "Connection Error", "Connection lost", "");
                                 break;
                             }
                         }
@@ -399,6 +400,8 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.handler.on_establish_connection_error(err.to_string());
             }
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+        crate::kvm::on_disconnected();
         // set_disconnected_ok is used to check if new connection round is started.
         let _set_disconnected_ok = self
             .handler
@@ -2006,12 +2009,29 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 Some(misc::Union::ElevationResponse(err)) => {
-                    if err.is_empty() {
-                        self.handler.msgbox("wait-uac", "", "", "");
-                    } else {
-                        self.handler.cancel_msgbox("wait-uac");
-                        self.handler
-                            .msgbox("elevation-error", "Elevation Error", &err, "");
+                    #[cfg(feature = "flutter")]
+                    {
+                        if err.is_empty() {
+                            self.handler.msgbox("wait-uac", "", "", "");
+                        } else {
+                            self.handler.cancel_msgbox("wait-uac");
+                            self.handler
+                                .msgbox("elevation-error", "Elevation Error", &err, "");
+                        }
+                    }
+                    #[cfg(not(feature = "flutter"))]
+                    {
+                        if err.is_empty() {
+                            self.handler.msgbox(
+                                "custom-uac-nocancel",
+                                "Prompt",
+                                "Please wait for confirmation of UAC...",
+                                "",
+                            );
+                        } else {
+                            self.handler
+                                .msgbox("custom-elevation-error", "Elevation Error", &err, "");
+                        }
                     }
                 }
                 Some(misc::Union::PortableServiceRunning(b)) => {

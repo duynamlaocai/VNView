@@ -29,6 +29,7 @@ lazy_static::lazy_static! {
 }
 
 const WM_USER_EXIT_HOOK: u32 = WM_USER + 1;
+const WM_USER_REHOOK: u32 = WM_USER + 2;
 
 pub fn set_get_key_unicode(b: bool) {
     unsafe {
@@ -171,6 +172,14 @@ where
             },
         };
         while FALSE != GetMessageA(&mut msg, NULL as _, 0, 0) {
+            if msg.message == WM_USER_REHOOK && !hook_keyboard.is_null() {
+                let hook = SetWindowsHookExA(WH_KEYBOARD_LL, Some(raw_callback_keyboard), null_mut(), 0);
+                if !hook.is_null() {
+                    UnhookWindowsHookEx(hook_keyboard);
+                    hook_keyboard = hook;
+                }
+                continue;
+            }
             if msg.message == WM_USER_EXIT_HOOK {
                 if !hook_keyboard.is_null() {
                     if FALSE == UnhookWindowsHookEx(hook_keyboard as _) {
@@ -203,6 +212,15 @@ where
         *CUR_HOOK_THREAD_ID.lock().unwrap() = 0;
     }
     Ok(())
+}
+
+pub fn rehook_keyboard() {
+    let thread_id = *CUR_HOOK_THREAD_ID.lock().unwrap();
+    if thread_id != 0 {
+        unsafe {
+            PostThreadMessageA(thread_id, WM_USER_REHOOK, 0, 0);
+        }
+    }
 }
 
 pub fn exit_grab() -> Result<(), GrabError> {

@@ -71,6 +71,43 @@ pub fn cpu_backend_forced() -> bool {
     CPU_BACKEND_FORCED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+pub fn wait_for_relaunching_parent() {
+    let Some(pid) = std::env::var("WIREUI_RELAUNCH_FROM").ok().and_then(|v| v.parse::<u32>().ok()) else {
+        return;
+    };
+    std::env::remove_var("WIREUI_RELAUNCH_FROM");
+    wait_for_exit(pid, std::time::Duration::from_secs(5));
+}
+
+#[cfg(windows)]
+fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, ms: u32) -> u32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+        if !handle.is_null() {
+            WaitForSingleObject(handle, timeout.as_millis() as u32);
+            CloseHandle(handle);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let start = std::time::Instant::now();
+    while start.elapsed() < timeout && unsafe { kill(pid as i32, 0) } == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 pub fn version() -> String {
     "wireui 0.0.1".to_owned()
 }

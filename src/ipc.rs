@@ -283,7 +283,6 @@ pub enum Data {
     Config((String, Option<String>)),
     Options(Option<HashMap<String, String>>),
     NatType(Option<i32>),
-    ConfirmedKey(Option<(Vec<u8>, Vec<u8>)>),
     RawMessage(Vec<u8>),
     Socks(Option<config::Socks5Server>),
     FS(FS),
@@ -367,6 +366,8 @@ pub enum Data {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     PrinterData(Vec<u8>),
     #[cfg(target_os = "linux")]
+    Reboot { done: bool, error: Option<String> },
+    #[cfg(target_os = "linux")]
     PrivacyBacklight { blank: bool, block_input: bool },
     #[cfg(target_os = "linux")]
     RestartService { name: String, output: Option<String>, error: Option<String> },
@@ -390,6 +391,12 @@ pub enum Data {
         hotx: i32,
         hoty: i32,
     },
+    #[cfg(windows)]
+    DashboardRelinkInvite(String),
+    #[cfg(windows)]
+    TamperAttempt(String),
+    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+    KvmLinkToken(String),
 }
 
 // ── IPC transport layer ── (not available on iOS) ──────────────────────
@@ -414,6 +421,18 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                     ) {
                         continue;
                     }
+                    #[cfg(any(
+                        target_os = "windows",
+                        target_os = "linux",
+                        target_os = "macos"
+                    ))]
+                    let trusted = stream.peer_is_trusted();
+                    #[cfg(not(any(
+                        target_os = "windows",
+                        target_os = "linux",
+                        target_os = "macos"
+                    )))]
+                    let trusted = true;
                     let postfix = postfix.to_owned();
                     tokio::spawn(async move {
                         #[cfg(target_os = "linux")]
@@ -440,7 +459,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                         &data,
                                         Data::PrivacyBacklight { blank: true, .. }
                                     );
-                                    handle(data, &mut stream).await;
+                                    handle(data, &mut stream, trusted).await;
                                     #[cfg(target_os = "linux")]
                                     if is_blank_request {
                                         owns_backlight_blank =
@@ -532,14 +551,120 @@ pub async fn notify_dashboard_relinked() -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub async fn notify_dashboard_relink_invite(invite_code: &str) -> ResultType<()> {
+    let mut conn = connect(1000, "").await?;
+    conn.send(&Data::DashboardRelinkInvite(invite_code.to_owned()))
+        .await?;
+    Ok(())
+}
+
 #[cfg(not(target_os = "ios"))]
-async fn handle(data: Data, stream: &mut Connection) {
+const PUBLIC_CONFIG: [&str; 7] = [
+    "id",
+    "salt",
+    "rendezvous_server",
+    "rendezvous_servers",
+    "hide_cm",
+    "voice-call-input",
+    "custom-api-url",
+];
+
+#[cfg(not(target_os = "ios"))]
+const SECRET_OPTIONS: [&str; 11] = [
+    "dashboard-device-key",
+    "dashboard-log-token",
+    "dashboard_user_id",
+    "avatar-mint-secret",
+    "2fa",
+    "bot",
+    "tamper-code-hash",
+    "tamper-code-salt",
+    "pending_quick_connect_token",
+    "invite_code",
+    "last_enrolled_invite_code",
+];
+
+#[cfg(not(target_os = "ios"))]
+fn open_to_any_peer(data: &Data) -> bool {
     match data {
+        Data::Config((name, None)) => PUBLIC_CONFIG.contains(&name.as_str()),
+        Data::Options(None)
+        | Data::Socks(None)
+        | Data::OnlineStatus(_)
+        | Data::NatType(_)
+        | Data::SystemInfo(_)
+        | Data::ClickTime(_)
+        | Data::Close => true,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Data::MouseMoveTime(_) => true,
+        #[cfg(windows)]
+        Data::SyncWinCpuUsage(None) => true,
+        #[cfg(feature = "nativecodec")]
+        Data::HwCodecConfig(None) => true,
+        _ => false,
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+async fn refuse(data: Data, stream: &mut Connection) {
+    if let Data::Config((name, None)) = data {
+        allow_err!(stream.send(&Data::Config((name, None))).await);
+        return;
+    }
+    let request = format!("{:?}", data);
+    log::warn!(
+        "IPC: refused {} from a peer outside this session",
+        request.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default()
+    );
+    match data {
+        Data::Options(Some(_)) => allow_err!(stream.send(&Data::Options(None)).await),
+        Data::SyncConfig(_) => allow_err!(stream.send(&Data::SyncConfig(None)).await),
+        _ => {}
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
+    if !trusted && !open_to_any_peer(&data) {
+        refuse(data, stream).await;
+        return;
+    }
+    match data {
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+        Data::KvmLinkToken(target) => {
+            let token = if crate::is_server() { crate::kvm::link::token_for(&target, stream.peer_pid()) } else { String::new() };
+            allow_err!(stream.send(&Data::KvmLinkToken(token)).await);
+        }
         Data::DashboardRelinked => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 log::info!("IPC: DashboardRelinked received, starting dashboard");
                 std::thread::spawn(|| crate::dashboard::start());
+            }
+        }
+        #[cfg(windows)]
+        Data::DashboardRelinkInvite(code) => {
+            let code = code.trim().to_owned();
+            if crate::is_server() && !code.is_empty() && !crate::dashboard::is_linked() {
+                let path = Config::shared_path("InviteCode.toml");
+                if !path.exists() {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Err(e) = std::fs::write(&path, &code) {
+                        log::warn!("IPC: DashboardRelinkInvite write failed: {}", e);
+                    }
+                }
+            } else if crate::dashboard::is_linked() {
+                log::info!("IPC: DashboardRelinkInvite ignored, service already linked");
+            }
+            std::thread::spawn(|| crate::dashboard::start());
+        }
+        #[cfg(windows)]
+        Data::TamperAttempt(reason) => {
+            if crate::is_server() {
+                crate::dashboard::queue_tamper_attempt(&reason);
             }
         }
         Data::SystemInfo(_) => {
@@ -609,14 +734,6 @@ async fn handle(data: Data, stream: &mut Connection) {
             let x = config::get_online_state();
             let confirmed = Config::get_key_confirmed();
             allow_err!(stream.send(&Data::OnlineStatus(Some((x, confirmed)))).await);
-        }
-        Data::ConfirmedKey(None) => {
-            let out = if Config::get_key_confirmed() {
-                Some(Config::get_key_pair())
-            } else {
-                None
-            };
-            allow_err!(stream.send(&Data::ConfirmedKey(out)).await);
         }
         Data::Socks(s) => match s {
             None => {
@@ -710,7 +827,10 @@ async fn handle(data: Data, stream: &mut Connection) {
         },
         Data::Options(value) => match value {
             None => {
-                let v: HashMap<String, String> = Config::get_options();
+                let mut v: HashMap<String, String> = Config::get_options();
+                if !trusted {
+                    v.retain(|key, _| !SECRET_OPTIONS.contains(&key.as_str()));
+                }
                 allow_err!(stream.send(&Data::Options(Some(v))).await);
             }
             Some(value) => {
@@ -719,6 +839,12 @@ async fn handle(data: Data, stream: &mut Connection) {
                     crate::privacy_mode::switch(v);
                 }
                 let pre_opts = Config::get_options();
+                #[cfg(windows)]
+                let value = {
+                    let mut value = value;
+                    crate::dashboard::keep_service_owned_options(&mut value, &pre_opts);
+                    value
+                };
                 let clears_dashboard_link = pre_opts
                     .get("dashboard_user_id")
                     .map(|v| !v.is_empty())
@@ -738,6 +864,22 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::NatType(_) => {
             let t = Config::get_nat_type();
             allow_err!(stream.send(&Data::NatType(Some(t))).await);
+        }
+        #[cfg(target_os = "linux")]
+        Data::Reboot { done: false, .. } => {
+            let error = if !reboot_request_allowed(stream.peer_uid()) {
+                Some("Not allowed".to_owned())
+            } else {
+                match tokio::task::spawn_blocking(crate::platform::reboot_now).await {
+                    Ok(Ok(())) => None,
+                    Ok(Err(err)) => Some(match err.to_string() {
+                        text if text.is_empty() => "Reboot failed".to_owned(),
+                        text => text,
+                    }),
+                    Err(_) => Some("Reboot request failed".to_owned()),
+                }
+            };
+            allow_err!(stream.send(&Data::Reboot { done: true, error }).await);
         }
         #[cfg(target_os = "linux")]
         Data::PrivacyBacklight { blank, block_input } => {
@@ -777,6 +919,12 @@ async fn handle(data: Data, stream: &mut Connection) {
             };
             allow_err!(stream.send(&Data::RestartService { name, output, error }).await);
         }
+        #[cfg(windows)]
+        Data::SyncConfig(Some(_)) => {
+            log::warn!("IPC: refused a full config replace");
+            allow_err!(stream.send(&Data::SyncConfig(None)).await);
+        }
+        #[cfg(not(windows))]
         Data::SyncConfig(Some((config, config2))) => {
             let _chk = CheckIfRestart::new();
             let unattended_before = Config::get_option("unattended-access");
@@ -919,7 +1067,12 @@ async fn handle(data: Data, stream: &mut Connection) {
             } else if value == "clear" {
                 set_local_option(key.clone(), "".to_owned());
                 #[cfg(target_os = "linux")]
-                scrap::wayland::pipewire::close_session();
+                allow_err!(
+                    hbb_common::tokio::task::spawn_blocking(
+                        scrap::wayland::pipewire::close_session
+                    )
+                    .await
+                );
                 Some("".to_owned())
             } else {
                 None
@@ -1128,6 +1281,33 @@ impl Connection {
             use std::os::unix::io::AsRawFd;
             ipc_auth::peer_uid_from_fd(self.inner.get_ref().as_raw_fd())
         }
+    }
+
+    fn peer_is_trusted(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            ipc_auth::peer_shares_session(self.inner.get_ref().as_raw_handle())
+                || self.peer_is_elevated()
+        }
+        #[cfg(not(windows))]
+        {
+            ipc_auth::peer_is_trusted(self.peer_uid())
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn peer_is_elevated(&self) -> bool {
+        self.peer_pid().map_or(false, |pid| {
+            crate::platform::windows::is_elevated(Some(pid)).unwrap_or(false)
+        })
+    }
+}
+
+#[cfg(target_os = "freebsd")]
+impl Connection {
+    fn peer_pid(&self) -> Option<u32> {
+        None
     }
 }
 
@@ -1692,5 +1872,17 @@ mod test {
     fn verify_ffi_enum_data_size() {
         println!("{}", std::mem::size_of::<Data>());
         assert!(std::mem::size_of::<Data>() <= 96);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn reboot_request_allowed(peer_uid: Option<u32>) -> bool {
+    if !crate::platform::is_root() {
+        return false;
+    }
+    match peer_uid {
+        Some(0) => true,
+        Some(uid) => crate::platform::linux::get_active_userid().parse::<u32>().ok() == Some(uid),
+        None => false,
     }
 }

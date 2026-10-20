@@ -31,6 +31,49 @@ unsafe extern "C" fn raw_callback(
 }
 
 static mut CUR_LOOP: CFRunLoopSourceRef = std::ptr::null_mut();
+static mut TAP: CFMachPortRef = std::ptr::null_mut();
+static mut SOURCE: CFRunLoopSourceRef = std::ptr::null_mut();
+
+unsafe fn create_tap() -> Option<(CFMachPortRef, CFRunLoopSourceRef)> {
+    let tap = CGEventTapCreate(
+        CGEventTapLocation::Session,
+        kCGHeadInsertEventTap,
+        CGEventTapOption::Default,
+        kCGEventMaskForAllEvents,
+        raw_callback,
+        nil,
+    );
+    if tap.is_null() {
+        return None;
+    }
+    let source = CFMachPortCreateRunLoopSource(nil, tap, 0);
+    if source.is_null() {
+        CFMachPortInvalidate(tap);
+        return None;
+    }
+    Some((tap, source))
+}
+
+pub fn rehook_keyboard() {
+    unsafe {
+        if CUR_LOOP.is_null() || TAP.is_null() {
+            return;
+        }
+        let Some((tap, source)) = create_tap() else {
+            return;
+        };
+        CFRunLoopAddSource(CUR_LOOP as _, source, kCFRunLoopCommonModes);
+        CGEventTapEnable(tap, true);
+        CFRunLoopWakeUp(CUR_LOOP as _);
+        CGEventTapEnable(TAP, false);
+        CFRunLoopRemoveSource(CUR_LOOP as _, SOURCE, kCFRunLoopCommonModes);
+        CFMachPortInvalidate(TAP);
+        core_foundation_sys::base::CFRelease(SOURCE as _);
+        core_foundation_sys::base::CFRelease(TAP as _);
+        TAP = tap;
+        SOURCE = source;
+    }
+}
 
 #[inline]
 pub fn is_grabbed() -> bool {
@@ -50,26 +93,16 @@ where
     unsafe {
         GLOBAL_CALLBACK = Some(Box::new(callback));
         let _pool = NSAutoreleasePool::new(nil);
-        let tap = CGEventTapCreate(
-            CGEventTapLocation::Session, // HID, Session, AnnotatedSession,
-            kCGHeadInsertEventTap,
-            CGEventTapOption::Default,
-            kCGEventMaskForAllEvents,
-            raw_callback,
-            nil,
-        );
-        if tap.is_null() {
+        let Some((tap, _loop)) = create_tap() else {
             return Err(GrabError::EventTapError);
-        }
-        let _loop = CFMachPortCreateRunLoopSource(nil, tap, 0);
-        if _loop.is_null() {
-            return Err(GrabError::LoopSourceError);
-        }
+        };
 
         CUR_LOOP = CFRunLoopGetCurrent() as _;
         CFRunLoopAddSource(CUR_LOOP, _loop, kCFRunLoopCommonModes);
 
         CGEventTapEnable(tap, true);
+        TAP = tap;
+        SOURCE = _loop;
         CFRunLoopRun();
     }
     Ok(())

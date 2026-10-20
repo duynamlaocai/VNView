@@ -363,7 +363,11 @@ class ServerModel with ChangeNotifier {
       if (parent.target != null) {
         /// the result of toggle-on depends on user actions in the settings page.
         /// handle result, see [ServerModel.changeStatue]
-        showInputWarnAlert(parent.target!);
+        if (kPlayBuild) {
+          showInputDisclosure(parent.target!);
+        } else {
+          showInputWarnAlert(parent.target!);
+        }
       }
     }
   }
@@ -897,6 +901,26 @@ String getLoginDialogTag(int id) {
   return kLoginDialogTag + id.toString();
 }
 
+showInputDisclosure(FFI ffi) {
+  ffi.dialogManager.show((setState, close, context) {
+    accept() {
+      close();
+      showInputWarnAlert(ffi);
+    }
+
+    return CustomAlertDialog(
+      title: Text(translate("android_input_disclosure_title")),
+      content: SingleChildScrollView(
+          child: Text(translate("android_input_disclosure"))),
+      actions: [
+        dialogButton("Decline", onPressed: close, isOutline: true),
+        dialogButton("Accept", onPressed: accept),
+      ],
+      onCancel: close,
+    );
+  });
+}
+
 showInputWarnAlert(FFI ffi) {
   ffi.dialogManager.show((setState, close, context) {
     submit() {
@@ -904,6 +928,12 @@ showInputWarnAlert(FFI ffi) {
       close();
     }
 
+    openAppInfo() {
+      AndroidPermissionManager.startAction(kActionApplicationDetailsSettings);
+      close();
+    }
+
+    final restrictedSettings = androidVersion >= 33 && !kPlayBuild;
     return CustomAlertDialog(
       title: Text(translate("How to get Android input permission?")),
       content: Column(
@@ -912,10 +942,16 @@ showInputWarnAlert(FFI ffi) {
           Text(translate("android_input_permission_tip1")),
           const SizedBox(height: 10),
           Text(translate("android_input_permission_tip2")),
+          if (restrictedSettings) ...[
+            const SizedBox(height: 10),
+            Text(translate("android_restricted_settings_tip")),
+          ],
         ],
       ),
       actions: [
         dialogButton("Cancel", onPressed: close, isOutline: true),
+        if (restrictedSettings)
+          dialogButton("App info", onPressed: openAppInfo, isOutline: true),
         dialogButton("Open System Setting", onPressed: submit),
       ],
       onSubmit: submit,

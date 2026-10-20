@@ -7,9 +7,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tokio::time::{Duration as TokioDuration};
 use sodiumoxide::base64;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::fs;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::io::Read;
 use crate::config::{Config, Config2};
 
@@ -39,6 +37,11 @@ pub fn make_http_client() -> reqwest::Client {
         }
     }
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+pub async fn call_public_api() -> Result<serde_json::Value, ApiError> {
+    let body = make_http_client().get(API_URI.trim()).send().await?.text().await?;
+    Ok(serde_json::from_str(&body)?)
 }
 
 #[derive(Default)]
@@ -71,33 +74,14 @@ impl OnceAPI {
 
         let api_uri_trim = API_URI.trim();
 
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            let mut candidates = vec![Config::shared_path("api.json")];
-            let local_api_json = Config::path("api.json");
-            if local_api_json != candidates[0] {
-                candidates.push(local_api_json);
+        if let Some((candidate, ret)) = read_local_api_json() {
+            {
+                let mut r = self.response.lock().await;
+                *r = Some(ret.clone());
             }
-            for candidate in candidates {
-                if let Ok(mut file) = fs::File::open(&candidate) {
-                    let mut body = String::new();
-                    file.read_to_string(&mut body).ok();
-                    match serde_json::from_str::<serde_json::Value>(&body) {
-                        Ok(ret) => {
-                            {
-                                let mut r = self.response.lock().await;
-                                *r = Some(ret.clone());
-                            }
-                            self.from_local.store(true, Ordering::SeqCst);
-                            info!("Loaded local api.json from {:?}", candidate);
-                            return Ok(ret);
-                        }
-                        Err(_e) => {
-                            warn!("Found api.json at {:?} but invalid format.", candidate);
-                        }
-                    }
-                }
-            }
+            self.from_local.store(true, Ordering::SeqCst);
+            info!("Loaded local api.json from {:?}", candidate);
+            return Ok(ret);
         }
 
         if !force {
@@ -290,8 +274,47 @@ lazy_static! {
     static ref ONCE: OnceAPI = OnceAPI::default();
 }
 
+fn read_local_api_json() -> Option<(std::path::PathBuf, serde_json::Value)> {
+    let mut candidates = vec![Config::shared_path("api.json")];
+    let local_api_json = Config::path("api.json");
+    if local_api_json != candidates[0] {
+        candidates.push(local_api_json);
+    }
+    for candidate in candidates {
+        if let Ok(mut file) = fs::File::open(&candidate) {
+            let mut body = String::new();
+            file.read_to_string(&mut body).ok();
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(ret) => return Some((candidate, ret)),
+                Err(_e) => {
+                    warn!("Found api.json at {:?} but invalid format.", candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn local_network_host() -> String {
+    let Some((_, api_json)) = read_local_api_json() else {
+        return String::new();
+    };
+    ["rendezvous", "rendezvousssl"]
+        .iter()
+        .find_map(|key| api_json[*key]["host"].as_str())
+        .unwrap_or("api.json")
+        .to_owned()
+}
+
 pub async fn call_api() -> Result<serde_json::Value, ApiError> {
     (*ONCE).call().await
+}
+
+pub async fn signal_token() -> String {
+    match call_api().await {
+        Ok(map) => map["signal_token"].as_str().unwrap_or("").trim().to_owned(),
+        Err(_) => String::new(),
+    }
 }
 
 pub async fn erase_api() {

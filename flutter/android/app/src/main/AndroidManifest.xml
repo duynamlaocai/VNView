@@ -42,6 +42,10 @@
             android:name="android.content.APP_RESTRICTIONS"
             android:resource="@xml/app_restrictions" />
 
+        <meta-data
+            android:name="com.hoptodesk.play_build"
+            android:value="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

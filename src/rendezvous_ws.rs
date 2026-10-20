@@ -202,6 +202,10 @@ pub(crate) async fn create_websocket_(
     }
 
     let host = split[1];
+    let token = hbb_common::api::signal_token().await;
+    if !token.is_empty() && !token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+        log::warn!("signal_token holds characters outside letters, digits, dash, underscore and dot; the signal URL may be invalid");
+    }
 
     // Establish TCP connection - either directly or through proxy
     let socket = if let Some(conf) = Config::get_socks() {
@@ -233,7 +237,11 @@ pub(crate) async fn create_websocket_(
         peer_id = my_peer_id
     }
     let scheme = split[0];
-	let uri = format!("{}://{}/?user={}&key={}", scheme, host, peer_id, signal_key());
+	let mut uri = format!("{}://{}/?user={}&key={}", scheme, host, peer_id, signal_key());
+    if !token.is_empty() {
+        uri.push_str("&token=");
+        uri.push_str(&token);
+    }
     let allow_invalid_certs = !Config::get_option("custom-rendezvous-server").is_empty();
     let tls_opts = Some(NativeTls(
         native_tls::TlsConnector::builder()

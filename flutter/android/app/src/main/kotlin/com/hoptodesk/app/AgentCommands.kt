@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -24,6 +25,13 @@ object AgentCommands {
     private val worker = HandlerThread("hoptodesk-agent").apply { start() }
     private val handler = Handler(worker.looper)
 
+    fun isPlayBuild(ctx: Context): Boolean = try {
+        ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA)
+            .metaData?.getBoolean("com.hoptodesk.play_build", false) == true
+    } catch (e: Exception) {
+        false
+    }
+
     fun getByName(ctx: Context, name: String): String {
         return when (name) {
             "device_health" -> deviceHealthJson(ctx)
@@ -36,7 +44,6 @@ object AgentCommands {
         when (name) {
             "launch_app" -> handler.post { launchApp(ctx, arg1) }
             "wake_screen" -> wakeScreen(ctx)
-            "global_action" -> InputService.ctx?.performGlobalActionByName(arg1)
             "reboot_device" -> handler.post { rebootDevice(ctx) }
             else -> {}
         }

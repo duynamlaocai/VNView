@@ -521,8 +521,18 @@ pub fn set_option(key: String, value: String) {
         }
         ipc::set_options(options.clone()).ok();
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if key == "invite_code" && !value.is_empty() {
+        std::thread::spawn(wake_server_dashboard);
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     Config::set_option(key, value);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[tokio::main(flavor = "current_thread")]
+async fn wake_server_dashboard() {
+    let _ = ipc::notify_dashboard_relinked().await;
 }
 
 #[inline]
@@ -1015,6 +1025,14 @@ pub fn video_save_directory(root: bool) -> String {
         // Currently, only installed windows run as root
         #[cfg(windows)]
         {
+            if let Some(locked) = config::OVERWRITE_LOCAL_SETTINGS
+                .read()
+                .unwrap()
+                .get(OPTION_VIDEO_SAVE_DIRECTORY)
+                .filter(|dir| !dir.is_empty())
+            {
+                return locked.clone();
+            }
             let drive = std::env::var("SystemDrive").unwrap_or("C:".to_owned());
             let dir =
                 std::path::PathBuf::from(format!("{drive}\\ProgramData\\HopToDesk\\recording",));

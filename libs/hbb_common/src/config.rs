@@ -56,6 +56,7 @@ lazy_static::lazy_static! {
         Arc::new(RwLock::new(cfg))
     };
     static ref LOCAL_CONFIG: Arc<RwLock<LocalConfig>> = Arc::new(RwLock::new(LocalConfig::load()));
+    static ref MEMORY_ONLY_OPTIONS: RwLock<Vec<String>> = Default::default();
     static ref TRUSTED_DEVICES: RwLock<(Vec<TrustedDevice>, bool)> = Default::default();
     static ref ONLINE: Arc<Mutex<HashMap<String, i64>>> = Default::default();
 	pub static ref APP_NAME: Arc<RwLock<String>> = Arc::new(RwLock::new("HopToDesk".to_owned()));
@@ -531,6 +532,8 @@ impl Config2 {
         }
         config.unlock_pin =
             encrypt_str_or_original(&config.unlock_pin, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
+        let memory_only = MEMORY_ONLY_OPTIONS.read().unwrap();
+        config.options.retain(|k, _| !memory_only.contains(k));
         Config::store_(&config, "2");
     }
 
@@ -852,18 +855,18 @@ impl Config {
     }
 
     pub async fn get_rendezvous_server() -> Option<String> {
-        let mut rendezvous_server = Self::get_option("custom-rendezvous-server");
-        if rendezvous_server.is_empty() {
-            rendezvous_server = CONFIG2.write().unwrap().rendezvous_server.clone();
+        let custom = Self::get_option("custom-rendezvous-server");
+        if !custom.is_empty() {
+            return Some(custom);
         }
-        if rendezvous_server.is_empty() {
-            rendezvous_server = Self::get_rendezvous_servers()
-                .await?
-                .drain(..)
-                .next()
-                .unwrap_or("".to_owned());
+        let saved = CONFIG2.read().unwrap().rendezvous_server.clone();
+        let Some(servers) = Self::get_rendezvous_servers().await else {
+            return if saved.is_empty() { None } else { Some(saved) };
+        };
+        if !saved.is_empty() && servers.iter().any(|list| list.split(';').any(|host| host == saved)) {
+            return Some(saved);
         }
-        Some(rendezvous_server)
+        Some(servers.into_iter().next().unwrap_or_default())
     }
 
     pub async fn get_rendezvous_servers() -> Option<Vec<String>> {
@@ -1122,6 +1125,14 @@ impl Config {
         option2bool(k, &Self::get_option(k))
     }
     
+    pub fn keep_options_in_memory(keys: &[&str]) {
+        *MEMORY_ONLY_OPTIONS.write().unwrap() = keys.iter().map(|k| k.to_string()).collect();
+        let config = CONFIG2.read().unwrap();
+        if keys.iter().any(|k| config.options.contains_key(*k)) {
+            config.store();
+        }
+    }
+
     pub fn set_option(k: String, v: String) {
         if !is_option_can_save(&OVERWRITE_SETTINGS, &k, &DEFAULT_SETTINGS, &v) {
             return;

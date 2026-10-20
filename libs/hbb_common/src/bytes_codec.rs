@@ -3,6 +3,7 @@ use std::io;
 use tokio_util::codec::{Decoder, Encoder};
 
 pub const MAX_PACKET_LENGTH: usize = 256 * 1024 * 1024;
+pub const PRE_LOGIN_MAX_PACKET_LENGTH: usize = 4 * 1024 * 1024;
 const MAX_PREALLOCATED_PAYLOAD_LEN: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy)]
@@ -173,6 +174,15 @@ mod tests {
         } else {
             panic!();
         }
+    }
+
+    #[test]
+    fn rejects_packets_over_the_configured_limit() {
+        let mut codec = BytesCodec::new();
+        codec.set_max_packet_length(4);
+        let mut buf = BytesMut::new();
+        assert!(codec.encode(vec![7u8; 5].into(), &mut buf).is_ok());
+        assert!(codec.decode(&mut buf).is_err());
     }
 
     #[test]

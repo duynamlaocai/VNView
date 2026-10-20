@@ -78,7 +78,7 @@ class DashboardService : Service() {
 
     @Keep
     fun rustAgentCall(name: String, argsJson: String): String {
-        return AgentScreen.call(name, argsJson)
+        return AgentScreen.call(applicationContext, name, argsJson)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,6 +88,8 @@ class DashboardService : Service() {
             coreInited = true
             try {
                 FFI.init(this)
+                val restrictions = (getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager)?.applicationRestrictions
+                restrictions?.getString("custom_api_url")?.trim()?.takeIf { it.isNotEmpty() }?.let { FFI.setManagedApiUrl(it) }
                 val configPath = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                     .getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
                 FFI.startServer(configPath, "")

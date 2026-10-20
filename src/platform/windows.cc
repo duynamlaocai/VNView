@@ -606,6 +606,32 @@ extern "C"
         return nout;
     }
 
+#ifndef WTS_SESSIONSTATE_UNKNOWN
+#define WTS_SESSIONSTATE_UNKNOWN 0xFFFFFFFF
+#endif
+    DWORD get_session_flags(DWORD session_id)
+    {
+        DWORD flags = WTS_SESSIONSTATE_UNKNOWN;
+        if (session_id == 0xFFFFFFFF)
+        {
+            return flags;
+        }
+        PWTSINFOEXW pInfo = NULL;
+        DWORD bytes = 0;
+        if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session_id, WTSSessionInfoEx, (LPWSTR *)&pInfo, &bytes))
+        {
+            if (pInfo && pInfo->Level == 1)
+            {
+                flags = (DWORD)pInfo->Data.WTSInfoExLevel1.SessionFlags;
+            }
+            if (pInfo)
+            {
+                WTSFreeMemory(pInfo);
+            }
+        }
+        return flags;
+    }
+
     void get_available_session_ids(PWSTR buf, uint32_t bufSize, BOOL include_rdp) {
         std::vector<std::wstring> sessionIds;
         PWTS_SESSION_INFOA pInfos = NULL;

@@ -578,6 +578,9 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
                             ipc::Data::SAS => {
                                 send_sas();
                             }
+                            ipc::Data::UserSid(Some(usid)) if !stream.peer_is_elevated() => {
+                                log::warn!("Refused a session change to {} from a peer that is not elevated", usid);
+                            }
                             ipc::Data::UserSid(usid) => {
                                 if let Some(usid) = usid {
                                     if session_id != usid {
@@ -728,6 +731,50 @@ fn run_exe_in_session(exe: &str, arg: Vec<&str>, session_id: u32) -> ResultType<
         );
     }
     Ok(None)
+}
+
+pub struct UserProcess(HANDLE);
+
+unsafe impl Send for UserProcess {}
+
+impl UserProcess {
+    pub fn running(&self) -> bool {
+        let mut code = 0;
+        unsafe { GetExitCodeProcess(self.0, &mut code) != 0 && code == STILL_ACTIVE }
+    }
+
+    pub fn kill(&self) {
+        unsafe { winapi::um::processthreadsapi::TerminateProcess(self.0, 1) };
+    }
+
+    pub fn id(&self) -> u32 {
+        unsafe { winapi::um::processthreadsapi::GetProcessId(self.0) }
+    }
+}
+
+impl Drop for UserProcess {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub fn spawn_as_user(args: &[&str]) -> ResultType<UserProcess> {
+    if !is_root() {
+        use std::os::windows::io::IntoRawHandle;
+        return Ok(UserProcess(crate::run_me(args.to_vec())?.into_raw_handle() as _));
+    }
+    let Some(session_id) = get_current_process_session_id() else {
+        bail!("Failed to get current process session id");
+    };
+    let cmd = format!("\"{}\" {}", std::env::current_exe()?.to_string_lossy(), args.join(" "));
+    use std::os::windows::ffi::OsStrExt;
+    let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd).encode_wide().chain(Some(0)).collect();
+    let mut token_pid = 0;
+    let process = unsafe { LaunchProcessWin(wstr.as_ptr(), session_id, TRUE, &mut token_pid) };
+    if process.is_null() {
+        bail!("Failed to launch {:?}: {}", args, io::Error::last_os_error());
+    }
+    Ok(UserProcess(process))
 }
 
 pub fn run_task_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
@@ -1086,6 +1133,42 @@ pub fn is_prelogin() -> bool {
 #[inline]
 pub fn is_logon_ui() -> ResultType<bool> {
     is_exe_running("LogonUI.exe")
+}
+
+pub fn is_logon_screen() -> bool {
+    let Some(session_id) = get_current_process_session_id() else {
+        return false;
+    };
+    is_session_prelogin(session_id) == Some(true)
+        || is_session_locked_flag(session_id) == Some(true)
+}
+
+fn is_session_prelogin(session_id: u32) -> Option<bool> {
+    extern "C" {
+        fn get_session_user_info(path: *mut u16, n: u32, session_id: u32) -> u32;
+    }
+    let mut buff = [0u16; 256];
+    let n = unsafe { get_session_user_info(buff.as_mut_ptr(), buff.len() as _, session_id) };
+    if n == 0 {
+        return None;
+    }
+    let username = String::from_utf16_lossy(&buff);
+    let username = username.trim_end_matches('\0');
+    Some(username.is_empty() || username == "SYSTEM")
+}
+
+fn is_session_locked_flag(session_id: u32) -> Option<bool> {
+    extern "C" {
+        fn get_session_flags(session_id: DWORD) -> DWORD;
+    }
+    const WTS_SESSIONSTATE_LOCK: DWORD = 0;
+    const WTS_SESSIONSTATE_UNLOCK: DWORD = 1;
+    let reversed = !hbb_common::platform::windows::is_windows_version_or_greater(6, 2, 0, 0, 0);
+    match unsafe { get_session_flags(session_id) } {
+        WTS_SESSIONSTATE_LOCK => Some(!reversed),
+        WTS_SESSIONSTATE_UNLOCK => Some(reversed),
+        _ => None,
+    }
 }
 
 pub fn is_root() -> bool {
@@ -1774,7 +1857,9 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     );
     let _ = fs::create_dir_all(&local_service_cfg);
     let shared_cfg = Config::shared_path("");
-    let _ = fs::create_dir_all(&shared_cfg);
+    if let Err(e) = secure_shared_config_dir() {
+        install_log(&format!("failed to secure shared config dir: {}", e));
+    }
 
     let resolve_source = |name: &str| -> Option<PathBuf> {
         let primary = Config::path(name);
@@ -1802,6 +1887,9 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
             );
             copy_if_exists(&src, &shared_cfg.join(name));
         }
+    }
+    if let Some(src) = resolve_source("Enrolled.key") {
+        copy_if_exists(&src, &PathBuf::from(format!("{}\\Enrolled.key", local_service_cfg)));
     }
 
     write_uninstall_reg(
@@ -2753,6 +2841,48 @@ pub fn set_path_permission(dir: &Path, permission: &str) -> ResultType<()> {
     Ok(())
 }
 
+pub fn restrict_dir_to_system_admins(dir: &Path) -> ResultType<()> {
+    let dir = dir.to_string_lossy().trim_end_matches('\\').to_owned();
+    let children = format!("{}\\*", dir);
+    let steps: [&[&str]; 3] = [
+        &["takeown", "/F", &dir, "/A", "/R"],
+        &[
+            "icacls",
+            &dir,
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)(F)",
+            "*S-1-5-32-544:(OI)(CI)(F)",
+            "*S-1-5-32-545:(OI)(CI)(RX)",
+        ],
+        &["icacls", &children, "/reset", "/T", "/C"],
+    ];
+    let mut errors = Vec::new();
+    for step in steps {
+        let output = std::process::Command::new(step[0])
+            .args(&step[1..])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()?;
+        if !output.status.success() {
+            errors.push(format!(
+                "{}: {}",
+                step[0],
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        bail!("securing {} failed: {}", dir, errors.join("; "));
+    }
+    Ok(())
+}
+
+pub fn secure_shared_config_dir() -> ResultType<()> {
+    let dir = Config::shared_path("");
+    fs::create_dir_all(&dir)?;
+    restrict_dir_to_system_admins(&dir)
+}
+
 #[inline]
 fn str_to_device_name(name: &str) -> [u16; 32] {
     let mut device_name: Vec<u16> = wide_string(name);
@@ -3053,15 +3183,10 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     log::info!("Uninstalling service...");
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     Config::set_option("stop-service".into(), "Y".into());
-    let reset_protection = if hbb_common::config::is_tamper_protected() {
-        format!("    sc sdset \"{}\" {}\n", crate::get_app_name(), TAMPER_DEFAULT_SDDL)
-    } else {
-        String::new()
-    };
     let cmds = format!(
         "
     chcp 65001
-{reset_protection}    sc stop \"{app_name}\"
+    sc stop \"{app_name}\"
     sc delete \"{app_name}\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     taskkill /F /IM {broker_exe}
@@ -3069,7 +3194,6 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     ",
         app_name = crate::get_app_name(),
         broker_exe = rbexe(),
-        reset_protection = reset_protection,
     );
     if let Err(err) = run_cmds(cmds, false, "uninstall") {
         Config::set_option("stop-service".into(), "".into());
@@ -3163,10 +3287,15 @@ fn get_create_service(exe: &str) -> String {
 if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
 ", app_name = crate::get_app_name())
     } else {
+        let protect = if hbb_common::config::is_tamper_protected() {
+            format!("sc failure \"{app_name}\" reset= 0 actions= restart/5000\nsc sdset \"{app_name}\" {TAMPER_PROTECT_SDDL}\n", app_name = crate::get_app_name())
+        } else {
+            String::new()
+        };
         format!("
 sc create \"{app_name}\" binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
 sc start \"{app_name}\"
-",
+{protect}",
     app_name = crate::get_app_name())
     }
 }
@@ -4576,4 +4705,8 @@ pub fn attach_console_for_stdio() {
             }
         }
     }
+}
+
+pub async fn reboot() -> ResultType<()> {
+    system_shutdown::force_reboot().map_err(|err| hbb_common::anyhow::anyhow!("{}", err))
 }

@@ -113,6 +113,7 @@ message Features {
   bool voice_call = 5;
   bool switch_sides_disabled = 6;
   bool safe_mode_restart = 7;
+  bool os_login = 8;
 }
 
 message CodecAbility {
@@ -1061,5 +1062,6 @@ message Message {
     InviteResponse invite_response = 32;
     TerminalAction terminal_action = 33;
     TerminalResponse terminal_response = 34;    
+    OSLogin os_login = 35;
   }
 }

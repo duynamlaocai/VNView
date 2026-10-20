@@ -20,6 +20,7 @@ const WS_LIVENESS_CHECK_SECS: u64 = 30;
 const WS_SEND_TIMEOUT_SECS: u64 = 15;
 const LINK_RETRY_INTERVAL_SECS: u64 = 300;
 const LINK_POLL_INTERVAL_SECS: u64 = 30;
+const KEY_SCHEME: u8 = if cfg!(any(target_os = "macos", target_os = "linux", target_os = "freebsd")) { 1 } else { 2 };
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
@@ -248,7 +249,7 @@ pub async fn get_share_invite() -> ResultType<String> {
     }
     let client = crate::common::make_http_client();
     let url = format!("{}?action=getShareInvite", dashboard_api_base());
-    let device_key = get_device_key();
+    let device_key = device_key(follows_service()).await;
     let mut params: Vec<(&str, &str)> = vec![
         ("device_id", &device_id),
         ("dashboard_user_id", &dashboard_user_id),
@@ -271,13 +272,161 @@ pub fn get_device_key() -> String {
     Config::get_option("dashboard-device-key")
 }
 
-fn store_device_key(value: &serde_json::Value) {
+fn follows_service() -> bool {
+    #[cfg(windows)]
+    return !crate::is_server()
+        && !crate::common::is_server_running()
+        && crate::platform::is_installed()
+        && crate::platform::is_self_service_running();
+    #[cfg(not(windows))]
+    false
+}
+
+fn leaves_remote_commands_to_server() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return !crate::is_server()
+        && !crate::common::is_server_running()
+        && crate::platform::is_installed();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    follows_service()
+}
+
+#[cfg(windows)]
+const SERVICE_LINK_OPTIONS: [&str; 8] = [
+    "dashboard_user_id",
+    "dashboard_device_id",
+    "dashboard_account_name",
+    "dashboard-device-key",
+    "dashboard-api-url",
+    "dashboard-ws-url",
+    "dashboard-region-pinned",
+    "last_enrolled_invite_code",
+];
+
+#[cfg(windows)]
+async fn mirror_service_link() {
+    let Ok(mut conn) = crate::ipc::connect(1000, "").await else {
+        return;
+    };
+    if conn.send(&crate::ipc::Data::Options(None)).await.is_err() {
+        return;
+    }
+    let Ok(Some(crate::ipc::Data::Options(Some(options)))) = conn.next_timeout(1000).await else {
+        return;
+    };
+    for key in SERVICE_LINK_OPTIONS {
+        Config::set_option(key.to_owned(), options.get(key).cloned().unwrap_or_default());
+    }
+}
+
+#[cfg(windows)]
+pub fn keep_service_owned_options(
+    incoming: &mut std::collections::HashMap<String, String>,
+    current: &std::collections::HashMap<String, String>,
+) {
+    let locked = current.get("dashboard_user_id").map_or(false, |v| !v.is_empty())
+        && current.get("account-access-only").map_or(false, |v| v == "Y");
+    let keys: Vec<String> = incoming.keys().chain(current.keys()).cloned().collect();
+    for key in keys {
+        let owned = key.starts_with("policy-")
+            || matches!(
+                key.as_str(),
+                "account-access-only"
+                    | "enable-easy-access"
+                    | "session-notes-enabled"
+                    | crate::desk::OPTION
+                    | "tamper-code-hash"
+                    | "tamper-code-salt"
+            )
+            || (locked && (key == "invite_code" || SERVICE_LINK_OPTIONS.contains(&key.as_str())));
+        if !owned || incoming.get(&key) == current.get(&key) {
+            continue;
+        }
+        log::warn!("IPC: kept the service value of {}", key);
+        match current.get(&key) {
+            Some(value) => incoming.insert(key, value.clone()),
+            None => incoming.remove(&key),
+        };
+    }
+}
+
+#[cfg(windows)]
+#[tokio::main(flavor = "current_thread")]
+pub async fn load_service_link() {
+    if follows_service() {
+        mirror_service_link().await;
+    }
+}
+
+async fn device_key(follower: bool) -> String {
+    #[cfg(windows)]
+    if follower {
+        mirror_service_link().await;
+    }
+    let _ = follower;
+    get_device_key()
+}
+
+const LINK_LOCK_STALE_SECS: u64 = 120;
+const LINK_LOCK_WAIT_SECS: f32 = 5.0;
+
+struct LinkLock(Option<(std::path::PathBuf, String)>);
+
+impl Drop for LinkLock {
+    fn drop(&mut self) {
+        if let Some((path, token)) = &self.0 {
+            if std::fs::read_to_string(path).ok().as_deref() == Some(token.as_str()) {
+                std::fs::remove_file(path).ok();
+            }
+        }
+    }
+}
+
+fn create_link_lock(path: &std::path::Path) -> std::io::Result<LinkLock> {
+    use std::io::Write;
+    let token = format!("{}-{}", std::process::id(), hbb_common::rand::random::<u64>());
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(token.as_bytes())?;
+    Ok(LinkLock(Some((path.to_path_buf(), token))))
+}
+
+fn acquire_link_lock() -> Option<LinkLock> {
+    use std::io::ErrorKind::AlreadyExists;
+    let path = Config::shared_path("Linking.lock");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    match create_link_lock(&path) {
+        Ok(lock) => return Some(lock),
+        Err(e) if e.kind() != AlreadyExists => return Some(LinkLock(None)),
+        Err(_) => {}
+    }
+    let stale = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .map(|t| t.elapsed().map_or(true, |age| age.as_secs() >= LINK_LOCK_STALE_SECS))
+        .unwrap_or(true);
+    if !stale {
+        return None;
+    }
+    if std::fs::remove_file(&path).is_err() && path.exists() {
+        return Some(LinkLock(None));
+    }
+    match create_link_lock(&path) {
+        Ok(lock) => Some(lock),
+        Err(e) if e.kind() == AlreadyExists => None,
+        Err(_) => Some(LinkLock(None)),
+    }
+}
+
+fn store_device_key(value: &serde_json::Value) -> bool {
     if let Some(key) = value.as_str() {
         if !key.is_empty() && key != get_device_key() {
             Config::set_option("dashboard-device-key".to_owned(), key.to_string());
             log::info!("Dashboard: stored device key");
+            return true;
         }
     }
+    false
 }
 
 pub const DEVICE_KEY_ERROR_CODES: [&str; 2] = ["device_key_invalid", "device_key_required"];
@@ -315,7 +464,7 @@ fn apply_session_notes(enabled: bool) {
     }
 }
 
-const POLICY_OPTIONS: [(&str, &str); 7] = [
+const POLICY_OPTIONS: [(&str, &str); 8] = [
     ("file_transfer", "enable-file-transfer"),
     ("clipboard", "enable-clipboard"),
     ("keyboard", "enable-keyboard"),
@@ -323,6 +472,7 @@ const POLICY_OPTIONS: [(&str, &str); 7] = [
     ("remote_printing", "enable-remote-printing"),
     ("terminal", "enable-terminal"),
     ("tunnel", "enable-tunnel"),
+    ("kvm", "enable-kvm"),
 ];
 
 pub fn policy_option_key(enable_prefix_option: &str) -> String {
@@ -538,6 +688,59 @@ pub async fn verify_easy_access(token: &str) -> Option<String> {
     Some(authorized_by)
 }
 
+async fn device_call(action: &str, extra: serde_json::Value) -> Option<serde_json::Value> {
+    let (device_id, duid, key) = (Config::get_id(), get_dashboard_user_id(), get_device_key());
+    if device_id.is_empty() || duid.is_empty() || key.is_empty() {
+        return None;
+    }
+    let mut body = serde_json::json!({ "device_id": device_id, "dashboard_user_id": duid, "device_key": key });
+    if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+        body.extend(extra.clone());
+    }
+    let url = format!("{}?action={}", dashboard_api_base(), action);
+    let resp = crate::common::make_http_client()
+        .post(&url)
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| log::warn!("{} request failed: {}", action, e))
+        .ok()?;
+    resp.json().await.map_err(|e| log::warn!("{} bad response: {}", action, e)).ok()
+}
+
+pub async fn desk_link_token(target: &str) -> Result<String, String> {
+    let Some(value) = device_call("deskLinkToken", serde_json::json!({ "target": target })).await else {
+        return Err("network".to_owned());
+    };
+    match value["token"].as_str() {
+        Some(token) if value["ok"].as_bool() == Some(true) && crate::desk::is_token(token) => Ok(token.to_owned()),
+        _ => {
+            let reason = value["reason"].as_str().unwrap_or("unknown").to_owned();
+            log::info!("Desk: no link token for {}: {}", target, reason);
+            Err(reason)
+        }
+    }
+}
+
+pub async fn desk_link_verify(token: &str, peer: &str) -> bool {
+    let Some(value) = device_call("deskLinkVerify", serde_json::json!({ "token": token, "peer": peer })).await else {
+        return false;
+    };
+    if value["ok"].as_bool() != Some(true) {
+        log::info!("Desk: the dashboard refused the link from {}: {}", peer, value["reason"].as_str().unwrap_or("unknown"));
+        return false;
+    }
+    crate::desk::store(&value["desk"]);
+    true
+}
+
+pub fn desk_link_ended(peer: String, seconds: u64) {
+    hbb_common::tokio::spawn(async move {
+        device_call("deskLinkEnded", serde_json::json!({ "peer": peer, "seconds": seconds })).await;
+    });
+}
+
 pub const DEVICE_LIMIT_ERROR_PREFIX: &str = "device_limit";
 pub fn upgrade_url() -> String {
     format!("{}/pro#billing", web_base_url())
@@ -682,7 +885,7 @@ pub async fn register_device(
 
 pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
     let client = crate::common::make_http_client();
-    let device_key = get_device_key();
+    let device_key = device_key(follows_service()).await;
     let keyed = if device_key.is_empty() {
         String::new()
     } else {
@@ -729,6 +932,10 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
                 "host": rendezvousssl_host,
                 "port": resp["rendezvousssl_port"].as_str().unwrap_or("")
             }));
+        }
+        let signal_token = resp["signal_token"].as_str().unwrap_or("");
+        if !signal_token.is_empty() {
+            api_map.insert("signal_token".to_owned(), serde_json::json!(signal_token));
         }
         serde_json::Value::Object(api_map)
     };
@@ -833,7 +1040,6 @@ async fn reload_network_config() {
     Config::set_option("api-cache".to_owned(), String::new());
     hbb_common::api::reset_local_pin().await;
     hbb_common::api::erase_api().await;
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::rendezvous_mediator::RendezvousMediator::restart();
 }
 
@@ -884,6 +1090,34 @@ pub fn seed_builtin_network(network: &serde_json::Value) {
         std::fs::create_dir_all(parent).ok();
     }
     std::fs::write(&marker, digest).ok();
+}
+
+async fn release_account_network() {
+    let result = match crate::common::builtin_network() {
+        Some(api_json) => apply_network_settings("custom", &api_json).await,
+        None => apply_network_settings("hoptodesk", &serde_json::Value::Null).await,
+    };
+    if let Err(e) = result {
+        log::warn!("Failed to release the account network: {}", e);
+    }
+}
+
+async fn release_network_when_unlinked() {
+    let other_process_linked =
+        cfg!(not(any(target_os = "android", target_os = "ios"))) && has_enrollment_sentinel();
+    if is_linked()
+        || !get_invite_code().is_empty()
+        || !get_prefilled_enrollment_token().is_empty()
+        || other_process_linked
+    {
+        return;
+    }
+    release_account_network().await;
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn release_network_if_unlinked() {
+    release_network_when_unlinked().await;
 }
 
 fn start_shared_network_watch() {
@@ -1003,6 +1237,7 @@ pub async fn link_device() -> ResultType<()> {
         }
     }
 
+    write_enrollment_sentinel("");
     Ok(())
 }
 
@@ -1040,6 +1275,37 @@ fn write_enrollment_sentinel(origin: &str) {
         body.push_str(&format!("origin={}\n", origin));
     }
     std::fs::write(&sentinel, body).ok();
+    let key = get_device_key();
+    if !key.is_empty() {
+        std::fs::write(sentinel_key_path(), key).ok();
+    }
+}
+
+fn sentinel_key_path() -> std::path::PathBuf {
+    Config::path("Enrolled.key")
+}
+
+fn refresh_sentinel_key() {
+    let path = Config::shared_path("Enrolled.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let user_id = get_dashboard_user_id();
+    let key = get_device_key();
+    if key.is_empty()
+        || !text.lines().any(|l| l.strip_prefix("user_id=").map(str::trim) == Some(user_id.as_str()))
+        || std::fs::write(sentinel_key_path(), key).is_err()
+    {
+        return;
+    }
+    if text.lines().any(|l| l.starts_with("key=")) {
+        let body: String = text
+            .lines()
+            .filter(|l| !l.starts_with("key="))
+            .map(|l| format!("{}\n", l))
+            .collect();
+        std::fs::write(&path, body).ok();
+    }
 }
 
 fn sentinel_origin() -> Option<String> {
@@ -1067,11 +1333,12 @@ fn sentinel_supersedes_artifacts() -> bool {
     }
 }
 
-fn read_enrollment_sentinel() -> Option<(String, String, String)> {
+fn read_enrollment_sentinel() -> Option<(String, String, String, String)> {
     let text = std::fs::read_to_string(Config::shared_path("Enrolled.toml")).ok()?;
     let mut user_id = String::new();
     let mut device_id = String::new();
     let mut account_name = String::new();
+    let mut key = String::new();
     for line in text.lines() {
         if let Some(v) = line.strip_prefix("user_id=") {
             user_id = v.trim().to_string();
@@ -1079,12 +1346,19 @@ fn read_enrollment_sentinel() -> Option<(String, String, String)> {
             device_id = v.trim().to_string();
         } else if let Some(v) = line.strip_prefix("account_name=") {
             account_name = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("key=") {
+            key = v.trim().to_string();
+        }
+    }
+    if let Ok(stored) = std::fs::read_to_string(sentinel_key_path()) {
+        if !stored.trim().is_empty() {
+            key = stored.trim().to_string();
         }
     }
     if user_id.is_empty() {
         None
     } else {
-        Some((user_id, device_id, account_name))
+        Some((user_id, device_id, account_name, key))
     }
 }
 
@@ -1094,7 +1368,7 @@ pub fn has_enrollment_sentinel() -> bool {
 
 fn adopt_enrollment_sentinel() -> bool {
     match read_enrollment_sentinel() {
-        Some((user_id, device_id, account_name)) => {
+        Some((user_id, device_id, account_name, key)) => {
             log::info!(
                 "Adopting dashboard link from enrollment sentinel (user_id={})",
                 user_id
@@ -1105,6 +1379,9 @@ fn adopt_enrollment_sentinel() -> bool {
             }
             if !account_name.is_empty() {
                 Config::set_option("dashboard_account_name".to_owned(), account_name);
+            }
+            if !key.is_empty() {
+                Config::set_option("dashboard-device-key".to_owned(), key);
             }
             true
         }
@@ -1117,6 +1394,7 @@ pub fn remove_enrollment_artifacts() {
     std::fs::remove_file(Config::shared_path("InviteCode.toml")).ok();
     std::fs::remove_file(Config::shared_path("EnrollmentToken.toml")).ok();
     std::fs::remove_file(Config::shared_path("Enrolled.toml")).ok();
+    std::fs::remove_file(sentinel_key_path()).ok();
 }
 
 pub fn percent_decode_path(s: &str) -> String {
@@ -1218,6 +1496,11 @@ pub async fn start() {
 
     if !is_linked() {
         release_device_policy();
+        if !follows_service() {
+            release_network_when_unlinked().await;
+        }
+    } else if crate::is_server() {
+        refresh_sentinel_key();
     }
 
     apply_pending_proxy();
@@ -1225,7 +1508,31 @@ pub async fn start() {
     refresh_dashboard_endpoints().await;
 
     let mut last_link_attempt: Option<tokio::time::Instant> = None;
+    #[cfg(windows)]
+    let mut last_wake: Option<tokio::time::Instant> = None;
     loop {
+        #[cfg(windows)]
+        if follows_service() {
+            let local_invite = get_invite_code();
+            mirror_service_link().await;
+            if is_linked() {
+                std::fs::remove_file(Config::path("InviteCode.toml")).ok();
+                break;
+            }
+            let wake_due = last_wake.map_or(true, |t| t.elapsed().as_secs() >= LINK_RETRY_INTERVAL_SECS);
+            if wake_due && (!local_invite.is_empty() || !get_prefilled_enrollment_token().is_empty()) {
+                let woke = if !local_invite.is_empty() {
+                    crate::ipc::notify_dashboard_relink_invite(&local_invite).await.is_ok()
+                } else {
+                    crate::ipc::notify_dashboard_relinked().await.is_ok()
+                };
+                if woke {
+                    last_wake = Some(tokio::time::Instant::now());
+                }
+            }
+            hbb_common::sleep(LINK_POLL_INTERVAL_SECS as _).await;
+            continue;
+        }
         let invite_code = get_invite_code();
         let has_artifacts =
             !invite_code.is_empty() || !get_prefilled_enrollment_token().is_empty();
@@ -1249,6 +1556,10 @@ pub async fn start() {
         }
         let artifact_digest = enrollment_artifact_digest();
         if artifacts_actionable && attempt_due {
+            let Some(_link_lock) = acquire_link_lock() else {
+                hbb_common::sleep(LINK_LOCK_WAIT_SECS).await;
+                continue;
+            };
             if last_link_attempt.is_some() {
                 refresh_dashboard_endpoints().await;
             }
@@ -1320,7 +1631,7 @@ pub async fn start() {
 
     loop {
         let connected_at = tokio::time::Instant::now();
-        match dashboard_ws_loop(&dashboard_user_id).await {
+        match dashboard_ws_loop(&get_dashboard_user_id()).await {
             Ok(()) => {
                 log::info!("Dashboard WebSocket loop ended normally");
                 reconnect_delay = RECONNECT_DELAY_BASE_SECS;
@@ -1336,6 +1647,9 @@ pub async fn start() {
         if get_dashboard_user_id().is_empty() {
             log::info!("Device unlinked from dashboard, stopping reconnection");
             release_device_policy();
+            if !follows_service() {
+                release_account_network().await;
+            }
             DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
             break;
         }
@@ -1412,23 +1726,28 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     let os_name = std::env::consts::OS;
     let timezone = get_timezone();
     let mac = get_mac_address();
+    let local_ip = hbb_common::socket_client::get_lan_ipv4()
+        .map(|ip| ip.to_string())
+        .unwrap_or_default();
     let wol_enabled = !crate::ui_interface::get_option("wol-enabled").is_empty();
 
-    let device_key = get_device_key();
+    let follower = follows_service();
+    let device_key = device_key(follower).await;
     let register_data = serde_json::json!({
         "device_id": device_id,
         "dashboard_user_id": dashboard_user_id,
-        "enrollment_token": get_prefilled_enrollment_token(),
-        "invite_code": get_invite_code(),
-        "key_capable": true,
+        "key_capable": !follower,
+        "key_scheme": KEY_SCHEME,
         "device_key": device_key,
         "timezone": timezone,
         "requested_name": Config::get_option("pending-device-name"),
         "computer_name": computer_name,
         "os": os_name,
         "mac_address": mac,
+        "local_ip": local_ip,
         "wol_enabled": wol_enabled,
-        "two_fa": !Config::get_option("2fa").is_empty()
+        "two_fa": !Config::get_option("2fa").is_empty(),
+        "desk_capable": cfg!(not(any(target_os = "android", target_os = "ios")))
     });
 
     hbb_common::sleep(0.5).await;
@@ -1489,8 +1808,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     log::warn!("Dashboard WebSocket: no data received for {}s, reconnecting", WS_READ_TIMEOUT_SECS);
                     break;
                 }
-                if get_dashboard_user_id().is_empty() {
-                    log::info!("Dashboard unlinked, closing WebSocket");
+                if get_dashboard_user_id() != dashboard_user_id {
+                    log::info!("Dashboard link changed, closing WebSocket");
                     break;
                 }
             }
@@ -1500,9 +1819,10 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
                 let wol_now = !crate::ui_interface::get_option("wol-enabled").is_empty();
                 let (cpu_pct, mem_pct) = collect_device_metrics(&mut metrics_sys);
-                let (disk_pct, disk_free_mb) = collect_disk_usage();
+                let (disk_pct, disk_free_mb, disks) = collect_disk_usage();
                 let (battery_pct, on_ac) = collect_power_state();
                 let (uptime_secs, boot_time) = collect_uptime_boot(&metrics_sys);
+                let temps = collect_temperatures();
                 let custom_build_id = hbb_common::config::custom_build_id().parse::<u64>().ok();
                 let heartbeat = serde_json::json!({
                     "device_id": device_id,
@@ -1513,10 +1833,12 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     "mem_pct": mem_pct,
                     "disk_pct": disk_pct,
                     "disk_free_mb": disk_free_mb,
+                    "disks": disks,
                     "battery_pct": battery_pct,
                     "on_ac": on_ac,
                     "uptime_secs": uptime_secs,
                     "boot_time": boot_time,
+                    "temps": temps,
                     "version": crate::VERSION,
                     "build_id": custom_build_id,
                     "app_name": if custom_build_id.is_some() { crate::get_app_name() } else { String::new() }
@@ -1598,6 +1920,239 @@ fn collect_device_metrics(sys: &mut hbb_common::sysinfo::System) -> (i64, i64) {
 
 fn collect_uptime_boot(sys: &hbb_common::sysinfo::System) -> (i64, i64) {
     (sys.uptime() as i64, sys.boot_time() as i64)
+}
+
+fn hotter(hottest: Option<f32>, celsius: f32) -> Option<f32> {
+    if !celsius.is_finite() || celsius <= 0.0 || celsius >= 150.0 {
+        return hottest;
+    }
+    Some(hottest.map_or(celsius, |h| h.max(celsius)))
+}
+
+fn temperatures_json(cpu: Option<f32>, gpu: Option<f32>, disk: Option<f32>) -> serde_json::Value {
+    let round = |t: Option<f32>| t.map(|t| t.round() as i64);
+    serde_json::json!({ "cpu": round(cpu), "gpu": round(gpu), "disk": round(disk) })
+}
+
+#[cfg(not(windows))]
+fn sensor_kind(label: &str) -> Option<usize> {
+    let label = label.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| label.contains(w));
+    if has(&["nvme", "drivetemp", "nand", "ssd"]) {
+        Some(2)
+    } else if has(&["gpu", "nouveau", "radeon"]) {
+        Some(1)
+    } else if has(&["cpu", "coretemp", "k10temp", "zenpower", "tdie", "peci"]) {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn collect_temperatures() -> serde_json::Value {
+    let mut hottest = [None; 3];
+    for component in hbb_common::sysinfo::Components::new_with_refreshed_list().list() {
+        if let Some(kind) = sensor_kind(component.label()) {
+            hottest[kind] = hotter(hottest[kind], component.temperature());
+        }
+    }
+    temperatures_json(hottest[0], hottest[1], hottest[2])
+}
+
+#[cfg(windows)]
+fn collect_temperatures() -> serde_json::Value {
+    temperatures_json(windows_thermal_zone_temp(), windows_gpu_temp(), windows_drive_temp())
+}
+
+#[cfg(windows)]
+fn windows_thermal_zone_temp() -> Option<f32> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::System::Performance::*;
+    const VALID_DATA: [u32; 2] = [0, 1];
+    let mut hottest = None;
+    unsafe {
+        let mut query = PDH_HQUERY::default();
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+            return None;
+        }
+        let mut counter = PDH_HCOUNTER::default();
+        if PdhAddEnglishCounterW(query, w!("\\Thermal Zone Information(*)\\Temperature"), 0, &mut counter) == 0
+            && PdhCollectQueryData(query) == 0
+        {
+            let (mut size, mut count) = (0u32, 0u32);
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+            let mut buf = vec![0u64; (size as usize + 7) / 8];
+            if size > 0
+                && PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_DOUBLE,
+                    &mut size,
+                    &mut count,
+                    Some(buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W),
+                ) == 0
+            {
+                let items = std::slice::from_raw_parts(
+                    buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W,
+                    count as usize,
+                );
+                for item in items {
+                    if VALID_DATA.contains(&item.FmtValue.CStatus) {
+                        hottest = hotter(hottest, (item.FmtValue.Anonymous.doubleValue - 273.15) as f32);
+                    }
+                }
+            }
+        }
+        PdhCloseQuery(query);
+    }
+    hottest
+}
+
+#[cfg(windows)]
+fn windows_gpu_temp() -> Option<f32> {
+    use windows::Wdk::Graphics::Direct3D::*;
+    use windows::Win32::Foundation::NTSTATUS;
+    type EnumAdapters = unsafe extern "system" fn(*mut D3DKMT_ENUMADAPTERS2) -> NTSTATUS;
+    type QueryAdapterInfo = unsafe extern "system" fn(*mut D3DKMT_QUERYADAPTERINFO) -> NTSTATUS;
+    type CloseAdapter = unsafe extern "system" fn(*const D3DKMT_CLOSEADAPTER) -> NTSTATUS;
+    let mut hottest = None;
+    unsafe {
+        let gdi = hbb_common::libloading::Library::new("gdi32.dll").ok()?;
+        let enum_adapters = gdi.get::<EnumAdapters>(b"D3DKMTEnumAdapters2\0").ok()?;
+        let query_info = gdi.get::<QueryAdapterInfo>(b"D3DKMTQueryAdapterInfo\0").ok()?;
+        let close_adapter = gdi.get::<CloseAdapter>(b"D3DKMTCloseAdapter\0").ok()?;
+        let mut list = D3DKMT_ENUMADAPTERS2::default();
+        if enum_adapters(&mut list).is_err() || list.NumAdapters == 0 {
+            return None;
+        }
+        let mut adapters = vec![D3DKMT_ADAPTERINFO::default(); list.NumAdapters as usize];
+        list.pAdapters = adapters.as_mut_ptr();
+        if enum_adapters(&mut list).is_err() {
+            return None;
+        }
+        adapters.truncate(list.NumAdapters as usize);
+        for adapter in &adapters {
+            let mut perf = D3DKMT_ADAPTER_PERFDATA::default();
+            let mut info = D3DKMT_QUERYADAPTERINFO {
+                hAdapter: adapter.hAdapter,
+                Type: KMTQAITYPE_ADAPTERPERFDATA,
+                pPrivateDriverData: &mut perf as *mut D3DKMT_ADAPTER_PERFDATA as *mut core::ffi::c_void,
+                PrivateDriverDataSize: std::mem::size_of::<D3DKMT_ADAPTER_PERFDATA>() as u32,
+            };
+            if query_info(&mut info).is_ok() {
+                hottest = hotter(hottest, perf.Temperature as f32 / 10.0);
+            }
+            let _ = close_adapter(&D3DKMT_CLOSEADAPTER { hAdapter: adapter.hAdapter });
+        }
+    }
+    hottest
+}
+
+#[cfg(windows)]
+fn windows_drive_temp() -> Option<f32> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    const MAX_DRIVES: u32 = 16;
+    let mut hottest = None;
+    for n in 0..MAX_DRIVES {
+        let path: Vec<u16> = format!("\\\\.\\PhysicalDrive{n}").encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let Ok(handle) = CreateFileW(
+                PCWSTR(path.as_ptr()),
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                None,
+            ) else {
+                continue;
+            };
+            if let Some(celsius) = drive_sensor_temp(handle).or_else(|| nvme_health_temp(handle)) {
+                hottest = hotter(hottest, celsius);
+            }
+            let _ = CloseHandle(handle);
+        }
+    }
+    hottest
+}
+
+#[cfg(windows)]
+unsafe fn storage_query<I, O>(handle: windows::Win32::Foundation::HANDLE, input: &I, output: &mut O) -> Option<usize> {
+    use windows::Win32::System::Ioctl::IOCTL_STORAGE_QUERY_PROPERTY;
+    use windows::Win32::System::IO::DeviceIoControl;
+    let mut returned = 0u32;
+    DeviceIoControl(
+        handle,
+        IOCTL_STORAGE_QUERY_PROPERTY,
+        Some(input as *const I as *const core::ffi::c_void),
+        std::mem::size_of::<I>() as u32,
+        Some(output as *mut O as *mut core::ffi::c_void),
+        std::mem::size_of::<O>() as u32,
+        Some(&mut returned),
+        None,
+    )
+    .ok()?;
+    Some(returned as usize)
+}
+
+#[cfg(windows)]
+unsafe fn drive_sensor_temp(handle: windows::Win32::Foundation::HANDLE) -> Option<f32> {
+    use windows::Win32::System::Ioctl::*;
+    const MAX_SENSORS: usize = 16;
+    #[repr(C)]
+    struct Reply {
+        descriptor: STORAGE_TEMPERATURE_DATA_DESCRIPTOR,
+        more: [STORAGE_TEMPERATURE_INFO; MAX_SENSORS - 1],
+    }
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceTemperatureProperty,
+        QueryType: PropertyStandardQuery,
+        ..Default::default()
+    };
+    let mut reply: Reply = std::mem::zeroed();
+    let returned = storage_query(handle, &query, &mut reply)?;
+    let info_size = std::mem::size_of::<STORAGE_TEMPERATURE_INFO>();
+    let header = std::mem::size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() - info_size;
+    let count = (reply.descriptor.InfoCount as usize)
+        .min(returned.saturating_sub(header) / info_size)
+        .min(MAX_SENSORS);
+    std::slice::from_raw_parts(reply.descriptor.TemperatureInfo.as_ptr(), count)
+        .iter()
+        .fold(None, |hottest, info| hotter(hottest, info.Temperature as f32))
+}
+
+#[cfg(windows)]
+unsafe fn nvme_health_temp(handle: windows::Win32::Foundation::HANDLE) -> Option<f32> {
+    use windows::Win32::System::Ioctl::*;
+    const HEALTH_INFO_LOG: u32 = 2;
+    #[repr(C)]
+    struct HealthLog {
+        property: STORAGE_PROPERTY_ID,
+        query_type: STORAGE_QUERY_TYPE,
+        protocol: STORAGE_PROTOCOL_SPECIFIC_DATA,
+        log: [u8; 512],
+    }
+    let mut query: HealthLog = std::mem::zeroed();
+    query.property = StorageDeviceProtocolSpecificProperty;
+    query.query_type = PropertyStandardQuery;
+    query.protocol.ProtocolType = ProtocolTypeNvme;
+    query.protocol.DataType = NVMeDataTypeLogPage.0 as u32;
+    query.protocol.ProtocolDataRequestValue = HEALTH_INFO_LOG;
+    query.protocol.ProtocolDataOffset = std::mem::size_of::<STORAGE_PROTOCOL_SPECIFIC_DATA>() as u32;
+    query.protocol.ProtocolDataLength = query.log.len() as u32;
+    let mut reply: HealthLog = std::mem::zeroed();
+    storage_query(handle, &query, &mut reply)?;
+    if reply.protocol.ProtocolDataOffset != query.protocol.ProtocolDataOffset
+        || reply.protocol.ProtocolDataLength < 3
+    {
+        return None;
+    }
+    let kelvin = u16::from_le_bytes([reply.log[1], reply.log[2]]);
+    hotter(None, kelvin as f32 - 273.15)
 }
 
 #[cfg(target_os = "android")]
@@ -1757,12 +2312,12 @@ fn collect_power_state() -> (i64, i64) {
 }
 
 #[cfg(target_os = "android")]
-fn collect_disk_usage() -> (i64, i64) {
+fn collect_disk_usage() -> (i64, i64, Vec<serde_json::Value>) {
     let dir = hbb_common::config::APP_DIR.read().unwrap().clone();
     let dir = if dir.is_empty() { "/data".to_string() } else { dir };
     let cpath = match std::ffi::CString::new(dir) {
         Ok(c) => c,
-        Err(_) => return (0, -1),
+        Err(_) => return (0, -1, Vec::new()),
     };
     unsafe {
         let mut stat: libc::statvfs = std::mem::zeroed();
@@ -1773,23 +2328,31 @@ fn collect_disk_usage() -> (i64, i64) {
             if total > 0 {
                 let used = total.saturating_sub(avail);
                 let pct = ((used as f64 / total as f64) * 100.0).round() as i64;
-                return (pct, (avail / 1_048_576) as i64);
+                return (pct, (avail / 1_048_576) as i64, Vec::new());
             }
         }
     }
-    (0, -1)
+    (0, -1, Vec::new())
 }
 
 #[cfg(not(target_os = "android"))]
-fn collect_disk_usage() -> (i64, i64) {
+fn collect_disk_usage() -> (i64, i64, Vec<serde_json::Value>) {
     use hbb_common::sysinfo::Disks;
-    const IMAGE_FILE_SYSTEMS: [&str; 5] = ["cdfs", "udf", "iso9660", "cd9660", "squashfs"];
+    const SKIPPED_FILE_SYSTEMS: [&str; 6] = ["cdfs", "udf", "iso9660", "cd9660", "squashfs", "overlay"];
+    const SYSTEM_PARTITIONS: [&str; 3] = ["/recovery", "/boot/efi", "/efi"];
+    const MAX_DISKS: usize = 16;
     let mut fullest = (0i64, -1i64);
+    let mut disks = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for d in Disks::new_with_refreshed_list().list() {
         let total = d.total_space();
+        let mount = d.mount_point().to_string_lossy().trim_end_matches('\\').to_string();
         if total < 1_000_000_000
             || d.is_removable()
-            || IMAGE_FILE_SYSTEMS.iter().any(|fs| d.file_system().eq_ignore_ascii_case(fs))
+            || SKIPPED_FILE_SYSTEMS.iter().any(|fs| d.file_system().eq_ignore_ascii_case(fs))
+            || SYSTEM_PARTITIONS.contains(&mount.as_str())
+            || mount.contains("/.mount_")
+            || (cfg!(target_os = "linux") && !seen.insert(d.name().to_os_string()))
         {
             continue;
         }
@@ -1799,8 +2362,26 @@ fn collect_disk_usage() -> (i64, i64) {
         if fullest.1 < 0 || pct > fullest.0 {
             fullest = (pct, (available / 1_048_576) as i64);
         }
+        if disks.len() < MAX_DISKS {
+            disks.push(serde_json::json!({
+                "mount": mount,
+                "total_mb": total / 1_048_576,
+                "free_mb": available / 1_048_576,
+                "system": is_system_mount(&mount),
+            }));
+        }
     }
-    fullest
+    (fullest.0, fullest.1, disks)
+}
+
+#[cfg(windows)]
+fn is_system_mount(mount: &str) -> bool {
+    std::env::var("SystemDrive").map_or(false, |drive| !drive.is_empty() && mount.eq_ignore_ascii_case(&drive))
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn is_system_mount(mount: &str) -> bool {
+    mount == "/"
 }
 
 async fn send_ws_message<S>(
@@ -1848,6 +2429,9 @@ where
         clear_recording_outbox(&outbox_content);
     }
 
+    if follows_service() {
+        return Ok(());
+    }
     let (tamper_content, tamper_reasons) = take_tamper_attempts();
     if !tamper_content.is_empty() {
         for reason in tamper_reasons {
@@ -1926,7 +2510,9 @@ fn handle_incoming_message(
                                     log::info!("Dashboard: stored dashboard_user_id from WS register ACK");
                                 }
                             }
-                            store_device_key(&data["device_key"]);
+                            if store_device_key(&data["device_key"]) {
+                                refresh_sentinel_key();
+                            }
                             if !data["account_access_only"].is_null() {
                                 let locked = data["account_access_only"].as_i64() == Some(1)
                                     || data["account_access_only"].as_bool() == Some(true);
@@ -1940,6 +2526,9 @@ fn handle_incoming_message(
                             }
                             if !data["device_policy"].is_null() {
                                 apply_device_policy(&data["device_policy"]);
+                            }
+                            if let Some(desk) = data.get("desk") {
+                                crate::desk::store(desk);
                             }
                             if let Some(name) = data["device_name"].as_str() {
                                 if !name.is_empty() {
@@ -1983,7 +2572,9 @@ fn handle_incoming_message(
                             }
                             if let Some(code) = data["code"].as_str() {
                                 if DEVICE_KEY_ERROR_CODES.contains(&code) {
-                                    forget_dashboard_link(code);
+                                    if !follows_service() {
+                                        forget_dashboard_link(code);
+                                    }
                                     hbb_common::bail!("Device key rejected: {}", code);
                                 }
                             }
@@ -2002,6 +2593,11 @@ fn handle_incoming_message(
                     "settings:easy_access" => {
                         if let Some(data) = arr.get(1) {
                             apply_easy_access(data["enabled"].as_bool() == Some(true));
+                        }
+                    }
+                    "settings:desk" => {
+                        if let Some(data) = arr.get(1) {
+                            crate::desk::store(&data["desk"]);
                         }
                     }
                     "settings:session_notes" => {
@@ -2067,11 +2663,7 @@ fn handle_incoming_message(
                     "mcp:request" => {
                         if let Some(data) = arr.get(1) {
                             let request_id = data["request_id"].as_str().unwrap_or("").to_string();
-                            #[cfg(windows)]
-                            if crate::platform::is_installed()
-                                && !crate::is_server()
-                                && crate::check_process("--server", false)
-                            {
+                            if leaves_remote_commands_to_server() {
                                 log::info!("Dashboard: MCP request (id={}) left to the service process", request_id);
                                 return Ok(None);
                             }
@@ -2230,11 +2822,16 @@ pub fn get_my_tickets() -> ResultType<serde_json::Value> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let url = format!(
-        "{}?action=getMyTickets&device_id={}&dashboard_user_id={}",
-        dashboard_api_base(), device_id, dashboard_user_id
-    );
-    let resp: serde_json::Value = client.get(&url).send()?.json()?;
+    let url = format!("{}?action=getMyTickets", dashboard_api_base());
+    let resp: serde_json::Value = client
+        .post(&url)
+        .form(&[
+            ("device_id", device_id),
+            ("dashboard_user_id", dashboard_user_id),
+            ("device_key", get_device_key()),
+        ])
+        .send()?
+        .json()?;
     if resp["success"].as_bool() != Some(true) {
         hbb_common::bail!(
             "getMyTickets failed: {}",
@@ -2254,8 +2851,9 @@ pub fn get_conversation(ticket_id: i64) -> ResultType<serde_json::Value> {
     let resp: serde_json::Value = client
         .post(&url)
         .form(&[
-            ("ticket_id", &ticket_id.to_string()),
-            ("device_id", &device_id),
+            ("ticket_id", ticket_id.to_string()),
+            ("device_id", device_id),
+            ("device_key", get_device_key()),
         ])
         .send()?
         .json()?;
@@ -2274,11 +2872,16 @@ pub fn get_attachments(ticket_id: i64) -> ResultType<serde_json::Value> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let url = format!(
-        "{}?action=getAttachments&ticket_id={}&device_id={}",
-        dashboard_api_base(), ticket_id, device_id
-    );
-    let resp: serde_json::Value = client.get(&url).send()?.json()?;
+    let url = format!("{}?action=getAttachments", dashboard_api_base());
+    let resp: serde_json::Value = client
+        .post(&url)
+        .form(&[
+            ("ticket_id", ticket_id.to_string()),
+            ("device_id", device_id),
+            ("device_key", get_device_key()),
+        ])
+        .send()?
+        .json()?;
     if resp["success"].as_bool() != Some(true) {
         hbb_common::bail!(
             "getAttachments failed: {}",
@@ -2298,9 +2901,10 @@ pub fn add_reply(ticket_id: i64, message: &str) -> ResultType<bool> {
     let resp: serde_json::Value = client
         .post(&url)
         .form(&[
-            ("ticket_id", &ticket_id.to_string()),
-            ("device_id", &device_id),
-            ("message", &message.to_string()),
+            ("ticket_id", ticket_id.to_string()),
+            ("device_id", device_id),
+            ("device_key", get_device_key()),
+            ("message", message.to_string()),
         ])
         .send()?
         .json()?;
@@ -2352,6 +2956,7 @@ pub fn upload_attachment(ticket_id: i64, file_path: &str) -> ResultType<()> {
         .text("action", "customerUploadAttachment")
         .text("ticket_id", ticket_id.to_string())
         .text("device_id", device_id)
+        .text("device_key", get_device_key())
         .text("customer_name", "Customer")
         .part("file", part);
 
@@ -2445,12 +3050,17 @@ pub fn queue_tamper_attempt(reason: &str) {
     };
     let line = serde_json::json!({ "reason": reason }).to_string();
     use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new()
+    if std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(tamper_attempt_outbox_path())
+        .and_then(|mut f| writeln!(f, "{}", line))
+        .is_err()
     {
-        let _ = writeln!(f, "{}", line);
+        #[cfg(windows)]
+        if !crate::is_server() {
+            crate::ipc::set_data(&crate::ipc::Data::TamperAttempt(reason.to_owned())).ok();
+        }
     }
 }
 

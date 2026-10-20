@@ -35,7 +35,7 @@ pub struct PrintJob {
 /// Called when user enables "Enable Remote Printing" option
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub fn start_remote_printing() {
-    use crate::platform::{start_print_pipe_server, VIRTUAL_PRINTER_NAME};
+    use crate::platform::start_print_pipe_server;
 
     log::info!("start_remote_printing called, pid={}", std::process::id());
 
@@ -72,7 +72,7 @@ pub fn start_remote_printing() {
                 *stop_tx = Some(stop_handle);
             }
             PRINT_SERVICE_RUNNING.store(true, Ordering::SeqCst);
-            log::info!("Remote printing service started. Virtual printer: {}", VIRTUAL_PRINTER_NAME);
+            log::info!("Remote printing service started");
         }
         Err(e) => {
             log::error!("Failed to start print pipe server: {}", e);

@@ -160,6 +160,10 @@ pub mod client {
         if handle_local_shortcut(&event) {
             return;
         }
+        send_event(keyboard_mode, event, lock_modes);
+    }
+
+    pub fn send_event(keyboard_mode: &str, event: &Event, lock_modes: Option<i32>) {
         let keyboard_mode = get_keyboard_mode_enum(keyboard_mode);
         if is_long_press(&event) {
             return;
@@ -167,6 +171,15 @@ pub mod client {
         let peer = get_peer_platform().to_lowercase();
         for key_event in event_to_key_events(peer, &event, keyboard_mode, lock_modes) {
             send_key_event(&key_event);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn restart_grab_loop_if_stopped() {
+        let mut started = IS_GRAB_STARTED.lock().unwrap();
+        if !rdev::is_grabbed() {
+            super::start_grab_loop();
+            *started = true;
         }
     }
 
@@ -350,10 +363,14 @@ pub fn start_grab_loop() {
         // Anything slow in the hook callback risks LowLevelHooksTimeout, after
         // which Windows skips events and can drop the hook. Forward the event
         // to a worker and return immediately.
-        let (tx, rx) = std::sync::mpsc::channel::<Event>();
+        let (tx, rx) = std::sync::mpsc::channel::<(Event, bool)>();
         std::thread::spawn(move || {
-            while let Ok(event) = rx.recv() {
-                client::process_event(&get_keyboard_mode(), &event, None);
+            while let Ok((event, kvm)) = rx.recv() {
+                if kvm {
+                    client::send_event(&get_keyboard_mode(), &event, None);
+                } else {
+                    client::process_event(&get_keyboard_mode(), &event, None);
+                }
             }
         });
         let try_handle_keyboard = move |event: Event, key: Key, is_press: bool| -> Option<Event> {
@@ -376,13 +393,27 @@ pub fn start_grab_loop() {
                     || FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed) <= 5);
             #[cfg(not(target_os = "windows"))]
             let want_keys = KEYBOARD_HOOKED.load(Ordering::Relaxed);
+            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            let route = crate::kvm::route_key(key, is_press);
+            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            let kvm = matches!(route, crate::kvm::KeyRoute::Remote);
+            #[cfg(any(feature = "flutter", feature = "cli"))]
+            let kvm = false;
+            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            let want_keys = match route {
+                crate::kvm::KeyRoute::Off => want_keys,
+                crate::kvm::KeyRoute::Local => false,
+                crate::kvm::KeyRoute::Remote => true,
+                crate::kvm::KeyRoute::Drop => return None,
+            };
 
             let res = if want_keys
-                && !client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
-                && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)
+                && (kvm
+                    || (!client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
+                        && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)))
             {
                 GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
-                let _ = tx.send(event.clone());
+                let _ = tx.send((event.clone(), kvm));
                 if is_press {
                     None
                 } else {
@@ -572,11 +603,23 @@ pub fn is_long_press(event: &Event) -> bool {
 }
 
 pub fn release_remote_keys(keyboard_mode: &str) {
+    release_keys(keyboard_mode, false);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+pub fn release_remote_keys_quietly() {
+    release_keys(&get_keyboard_mode(), true);
+}
+
+fn release_keys(keyboard_mode: &str, kvm: bool) {
     // todo!: client quit suddenly, how to release keys?
-    let to_release = TO_RELEASE.lock().unwrap().clone();
-    TO_RELEASE.lock().unwrap().clear();
+    let to_release = std::mem::take(&mut *TO_RELEASE.lock().unwrap());
     for (key, mut event) in to_release.into_iter() {
         event.event_type = EventType::KeyRelease(key);
+        if kvm {
+            client::send_event(keyboard_mode, &event, None);
+            continue;
+        }
         client::process_event(keyboard_mode, &event, None);
         // If Alt or AltGr is pressed, we need to send another key stoke to release it.
         // Because the controlled side may hold the alt state, if local window is switched by [Alt + Tab].

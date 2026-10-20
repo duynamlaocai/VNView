@@ -210,7 +210,8 @@ pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, dire
             Stream::from(stream, stream_addr),
             peer_addr,
             secure,
-            direct
+            direct,
+            false,
         )
         .await?;
     }
@@ -315,10 +316,12 @@ pub async fn create_tcp_connection(
     stream: Stream,
     addr: SocketAddr,
     secure: bool,
-    direct: bool
+    direct: bool,
+    relayed: bool,
 ) -> ResultType<()> {
     log::info!("Creating tcp connection from addr: {:?}", addr);
     let mut stream = stream;
+    stream.set_max_packet_length(hbb_common::bytes_codec::PRE_LOGIN_MAX_PACKET_LENGTH);
 
     let id = server.write().unwrap().get_new_id();
     let (sk, initial_pk) = Config::get_key_pair();
@@ -404,7 +407,7 @@ pub async fn create_tcp_connection(
         log::info!("wake up macos");
     }
     crate::rendezvous_mediator::note_relay_handshake_success();
-    Connection::start(addr,stream,id,Arc::downgrade(&server),security_numbers).await;
+    Connection::start(addr, stream, id, Arc::downgrade(&server), security_numbers, relayed).await;
     Ok(())
 }
 

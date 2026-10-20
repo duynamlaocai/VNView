@@ -46,6 +46,14 @@ pub const MAX_ERROR_TIMEOUT: u64 = 1_000;
 pub const SERVICE_OPTION_VALUE_TRUE: &str = "1";
 pub const SERVICE_OPTION_VALUE_FALSE: &str = "0";
 
+fn log_service_error(name: &str, err: &hbb_common::anyhow::Error, last_err: &mut String) {
+    let msg = format!("{err:#}");
+    if msg != *last_err {
+        log::warn!("Error of {} service: {}", name, msg);
+        *last_err = msg;
+    }
+}
+
 #[derive(Clone)]
 pub struct EmptyExtraFieldService {
     pub sp: GenericService,
@@ -264,6 +272,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         let thread = thread::spawn(move || {
             let mut state = S::default();
             let mut may_reset = false;
+            let mut last_err = String::new();
             while sp.active() {
                 let now = time::Instant::now();
                 if sp.has_subscribes() {
@@ -271,11 +280,13 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                         may_reset = true;
                         state.init();
                     }
-                    if let Err(_err) = callback(sp.clone(), &mut state) {
-                        //log::error!("Error of {} service: {}", sp.name(), err);
+                    if let Err(err) = callback(sp.clone(), &mut state) {
+                        log_service_error(&sp.name(), &err, &mut last_err);
                         thread::sleep(time::Duration::from_millis(MAX_ERROR_TIMEOUT));
                         #[cfg(windows)]
                         crate::platform::windows::try_change_desktop();
+                    } else {
+                        last_err.clear();
                     }
                 } else if may_reset {
                     state.reset();
@@ -300,12 +311,13 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         let mut callback = callback;
         let thread = thread::spawn(move || {
             let mut error_timeout = HIBERNATE_TIMEOUT;
+            let mut last_err = String::new();
             while sp.active() {
                 if sp.has_subscribes() {
                     log::debug!("Enter {} service inner loop", sp.name());
                     let tm = time::Instant::now();
-                    if let Err(_err) = callback(sp.clone()) {
-                        //log::error!("Error of {} service: {}", sp.name(), err);
+                    if let Err(err) = callback(sp.clone()) {
+                        log_service_error(&sp.name(), &err, &mut last_err);
                         if tm.elapsed() > time::Duration::from_millis(MAX_ERROR_TIMEOUT) {
                             error_timeout = HIBERNATE_TIMEOUT;
                         } else {
@@ -318,6 +330,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                         #[cfg(windows)]
                         crate::platform::windows::try_change_desktop();
                     } else {
+                        last_err.clear();
                         log::debug!("Exit {} service inner loop", sp.name());
                     }
                 }

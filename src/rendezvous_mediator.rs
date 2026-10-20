@@ -495,7 +495,8 @@ impl RendezvousMediator {
                                                     stream,
                                                     addr,
                                                     true,
-                                                    false
+                                                    false,
+                                                    true,
                                                 )
                                                     .await
                                                 {
@@ -631,7 +632,8 @@ async fn direct_server(server: ServerPtr) {
                             hbb_common::Stream::from(stream, local_addr),
                             addr,
                             true,
-                            true
+                            true,
+                            false,
                         )
                         .await
                     );

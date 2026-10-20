@@ -1,0 +1,50 @@
+<html>
+    <head>
+        <style>
+            @import url(common.css);
+            body {
+                padding: 16px;
+                background: color(bg);
+            }
+            div.kvm-name {
+                font-weight: bold;
+                font-size: 1.15em;
+            }
+            div.kvm-side {
+                margin-top: 2px;
+                color: color(light-text);
+            }
+            div.kvm-tip {
+                margin-top: 10px;
+            }
+            button#kvm-stop {
+                margin-top: 14px;
+            }
+        </style>
+        <script type="text/tiscript">
+            include "common.tis";
+            var p = view.parameters;
+            function self.closing() {
+                if (p.onclose) p.onclose();
+                return true;
+            }
+            view.windowIcon = self.url(p.icon);
+            function self.ready() {
+                applyDarkTheme(p.dark);
+                $(body).content(<div>
+                    <div .kvm-name>{p.name}</div>
+                    <div .kvm-side>{translate(p.side)}</div>
+                    <div .kvm-tip>{translate("Move the mouse past that edge of your screen to use it.")}</div>
+                    <div .kvm-tip>{translate("{} brings the mouse back.").replace("{}", p.hotkey)}</div>
+                    <button .button #kvm-stop>{translate("Stop")}</button>
+                </div>);
+                view.windowTopmost = true;
+                view.windowTopmost = false;
+            }
+            event click $(#kvm-stop) {
+                if (p.onstop) p.onstop();
+            }
+        </script>
+    </head>
+    <body></body>
+</html>

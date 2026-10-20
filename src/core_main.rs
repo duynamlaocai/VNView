@@ -29,6 +29,7 @@ macro_rules! my_println{
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
+    wireui::wait_for_relaunching_parent();
     wireui::set_state_dir(Config::path(""));
     #[cfg(target_os = "freebsd")]
     {
@@ -218,6 +219,11 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    #[cfg(windows)]
+    if crate::platform::is_installed() && !crate::platform::is_root() {
+        Config::keep_options_in_memory(&SERVICE_ONLY_OPTIONS);
+        std::fs::remove_file(Config::path("Enrolled.key")).ok();
+    }
 
     // linux uni (url) go here.
     #[cfg(all(target_os = "linux", feature = "flutter"))]
@@ -310,6 +316,12 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
                 return None;
             } else if args[0] == "--before-uninstall" {
+                #[cfg(windows)]
+                if hbb_common::config::is_tamper_protected() {
+                    crate::dashboard::queue_tamper_attempt("service_stop");
+                    log::error!("Service removal refused: tamper protection");
+                    std::process::exit(5);
+                }
                 if let Err(err) = platform::run_before_uninstall() {
                     log::error!("Failed to before-uninstall: {}", err);
                 }
@@ -617,10 +629,20 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--uninstall-service" {
             log::info!("start --uninstall-service");
+            #[cfg(windows)]
+            if hbb_common::config::is_tamper_protected() {
+                crate::dashboard::queue_tamper_attempt("service_stop");
+                log::error!("Service removal refused: tamper protection");
+                std::process::exit(5);
+            }
             crate::platform::uninstall_service(false, true);
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
+            #[cfg(windows)]
+            if let Err(e) = crate::platform::secure_shared_config_dir() {
+                log::warn!("Failed to secure the shared config dir: {}", e);
+            }
             #[cfg(windows)]
             crate::platform::finish_safe_mode_restart();
             crate::start_os_service();
@@ -634,6 +656,8 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             // Start dashboard WebSocket alongside the signal server
             std::thread::spawn(|| crate::dashboard::start());
+            #[cfg(not(feature = "flutter"))]
+            crate::kvm::link::start_runner();
             // Start local MCP WebSocket server (same as portable mode)
             // Not needed on Linux where HopToDesk typically runs as a headless service
             #[cfg(not(target_os = "linux"))]
@@ -648,7 +672,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());
                 std::process::Command::new("pkill")
                     .arg("-f")
-                    .arg(&format!("{} --tray", crate::get_app_name().to_lowercase()))
+                    .arg(&format!("{} --tray", crate::get_app_name_lower()))
                     .status()
                     .ok();
                 hbb_common::allow_err!(crate::platform::run_as_user(
@@ -733,6 +757,8 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "--ticket" {
+            #[cfg(windows)]
+            crate::dashboard::load_service_link();
             if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() || crate::dashboard::has_enrollment_sentinel() {
                 std::thread::spawn(|| crate::dashboard::start());
             }
@@ -778,6 +804,8 @@ fn init_plugins(args: &Vec<String>) {
     }
 }*/
 
+const SERVICE_ONLY_OPTIONS: [&str; 2] = ["dashboard-device-key", "dashboard-log-token"];
+
 fn import_config(path: &str) {
     use hbb_common::{config::*, get_exe_time, get_modified_time};
     let path2 = path.replace(".toml", "2.toml");
@@ -796,8 +824,14 @@ fn import_config(path: &str) {
             log::info!("config written");
         }
     }
-    let config2: Config2 = load_path(path2.into());
+    let mut config2: Config2 = load_path(path2.into());
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
+        for key in SERVICE_ONLY_OPTIONS {
+            let current = Config::get_option(key);
+            if !current.is_empty() && !config2.options.contains_key(key) {
+                config2.options.insert(key.to_owned(), current);
+            }
+        }
         if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");
         }

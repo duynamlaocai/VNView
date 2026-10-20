@@ -43,12 +43,17 @@ fn run_command(command: &str, args: &[&str]) -> ShutdownResult {
     cmd.args(args);
     match cmd.output() {
         Ok(output) => {
-            if output.status.success() && output.stderr.is_empty() {
+            if output.status.success() {
                 return Ok(());
             }
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             Err(Error::new(
                 ErrorKind::Other,
-                String::from_utf8(output.stderr).unwrap(),
+                if stderr.is_empty() {
+                    format!("{} exited with {}", command, output.status)
+                } else {
+                    stderr
+                },
             ))
         }
         Err(error) => Err(error),

@@ -863,7 +863,7 @@ fn set_x11_env(desktop: &Desktop) {
 fn stop_rustdesk_servers() {
     let _ = run_cmds(&format!(
         r##"ps -ef | grep -E '{} +--server' | awk '{{print $2}}' | xargs -r kill -9"##,
-        crate::get_app_name().to_lowercase(),
+        crate::get_app_name_lower(),
     ));
 }
 
@@ -871,11 +871,11 @@ fn stop_rustdesk_servers() {
 fn stop_subprocess() {
     let _ = run_cmds(&format!(
         r##"ps -ef | grep '/etc/{}/xorg.conf' | grep -v grep | awk '{{print $2}}' | xargs -r kill -9"##,
-        crate::get_app_name().to_lowercase(),
+        crate::get_app_name_lower(),
     ));
     let _ = run_cmds(&format!(
         r##"ps -ef | grep -E '{} +--cm-no-ui' | grep -v grep | awk '{{print $2}}' | xargs -r kill -9"##,
-        crate::get_app_name().to_lowercase(),
+        crate::get_app_name_lower(),
     ));
 }
 
@@ -1248,6 +1248,37 @@ pub fn is_locked() -> bool {
 
 pub fn is_root() -> bool {
     crate::username() == "root"
+}
+
+pub fn reboot_now() -> ResultType<()> {
+    system_shutdown::reboot().map_err(|err| anyhow!("{}", err))
+}
+
+#[cfg(target_os = "freebsd")]
+pub async fn reboot() -> ResultType<()> {
+    reboot_now()
+}
+
+#[cfg(target_os = "linux")]
+pub async fn reboot() -> ResultType<()> {
+    use crate::ipc::Data;
+    if is_root() {
+        return reboot_now();
+    }
+    let mut stream = match crate::ipc::connect(1_000, crate::POSTFIX_SERVICE).await {
+        Ok(stream) => stream,
+        Err(err) => {
+            log::info!("No HopToDesk service to reboot through ({}), rebooting directly", err);
+            return reboot_now();
+        }
+    };
+    stream.send(&Data::Reboot { done: false, error: None }).await?;
+    match stream.next_timeout2(10_000).await {
+        Some(Ok(Some(Data::Reboot { done: true, error: None }))) => Ok(()),
+        Some(Ok(Some(Data::Reboot { error: Some(err), .. }))) => bail!(err),
+        Some(Err(err)) => bail!("The HopToDesk service closed the connection: {}", err),
+        _ => bail!("No answer from the HopToDesk service"),
+    }
 }
 
 #[allow(dead_code)]
@@ -1920,7 +1951,7 @@ mod desktop {
         }
 
         fn get_display_xauth_xwayland(&mut self) {
-            let tray = format!("{} +--tray", crate::get_app_name().to_lowercase());
+            let tray = format!("{} +--tray", crate::get_app_name_lower());
             for _ in 1..=10 {
                 let display_proc = vec![
                     XDG_DESKTOP_PORTAL,
@@ -2109,7 +2140,7 @@ mod desktop {
 
         fn get_xauth_x11(&mut self) {
             // try by direct access to window manager process by name
-            let tray = format!("{} +--tray", crate::get_app_name().to_lowercase());
+            let tray = format!("{} +--tray", crate::get_app_name_lower());
             for _ in 1..=10 {
                 let display_proc = vec![
                     XWAYLAND,
@@ -2210,7 +2241,7 @@ mod desktop {
             self.is_rustdesk_subprocess = false;
             let cmd = format!(
                 "ps -ef | grep '{}/xorg.conf' | grep -v grep | wc -l",
-                crate::get_app_name().to_lowercase()
+                crate::get_app_name_lower()
             );
             if let Ok(res) = run_cmds(&cmd) {
                 if res.trim() != "0" {
@@ -2336,8 +2367,8 @@ fn switch_service(stop: bool) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     Config::set_option("stop-service".into(), if stop { "Y" } else { "" }.into());
     if home != "/root" && !Config::get().is_empty() {
-        let p = format!(".config/{}", crate::get_app_name().to_lowercase());
-        let app_name0 = crate::get_app_name();
+        let p = format!(".config/{}", crate::get_app_name_lower());
+        let app_name0 = crate::get_app_name().replace(' ', "\\ ");
         format!("cp -f {home}/{p}/{app_name0}.toml /root/{p}/; cp -f {home}/{p}/{app_name0}2.toml /root/{p}/;")
     } else {
         "".to_owned()
@@ -2351,7 +2382,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     }
     log::info!("Uninstalling service...");
     let cp = switch_service(true);
-    let app_name = crate::get_app_name().to_lowercase();
+    let app_name = crate::get_app_name_lower();
     // systemctl kill rustdesk --tray, execute cp first
     if !run_cmds_privileged(&format!(
         "{cp} systemctl disable {app_name}; systemctl stop {app_name};"
@@ -2373,7 +2404,7 @@ pub fn install_service() -> bool {
     }
     log::info!("Installing service...");
     let cp = switch_service(false);
-    let app_name = crate::get_app_name().to_lowercase();
+    let app_name = crate::get_app_name_lower();
     if !run_cmds_privileged(&format!(
         "{cp} systemctl enable {app_name}; systemctl start {app_name};"
     )) {
@@ -2383,7 +2414,7 @@ pub fn install_service() -> bool {
 }
 
 fn no_start_on_boot_marker() -> String {
-    format!("/etc/{}/no-start-on-boot", crate::get_app_name().to_lowercase())
+    format!("/etc/{}/no-start-on-boot", crate::get_app_name_lower())
 }
 
 pub fn is_start_on_boot() -> bool {
@@ -2394,7 +2425,7 @@ pub fn set_start_on_boot(on: bool) {
     if !has_cmd("systemctl") {
         return;
     }
-    let app_name = crate::get_app_name().to_lowercase();
+    let app_name = crate::get_app_name_lower();
     let marker = no_start_on_boot_marker();
     let cmds = if on {
         format!("rm -f {marker}; systemctl enable --now {app_name};")
@@ -2409,7 +2440,7 @@ pub fn set_start_on_boot(on: bool) {
 
 fn check_start_on_boot() {
     if !is_start_on_boot() {
-        let app_name = crate::get_app_name().to_lowercase();
+        let app_name = crate::get_app_name_lower();
         allow_err!(run_cmds(&format!(
             "systemctl disable {app_name}; systemctl stop {app_name}"
         )));
@@ -2418,7 +2449,7 @@ fn check_start_on_boot() {
 
 pub fn check_autostart_config() -> ResultType<()> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let app_name = crate::get_app_name().to_lowercase();
+    let app_name = crate::get_app_name_lower();
     let path = format!("{home}/.config/autostart");
     let file = format!("{path}/{app_name}.desktop");
     // https://github.com/rustdesk/rustdesk/issues/4863
@@ -2495,10 +2526,14 @@ pub fn is_x11() -> bool {
     *IS_X11
 }
 
-pub const VIRTUAL_PRINTER_NAME: &str = "HopToDesk-Printer";
+pub fn virtual_printer_name() -> String {
+    format!("{}-Printer", crate::get_app_name().replace(' ', ""))
+}
 pub const PRINTER_SOCKET_PATH: &str = "/tmp/hoptodesk-printer.sock";
 
-const CUPS_BACKEND_PATH: &str = "/usr/lib/cups/backend/hoptodesk";
+fn cups_backend_path() -> String {
+    format!("/usr/lib/cups/backend/{}", crate::get_app_name_lower())
+}
 
 const CUPS_PPD_CONTENT: &str = r#"*PPD-Adobe: "4.3"
 *FormatVersion: "4.3"
@@ -2536,14 +2571,15 @@ const CUPS_PPD_CONTENT: &str = r#"*PPD-Adobe: "4.3"
 "#;
 
 fn cups_backend_script() -> String {
+    let scheme = crate::get_app_name_lower();
     let exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.to_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| "/usr/bin/hoptodesk".to_string());
+        .unwrap_or_else(|| format!("/usr/bin/{scheme}"));
     format!(
         r#"#!/bin/sh
 if [ $# -eq 0 ]; then
-    echo "direct hoptodesk \"Unknown\" \"HopToDesk Printer\""
+    echo "direct {scheme} \"Unknown\" \"HopToDesk Printer\""
     exit 0
 fi
 if [ -n "$6" ]; then
@@ -2575,11 +2611,12 @@ pub fn get_printers() -> Vec<String> {
         }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let own = virtual_printer_name();
     stdout
         .lines()
         .filter_map(|line| {
             let name = line.split_whitespace().next()?;
-            if name == VIRTUAL_PRINTER_NAME {
+            if name == own {
                 None
             } else {
                 Some(name.to_string())
@@ -2634,7 +2671,7 @@ pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> Resul
 pub fn is_virtual_printer_installed() -> bool {
     Command::new("lpstat")
         .arg("-p")
-        .arg(VIRTUAL_PRINTER_NAME)
+        .arg(virtual_printer_name())
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -2649,20 +2686,21 @@ pub fn install_virtual_printer() -> ResultType<()> {
     }
 
     let script = cups_backend_script();
-    let backend_current = std::fs::read_to_string(CUPS_BACKEND_PATH)
+    let backend_path = cups_backend_path();
+    let backend_current = std::fs::read_to_string(&backend_path)
         .map(|content| content == script)
         .unwrap_or(false);
     if !backend_current {
-        let written = std::fs::File::create(CUPS_BACKEND_PATH)
+        let written = std::fs::File::create(&backend_path)
             .and_then(|mut f| f.write_all(script.as_bytes()))
             .and_then(|_| {
                 std::fs::set_permissions(
-                    CUPS_BACKEND_PATH,
+                    &backend_path,
                     std::fs::Permissions::from_mode(0o755),
                 )
             });
         if let Err(e) = written {
-            if !Path::new(CUPS_BACKEND_PATH).exists() {
+            if !Path::new(&backend_path).exists() {
                 bail!("CUPS backend missing and not writable: {}", e);
             }
             log::warn!("CUPS backend outdated and not writable: {}", e);
@@ -2680,9 +2718,9 @@ pub fn install_virtual_printer() -> ResultType<()> {
     let status = Command::new("lpadmin")
         .args([
             "-p",
-            VIRTUAL_PRINTER_NAME,
+            &virtual_printer_name(),
             "-v",
-            "hoptodesk://",
+            &crate::get_uri_prefix(),
             "-E",
             "-P",
         ])
@@ -2706,10 +2744,10 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
     }
 
     let status = Command::new("lpadmin")
-        .args(["-x", VIRTUAL_PRINTER_NAME])
+        .args(["-x", &virtual_printer_name()])
         .status()?;
     if status.success() {
-        let _ = std::fs::remove_file(CUPS_BACKEND_PATH);
+        let _ = std::fs::remove_file(cups_backend_path());
         log::info!("Virtual printer uninstalled");
         Ok(())
     } else {

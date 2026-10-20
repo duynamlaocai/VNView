@@ -208,6 +208,7 @@ pub fn start(args: &mut [String]) {
         let mut _teamid = "".to_owned();
         let mut tokenexp = crate::common::take_env_secret(crate::common::ENV_PEER_TOKEN);
         let mut remaining_args_vec: Vec<String> = Vec::new();
+        let mut kvm_link = String::new();
 
         // Check for --select-for-print specifically after --file-transfer
         if cmd == "--file-transfer" && args.get(1).map_or(false, |s| s == "--select-for-print") {
@@ -229,6 +230,10 @@ pub fn start(args: &mut [String]) {
                 } else if arg == "--tokenex" {
                     if let Some(t) = iter.next() {
                         tokenexp = t.clone();
+                    }
+                } else if arg == "--kvm-link" && cmd == "--connect" {
+                    if let Some(side) = iter.next() {
+                        kvm_link = side.clone();
                     }
                 } else if arg == "--display" {
                     if let Some(d) = iter.next() {
@@ -305,6 +310,21 @@ pub fn start(args: &mut [String]) {
 			}
 		}
 
+        if !kvm_link.is_empty() {
+            crate::kvm::link::set_side(&kvm_link);
+            let token = crate::kvm::link::fetch_token(&id);
+            if token.is_empty() {
+                log::info!("Desk: no link token for {}", id);
+                return;
+            }
+            pass = token.clone();
+            tokenexp = token;
+            #[cfg(target_os = "macos")]
+            {
+                crate::platform::delegate::set_no_activate_on_launch();
+                crate::platform::hide_dock();
+            }
+        }
         let window_title = get_peer_option(id.clone(), "alias".to_owned());
         frame.set_title(if window_title.is_empty() { &id } else { &window_title });
         frame.register_behavior("native-remote", move || {
@@ -685,7 +705,11 @@ impl UI {
 	}
 
 	fn verify_uninstall_code(&self, code: String) -> bool {
-		crate::dashboard::verify_uninstall_code(&code)
+		let ok = crate::dashboard::verify_uninstall_code(&code);
+		if !ok && !code.trim().is_empty() {
+			crate::dashboard::queue_tamper_attempt("uninstall");
+		}
+		ok
 	}
 
 	fn perform_uninstall(&self) -> bool {
@@ -1525,37 +1549,40 @@ struct Version {
     none: String,
 }
 
+fn platform_version(v: &serde_json::Value) -> Option<String> {
+	let body = serde_json::from_value::<Version>(v.clone()).ok()?;
+	Some(if cfg!(windows) {
+		body.winversion
+	} else if cfg!(target_os = "macos") {
+		body.macversion
+	} else if cfg!(target_os = "linux") {
+		body.linuxversion
+	} else {
+		body.none
+	})
+}
+
 async fn get_version_(refresh_api: bool) -> String {
 	if refresh_api {
 		hbb_common::api::erase_api().await;
 	}
-	match hbb_common::api::call_api().await {
-		Ok(v) => {
-			match serde_json::from_value::<Version>(v.clone()) {
-				Ok(body) => {
-					if cfg!(windows) {
-						return body.winversion;
-					} else if cfg!(target_os = "macos") {
-						return body.macversion;
-					} else if cfg!(target_os = "linux") {
-						return body.linuxversion;
-					} else {
-						return body.none;
-					}
-				}
-				Err(_e) => {
-					let json_str = serde_json::to_string(&v).unwrap_or_default();
-					let b64 = base64::encode(json_str, base64::Variant::Original);
-					log::error!("Invalid API response: {}", b64);
-					return "".to_owned();
-				}
-			}
-		}
+	let v = match hbb_common::api::call_api().await {
+		Ok(v) => v,
 		Err(e) => {
 			log::error!("get_version error {:?}, refresh_api: {:?}", e, refresh_api);
 			return "".to_owned();
 		}
+	};
+	if let Some(version) = platform_version(&v) {
+		return version;
 	}
+	if let Some(version) = hbb_common::api::call_public_api().await.ok().as_ref().and_then(platform_version) {
+		return version;
+	}
+	let json_str = serde_json::to_string(&v).unwrap_or_default();
+	let b64 = base64::encode(json_str, base64::Variant::Original);
+	log::error!("Invalid API response: {}", b64);
+	"".to_owned()
 }
 
 fn copy_text(text: &str) -> bool {

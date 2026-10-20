@@ -523,8 +523,8 @@ fn handle_resources_read(request: &Value) -> Value {
             let version = env!("CARGO_PKG_VERSION");
             let platform = std::env::consts::OS;
             let hostname = crate::common::hostname();
-            let status = crate::ui_interface::get_connect_status();
-            let status_text = match status.status_num {
+            let status_num = device_status_num();
+            let status_text = match status_num {
                 1 => "online",
                 0 => "connecting",
                 _ => "offline",
@@ -535,7 +535,7 @@ fn handle_resources_read(request: &Value) -> Value {
                 "platform": platform,
                 "hostname": hostname,
                 "status": status_text,
-                "status_num": status.status_num
+                "status_num": status_num
             });
             (serde_json::to_string_pretty(&info).unwrap_or_default(), "application/json")
         },
@@ -930,7 +930,7 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service"],
+                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "shutdown_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service"],
                                 "description": "The operation to execute"
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
@@ -1945,14 +1945,22 @@ fn tool_key_press(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": format!("Pressed {}{}", if modifiers.is_empty() { String::new() } else { format!("{}+", modifiers.join("+")) }, key_str) }]))
 }
 
+fn device_status_num() -> i32 {
+    if crate::is_server() {
+        let state = hbb_common::config::get_online_state();
+        return if state > 0 { 1 } else { state as i32 };
+    }
+    crate::ui_interface::get_connect_status().status_num
+}
+
 fn tool_get_device_info() -> Result<Value, String> {
     let id = hbb_common::config::Config::get_id();
     let version = env!("CARGO_PKG_VERSION");
     let platform = std::env::consts::OS;
     let hostname = crate::common::hostname();
-    let status = crate::ui_interface::get_connect_status();
+    let status_num = device_status_num();
 
-    let status_text = match status.status_num {
+    let status_text = match status_num {
         1 => "online",
         0 => "connecting",
         _ => "offline",
@@ -1964,7 +1972,7 @@ fn tool_get_device_info() -> Result<Value, String> {
         "platform": platform,
         "hostname": hostname,
         "status": status_text,
-        "status_num": status.status_num
+        "status_num": status_num
     });
 
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&info).unwrap_or_default() }]))
@@ -2881,6 +2889,7 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "kill_process" => exec_kill_process(args),
         "flush_dns" => exec_flush_dns(),
         "reboot_device" => exec_reboot_device(),
+        "shutdown_device" => exec_shutdown_device(),
         "clear_temp_files" => exec_clear_temp_files(),
         "run_update_check" => exec_run_update_check(),
         "list_services" => exec_list_services(),
@@ -3057,7 +3066,17 @@ fn exec_get_system_info() -> Result<String, String> {
 
 fn exec_disk_usage() -> Result<String, String> {
     #[cfg(windows)]
-    { run_command("cmd", &["/C", "wmic logicaldisk get size,freespace,caption"], 15) }
+    {
+        const DISK_USAGE: &str = "$ProgressPreference='SilentlyContinue';\
+            Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|Format-Table DeviceID,\
+            @{n='SizeGB';e={[math]::Round($_.Size/1GB,1)}},@{n='FreeGB';e={[math]::Round($_.FreeSpace/1GB,1)}},\
+            @{n='UsedPct';e={if($_.Size){[math]::Round(100-$_.FreeSpace*100/$_.Size)}}} -AutoSize|Out-String -Width 160";
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", DISK_USAGE],
+            20,
+        )
+    }
     #[cfg(not(windows))]
     { run_command("df", &["-h"], 10) }
 }
@@ -3069,7 +3088,17 @@ fn exec_list_processes(args: &Value) -> Result<String, String> {
 
     #[cfg(windows)]
     {
-        run_command("cmd", &["/C", "tasklist /FO TABLE /NH | sort /R | more +1"], 15)
+        let key = if sort_by == "memory" { "WorkingSet64" } else { "CPU" };
+        let cmd = format!(
+            "$ProgressPreference='SilentlyContinue';Get-Process|Sort-Object {} -Descending|Select-Object -First {} \
+             Name,Id,@{{n='CPU_s';e={{[math]::Round($_.CPU,1)}}}},@{{n='MemMB';e={{[math]::Round($_.WorkingSet64/1MB)}}}}|Format-Table -AutoSize|Out-String -Width 160",
+            key, limit.min(100)
+        );
+        run_command(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &cmd],
+            20,
+        )
     }
     #[cfg(target_os = "macos")]
     {
@@ -3175,16 +3204,16 @@ fn exec_installed_software() -> Result<String, String> {
         use winreg::enums::*;
         use winreg::RegKey;
         let roots = [
-            (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-            (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-            (HKEY_CURRENT_USER, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_READ | KEY_WOW64_64KEY),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_READ),
+            (HKEY_CURRENT_USER, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_READ),
         ];
         let mut apps: Vec<Value> = Vec::new();
-        for (hive, path) in roots.iter() {
+        for (hive, path, flags) in roots.iter() {
             let root = RegKey::predef(*hive);
-            if let Ok(uninstall) = root.open_subkey(path) {
+            if let Ok(uninstall) = root.open_subkey_with_flags(path, *flags) {
                 for name in uninstall.enum_keys().flatten() {
-                    if let Ok(sub) = uninstall.open_subkey(&name) {
+                    if let Ok(sub) = uninstall.open_subkey_with_flags(&name, *flags) {
                         let display: Result<String, _> = sub.get_value("DisplayName");
                         if let Ok(dn) = display {
                             if dn.trim().is_empty() {
@@ -3240,7 +3269,10 @@ fn exec_get_security_posture() -> Result<String, String> {
             }
             Err(_) => "unknown",
         };
-        let disk_encryption = match run_command("manage-bde", &["-status", "C:"], 30) {
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let sysnative_bde = format!("{}\\Sysnative\\manage-bde.exe", system_root);
+        let manage_bde = if std::path::Path::new(&sysnative_bde).exists() { sysnative_bde.as_str() } else { "manage-bde" };
+        let disk_encryption = match run_command(manage_bde, &["-status", "C:"], 30) {
             Ok(o) => {
                 let u = o.to_ascii_uppercase();
                 if u.contains("PROTECTION ON") { "on" } else if u.contains("PROTECTION OFF") { "off" } else { "unknown" }
@@ -3248,11 +3280,12 @@ fn exec_get_security_posture() -> Result<String, String> {
             Err(_) => "unknown",
         };
         let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let native_view = KEY_READ | KEY_WOW64_64KEY;
         let pending_reboot = hklm
-            .open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired")
+            .open_subkey_with_flags("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired", native_view)
             .is_ok()
             || hklm
-                .open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending")
+                .open_subkey_with_flags("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending", native_view)
                 .is_ok();
         Ok(json!({ "firewall": firewall, "disk_encryption": disk_encryption, "pending_reboot": pending_reboot }).to_string())
     }
@@ -3341,7 +3374,7 @@ fn exec_restart_hoptodesk() -> Result<String, String> {
     }
     #[cfg(target_os = "linux")]
     {
-        let service_name = crate::get_app_name().to_lowercase();
+        let service_name = crate::get_app_name_lower();
         run_command(
             "sh",
             &[
@@ -3411,8 +3444,44 @@ fn exec_reboot_device() -> Result<String, String> {
     eprintln!("[exec] REBOOT requested");
     #[cfg(windows)]
     { run_command("shutdown", &["/r", "/t", "5", "/c", "Reboot requested from HopToDesk Dashboard"], 5) }
+    #[cfg(target_os = "linux")]
+    {
+        std::thread::spawn(reboot_through_platform)
+            .join()
+            .map_err(|_| "Restart failed".to_string())?
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    { power_action(system_shutdown::reboot, "Restart") }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "current_thread")]
+async fn reboot_through_platform() -> Result<String, String> {
+    crate::platform::reboot()
+        .await
+        .map(|_| "Restart started".to_string())
+        .map_err(|e| format!("Restart failed: {}", e))
+}
+
+#[cfg(not(windows))]
+fn power_action(action: fn() -> system_shutdown::ShutdownResult, verb: &str) -> Result<String, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(action());
+    });
+    match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(Ok(())) => Ok(format!("{verb} started")),
+        Ok(Err(e)) => Err(format!("{verb} failed: {e}")),
+        Err(_) => Ok(format!("{verb} requested, the system has not confirmed it yet")),
+    }
+}
+
+fn exec_shutdown_device() -> Result<String, String> {
+    eprintln!("[exec] SHUTDOWN requested");
+    #[cfg(windows)]
+    { run_command("shutdown", &["/s", "/t", "60", "/c", "Shutdown requested from HopToDesk Dashboard"], 5) }
     #[cfg(not(windows))]
-    { run_command("sh", &["-c", "sudo shutdown -r +1 'Reboot requested from HopToDesk Dashboard' 2>/dev/null || echo 'Reboot scheduled'"], 5) }
+    { power_action(system_shutdown::shutdown, "Shut down") }
 }
 
 fn exec_clear_temp_files() -> Result<String, String> {

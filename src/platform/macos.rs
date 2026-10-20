@@ -207,12 +207,16 @@ pub fn install_service() -> bool {
     is_installed_daemon(false)
 }
 
+fn service_label() -> String {
+    crate::get_full_name().replace(' ', "")
+}
+
 fn agent_plist_path() -> String {
-    format!("/Library/LaunchAgents/{}_server.plist", crate::get_full_name())
+    format!("/Library/LaunchAgents/{}_server.plist", service_label())
 }
 
 fn daemon_plist_path() -> String {
-    format!("/Library/LaunchDaemons/{}_service.plist", crate::get_full_name())
+    format!("/Library/LaunchDaemons/{}_service.plist", service_label())
 }
 
 pub fn is_installed_daemon(prompt: bool) -> bool {
@@ -264,8 +268,8 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
 }
 
 fn correct_app_name(s: &str) -> String {
-    let s = s.replace("hoptodesk", &crate::get_app_name().to_lowercase());
-    let s = s.replace("HopToDesk", &crate::get_app_name());
+    let s = s.replace("hoptodesk", &crate::get_app_name_lower());
+    let s = s.replace("HopToDesk", &crate::get_app_name().replace(' ', ""));
     s
 }
 
@@ -307,7 +311,7 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
                     }
                     crate::ipc::set_option("stop-service", "Y");
                     std::process::Command::new("launchctl")
-                        .args(&["remove", &format!("{}_server", crate::get_full_name())])
+                        .args(&["remove", &format!("{}_server", service_label())])
                         .status()
                         .ok();
                     if show_new_window {
@@ -511,6 +515,10 @@ fn get_active_user(t: &str) -> String {
         }
     }
     "".to_owned()
+}
+
+pub fn is_logon_screen() -> bool {
+    is_prelogin() || is_locked()
 }
 
 pub fn get_active_username() -> String {
@@ -889,14 +897,22 @@ impl WakeLock {
 
 // ── Remote Printing (macOS via CUPS) ──
 
-pub const VIRTUAL_PRINTER_NAME: &str = "HopToDesk-Printer";
+pub fn virtual_printer_name() -> String {
+    format!("{}-Printer", crate::get_app_name().replace(' ', ""))
+}
 pub const PRINTER_SOCKET_PATH: &str = "/tmp/hoptodesk-printer.sock";
 
-const CUPS_BACKEND_PATH: &str = "/usr/libexec/cups/backend/hoptodesk";
-const CUPS_BACKEND_SCRIPT: &str = r#"#!/bin/sh
+fn cups_backend_path() -> String {
+    format!("/usr/libexec/cups/backend/{}", crate::get_app_name_lower())
+}
+
+fn cups_backend_script() -> String {
+    let scheme = crate::get_app_name_lower();
+    format!(
+        r#"#!/bin/sh
 # HopToDesk virtual printer backend — pipes print data to Unix socket
 if [ $# -eq 0 ]; then
-    echo "direct hoptodesk \"Unknown\" \"HopToDesk Printer\""
+    echo "direct {scheme} \"Unknown\" \"HopToDesk Printer\""
     exit 0
 fi
 # CUPS passes filename as $6 if available, otherwise data is on stdin
@@ -906,7 +922,9 @@ else
     cat | /usr/bin/nc -U /tmp/hoptodesk-printer.sock
 fi
 exit 0
-"#;
+"#
+    )
+}
 
 const CUPS_PPD_CONTENT: &str = r#"*PPD-Adobe: "4.3"
 *FormatVersion: "4.3"
@@ -953,12 +971,13 @@ pub fn get_printers() -> Vec<String> {
         }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let own = virtual_printer_name();
     stdout
         .lines()
         .filter_map(|line| {
             // Format: "PrinterName accepting requests since ..."
             let name = line.split_whitespace().next()?;
-            if name == VIRTUAL_PRINTER_NAME {
+            if name == own {
                 None // hide our virtual printer
             } else {
                 Some(name.to_string())
@@ -1009,7 +1028,7 @@ pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> Resul
 pub fn is_virtual_printer_installed() -> bool {
     std::process::Command::new("lpstat")
         .arg("-p")
-        .arg(VIRTUAL_PRINTER_NAME)
+        .arg(virtual_printer_name())
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -1020,8 +1039,8 @@ pub fn is_virtual_printer_installed() -> bool {
 pub fn install_virtual_printer() -> ResultType<()> {
     if is_virtual_printer_installed() {
         // Check if backend script is current — if not, we need to update
-        let needs_update = std::fs::read_to_string(CUPS_BACKEND_PATH)
-            .map(|content| content != CUPS_BACKEND_SCRIPT)
+        let needs_update = std::fs::read_to_string(cups_backend_path())
+            .map(|content| content != cups_backend_script())
             .unwrap_or(true);
         if !needs_update {
             log::info!("Virtual printer already installed and up to date");
@@ -1035,16 +1054,17 @@ pub fn install_virtual_printer() -> ResultType<()> {
     // Write backend script and PPD to temp files
     let tmp_script = "/tmp/hoptodesk-cups-backend";
     let tmp_ppd = "/tmp/hoptodesk-cups.ppd";
-    std::fs::File::create(tmp_script)?.write_all(CUPS_BACKEND_SCRIPT.as_bytes())?;
+    std::fs::File::create(tmp_script)?.write_all(cups_backend_script().as_bytes())?;
     std::fs::File::create(tmp_ppd)?.write_all(CUPS_PPD_CONTENT.as_bytes())?;
 
     // Copy backend to system dir and create printer using PPD file directly (-P flag)
     let install_cmd = format!(
-        r#"do shell script "cp {tmp_script} {backend} && chmod 700 {backend} && /usr/sbin/lpadmin -p {printer} -v hoptodesk:// -E -P {tmp_ppd} -o printer-is-shared=false" with administrator privileges"#,
+        r#"do shell script "cp {tmp_script} {backend} && chmod 700 {backend} && /usr/sbin/lpadmin -p {printer} -v {uri} -E -P {tmp_ppd} -o printer-is-shared=false" with administrator privileges"#,
         tmp_script = tmp_script,
-        backend = CUPS_BACKEND_PATH,
+        backend = cups_backend_path(),
         tmp_ppd = tmp_ppd,
-        printer = VIRTUAL_PRINTER_NAME,
+        printer = virtual_printer_name(),
+        uri = crate::get_uri_prefix(),
     );
 
     let status = std::process::Command::new("osascript")
@@ -1071,7 +1091,7 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
 
     let cmd = format!(
         r#"do shell script "/usr/sbin/lpadmin -x {} && rm -f {}" with administrator privileges"#,
-        VIRTUAL_PRINTER_NAME, CUPS_BACKEND_PATH,
+        virtual_printer_name(), cups_backend_path(),
     );
 
     let status = std::process::Command::new("osascript")
@@ -1197,4 +1217,8 @@ pub async fn sync_prelogin_identity() -> bool {
         }
     }
     true
+}
+
+pub async fn reboot() -> ResultType<()> {
+    system_shutdown::reboot().map_err(|err| anyhow!("{}", err))
 }

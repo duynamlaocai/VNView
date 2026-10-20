@@ -32,7 +32,8 @@ object AgentScreen {
 
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun call(name: String, argsJson: String): String {
+    fun call(ctx: Context, name: String, argsJson: String): String {
+        if (AgentCommands.isPlayBuild(ctx)) return error("Not available in the Google Play version of HopToDesk.")
         val service = InputService.ctx
             ?: return error("The HopToDesk accessibility service is off. Turn it on in Android Settings > Accessibility.")
         return try {
@@ -46,6 +47,10 @@ object AgentScreen {
                 "scroll" -> scroll(service, args)
                 "screen_size" -> screenSize(service)
                 "type_text" -> typeText(service, args.optString("text"))
+                "global_action" -> {
+                    service.performGlobalActionByName(args.optString("action", "home"))
+                    ok().toString()
+                }
                 else -> error("Unknown command: $name")
             }
         } catch (e: Exception) {

@@ -72,6 +72,22 @@ fn peer_user_is_trusted(_peer_uid: Option<u32>) -> bool {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn peer_is_trusted(peer_uid: Option<u32>) -> bool {
+    peer_user_is_trusted(peer_uid)
+        || (unsafe { libc::geteuid() } == 0
+            && peer_uid.is_some()
+            && crate::platform::get_active_userid().trim().parse::<u32>().ok() == peer_uid)
+}
+
+#[cfg(windows)]
+pub(crate) fn peer_shares_session(handle: std::os::windows::io::RawHandle) -> bool {
+    use winapi::um::winbase::GetNamedPipeClientSessionId;
+    let mut session = 0;
+    let known = unsafe { GetNamedPipeClientSessionId(handle as _, &mut session) } != 0;
+    known && crate::platform::windows::get_current_process_session_id() == Some(session)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[inline]
 pub(crate) fn ipc_server_user_is_trusted(server_uid: Option<u32>) -> bool {
     let own_uid = unsafe { libc::geteuid() };

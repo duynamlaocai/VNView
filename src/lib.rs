@@ -24,6 +24,13 @@ pub mod ipc;
     feature = "flutter"
 )))]
 pub mod ui;
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "ios",
+    feature = "cli",
+    feature = "flutter"
+)))]
+mod kvm;
 mod version;
 pub use version::*;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
@@ -55,6 +62,7 @@ mod tray;
 mod whiteboard;
 
 pub mod dashboard;
+pub mod desk;
 #[cfg(target_os = "android")]
 pub mod mcp_android;
 mod rendezvous_messages;

@@ -24,6 +24,7 @@ object FFI {
     external fun setFrameRawEnable(name: String, value: Boolean)
     external fun setDeviceBattery(pct: Int)
     external fun setManagedEnrollmentToken(token: String)
+    external fun setManagedApiUrl(url: String)
     external fun clearPermanentPassword(configPath: String)
     external fun setCodecInfo(info: String)
     external fun getLocalOption(key: String): String

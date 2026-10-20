@@ -196,6 +196,10 @@ impl RemoteUiHandler {
         self.call("handleLocalShortcut", &make_args!(name));
     }
 
+    pub fn kvm_event(&self, name: &str) {
+        self.call("kvmEvent", &make_args!(name));
+    }
+
     #[inline]
     fn call2(&self, func: &str, args: &[Value]) {
         if let Some(ref e) = self.element.lock().unwrap().as_ref() {
@@ -340,6 +344,9 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn set_permission(&self, name: &str, value: bool) {
+        if name == "keyboard" && !value {
+            crate::kvm::keyboard_lost();
+        }
         self.call2("setPermission", &make_args!(name, value));
     }
 
@@ -371,6 +378,7 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn set_cursor_position(&self, cp: CursorPosition) {
+        crate::kvm::remote_cursor(cp.x, cp.y);
         self.call("setCursorPosition", &make_args!(cp.x, cp.y));
     }
 
@@ -511,6 +519,7 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn set_peer_info(&self, pi: &PeerInfo) {
+        crate::kvm::set_remote_displays(&pi.displays);
         let mut pi_value = Value::map();
         pi_value.set_item("username", pi.username.clone());
         pi_value.set_item("hostname", pi.hostname.clone());
@@ -535,6 +544,7 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn set_displays(&self, displays: &Vec<DisplayInfo>) {
+        crate::kvm::set_remote_displays(displays);
         self.call(
             "updateDisplays",
             &make_args!(Self::make_displays_array(displays)),
@@ -905,6 +915,12 @@ impl wireui::EventHandler for RemoteSession {
         fn is_privacy_mode_supported();
         fn is_remote_printing_supported();
         fn is_voice_call_supported();
+        fn kvm_available();
+        fn kvm_start(String, i32);
+        fn kvm_stop();
+        fn kvm_open_settings();
+        fn kvm_link_side();
+        fn kvm_link_closed(String);
         fn is_safe_mode_restart_supported();
         fn toggle_option(String);
         fn get_remember();
@@ -1234,6 +1250,33 @@ impl RemoteSession {
 
     fn get_app_option(&self, key: String) -> String {
         crate::ui_interface::get_option(key)
+    }
+
+    fn kvm_available(&self) -> bool {
+        crate::kvm::available(&self.session)
+    }
+
+    fn kvm_start(&self, side: String, display: i32) -> String {
+        crate::kvm::start(&side, display)
+    }
+
+    fn kvm_stop(&self) {
+        crate::kvm::stop();
+    }
+
+    fn kvm_link_side(&self) -> String {
+        crate::kvm::link::side()
+    }
+
+    fn kvm_link_closed(&self, reason: String) {
+        log::info!("Desk: link to {} closed: {}", self.session.id, reason);
+        crate::kvm::stop();
+        self.session.close();
+        crate::platform::quit_gui();
+    }
+
+    fn kvm_open_settings(&self) {
+        crate::kvm::open_settings();
     }
 
     fn get_size(&mut self) -> Value {

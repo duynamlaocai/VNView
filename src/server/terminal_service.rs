@@ -396,7 +396,7 @@ impl OutputBuffer {
                     // Still no newline, append all
                     last_line.extend_from_slice(data);
                     self.total_size += data.len();
-                    return;
+                    start = data.len();
                 }
             }
         }
@@ -427,6 +427,12 @@ impl OutputBuffer {
 
         // Trim old data if buffer is too large
         while self.total_size > MAX_OUTPUT_BUFFER_SIZE || self.lines.len() > MAX_BUFFER_LINES {
+            if self.lines.len() == 1 && self.last_line_incomplete {
+                let line = &mut self.lines[0];
+                line.drain(..line.len().saturating_sub(MAX_OUTPUT_BUFFER_SIZE / 2));
+                self.total_size = line.len();
+                break;
+            }
             if let Some(removed) = self.lines.pop_front() {
                 self.total_size -= removed.len();
             }
@@ -434,18 +440,38 @@ impl OutputBuffer {
     }
 
     fn get_recent(&self, max_bytes: usize) -> Vec<u8> {
-        let mut result = Vec::new();
+        if max_bytes == 0 {
+            return Vec::new();
+        }
+        let mut chunks: Vec<&[u8]> = Vec::new();
         let mut size = 0;
-
-        // Get recent lines up to max_bytes
         for line in self.lines.iter().rev() {
             if size + line.len() > max_bytes {
+                if size == 0 && line.len() > max_bytes {
+                    let mut offset = line.len() - max_bytes;
+                    let mut skipped = 0u8;
+                    while skipped < 3
+                        && offset < line.len()
+                        && (line[offset] & 0b1100_0000) == 0b1000_0000
+                    {
+                        offset += 1;
+                        skipped += 1;
+                    }
+                    if offset < line.len() {
+                        chunks.push(&line[offset..]);
+                        size = line.len() - offset;
+                    }
+                }
                 break;
             }
             size += line.len();
-            result.splice(0..0, line.iter().cloned());
+            chunks.push(line);
         }
-
+        chunks.reverse();
+        let mut result = Vec::with_capacity(size);
+        for chunk in chunks {
+            result.extend_from_slice(chunk);
+        }
         result
     }
 }
@@ -1474,5 +1500,33 @@ impl TerminalServiceProxy {
             // Remove non-persistent service
             remove_service(&self.service_id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OutputBuffer, MAX_OUTPUT_BUFFER_SIZE};
+
+    #[test]
+    fn output_buffer_trims_output_without_newlines() {
+        let mut buffer = OutputBuffer::new();
+        let chunk = vec![b'a'; 4096];
+        for _ in 0..(MAX_OUTPUT_BUFFER_SIZE / chunk.len()) {
+            buffer.append(&chunk);
+        }
+        buffer.append(b"TAIL");
+        assert!(buffer.get_recent(usize::MAX).len() <= MAX_OUTPUT_BUFFER_SIZE);
+        assert_eq!(buffer.get_recent(4), b"TAIL");
+    }
+
+    #[test]
+    fn output_buffer_replays_the_tail_of_one_long_line() {
+        let mut buffer = OutputBuffer::new();
+        buffer.append(b"first line\n");
+        buffer.append(&vec![b'b'; 8192]);
+        let recent = buffer.get_recent(4096);
+        assert_eq!(recent.len(), 4096);
+        assert!(recent.iter().all(|&b| b == b'b'));
+        assert_eq!(buffer.get_recent(0), b"");
     }
 }

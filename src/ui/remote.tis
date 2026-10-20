@@ -3,6 +3,7 @@ is_file_transfer = handler.is_file_transfer();
 var is_port_forward = handler.is_port_forward();
 var is_view_camera = handler.is_view_camera();
 var is_terminal = handler.is_terminal();
+var kvm_link = handler.kvm_link_side();
 var input_blocked = false;
 var screenshot_auto_clipboard = false;
 var display_width = 0;
@@ -763,6 +764,7 @@ function checkFullscreenToolbarReveal(y) {
     if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
     var hdr = $(header);
     if (hdr.style#display == "block") {
+        if (_activePopup) return;
         var hh = hdr.box(#height, #border);
         if (hh < 1) hh = 1;
         if (y > hh) {
@@ -791,7 +793,7 @@ function checkFullscreenToolbarReveal(y) {
 }
 
 $(header).onMouse = function(evt) {
-    if (evt.type == Event.MOUSE_LEAVE && view.windowState == View.WINDOW_FULL_SCREEN) {
+    if (evt.type == Event.MOUSE_LEAVE && view.windowState == View.WINDOW_FULL_SCREEN && !_activePopup) {
         wait_window_toolbar = false;
         $(header).style.set { display: "none" };
     }
@@ -832,10 +834,12 @@ function handler.onMouse(evt)
       case Event.MOUSE_DOWN:
         mask = 1;
         dragging = true;
-        break; 
+        handler.capture(true);
+        break;
       case Event.MOUSE_UP:
         mask = 2;
         dragging = false;
+        handler.capture(false);
         break;
       case Event.MOUSE_MOVE:
         if (display_cursor_embedded) {
@@ -972,6 +976,7 @@ function handler.onMouse(evt)
             return true;
         }
         mask = 1;
+        handler.capture(true);
         break;
       case Event.MOUSE_ENTER:
         entered = true;
@@ -1154,6 +1159,10 @@ handler.setCursorPosition = function(x, y) {
 var launch_monitor = handler.get_launch_monitor();
 var launch_cascade = handler.get_launch_cascade();
 function self.ready() {
+    if (kvm_link) {
+        view.windowState = View.WINDOW_HIDDEN;
+        return;
+    }
     applyDarkTheme();
     var w = scaleIt(960);
     var h = scaleIt(640);
@@ -1188,7 +1197,7 @@ function self.ready() {
 var workarea_offset = 0;
 var size_adapted;
 handler.adaptSize = function() {
-    if (size_adapted || launch_monitor >= 0 || launch_cascade > 0) return;
+    if (kvm_link || size_adapted || launch_monitor >= 0 || launch_cascade > 0) return;
     size_adapted = true;
     var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
     var (fx, fy, fw, fh) = view.screenBox(#frame, #rectw);
@@ -1250,6 +1259,7 @@ if (handler.is_display_child() || is_file_transfer) self.timer(800ms, peerCloseW
 
 var switched_session_returned = false;
 function self.closing() {
+    if (kvm_link) return;
     if (!switched_session_returned && !handler.is_display_child() && handler.return_switched_session()) {
         switched_session_returned = true;
         self.timer(400ms, function() { view.close(); });
@@ -1398,6 +1408,7 @@ handler.closeSuccess = function() {
 }
 
 handler.printerRequest = function(id, path) {
+    if (kvm_on) stopKvm();
     msgbox("select-printer", translate("Remote Print Job"), "", "", function(res) {
         if (res) {
             var printerName = res.printer || "";

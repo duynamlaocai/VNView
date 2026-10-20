@@ -689,6 +689,7 @@ impl<T: InvokeUiSession> Session<T> {
     pub fn restart_remote_device(&self) {
         let mut lc = self.lc.write().unwrap();
         lc.restarting_remote_device = true;
+        lc.restart_requested_at = Some(std::time::Instant::now());
         let msg = lc.restart_remote_device();
         self.send(Data::Message(msg));
     }
@@ -697,6 +698,7 @@ impl<T: InvokeUiSession> Session<T> {
     pub fn restart_remote_device_safe_mode(&self) {
         let mut lc = self.lc.write().unwrap();
         lc.restarting_remote_device = true;
+        lc.restart_requested_at = Some(std::time::Instant::now());
         let msg = lc.restart_remote_device_safe_mode();
         self.send(Data::Message(msg));
     }
@@ -810,8 +812,14 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.write().unwrap().save_config(config);
     }
 
+    const RESTART_IN_FLIGHT: std::time::Duration = std::time::Duration::from_secs(300);
+
     pub fn is_restarting_remote_device(&self) -> bool {
-        self.lc.read().unwrap().restarting_remote_device
+        let lc = self.lc.read().unwrap();
+        lc.restarting_remote_device
+            && lc
+                .restart_requested_at
+                .map_or(false, |at| at.elapsed() < Self::RESTART_IN_FLIGHT)
     }
 
     #[inline]
@@ -2023,11 +2031,25 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
+        if text == crate::client::RESTART_FAILED_TIP {
+            self.lc.write().unwrap().restarting_remote_device = false;
+        }
         let (ever_connected, ever_logged_in, closed) = {
             let state = self.connection_round_state.lock().unwrap();
             (state.ever_connected, state.ever_logged_in, state.is_closed())
         };
         if closed && title == "Connection Error" {
+            return;
+        }
+        if title == "Connection Error" && self.is_restarting_remote_device() {
+            log::info!("Restart remote device");
+            self.ui_handler.msgbox(
+                "restarting",
+                "Restarting Remote Device",
+                "remote_restarting_tip",
+                "",
+                false,
+            );
             return;
         }
         const REJOIN_ATTEMPTS: usize = 6;
@@ -2116,7 +2138,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             self.try_change_init_resolution(pi.current_display);
             let p = self.lc.read().unwrap().should_auto_login();
             if !p.is_empty() {
-                input_os_password(p, true, self.clone());
+                crate::client::auto_login(p, &pi, self.clone());
             }
             let current = &pi.displays[pi.current_display as usize];
             self.set_display(

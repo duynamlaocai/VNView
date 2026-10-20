@@ -227,6 +227,10 @@ impl FramedStream {
         self.2.is_some()
     }
 
+    pub fn set_max_packet_length(&mut self, n: usize) {
+        self.0.codec_mut().set_max_packet_length(n);
+    }
+
     #[inline]
     pub async fn send(&mut self, msg: &impl Message) -> ResultType<()> {
         self.send_raw(msg.write_to_bytes()?).await

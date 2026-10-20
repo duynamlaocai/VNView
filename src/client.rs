@@ -128,6 +128,7 @@ pub const LOGIN_MSG_NO_PASSWORD_ACCESS: &str = "No Password Access";
 pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
 pub const PEER_UNREACHABLE: &str = "Unable to connect to the remote partner.";
+pub const RESTART_FAILED_TIP: &str = "The remote device could not be restarted. Make sure the HopToDesk service is running on that computer.";
 pub const LOGIN_SCREEN_WAYLAND: &str = "Wayland login screen is not supported";
 pub const LOGIN_SCREEN_WAYLAND_SWITCH_OFF: &str = "The remote computer is at a Wayland login screen. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
 #[cfg(target_os = "linux")]
@@ -192,6 +193,14 @@ static ref AUDIO_HOST: Host = cpal::default_host();
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 lazy_static::lazy_static! {
     static ref ENIGO: Arc<Mutex<enigo::Enigo>> = Arc::new(Mutex::new(enigo::Enigo::new()));
+}
+
+lazy_static::lazy_static! {
+    static ref DIRECT_PEER_ADDR: Mutex<Option<SocketAddr>> = Default::default();
+}
+
+pub fn direct_peer_addr() -> Option<SocketAddr> {
+    *DIRECT_PEER_ADDR.lock().unwrap()
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -390,6 +399,7 @@ impl Client {
         if config::is_incoming_only() && !Self::switch_sides_authorized(peer_id).await {
             bail!("Incoming only mode");
         }
+        *DIRECT_PEER_ADDR.lock().unwrap() = None;
 
 		let is_ip = hbb_common::is_ip_str(peer_id);
 		log::info!("Checking peer_id '{}' - is_ip: {}", peer_id, is_ip);
@@ -798,7 +808,9 @@ async fn _connect_both(
         if addrs_to_try.len() == 1 {
             // Single address: simple direct attempt
             let addr = addrs_to_try[0];
-            return socket_client::connect_tcp(addr, connect_timeout).await;
+            let conn = Self::connect_and_wait_for_peer(addr, connect_timeout).await?;
+            *DIRECT_PEER_ADDR.lock().unwrap() = Some(addr);
+            return Ok(conn);
         }
 
         // Multiple addresses: try all concurrently, return first success
@@ -807,24 +819,39 @@ async fn _connect_both(
             .iter()
             .map(|&addr| {
                 async move {
-                    let result = socket_client::connect_tcp(addr, connect_timeout).await;
+                    let result = Self::connect_and_wait_for_peer(addr, connect_timeout).await;
                     let truncated_ip = hbb_common::truncate_ip(addr.ip());
                     match &result {
                         Ok(_) => log::info!("Connected successfully to {} directly!", truncated_ip),
                         Err(e) => log::warn!("Direct connection to {} failed: {}", truncated_ip, e),
                     }
-                    result
+                    result.map(|conn| (conn, addr))
                 }
                 .boxed()
             })
             .collect();
 
         match select_ok(connect_futures).await {
-            Ok((conn, _remaining)) => Ok(conn),
+            Ok(((conn, addr), _remaining)) => {
+                *DIRECT_PEER_ADDR.lock().unwrap() = Some(addr);
+                Ok(conn)
+            }
             Err(err) => {
                 log::warn!("All {} direct connection attempts failed", addrs_to_try.len());
                 Err(err)
             }
+        }
+    }
+
+    async fn connect_and_wait_for_peer(addr: SocketAddr, connect_timeout: u64) -> ResultType<Stream> {
+        let mut conn = socket_client::connect_tcp(addr, connect_timeout).await?;
+        let first_message = timeout(CONNECT_TIMEOUT, conn.peek())
+            .await?
+            .map(|res| res.map(|_| ()));
+        match first_message {
+            Some(Ok(())) => Ok(conn),
+            Some(Err(err)) => Err(err.into()),
+            None => bail!("peer closed the connection before sending anything"),
         }
     }
 
@@ -1948,6 +1975,7 @@ pub struct LoginConfigHandler {
     pub session_id: u64, // used for local <-> server communication
     pub supported_encoding: SupportedEncoding,
     pub restarting_remote_device: bool,
+    pub restart_requested_at: Option<std::time::Instant>,
     pub force_relay: bool,
     pub allow_insecure: bool,
     pub direct: Option<bool>,
@@ -2081,6 +2109,7 @@ impl LoginConfigHandler {
         self.session_id = sid;
         self.supported_encoding = Default::default();
         self.restarting_remote_device = false;
+        self.restart_requested_at = None;
         self.force_relay =
             config::option2bool("force-always-relay", &self.get_option("force-always-relay"))
                 || force_relay;
@@ -2863,7 +2892,7 @@ impl LoginConfigHandler {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let my_id = Config::get_id();
         let avatar = Config::get_option("avatar");
-        let mut tokenex = if self.tokenex.len() == 32 {
+        let mut tokenex = if self.tokenex.len() == 32 || crate::desk::is_token(&self.tokenex) {
             self.tokenex.clone()
         } else {
             "".to_string()
@@ -3546,6 +3575,23 @@ fn activate_os(interface: &impl Interface, send_left_click: bool) {
 pub fn input_os_password(p: String, activate: bool, interface: impl Interface) {
     std::thread::spawn(move || {
         _input_os_password(p, activate, interface);
+    });
+}
+
+pub fn auto_login(p: String, pi: &PeerInfo, interface: impl Interface) {
+    if !pi.features.as_ref().map(|f| f.os_login).unwrap_or(false) {
+        input_os_password(p, true, interface);
+        return;
+    }
+    std::thread::spawn(move || {
+        activate_os(&interface, true);
+        std::thread::sleep(Duration::from_millis(1200));
+        let mut msg_out = Message::new();
+        msg_out.set_os_login(OSLogin {
+            password: p,
+            ..Default::default()
+        });
+        interface.send(Data::Message(msg_out));
     });
 }
 

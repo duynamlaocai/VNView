@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.64"
+version = "1.46.70"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -138,6 +138,11 @@ windows = { version = "0.61.1", features = [
     "Win32_Devices_Enumeration_Pnp",
     "Win32_Devices_Properties",
     "Win32_Security",
+    "Win32_System_Performance",
+    "Win32_System_Ioctl",
+    "Win32_System_IO",
+    "Win32_Storage_FileSystem",
+    "Wdk_Graphics_Direct3D",
 ] }
 winreg = "0.50"
 windows-service = "0.6"

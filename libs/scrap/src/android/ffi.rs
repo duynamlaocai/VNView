@@ -31,6 +31,7 @@ lazy_static! {
     static ref CLIPBOARDS_HOST: Mutex<Option<MultiClipboards>> = Mutex::new(None);
     static ref CLIPBOARDS_CLIENT: Mutex<Option<MultiClipboards>> = Mutex::new(None);
     static ref MANAGED_ENROLLMENT_TOKEN: RwLock<Option<String>> = RwLock::new(None);
+    static ref MANAGED_API_URL: RwLock<Option<String>> = RwLock::new(None);
 }
 
 static DEVICE_BATTERY: AtomicI32 = AtomicI32::new(-1);
@@ -222,6 +223,21 @@ pub extern "system" fn Java_ffi_FFI_setManagedEnrollmentToken(
 
 pub fn get_managed_enrollment_token() -> Option<String> {
     MANAGED_ENROLLMENT_TOKEN.read().unwrap().clone()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ffi_FFI_setManagedApiUrl(env: JNIEnv, _class: JClass, url: JString) {
+    let mut env = env;
+    if let Ok(url) = env.get_string(&url) {
+        let url: String = Into::<String>::into(url).trim().to_string();
+        if !url.is_empty() {
+            *MANAGED_API_URL.write().unwrap() = Some(url);
+        }
+    }
+}
+
+pub fn get_managed_api_url() -> Option<String> {
+    MANAGED_API_URL.read().unwrap().clone()
 }
 
 #[no_mangle]

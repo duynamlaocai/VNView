@@ -1041,6 +1041,9 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
                 }
                 2 => {
                     let hidden = w.is_visible() == Some(false);
+                    if cfg!(any(target_os = "linux", target_os = "freebsd")) && hidden {
+                        w.set_visible(true);
+                    }
                     w.set_minimized(true);
                     if cfg!(target_os = "windows") && hidden {
                         w.set_visible(true);
@@ -1363,6 +1366,7 @@ fn spawn_gpu_prewarm() -> std::sync::mpsc::Receiver<GpuPrewarm> {
                 let _ = tx.send(GpuPrewarm::ForceCpu);
                 return;
             }
+            relaunch_on_gpu_panic();
             // Mark before touching the GPU; cleared after the first frame renders
             // (see run_window_source). A hard abort here leaves the mark for the
             // next launch to count as a strike.
@@ -1440,9 +1444,7 @@ impl Gpu {
             Err(e) => return GpuPrewarm::Failed(format!("device: {}", e)),
         };
         // Never let a wgpu error abort the process (the default handler panics).
-        device.on_uncaptured_error(Box::new(|e| {
-            eprintln!("wgpu error (non-fatal): {:?}", e);
-        }));
+        device.on_uncaptured_error(Box::new(note_gpu_error));
         let format = wgpu::TextureFormat::Bgra8Unorm;
         match vello::Renderer::new(&device, window_renderer_options(format)) {
             Ok(renderer) => GpuPrewarm::Ready { instance, adapter, device, queue, renderer, format },
@@ -1548,9 +1550,7 @@ impl Gpu {
             .await
             .map_err(|e| format!("device: {}", e))?;
         // Never let a wgpu error abort the process (the default handler panics).
-        device.on_uncaptured_error(Box::new(|e| {
-            eprintln!("wgpu error (non-fatal): {:?}", e);
-        }));
+        device.on_uncaptured_error(Box::new(note_gpu_error));
         let caps = surface.get_capabilities(&adapter);
         let format = caps
             .formats
@@ -1639,6 +1639,7 @@ impl Gpu {
         }
         match &mut self.backend {
             GpuBackend::Wgpu { core, surface, config } => {
+                exit_to_cpu_if_gpu_faulted();
                 let max = core.device.limits().max_texture_dimension_2d;
                 let (w, h) = (w.min(max), h.min(max));
                 if config.width == w && config.height == h {
@@ -1664,6 +1665,7 @@ impl Gpu {
     // never stall the UI thread waiting on the GPU.
     fn flush(&self) {
         if let GpuBackend::Wgpu { core, .. } = &self.backend {
+            exit_to_cpu_if_gpu_faulted();
             core.device.poll(wgpu::Maintain::Wait);
         }
     }
@@ -1683,6 +1685,7 @@ impl Gpu {
             let pm = super::cpu_raster::rasterize(list, w, h);
             return Some(pm.take());
         }
+        exit_to_cpu_if_gpu_faulted();
         let scene = scene.as_vello()?;
         let (core, ..) = match &self.backend {
             GpuBackend::Wgpu { core, .. } => (core, ()),
@@ -1773,6 +1776,7 @@ impl Gpu {
     fn present(&mut self, scene: &super::paint_backend::PaintScene) {
         match &mut self.backend {
             GpuBackend::Wgpu { core, surface, config } => {
+                exit_to_cpu_if_gpu_faulted();
                 let scene = match scene.as_vello() {
                     Some(s) => s,
                     None => return,
@@ -2718,7 +2722,41 @@ fn gpu_first_frame_drops_content(
     true
 }
 
+static GPU_FAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn note_gpu_error(e: wgpu::Error) {
+    let text = e.to_string();
+    if text.contains("lost") || text.contains("Creation of a resource failed") {
+        GPU_FAULT.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    eprintln!("wgpu error (non-fatal): {:?}", e);
+}
+
+fn exit_to_cpu_if_gpu_faulted() {
+    if GPU_FAULT.load(std::sync::atomic::Ordering::Relaxed) && relaunch_with_cpu_backend() {
+        std::process::exit(0);
+    }
+}
+
+fn relaunch_on_gpu_panic() {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            prev(info);
+            let file = info.location().map_or("", |l| l.file());
+            if file.contains("wgpu") || file.contains("vello") {
+                relaunch_with_cpu_backend();
+            }
+        }));
+    });
+}
+
 fn relaunch_with_cpu_backend() -> bool {
+    static RELAUNCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if RELAUNCHED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     let _ = std::fs::create_dir_all(sentinel_dir());
     let _ = std::fs::write(gpu_blocked_marker(), exe_stamp());
     let _ = std::fs::remove_file(gpu_strikes_marker());
@@ -2729,6 +2767,7 @@ fn relaunch_with_cpu_backend() -> bool {
     std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env("WIREUI_FORCE_CPU", "1")
+        .env("WIREUI_RELAUNCH_FROM", std::process::id().to_string())
         .spawn()
         .is_ok()
 }
@@ -3355,6 +3394,10 @@ pub fn run_window_source(
         std::process::exit(0);
     }
     if gpu.borrow().core().is_some() {
+        if std::env::var("WIREUI_FAKE_GPU_FAULT").map_or(false, |v| v == "1") {
+            GPU_FAULT.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        exit_to_cpu_if_gpu_faulted();
         gpu_mark_success();
     }
     #[cfg(target_os = "windows")]
@@ -3686,6 +3729,8 @@ pub fn run_window_source(
                                     key_mods = (s.alt_key(), s.control_key(), s.shift_key(), s.super_key());
                                     host::set_key_mods(key_mods);
                                 }
+                                WindowEvent::KeyboardInput { event: kev, is_synthetic: true, .. }
+                                    if kev.state == ElementState::Pressed => {}
                                 WindowEvent::KeyboardInput { event: kev, .. } => {
                                     if kev.state == ElementState::Pressed {
                                         use crate::script::interp::SV;
@@ -4665,6 +4710,8 @@ pub fn run_window_source(
                             }
                         }
                     }
+                    WindowEvent::KeyboardInput { event: kev, is_synthetic: true, .. }
+                        if kev.state == ElementState::Pressed => {}
                     WindowEvent::KeyboardInput { event: kev, .. } => {
                         {
                             let etype = if kev.state == ElementState::Pressed { 0x2001 } else { 0x2002 };

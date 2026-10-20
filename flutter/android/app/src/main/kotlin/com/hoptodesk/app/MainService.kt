@@ -47,7 +47,6 @@ import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 
-const val DEFAULT_NOTIFY_TITLE = "HopToDesk"
 const val DEFAULT_NOTIFY_TEXT = "Service is running"
 const val DEFAULT_NOTIFY_ID = 1
 const val NOTIFY_ID_OFFSET = 100
@@ -122,7 +121,7 @@ class MainService : Service() {
 
     @Keep
     fun rustAgentCall(name: String, argsJson: String): String {
-        return AgentScreen.call(name, argsJson)
+        return AgentScreen.call(applicationContext, name, argsJson)
     }
 
 	private fun invokeFlutterMethod(method: String, arguments: Any?) {
@@ -205,7 +204,7 @@ class MainService : Service() {
 					updateScreenInfo(resources.configuration.orientation)
 				}
 			}
-			"global_action", "launch_app", "wake_screen", "reboot_device" -> {
+			"launch_app", "wake_screen", "reboot_device" -> {
 				AgentCommands.setByName(applicationContext, name, arg1)
 			}
 			else -> {
@@ -769,12 +768,12 @@ class MainService : Service() {
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channelId = "HopToDesk"
-            val channelName = "HopToDesk Service"
+            val channelName = "${getString(R.string.app_name)} Service"
             val channel = NotificationChannel(
                 channelId,
                 channelName, NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "HopToDesk Service Channel"
+                description = "$channelName Channel"
             }
             channel.lightColor = Color.BLUE
             channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -828,7 +827,7 @@ class MainService : Service() {
 			.setDefaults(Notification.DEFAULT_ALL)
 			.setAutoCancel(true)
 			.setPriority(NotificationCompat.PRIORITY_DEFAULT)
-			.setContentTitle(DEFAULT_NOTIFY_TITLE)
+			.setContentTitle(getString(R.string.app_name))
 			.setContentText(translate(DEFAULT_NOTIFY_TEXT))
 			.setOnlyAlertOnce(true)
 			.setContentIntent(pendingIntent)
@@ -936,7 +935,7 @@ class MainService : Service() {
     }
 
     private fun setTextNotification(_title: String?, _text: String?) {
-        val title = _title ?: DEFAULT_NOTIFY_TITLE
+        val title = _title ?: getString(R.string.app_name)
         val text = _text ?: translate(DEFAULT_NOTIFY_TEXT)
         val notification = notificationBuilder
             .clearActions()

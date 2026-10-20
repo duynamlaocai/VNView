@@ -21,7 +21,7 @@ cfg-if = "1.0"
 clap = { version = "4.3", features = ["derive"], optional = true }
 clap_complete = { version = "4.3", optional = true }
 ctrlc = { version = "3.4", features = ["termination"], optional = true }
-shadow-rs = { version = "0.21", optional = true }
+shadow-rs = { version = "0.38", optional = true }
 sysinfo = { version = "0.29", optional = true }
 
 [target.'cfg(windows)'.dependencies.windows]
@@ -37,5 +37,5 @@ zbus = "3.12"
 core-foundation = "0.9"
 
 [build-dependencies]
-shadow-rs = "0.21.0"
+shadow-rs = "0.38"
 winres = "0.1.12"

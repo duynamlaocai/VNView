@@ -1525,7 +1525,8 @@ String translate(String name) {
   if (name.startsWith('Failed to') && name.contains(': ')) {
     return name.split(': ').map((x) => translate(x)).join(': ');
   }
-  return platformFFI.translate(name, localeName);
+  final text = platformFFI.translate(name, localeName);
+  return isBrandedBuild ? text.replaceAll('HopToDesk', appName) : text;
 }
 
 bool option2bool(String option, String value) {
@@ -3665,6 +3666,10 @@ setResizable(bool resizable) {
 }
 
 isOptionFixed(String key) => bind.mainIsOptionFixed(key: key);
+
+String? _appName;
+String get appName => _appName ??= bind.mainGetAppNameSync();
+bool get isBrandedBuild => appName != 'HopToDesk';
 
 bool? _isCustomClient;
 bool get isCustomClient {

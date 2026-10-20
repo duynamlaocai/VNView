@@ -287,7 +287,7 @@ pub(super) fn is_inited() -> Option<Message> {
         if super::drm_capturer::is_available() {
             return None;
         }
-        if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
+        if !matches!(CAP_DISPLAY_INFO.try_read(), Ok(map) if !map.is_empty()) {
             let mut msg_out = Message::new();
             let res = MessageBox {
                 msgtype: "nook-nocancel-hasclose".to_owned(),
@@ -311,7 +311,16 @@ pub(super) fn is_inited() -> Option<Message> {
 
 pub(super) async fn check_init() -> ResultType<()> {
     if !is_x11() {
-        if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
+        let looked = CAP_DISPLAY_INFO.try_read().map(|map| map.is_empty()).ok();
+        let empty = match looked {
+            Some(empty) => empty,
+            None => hbb_common::tokio::task::spawn_blocking(|| {
+                CAP_DISPLAY_INFO.read().unwrap().is_empty()
+            })
+            .await
+            .map_err(|err| hbb_common::anyhow::anyhow!("Wayland display state task failed: {err}"))?,
+        };
+        if empty {
             if crate::input_service::wayland_use_uinput() {
                 scrap::wayland::display::clear_wayland_displays_cache();
                 if let Some((minx, maxx, miny, maxy)) =
@@ -346,62 +355,71 @@ pub(super) async fn check_init() -> ResultType<()> {
                 }
             }
 
-            let mut lock = CAP_DISPLAY_INFO.write().unwrap();
-            if lock.is_empty() {
-                if *PIPEWIRE_INITIALIZED.read().unwrap() {
-                    *PIPEWIRE_INITIALIZED.write().unwrap() = false;
-                }
+            hbb_common::tokio::task::spawn_blocking(init_displays)
+                .await
+                .map_err(|err| {
+                    hbb_common::anyhow::anyhow!("Wayland display init task failed: {err}")
+                })??;
+        }
+    }
+    Ok(())
+}
 
-                let mut all = Display::all()?;
-                log::debug!("Initializing displays with fill_displays()");
-                {
-                    let temp_mouse_move_handle = input_service::TemporaryMouseMoveHandle::new();
-                    let move_mouse_to = |x, y| temp_mouse_move_handle.move_mouse_to(x, y);
-                    fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)
-                        .map_err(map_staged_err)?;
-                }
-                log::debug!("Attempting to fix logical size with try_fix_logical_size()");
-                try_fix_logical_size(&mut all);
-                *PIPEWIRE_INITIALIZED.write().unwrap() = true;
-                let num = all.len();
-                let primary = super::display_service::get_primary_2(&all);
-                super::display_service::check_update_displays(&all);
-                let mut displays = super::display_service::get_sync_displays();
-                for display in displays.iter_mut() {
-                    display.cursor_embedded = is_cursor_embedded();
-                }
+fn init_displays() -> ResultType<()> {
+    let mut lock = CAP_DISPLAY_INFO.write().unwrap();
+    if lock.is_empty() {
+        if *PIPEWIRE_INITIALIZED.read().unwrap() {
+            *PIPEWIRE_INITIALIZED.write().unwrap() = false;
+        }
 
-                let mut rects: Vec<((i32, i32), usize, usize)> = Vec::new();
-                for d in &all {
-                    rects.push((d.origin(), d.width(), d.height()));
-                }
+        let mut all = Display::all()?;
+        log::debug!("Initializing displays with fill_displays()");
+        {
+            let temp_mouse_move_handle = input_service::TemporaryMouseMoveHandle::new();
+            let move_mouse_to = |x, y| temp_mouse_move_handle.move_mouse_to(x, y);
+            fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)
+                .map_err(map_staged_err)?;
+        }
+        log::debug!("Attempting to fix logical size with try_fix_logical_size()");
+        try_fix_logical_size(&mut all);
+        *PIPEWIRE_INITIALIZED.write().unwrap() = true;
+        let num = all.len();
+        let primary = super::display_service::get_primary_2(&all);
+        super::display_service::check_update_displays(&all);
+        let mut displays = super::display_service::get_sync_displays();
+        for display in displays.iter_mut() {
+            display.cursor_embedded = is_cursor_embedded();
+        }
 
-                log::debug!(
-                    "#displays={}, primary={}, rects: {:?}, cpus={}/{}",
-                    num,
-                    primary,
-                    rects,
-                    num_cpus::get_physical(),
-                    num_cpus::get()
-                );
+        let mut rects: Vec<((i32, i32), usize, usize)> = Vec::new();
+        for d in &all {
+            rects.push((d.origin(), d.width(), d.height()));
+        }
 
-                // Create individual CapDisplayInfo for each display with its own capturer
-                for (idx, display) in all.into_iter().enumerate() {
-                    let capturer = Box::into_raw(Box::new(Capturer::new(display)?));
-                    let capturer = CapturerPtr(capturer);
+        log::debug!(
+            "#displays={}, primary={}, rects: {:?}, cpus={}/{}",
+            num,
+            primary,
+            rects,
+            num_cpus::get_physical(),
+            num_cpus::get()
+        );
 
-                    let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
-                        rects: rects.clone(),
-                        displays: displays.clone(),
-                        num,
-                        primary,
-                        current: idx,
-                        capturer,
-                    }));
+        // Create individual CapDisplayInfo for each display with its own capturer
+        for (idx, display) in all.into_iter().enumerate() {
+            let capturer = Box::into_raw(Box::new(Capturer::new(display)?));
+            let capturer = CapturerPtr(capturer);
 
-                    lock.insert(idx, cap_display_info as u64);
-                }
-            }
+            let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
+                rects: rects.clone(),
+                displays: displays.clone(),
+                num,
+                primary,
+                current: idx,
+                capturer,
+            }));
+
+            lock.insert(idx, cap_display_info as u64);
         }
     }
     Ok(())
@@ -424,16 +442,20 @@ pub(super) async fn get_displays_and_primary() -> ResultType<(Vec<DisplayInfo>, 
         }
     }
     check_init().await?;
-    let cap_map = CAP_DISPLAY_INFO.read().unwrap();
-    if let Some(addr) = cap_map.values().next() {
-        let cap_display_info: *const CapDisplayInfo = *addr as _;
-        unsafe {
-            let cap_display_info = &*cap_display_info;
-            Ok((cap_display_info.displays.clone(), cap_display_info.primary))
+    hbb_common::tokio::task::spawn_blocking(|| -> ResultType<(Vec<DisplayInfo>, usize)> {
+        let cap_map = CAP_DISPLAY_INFO.read().unwrap();
+        if let Some(addr) = cap_map.values().next() {
+            let cap_display_info: *const CapDisplayInfo = *addr as _;
+            unsafe {
+                let cap_display_info = &*cap_display_info;
+                Ok((cap_display_info.displays.clone(), cap_display_info.primary))
+            }
+        } else {
+            bail!("Failed to get capturer display info");
         }
-    } else {
-        bail!("Failed to get capturer display info");
-    }
+    })
+    .await
+    .map_err(|err| hbb_common::anyhow::anyhow!("Wayland display info task failed: {err}"))?
 }
 
 pub(super) fn get_primary() -> ResultType<usize> {
@@ -469,6 +491,35 @@ pub fn clear() {
 
     // Reset PipeWire initialization flag to allow recreation on next init
     *PIPEWIRE_INITIALIZED.write().unwrap() = false;
+}
+
+pub(super) fn try_close_portal_session() {
+    static CLOSER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    if matches!(
+        scrap::wayland::pipewire::RDP_SESSION_INFO.try_lock(),
+        Ok(info) if info.is_none()
+    ) {
+        return;
+    }
+    let mut closer = CLOSER.lock().unwrap();
+    if matches!(&*closer, Some(close) if !close.is_finished()) {
+        return;
+    }
+    match std::thread::Builder::new()
+        .name("portal-session-close".into())
+        .spawn(|| {
+            if !AUTHED_CONNS
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.1 == AuthConnType::Remote)
+            {
+                scrap::wayland::pipewire::try_close_session();
+            }
+        }) {
+        Ok(close) => *closer = Some(close),
+        Err(err) => log::error!("Failed to spawn the portal session close: {}", err),
+    }
 }
 
 #[cfg(feature = "drm")]

@@ -94,6 +94,23 @@ pub fn get_managed_enrollment_token() -> Option<String> {
     MANAGED_ENROLLMENT_TOKEN.read().unwrap().clone()
 }
 
+static MANAGED_API_URL: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+#[no_mangle]
+pub unsafe extern "C" fn ios_set_managed_api_url(url: *const std::os::raw::c_char) {
+    if url.is_null() {
+        return;
+    }
+    let url = std::ffi::CStr::from_ptr(url).to_string_lossy().trim().to_string();
+    if !url.is_empty() {
+        *MANAGED_API_URL.write().unwrap() = Some(url);
+    }
+}
+
+pub fn get_managed_api_url() -> Option<String> {
+    MANAGED_API_URL.read().unwrap().clone()
+}
+
 /// Stub — kept for ABI compat with Swift call in AppDelegate.
 #[no_mangle]
 pub extern "C" fn ios_set_log_callback(_cb: Option<unsafe extern "C" fn(*const std::os::raw::c_char)>) {

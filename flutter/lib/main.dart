@@ -165,7 +165,6 @@ void runMobileApp() async {
   if (isAndroid) androidChannelInit();
   if (isIOS) iosChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
-  await applyManagedApiUrl();
   if (isAndroid &&
       bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty) {
     gFFI.invokeMethod("start_dashboard_service");
@@ -183,20 +182,6 @@ void runMobileApp() async {
     Future.delayed(const Duration(milliseconds: 800), () {
       handleUriLink(uri: uri);
     });
-  }
-}
-
-Future<void> applyManagedApiUrl() async {
-  try {
-    final url = isIOS
-        ? await const MethodChannel('com.hoptodesk.app/broadcast_picker')
-            .invokeMethod('get_managed_api_url')
-        : await gFFI.invokeMethod('get_managed_api_url');
-    if (url is! String || url.isEmpty) return;
-    if (bind.mainGetOptionSync(key: kOptionCustomApiUrl) == url) return;
-    await bind.mainSetOption(key: kOptionCustomApiUrl, value: url);
-  } catch (e) {
-    debugPrint('managed api url: $e');
   }
 }
 
@@ -510,7 +495,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         child: GetMaterialApp(
           navigatorKey: globalKey,
           debugShowCheckedModeBanner: false,
-          title: 'HopToDesk',
+          title: appName,
           theme: MyTheme.lightTheme,
           darkTheme: MyTheme.darkTheme,
           themeMode: MyTheme.currentThemeMode(),

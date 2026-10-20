@@ -94,6 +94,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _enableTrustedDevices = false;
   var _useHopToDeskNetwork = true;
   var _customApiUrl = "";
+  var _localNetworkHost = "";
 
   _SettingsState() {
     _enableAbr = option2bool(
@@ -124,7 +125,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) == 'Y';
     _enableTrustedDevices = mainGetBoolOptionSync(kOptionEnableTrustedDevices);
     _customApiUrl = bind.mainGetOptionSync(key: kOptionCustomApiUrl);
-    _useHopToDeskNetwork = _customApiUrl.isEmpty;
+    _localNetworkHost = bind.mainGetLocalNetworkHost();
+    _useHopToDeskNetwork = _customApiUrl.isEmpty && _localNetworkHost.isEmpty;
   }
 
   @override
@@ -245,18 +247,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     final outgoingOnly = bind.isOutgoingOnly();
     final incommingOnly = bind.isIncomingOnly();
     final customClientSection = CustomSettingsSection(
-        child: Column(
-      children: [
-        if (bind.isCustomClient())
-          Align(
-            alignment: Alignment.center,
-            child: loadPowered(context),
-          ),
-        Align(
-          alignment: Alignment.center,
-          child: loadLogo(),
-        )
-      ],
+        child: Align(
+      alignment: Alignment.center,
+      child: loadLogo(),
     ));
     final List<AbstractSettingsTile> enhancementsTiles = [];
     final enable2fa = bind.mainHasValid2FaSync();
@@ -618,7 +611,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) == 'Y';
     final settings = SettingsList(
       sections: [
-        //customClientSection,
+        if (isBrandedBuild) customClientSection,
         if (!bind.isDisableAccount())
           /*SettingsSection(
             title: Text(translate('Account')),
@@ -789,19 +782,25 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            Text(translate("Use HopToDesk Network")),
+                            Text(translate(isBrandedBuild
+                                ? "Use Default Network"
+                                : "Use HopToDesk Network")),
                             Offstage(
                                 offstage: _useHopToDeskNetwork,
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      translate("Using Custom Network URL:"),
+                                      translate(_localNetworkHost.isEmpty
+                                          ? "Using Custom Network URL:"
+                                          : "Custom Network Settings"),
                                       style:
                                           Theme.of(context).textTheme.bodySmall,
                                     ),
                                     Text(
-                                      _customApiUrl,
+                                      _localNetworkHost.isEmpty
+                                          ? _customApiUrl
+                                          : _localNetworkHost,
                                       style:
                                           Theme.of(context).textTheme.bodySmall,
                                     ),
@@ -809,7 +808,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                                 )),
                           ])),
                       Offstage(
-                          offstage: _useHopToDeskNetwork,
+                          offstage: _useHopToDeskNetwork ||
+                              _localNetworkHost.isNotEmpty,
                           child: IconButton(
                               padding: EdgeInsets.zero,
                               icon: Icon(
@@ -828,6 +828,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                               }))
                     ]),
                 initialValue: _useHopToDeskNetwork,
+                enabled: _localNetworkHost.isEmpty,
                 onToggle: (v) async {
                   if (v) {
                     // Toggling ON = use default HopToDesk Network
@@ -1014,7 +1015,7 @@ void showThemeSettings(OverlayDialogManager dialogManager) async {
 void showAbout(OverlayDialogManager dialogManager) {
   dialogManager.show((setState, close, context) {
     return CustomAlertDialog(
-      title: Text('${translate('About')} HopToDesk'),
+      title: Text('${translate('About')} $appName'),
       content: Wrap(direction: Axis.vertical, spacing: 12, children: [
         Text('Version: $version'),
         if (!isIOS)
