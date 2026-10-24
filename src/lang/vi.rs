@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "Chế độ KVM cần quyền Trợ năng và Giám sát đầu vào. Nhấp OK để mở Cài đặt hệ thống, bật HopToDesk trong cả hai danh sách, rồi thử lại."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Nhớ PC này"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Khi HopToDesk khởi động, ứng dụng sẽ kết nối với PC này và tự bật chế độ KVM."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Hãy chọn “Nhớ mật khẩu” ở lần kết nối tiếp theo để HopToDesk có thể tự đăng nhập."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk không thể tự đăng nhập vào {}, vì vậy sẽ không tự kết nối lại nữa. Hãy kết nối với “Nhớ mật khẩu” được chọn, rồi bật lại chế độ KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Với văn phòng, tính năng Bàn làm việc trong gói Business ghép nối các PC từ bảng điều khiển."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk không thể tải plugin GStreamer PipeWire cần cho việc chụp màn hình, hãy cài đặt pipewire-gstreamer (Fedora) hoặc gstreamer1.0-pipewire (Debian, Ubuntu) trên thiết bị từ xa"),
+        ("Company name", "Tên công ty"),
+        ("Computer name", "Tên máy tính"),
+        ("Device Name", "Tên thiết bị"),
     ].iter().cloned().collect();
 }

@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM režīmam ir nepieciešama Pieejamība un Ievades uzraudzība. Noklikšķiniet uz Labi, lai atvērtu Sistēmas iestatījumus, abos sarakstos ieslēdziet HopToDesk un mēģiniet vēlreiz."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Atcerēties šo datoru"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Kad HopToDesk startē, tā izveido savienojumu ar šo datoru un pati ieslēdz KVM režīmu."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Nākamreiz, kad izveidojat savienojumu, atzīmējiet “Atcerēties paroli”, lai HopToDesk varētu pieteikties pati."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk nevarēja pati pieteikties {}, tāpēc tā vairs neveidos savienojumu atkārtoti. Izveidojiet savienojumu ar atzīmētu “Atcerēties paroli” un pēc tam vēlreiz ieslēdziet KVM režīmu."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Birojiem Business plāna funkcija Darba vietas savieno datorus no informācijas paneļa."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk nevarēja ielādēt ekrāna tveršanai nepieciešamo GStreamer PipeWire spraudni, instalējiet pipewire-gstreamer (Fedora) vai gstreamer1.0-pipewire (Debian, Ubuntu) attālinātajā ierīcē"),
+        ("Company name", "Uzņēmuma nosaukums"),
+        ("Computer name", "Datora nosaukums"),
+        ("Device Name", "Ierīces nosaukums"),
     ].iter().cloned().collect();
 }

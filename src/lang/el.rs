@@ -1086,5 +1086,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "Η λειτουργία KVM χρειάζεται Προσβασιμότητα και Παρακολούθηση εισόδου. Κάντε κλικ στο ΟΚ για να ανοίξουν οι Ρυθμίσεις συστήματος, ενεργοποιήστε το HopToDesk και στις δύο λίστες και δοκιμάστε ξανά."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Απομνημόνευση αυτού του υπολογιστή"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Όταν ξεκινά το HopToDesk, συνδέεται σε αυτόν τον υπολογιστή και ενεργοποιεί μόνο του τη λειτουργία KVM."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Επιλέξτε «Απομνημόνευση κωδικού πρόσβασης» την επόμενη φορά που θα συνδεθείτε, ώστε το HopToDesk να συνδέεται μόνο του."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "Το HopToDesk δεν μπόρεσε να συνδεθεί μόνο του στο {}, οπότε δεν θα επανασυνδέεται πλέον σε αυτό. Συνδεθείτε με επιλεγμένο το «Απομνημόνευση κωδικού πρόσβασης» και ενεργοποιήστε ξανά τη λειτουργία KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Για γραφεία, οι Θέσεις εργασίας στο πρόγραμμα Business συνδέουν υπολογιστές από τον πίνακα ελέγχου."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "Το HopToDesk δεν μπόρεσε να φορτώσει το πρόσθετο GStreamer PipeWire που χρειάζεται για τη λήψη οθόνης, εγκαταστήστε το pipewire-gstreamer (Fedora) ή το gstreamer1.0-pipewire (Debian, Ubuntu) στην απομακρυσμένη συσκευή"),
+        ("Company name", "Επωνυμία εταιρείας"),
+        ("Computer name", "Όνομα υπολογιστή"),
     ].iter().cloned().collect();
 }

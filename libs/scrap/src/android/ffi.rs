@@ -388,19 +388,20 @@ pub fn call_main_service_key_event(data: &[u8]) -> JniResult<()> {
         MAIN_SERVICE_CTX.read().unwrap().as_ref(),
     ) {
         let mut env = jvm.attach_current_thread_as_daemon()?;
-        let data = env.byte_array_from_slice(data)?;
-
-        let __r = env.call_method(
-            ctx,
-            "rustKeyEventInput",
-            "([B)V",
-            &[JValue::Object(&JObject::from(data))],
-        );
-        if __r.is_err() {
+        let res = env.with_local_frame(1, |env| -> JniResult<()> {
+            let data = env.byte_array_from_slice(data)?;
+            env.call_method(
+                ctx,
+                "rustKeyEventInput",
+                "([B)V",
+                &[JValue::Object(&JObject::from(data))],
+            )?;
+            Ok(())
+        });
+        if res.is_err() {
             clear_pending_exception(&env);
         }
-        __r?;
-        return Ok(());
+        res
     } else {
         return Err(JniError::ThrowFailed(-1));
     }
@@ -433,19 +434,20 @@ pub fn call_clipboard_manager_update_clipboard(data: &[u8]) -> JniResult<()> {
         CLIPBOARD_MANAGER.read().unwrap().as_ref(),
     ) {
         let mut env = jvm.attach_current_thread()?;
-        let data = env.byte_array_from_slice(data)?;
-
-        let __r = env.call_method(
-            cm,
-            "rustUpdateClipboard",
-            "([B)V",
-            &[JValue::Object(&JObject::from(data))],
-        );
-        if __r.is_err() {
+        let res = env.with_local_frame(1, |env| -> JniResult<()> {
+            let data = env.byte_array_from_slice(data)?;
+            env.call_method(
+                cm,
+                "rustUpdateClipboard",
+                "([B)V",
+                &[JValue::Object(&JObject::from(data))],
+            )?;
+            Ok(())
+        });
+        if res.is_err() {
             clear_pending_exception(&env);
         }
-        __r?;
-        return Ok(());
+        res
     } else {
         return Err(JniError::ThrowFailed(-1));
     }
@@ -533,12 +535,11 @@ pub fn call_main_service_set_by_name(
         MAIN_SERVICE_CTX.read().unwrap().as_ref(),
     ) {
         let mut env = jvm.attach_current_thread_as_daemon()?;
-        env.with_local_frame(10, |env| -> JniResult<()> {
+        let res = env.with_local_frame(10, |env| -> JniResult<()> {
             let name = env.new_string(name)?;
             let arg1 = env.new_string(arg1.unwrap_or(""))?;
             let arg2 = env.new_string(arg2.unwrap_or(""))?;
-
-            let __r = env.call_method(
+            env.call_method(
                 ctx,
                 "rustSetByName",
                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
@@ -547,14 +548,13 @@ pub fn call_main_service_set_by_name(
                     JValue::Object(&JObject::from(arg1)),
                     JValue::Object(&JObject::from(arg2)),
                 ],
-            );
-            if __r.is_err() {
-                clear_pending_exception(&env);
-            }
-            __r?;
+            )?;
             Ok(())
-        })?;
-        return Ok(());
+        });
+        if res.is_err() {
+            clear_pending_exception(&env);
+        }
+        res
     } else {
         return Err(JniError::ThrowFailed(-1));
     }

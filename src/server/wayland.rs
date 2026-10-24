@@ -124,6 +124,7 @@ const WAYLAND_PIPEWIRE_HANDOVER: &str = "Screen sharing was approved on the remo
 const WAYLAND_NO_USABLE_SCREEN: &str = "HopToDesk could not obtain a usable screen from the XDG Desktop Portal, the PipeWire library may be too old";
 const WAYLAND_GST_UNAVAILABLE: &str =
     "HopToDesk could not load a GStreamer component needed for screen capture";
+const WAYLAND_GST_PIPEWIRE_UNAVAILABLE: &str = "HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device";
 
 const WAYLAND_STAGE_TAG: &str = "wl-stage:";
 
@@ -136,6 +137,7 @@ fn staged_message(tag: &str, ubuntu_before_21: bool) -> String {
     let mut parts = tag.splitn(3, ':');
     let stage = parts.next().unwrap_or_default();
     let kind = parts.next().unwrap_or_default();
+    let detail = parts.next().unwrap_or_default();
 
     let of_the_machine = |msg: &str| {
         if ubuntu_before_21 {
@@ -150,6 +152,9 @@ fn staged_message(tag: &str, ubuntu_before_21: bool) -> String {
         (_, "ended") => WAYLAND_ENDED.to_owned(),
         (_, "no-response") => WAYLAND_TIMED_OUT.to_owned(),
         ("streams", _) => of_the_machine(WAYLAND_NO_USABLE_SCREEN),
+        ("gst-plugin", _) if detail == "pipewiresrc" => {
+            of_the_machine(WAYLAND_GST_PIPEWIRE_UNAVAILABLE)
+        }
         ("gst-plugin", _) => of_the_machine(WAYLAND_GST_UNAVAILABLE),
         ("session-bus", _) => of_the_machine(WAYLAND_NO_SESSION),
         ("open-pipewire-remote", _) => of_the_machine(WAYLAND_PIPEWIRE_HANDOVER),

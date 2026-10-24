@@ -1080,5 +1080,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM moduak Irisgarritasuna eta Sarreraren monitorizazioa behar ditu. Egin klik Ondo botoian Sistemaren ezarpenak irekitzeko, aktibatu HopToDesk bi zerrendetan eta saiatu berriro."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Gogoratu ordenagailu hau"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "HopToDesk abiatzean, ordenagailu honetara konektatzen da eta KVM modua bere kasa aktibatzen du."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Markatu “Gogoratu pasahitza” hurrengo konexioan, HopToDesk-ek bere kasa saioa hasi ahal izan dezan."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk-ek ezin izan du {}-n bere kasa saioa hasi, beraz ez da gehiago berriro konektatuko. Konektatu “Gogoratu pasahitza” markatuta, eta aktibatu berriro KVM modua."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Bulego baterako, Business planeko Lanpostuak eginbideak ordenagailuak parekatzen ditu paneletik."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk-ek ezin izan du kargatu pantaila kapturatzeko behar den GStreamer PipeWire plugina, instalatu pipewire-gstreamer (Fedora) edo gstreamer1.0-pipewire (Debian, Ubuntu) urruneko gailuan"),
+        ("Company name", "Enpresaren izena"),
+        ("Computer name", "Ordenagailuaren izena"),
+        ("Device Name", "Gailuaren izena"),
     ].iter().cloned().collect();
 }

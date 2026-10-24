@@ -1080,5 +1080,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "A KVM módhoz Kisegítő lehetőségek és Bemenetfigyelés engedély kell. Kattintson az OK gombra a Rendszerbeállítások megnyitásához, kapcsolja be a HopToDesket mindkét listában, majd próbálja újra."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Ennek a gépnek a megjegyzése"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Amikor a HopToDesk elindul, csatlakozik ehhez a géphez, és magától bekapcsolja a KVM módot."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "A következő csatlakozáskor jelölje be a „Jelszó megjegyzése” lehetőséget, hogy a HopToDesk magától be tudjon jelentkezni."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "A HopToDesk nem tudott magától bejelentkezni ide: {}, ezért többé nem csatlakozik hozzá újra. Csatlakozzon a „Jelszó megjegyzése” bejelölésével, majd kapcsolja be újra a KVM módot."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Irodák számára a Business csomag Munkaállomások funkciója a vezérlőpultról párosítja a gépeket."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "A HopToDesk nem tudta betölteni a képernyőrögzítéshez szükséges GStreamer PipeWire bővítményt, telepítse a pipewire-gstreamer (Fedora) vagy a gstreamer1.0-pipewire (Debian, Ubuntu) csomagot a távoli eszközre"),
+        ("Company name", "Cégnév"),
+        ("Computer name", "Számítógépnév"),
+        ("Device Name", "Eszköznév"),
     ].iter().cloned().collect();
 }

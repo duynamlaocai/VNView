@@ -515,5 +515,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM mode needs Accessibility and Input Monitoring. Click OK to open System Settings, turn on HopToDesk in both lists, then try again."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Remember this PC"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "When HopToDesk starts, it connects to this PC and turns on KVM mode by itself."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Tick Remember password the next time you connect, so HopToDesk can sign in by itself."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "For an office, Desks on the Business plan pairs PCs from the dashboard."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device"),
     ].iter().cloned().collect();
 }

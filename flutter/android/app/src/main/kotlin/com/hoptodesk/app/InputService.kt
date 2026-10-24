@@ -49,6 +49,9 @@ const val WHEEL_BUTTON_DOWN = 33
 const val WHEEL_BUTTON_UP = 34
 const val WHEEL_DOWN = 523331
 const val WHEEL_UP = 963
+const val MOUSE_TYPE_WHEEL = 3
+const val MOUSE_BUTTON_WHEEL = 4
+const val MOUSE_WHEEL_STEP = 90
 
 const val TOUCH_SCALE_START = 1
 const val TOUCH_SCALE = 2
@@ -173,6 +176,27 @@ class InputService : AccessibilityService() {
             return
         }
 
+        val wheelTicks = wheelTicks(mask, _x, _y)
+        if (wheelTicks != 0) {
+            if (mouseY < MOUSE_WHEEL_STEP) {
+                return
+            }
+            val path = Path()
+            path.moveTo(mouseX.toFloat(), mouseY.toFloat())
+            val deltaY = if (wheelTicks < 0) -MOUSE_WHEEL_STEP else MOUSE_WHEEL_STEP
+            path.lineTo(mouseX.toFloat(), (mouseY + deltaY).toFloat())
+            val stroke = GestureDescription.StrokeDescription(
+                path,
+                0,
+                WHEEL_DURATION
+            )
+            val builder = GestureDescription.Builder()
+            builder.addStroke(stroke)
+            wheelActionsQueue.offer(builder.build())
+            consumeWheelActions()
+            return
+        }
+
         if (mask == WHEEL_DOWN) {
             if (mouseY < WHEEL_STEP) {
                 return
@@ -208,6 +232,17 @@ class InputService : AccessibilityService() {
             builder.addStroke(stroke)
             wheelActionsQueue.offer(builder.build())
             consumeWheelActions()
+        }
+    }
+
+    private fun wheelTicks(mask: Int, x: Int, y: Int): Int {
+        if (mask and 7 != MOUSE_TYPE_WHEEL) {
+            return 0
+        }
+        return when (mask shr 3) {
+            0 -> y
+            MOUSE_BUTTON_WHEEL -> if (y != 0) y else x
+            else -> 0
         }
     }
 
@@ -294,6 +329,7 @@ class InputService : AccessibilityService() {
         performClick(x, y, longPressDuration)
     }
 
+    @Synchronized
     private fun startGesture(x: Int, y: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             touchPath.reset()
@@ -353,6 +389,7 @@ class InputService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.N)
+    @Synchronized
     private fun continueGesture(x: Int, y: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             doDispatchGesture(x, y, true)
@@ -389,6 +426,7 @@ class InputService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.N)
+    @Synchronized
     private fun endGesture(x: Int, y: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             doDispatchGesture(x, y, false)

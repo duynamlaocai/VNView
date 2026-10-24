@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM režim zahteva dozvole Pristupačnost i Praćenje unosa. Kliknite Ok da otvorite Podešavanja sistema, uključite HopToDesk na obe liste i pokušajte ponovo."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Zapamti ovaj računar"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Kada se HopToDesk pokrene, povezuje se sa ovim računarom i sam uključuje KVM režim."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Označite „Zapamti lozinku” sledeći put kada se povežete, da bi HopToDesk mogao sam da se prijavi."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk nije mogao sam da se prijavi na {}, pa se više neće ponovo povezivati sa njim. Povežite se sa označenim „Zapamti lozinku”, a zatim ponovo uključite KVM režim."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Za kancelariju, Radna mesta u Business planu uparuju računare sa kontrolne table."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk није могао да учита GStreamer PipeWire додатак потребан за снимање екрана, инсталирајте pipewire-gstreamer (Fedora) или gstreamer1.0-pipewire (Debian, Ubuntu) на удаљени уређај"),
+        ("Company name", "Naziv firme"),
+        ("Computer name", "Naziv računara"),
+        ("Device Name", "Naziv uređaja"),
     ].iter().cloned().collect();
 }

@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM-modus trenger Tilgjengelighet og Inndataovervåkning. Klikk på OK for å åpne Systeminnstillinger, slå på HopToDesk i begge listene, og prøv igjen."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Husk denne PC-en"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Når HopToDesk starter, kobler det til denne PC-en og slår på KVM-modus av seg selv."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Kryss av for «Husk passord» neste gang du kobler til, slik at HopToDesk kan logge på av seg selv."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk kunne ikke logge på {} av seg selv, så det kobler ikke til på nytt lenger. Koble til med «Husk passord» avkrysset, og slå deretter på KVM-modus igjen."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "For et kontor kan Arbeidsplasser i Business-abonnementet pare PC-er fra kontrollpanelet."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk kunne ikke laste inn GStreamer PipeWire-tillegget som trengs for skjermopptak, installer pipewire-gstreamer (Fedora) eller gstreamer1.0-pipewire (Debian, Ubuntu) på den eksterne enheten"),
+        ("Company name", "Firmanavn"),
+        ("Computer name", "Datamaskinnavn"),
+        ("Device Name", "Enhetsnavn"),
     ].iter().cloned().collect();
 }

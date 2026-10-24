@@ -920,7 +920,12 @@ impl wireui::EventHandler for RemoteSession {
         fn kvm_stop();
         fn kvm_open_settings();
         fn kvm_link_side();
+        fn kvm_link_remembered();
         fn kvm_link_closed(String);
+        fn kvm_link_hang_up();
+        fn kvm_remember_state(String);
+        fn kvm_remember(String, bool);
+        fn kvm_saved_password();
         fn is_safe_mode_restart_supported();
         fn toggle_option(String);
         fn get_remember();
@@ -1268,11 +1273,36 @@ impl RemoteSession {
         crate::kvm::link::side()
     }
 
+    fn kvm_link_remembered(&self) -> bool {
+        crate::kvm::link::is_remembered()
+    }
+
     fn kvm_link_closed(&self, reason: String) {
-        log::info!("Desk: link to {} closed: {}", self.session.id, reason);
+        let kind = if crate::kvm::link::is_remembered() { "KVM" } else { "Desk" };
+        log::info!("{}: link to {} closed: {}", kind, self.session.id, reason);
         crate::kvm::stop();
         self.session.close();
+        let code = crate::kvm::link::exit_code(&reason);
+        if code != 0 {
+            std::process::exit(code);
+        }
         crate::platform::quit_gui();
+    }
+
+    fn kvm_link_hang_up(&self) {
+        self.session.close();
+    }
+
+    fn kvm_remember_state(&self, side: String) -> String {
+        crate::kvm::link::remember_state(&self.session.id, &side).to_owned()
+    }
+
+    fn kvm_remember(&self, side: String, on: bool) {
+        crate::kvm::link::set_remembered(&self.session.id, &side, on);
+    }
+
+    fn kvm_saved_password(&self) -> bool {
+        !hbb_common::config::PeerConfig::load(&self.session.id).password.is_empty()
     }
 
     fn kvm_open_settings(&self) {

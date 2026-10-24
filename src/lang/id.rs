@@ -1081,5 +1081,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "Mode KVM memerlukan izin Aksesibilitas dan Pemantauan Input. Klik Oke untuk membuka Pengaturan Sistem, aktifkan HopToDesk di kedua daftar, lalu coba lagi."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Ingat PC ini"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Saat HopToDesk dimulai, aplikasi ini terhubung ke PC ini dan menyalakan mode KVM dengan sendirinya."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Centang “Ingat kata sandi” saat Anda terhubung berikutnya, agar HopToDesk dapat masuk dengan sendirinya."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk tidak dapat masuk ke {} dengan sendirinya, sehingga tidak akan terhubung ulang lagi. Hubungkan dengan “Ingat kata sandi” dicentang, lalu nyalakan lagi mode KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Untuk kantor, fitur Meja Kerja di paket Business memasangkan PC dari dasbor."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk tidak dapat memuat plugin GStreamer PipeWire yang diperlukan untuk menangkap layar, pasang pipewire-gstreamer (Fedora) atau gstreamer1.0-pipewire (Debian, Ubuntu) di perangkat jarak jauh"),
+        ("Company name", "Nama perusahaan"),
+        ("Computer name", "Nama komputer"),
+        ("Device Name", "Nama perangkat"),
     ].iter().cloned().collect();
 }

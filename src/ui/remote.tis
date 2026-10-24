@@ -4,6 +4,7 @@ var is_port_forward = handler.is_port_forward();
 var is_view_camera = handler.is_view_camera();
 var is_terminal = handler.is_terminal();
 var kvm_link = handler.kvm_link_side();
+var kvm_link_remembered = kvm_link && handler.kvm_link_remembered();
 var input_blocked = false;
 var screenshot_auto_clipboard = false;
 var display_width = 0;

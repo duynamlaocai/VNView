@@ -269,6 +269,15 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     background: transparent;
 }
 
+.name-row {
+    flow: horizontal;
+    vertical-align: middle;
+}
+
+.name-row .pw-pill {
+    margin-left: 8px;
+}
+
 .device-name {
     font-size: 0.85em;
     color: #64748B;

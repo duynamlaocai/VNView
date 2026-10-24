@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM-reĝimo bezonas Alireblecon kaj Monitoradon de enigo. Alklaku Konfermi por malfermi la Sistemajn agordojn, ŝaltu HopToDesk en ambaŭ listoj, kaj reprovu."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Memori ĉi tiun komputilon"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Kiam HopToDesk startas, ĝi konektiĝas al ĉi tiu komputilo kaj mem ŝaltas KVM-reĝimon."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Marku “Memori pasvorton” la venontan fojon kiam vi konektiĝos, por ke HopToDesk povu mem ensaluti."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk ne povis mem ensaluti al {}, do ĝi ne plu rekonektiĝos al ĝi. Konektiĝu al ĝi kun markita “Memori pasvorton”, poste denove ŝaltu KVM-reĝimon."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Por oficejo, Laborlokoj en la plano Business parigas komputilojn el la panelo."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk ne povis ŝargi la kromprogramon GStreamer PipeWire bezonatan por ekrankapto, instalu pipewire-gstreamer (Fedora) aŭ gstreamer1.0-pipewire (Debian, Ubuntu) sur la fora aparato"),
+        ("Company name", "Nomo de firmao"),
+        ("Computer name", "Nomo de komputilo"),
+        ("Device Name", "Nomo de aparato"),
     ].iter().cloned().collect();
 }

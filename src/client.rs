@@ -847,9 +847,17 @@ async fn _connect_both(
         let mut conn = socket_client::connect_tcp(addr, connect_timeout).await?;
         let first_message = timeout(CONNECT_TIMEOUT, conn.peek())
             .await?
-            .map(|res| res.map(|_| ()));
+            .map(|res| {
+                res.map(|bytes| {
+                    matches!(
+                        Message::parse_from_bytes(bytes).map(|m| m.union),
+                        Ok(Some(message::Union::SignedId(_)))
+                    )
+                })
+            });
         match first_message {
-            Some(Ok(())) => Ok(conn),
+            Some(Ok(true)) => Ok(conn),
+            Some(Ok(false)) => bail!("the address answered but is not a HopToDesk host"),
             Some(Err(err)) => Err(err.into()),
             None => bail!("peer closed the connection before sending anything"),
         }
@@ -1376,6 +1384,8 @@ pub struct AudioHandler {
     audio_buffer: AudioBuffer,
     sample_rate: (u32, u32),
     #[cfg(not(target_os = "linux"))]
+    resampler: Option<crate::common::AudioResampler>,
+    #[cfg(not(target_os = "linux"))]
     audio_stream: Option<Box<dyn StreamTrait>>,
     channels: u16,
     #[cfg(not(target_os = "linux"))]
@@ -1560,6 +1570,13 @@ impl AudioHandler {
         }
         
         self.sample_rate = (format0.sample_rate, config.sample_rate.0);
+        self.resampler = (format0.sample_rate != config.sample_rate.0).then(|| {
+            crate::common::AudioResampler::new(
+                format0.sample_rate,
+                config.sample_rate.0,
+                format0.channels as u16,
+            )
+        });
         let mut build_output_stream = |config: StreamConfig| match sample_format {
             cpal::SampleFormat::I8 => self.build_output_stream::<i8>(&config, &device),
             cpal::SampleFormat::I16 => self.build_output_stream::<i16>(&config, &device),
@@ -1627,17 +1644,11 @@ impl AudioHandler {
                 let n = n * (channels as usize);
                 #[cfg(not(target_os = "linux"))]
                 {
-                    let sample_rate0 = self.sample_rate.0;
                     let sample_rate = self.sample_rate.1;
-                    let mut buffer = buffer[0..n].to_owned();
-                    if sample_rate != sample_rate0 {
-                        buffer = crate::audio_resample(
-                            &buffer[0..n],
-                            sample_rate0,
-                            sample_rate,
-                            channels,
-                        );
-                    }
+                    let mut buffer = match self.resampler.as_mut() {
+                        Some(r) => r.process(&buffer[0..n]),
+                        None => buffer[0..n].to_owned(),
+                    };
                     if self.channels != self.device_channel {
                         buffer = crate::audio_rechannel(
                             buffer,

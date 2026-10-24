@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM режиміне Арнайы мүмкіндіктер және Енгізуді бақылау рұқсаттары керек. Жүйе параметрлерін ашу үшін OK түймесін басып, HopToDesk бағдарламасын екі тізімде де қосыңыз, содан кейін қайталап көріңіз."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Осы компьютерді есте сақтау"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "HopToDesk іске қосылғанда, ол осы компьютерге қосылып, KVM режимін өзі қосады."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Келесі жолы қосылғанда «Құпия сөзді есте сақтау» белгісін қойыңыз, сонда HopToDesk өзі кіре алады."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk {} жүйесіне өзі кіре алмады, сондықтан оған енді қайта қосылмайды. «Құпия сөзді есте сақтау» белгіленген күйде қосылып, KVM режимін қайта қосыңыз."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Кеңселер үшін Business жоспарындағы «Жұмыс орындары» функциясы компьютерлерді басқару тақтасынан жұптастырады."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk экранды түсіруге қажет GStreamer PipeWire плагинін жүктей алмады, қашықтағы құрылғыға pipewire-gstreamer (Fedora) немесе gstreamer1.0-pipewire (Debian, Ubuntu) орнатыңыз"),
+        ("Company name", "Компания атауы"),
+        ("Computer name", "Компьютер атауы"),
+        ("Device Name", "Құрылғы атауы"),
     ].iter().cloned().collect();
 }

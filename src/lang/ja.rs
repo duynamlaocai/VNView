@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM モードには「アクセシビリティ」と「入力監視」の許可が必要です。OK をクリックしてシステム設定を開き、両方の一覧で HopToDesk をオンにしてから、もう一度お試しください。"),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "このPCを記憶する"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "HopToDesk の起動時に、このPCに接続して KVM モードを自動でオンにします。"),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "次回接続するときに「パスワードを記憶する」をオンにすると、HopToDesk が自動でサインインできます。"),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk は {} に自動でサインインできなかったため、今後は自動で再接続しません。「パスワードを記憶する」をオンにして接続し、もう一度 KVM モードをオンにしてください。"),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "オフィスでは、Business プランのデスク機能でダッシュボードから PC をペアリングできます。"),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk は画面キャプチャに必要な GStreamer PipeWire プラグインを読み込めませんでした。リモートデバイスに pipewire-gstreamer (Fedora) または gstreamer1.0-pipewire (Debian、Ubuntu) をインストールしてください"),
+        ("Company name", "会社名"),
+        ("Computer name", "コンピューター名"),
+        ("Device Name", "デバイス名"),
     ].iter().cloned().collect();
 }

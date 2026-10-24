@@ -1080,5 +1080,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "El mode KVM necessita Accessibilitat i Monitorització d'entrades. Feu clic a D'acord per obrir la Configuració del Sistema, activeu HopToDesk a les dues llistes i torneu-ho a provar."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Opció+Esc"),
+        ("Remember this PC", "Recorda aquest PC"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Quan s'inicia HopToDesk, es connecta a aquest PC i activa el mode KVM tot sol."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Marqueu «Recordar contrasenya» la propera vegada que us connecteu, perquè HopToDesk pugui iniciar la sessió tot sol."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk no ha pogut iniciar la sessió a {} tot sol, així que ja no s'hi tornarà a connectar. Connecteu-vos-hi amb «Recordar contrasenya» marcat i torneu a activar el mode KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Per a una oficina, Llocs de treball del pla Business vincula PCs des del tauler."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk no ha pogut carregar el connector GStreamer PipeWire necessari per capturar la pantalla, instal·leu pipewire-gstreamer (Fedora) o gstreamer1.0-pipewire (Debian, Ubuntu) al dispositiu remot"),
+        ("Company name", "Nom de l'empresa"),
+        ("Computer name", "Nom de l'ordinador"),
+        ("Device Name", "Nom del dispositiu"),
     ].iter().cloned().collect();
 }

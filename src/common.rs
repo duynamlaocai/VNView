@@ -308,116 +308,119 @@ pub fn get_voice_call_microphone(chosen: String) -> Option<String> {
     Some(chosen).filter(|c| !c.is_empty()).or_else(get_default_sound_input)
 }
 
-#[cfg(feature = "use_rubato")]
-pub fn resample_channels(
-    data: &[f32],
-    sample_rate0: u32,
-    sample_rate: u32,
-    channels: u16,
-) -> Vec<f32> {
-    use rubato::{
-        InterpolationParameters, InterpolationType, Resampler, SincFixedIn, WindowFunction,
-    };
-    let params = InterpolationParameters {
-        sinc_len: 256,
-        f_cutoff: 0.95,
-        interpolation: InterpolationType::Nearest,
-        oversampling_factor: 160,
-        window: WindowFunction::BlackmanHarris2,
-    };
-    let mut resampler = SincFixedIn::<f64>::new(
-        sample_rate as f64 / sample_rate0 as f64,
-        params,
-        data.len() / (channels as usize),
-        channels as _,
-    );
-    let mut waves_in = Vec::new();
-    if channels == 2 {
-        waves_in.push(
-            data.iter()
-                .step_by(2)
-                .map(|x| *x as f64)
-                .collect::<Vec<_>>(),
-        );
-        waves_in.push(
-            data.iter()
-                .skip(1)
-                .step_by(2)
-                .map(|x| *x as f64)
-                .collect::<Vec<_>>(),
-        );
-    } else {
-        waves_in.push(data.iter().map(|x| *x as f64).collect::<Vec<_>>());
+const RESAMPLE_TAPS: usize = 32;
+const RESAMPLE_PHASES: usize = 256;
+
+pub struct AudioResampler {
+    step: f64,
+    channels: usize,
+    position: f64,
+    frames: Vec<f32>,
+    table: Vec<f32>,
+}
+
+impl AudioResampler {
+    pub fn new(from_hz: u32, to_hz: u32, channels: u16) -> Self {
+        let channels = channels.max(1) as usize;
+        let half = (RESAMPLE_TAPS / 2) as f64;
+        let cutoff = 0.92 * (to_hz as f64 / from_hz as f64).min(1.0);
+        let mut table = Vec::with_capacity((RESAMPLE_PHASES + 1) * RESAMPLE_TAPS);
+        for phase in 0..=RESAMPLE_PHASES {
+            let frac = phase as f64 / RESAMPLE_PHASES as f64;
+            let row: Vec<f64> = (0..RESAMPLE_TAPS)
+                .map(|k| {
+                    let x = k as f64 - (half - 1.0) - frac;
+                    let sinc = if x == 0.0 {
+                        1.0
+                    } else {
+                        let a = std::f64::consts::PI * cutoff * x;
+                        a.sin() / a
+                    };
+                    let w = std::f64::consts::PI * x / half;
+                    let window = if x.abs() >= half {
+                        0.0
+                    } else {
+                        0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos()
+                    };
+                    sinc * window
+                })
+                .collect();
+            let sum: f64 = row.iter().sum();
+            table.extend(row.iter().map(|v| (v / sum) as f32));
+        }
+        Self {
+            step: from_hz as f64 / to_hz as f64,
+            channels,
+            position: half - 1.0,
+            frames: vec![0.0; channels * RESAMPLE_TAPS],
+            table,
+        }
     }
-    if let Ok(x) = resampler.process(&waves_in) {
-        if x.is_empty() {
-            Vec::new()
-        } else if x.len() == 2 {
-            x[0].chunks(1)
-                .zip(x[1].chunks(1))
-                .flat_map(|(a, b)| a.into_iter().chain(b))
-                .map(|x| *x as f32)
-                .collect()
+
+    pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
+        let ch = self.channels;
+        let half = RESAMPLE_TAPS / 2;
+        self.frames
+            .extend_from_slice(&input[..input.len() / ch * ch]);
+        let available = self.frames.len() / ch;
+        let mut output =
+            Vec::with_capacity(((input.len() / ch) as f64 / self.step) as usize * ch + ch);
+        while (self.position as usize) + half < available {
+            let i = self.position as usize;
+            let phase = (self.position - i as f64) * RESAMPLE_PHASES as f64;
+            let p = (phase as usize).min(RESAMPLE_PHASES - 1);
+            let w = (phase - p as f64) as f32;
+            let row0 = &self.table[p * RESAMPLE_TAPS..(p + 1) * RESAMPLE_TAPS];
+            let row1 = &self.table[(p + 1) * RESAMPLE_TAPS..(p + 2) * RESAMPLE_TAPS];
+            let first = i + 1 - half;
+            for c in 0..ch {
+                let mut acc = 0.0f32;
+                for k in 0..RESAMPLE_TAPS {
+                    let tap = row0[k] + (row1[k] - row0[k]) * w;
+                    acc += self.frames[(first + k) * ch + c] * tap;
+                }
+                output.push(acc);
+            }
+            self.position += self.step;
+        }
+        let keep_from = ((self.position as usize) + 1)
+            .saturating_sub(half)
+            .min(available);
+        self.frames.drain(..keep_from * ch);
+        self.position -= keep_from as f64;
+        output
+    }
+}
+
+fn downmix_surround(input: &[f32], in_chan: u16, output_chan: u16) -> Vec<f32> {
+    const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let gains: &[(f32, f32)] = match in_chan {
+        3 => &[(1.0, 0.0), (0.0, 1.0), (C, C)],
+        4 => &[(1.0, 0.0), (0.0, 1.0), (C, 0.0), (0.0, C)],
+        5 => &[(1.0, 0.0), (0.0, 1.0), (C, C), (C, 0.0), (0.0, C)],
+        6 => &[(1.0, 0.0), (0.0, 1.0), (C, C), (0.0, 0.0), (C, 0.0), (0.0, C)],
+        7 => &[(1.0, 0.0), (0.0, 1.0), (C, C), (0.0, 0.0), (C, C), (C, 0.0), (0.0, C)],
+        _ => &[(1.0, 0.0), (0.0, 1.0), (C, C), (0.0, 0.0), (C, 0.0), (0.0, C), (C, 0.0), (0.0, C)],
+    };
+    let mut output = Vec::with_capacity(input.len() / in_chan as usize * output_chan as usize);
+    for frame in input.chunks_exact(in_chan as usize) {
+        let (mut left, mut right) = (0.0f32, 0.0f32);
+        for (sample, (gl, gr)) in frame.iter().zip(gains) {
+            left += sample * gl;
+            right += sample * gr;
+        }
+        if output_chan == 1 {
+            output.push((left + right) * 0.5);
         } else {
-            x[0].iter().map(|x| *x as f32).collect()
+            output.push(left);
+            output.push(right);
         }
-    } else {
-        Vec::new()
     }
-}
-
-#[cfg(feature = "use_dasp")]
-pub fn audio_resample(
-    data: &[f32],
-    sample_rate0: u32,
-    sample_rate: u32,
-    channels: u16,
-) -> Vec<f32> {
-    use dasp::{interpolate::linear::Linear, signal, Signal};
-    let n = data.len() / (channels as usize);
-    let n = n * sample_rate as usize / sample_rate0 as usize;
-    if channels == 2 {
-        let mut source = signal::from_interleaved_samples_iter::<_, [_; 2]>(data.iter().cloned());
-        let a = source.next();
-        let b = source.next();
-        let interp = Linear::new(a, b);
-        let mut data = Vec::with_capacity(n << 1);
-        for x in source
-            .from_hz_to_hz(interp, sample_rate0 as _, sample_rate as _)
-            .take(n)
-        {
-            data.push(x[0]);
-            data.push(x[1]);
-        }
-        data
-    } else {
-        let mut source = signal::from_iter(data.iter().cloned());
-        let a = source.next();
-        let b = source.next();
-        let interp = Linear::new(a, b);
-        source
-            .from_hz_to_hz(interp, sample_rate0 as _, sample_rate as _)
-            .take(n)
-            .collect()
+    let peak = output.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    if peak > 1.0 {
+        output.iter_mut().for_each(|v| *v /= peak);
     }
-}
-
-#[cfg(feature = "use_samplerate")]
-pub fn audio_resample(
-    data: &[f32],
-    sample_rate0: u32,
-    sample_rate: u32,
-    channels: u16,
-) -> Vec<f32> {
-    use samplerate::{convert, ConverterType};
-    convert(
-        sample_rate0 as _,
-        sample_rate as _,
-        channels as _,
-        ConverterType::SincBestQuality,
-        data,
-    )
-    .unwrap_or_default()
+    output
 }
 
 pub fn audio_rechannel(
@@ -432,6 +435,9 @@ pub fn audio_rechannel(
     }
     let mut input = input;
     input.truncate(input.len() / in_chan as usize * in_chan as usize);
+    if (3..=8).contains(&in_chan) && output_chan <= 2 {
+        return downmix_surround(&input, in_chan, output_chan);
+    }
     match (in_chan, output_chan) {
         (1, 2) => audio_rechannel_1_2(&input, in_hz, out_hz),
         (1, 3) => audio_rechannel_1_3(&input, in_hz, out_hz),
@@ -447,43 +453,31 @@ pub fn audio_rechannel(
         (2, 6) => audio_rechannel_2_6(&input, in_hz, out_hz),
         (2, 7) => audio_rechannel_2_7(&input, in_hz, out_hz),
         (2, 8) => audio_rechannel_2_8(&input, in_hz, out_hz),
-        (3, 1) => audio_rechannel_3_1(&input, in_hz, out_hz),
-        (3, 2) => audio_rechannel_3_2(&input, in_hz, out_hz),
         (3, 4) => audio_rechannel_3_4(&input, in_hz, out_hz),
         (3, 5) => audio_rechannel_3_5(&input, in_hz, out_hz),
         (3, 6) => audio_rechannel_3_6(&input, in_hz, out_hz),
         (3, 7) => audio_rechannel_3_7(&input, in_hz, out_hz),
         (3, 8) => audio_rechannel_3_8(&input, in_hz, out_hz),
-        (4, 1) => audio_rechannel_4_1(&input, in_hz, out_hz),
-        (4, 2) => audio_rechannel_4_2(&input, in_hz, out_hz),
         (4, 3) => audio_rechannel_4_3(&input, in_hz, out_hz),
         (4, 5) => audio_rechannel_4_5(&input, in_hz, out_hz),
         (4, 6) => audio_rechannel_4_6(&input, in_hz, out_hz),
         (4, 7) => audio_rechannel_4_7(&input, in_hz, out_hz),
         (4, 8) => audio_rechannel_4_8(&input, in_hz, out_hz),
-        (5, 1) => audio_rechannel_5_1(&input, in_hz, out_hz),
-        (5, 2) => audio_rechannel_5_2(&input, in_hz, out_hz),
         (5, 3) => audio_rechannel_5_3(&input, in_hz, out_hz),
         (5, 4) => audio_rechannel_5_4(&input, in_hz, out_hz),
         (5, 6) => audio_rechannel_5_6(&input, in_hz, out_hz),
         (5, 7) => audio_rechannel_5_7(&input, in_hz, out_hz),
         (5, 8) => audio_rechannel_5_8(&input, in_hz, out_hz),
-        (6, 1) => audio_rechannel_6_1(&input, in_hz, out_hz),
-        (6, 2) => audio_rechannel_6_2(&input, in_hz, out_hz),
         (6, 3) => audio_rechannel_6_3(&input, in_hz, out_hz),
         (6, 4) => audio_rechannel_6_4(&input, in_hz, out_hz),
         (6, 5) => audio_rechannel_6_5(&input, in_hz, out_hz),
         (6, 7) => audio_rechannel_6_7(&input, in_hz, out_hz),
         (6, 8) => audio_rechannel_6_8(&input, in_hz, out_hz),
-        (7, 1) => audio_rechannel_7_1(&input, in_hz, out_hz),
-        (7, 2) => audio_rechannel_7_2(&input, in_hz, out_hz),
         (7, 3) => audio_rechannel_7_3(&input, in_hz, out_hz),
         (7, 4) => audio_rechannel_7_4(&input, in_hz, out_hz),
         (7, 5) => audio_rechannel_7_5(&input, in_hz, out_hz),
         (7, 6) => audio_rechannel_7_6(&input, in_hz, out_hz),
         (7, 8) => audio_rechannel_7_8(&input, in_hz, out_hz),
-        (8, 1) => audio_rechannel_8_1(&input, in_hz, out_hz),
-        (8, 2) => audio_rechannel_8_2(&input, in_hz, out_hz),
         (8, 3) => audio_rechannel_8_3(&input, in_hz, out_hz),
         (8, 4) => audio_rechannel_8_4(&input, in_hz, out_hz),
         (8, 5) => audio_rechannel_8_5(&input, in_hz, out_hz),
@@ -529,43 +523,31 @@ audio_rechannel!(audio_rechannel_2_5, 2, 5);
 audio_rechannel!(audio_rechannel_2_6, 2, 6);
 audio_rechannel!(audio_rechannel_2_7, 2, 7);
 audio_rechannel!(audio_rechannel_2_8, 2, 8);
-audio_rechannel!(audio_rechannel_3_1, 3, 1);
-audio_rechannel!(audio_rechannel_3_2, 3, 2);
 audio_rechannel!(audio_rechannel_3_4, 3, 4);
 audio_rechannel!(audio_rechannel_3_5, 3, 5);
 audio_rechannel!(audio_rechannel_3_6, 3, 6);
 audio_rechannel!(audio_rechannel_3_7, 3, 7);
 audio_rechannel!(audio_rechannel_3_8, 3, 8);
-audio_rechannel!(audio_rechannel_4_1, 4, 1);
-audio_rechannel!(audio_rechannel_4_2, 4, 2);
 audio_rechannel!(audio_rechannel_4_3, 4, 3);
 audio_rechannel!(audio_rechannel_4_5, 4, 5);
 audio_rechannel!(audio_rechannel_4_6, 4, 6);
 audio_rechannel!(audio_rechannel_4_7, 4, 7);
 audio_rechannel!(audio_rechannel_4_8, 4, 8);
-audio_rechannel!(audio_rechannel_5_1, 5, 1);
-audio_rechannel!(audio_rechannel_5_2, 5, 2);
 audio_rechannel!(audio_rechannel_5_3, 5, 3);
 audio_rechannel!(audio_rechannel_5_4, 5, 4);
 audio_rechannel!(audio_rechannel_5_6, 5, 6);
 audio_rechannel!(audio_rechannel_5_7, 5, 7);
 audio_rechannel!(audio_rechannel_5_8, 5, 8);
-audio_rechannel!(audio_rechannel_6_1, 6, 1);
-audio_rechannel!(audio_rechannel_6_2, 6, 2);
 audio_rechannel!(audio_rechannel_6_3, 6, 3);
 audio_rechannel!(audio_rechannel_6_4, 6, 4);
 audio_rechannel!(audio_rechannel_6_5, 6, 5);
 audio_rechannel!(audio_rechannel_6_7, 6, 7);
 audio_rechannel!(audio_rechannel_6_8, 6, 8);
-audio_rechannel!(audio_rechannel_7_1, 7, 1);
-audio_rechannel!(audio_rechannel_7_2, 7, 2);
 audio_rechannel!(audio_rechannel_7_3, 7, 3);
 audio_rechannel!(audio_rechannel_7_4, 7, 4);
 audio_rechannel!(audio_rechannel_7_5, 7, 5);
 audio_rechannel!(audio_rechannel_7_6, 7, 6);
 audio_rechannel!(audio_rechannel_7_8, 7, 8);
-audio_rechannel!(audio_rechannel_8_1, 8, 1);
-audio_rechannel!(audio_rechannel_8_2, 8, 2);
 audio_rechannel!(audio_rechannel_8_3, 8, 3);
 audio_rechannel!(audio_rechannel_8_4, 8, 4);
 audio_rechannel!(audio_rechannel_8_5, 8, 5);
@@ -1703,6 +1685,66 @@ mod tests {
         time::{interval, interval_at, sleep, Duration, Instant, Interval},
     };
     use std::collections::HashSet;
+
+    fn tone(rate: u32, channels: usize, active: &[usize], freq: f64, seconds: f64) -> Vec<f32> {
+        let frames = (rate as f64 * seconds) as usize;
+        let mut out = vec![0.0f32; frames * channels];
+        for i in 0..frames {
+            let v = (0.25 * (2.0 * std::f64::consts::PI * freq * i as f64 / rate as f64).sin()) as f32;
+            for &c in active {
+                out[i * channels + c] = v;
+            }
+        }
+        out
+    }
+
+    fn noise_db(samples: &[f32], channels: usize, rate: f64, freq: f64) -> f64 {
+        let left: Vec<f64> = samples.iter().step_by(channels).map(|v| *v as f64).collect();
+        let body = &left[left.len() / 10..left.len() * 9 / 10];
+        let offset = left.len() / 10;
+        let angle = |i: usize| 2.0 * std::f64::consts::PI * freq * (i + offset) as f64 / rate;
+        let (s, c) = body.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, v)| {
+            (s + v * angle(i).sin(), c + v * angle(i).cos())
+        });
+        let (a, b) = (2.0 * s / body.len() as f64, 2.0 * c / body.len() as f64);
+        let (signal, residual) = body.iter().enumerate().fold((0.0, 0.0), |(sg, r), (i, v)| {
+            let fit = a * angle(i).sin() + b * angle(i).cos();
+            (sg + fit * fit, r + (v - fit).powi(2))
+        });
+        10.0 * (residual / signal).log10()
+    }
+
+    #[test]
+    fn resampler_stays_clean_across_10ms_chunks() {
+        for (from, to) in [(44100, 48000), (48000, 44100), (96000, 48000)] {
+            for freq in [1000.0, 5000.0, 15000.0] {
+                let input = tone(from, 2, &[0, 1], freq, 0.5);
+                let mut resampler = AudioResampler::new(from, to, 2);
+                let output: Vec<f32> = input
+                    .chunks(from as usize / 100 * 2)
+                    .flat_map(|chunk| resampler.process(chunk))
+                    .collect();
+                let db = noise_db(&output, 2, to as f64, freq);
+                assert!(db < -70.0, "{from} to {to} Hz at {freq} Hz: noise {db:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn surround_downmix_keeps_front_stereo_at_full_level() {
+        for channels in [6usize, 8] {
+            let input = tone(48000, channels, &[0, 1], 1000.0, 0.2);
+            let output = audio_rechannel(input, 48000, 48000, channels as u16, 2);
+            let peak = output.iter().fold(0.0f32, |m, v| m.max(*v));
+            assert!((peak - 0.25).abs() < 0.001, "{channels} channels: peak {peak}");
+            let loud = tone(48000, channels, &(0..channels).collect::<Vec<_>>(), 1000.0, 0.2)
+                .iter()
+                .map(|v| v * 3.2)
+                .collect();
+            let mixed = audio_rechannel(loud, 48000, 48000, channels as u16, 2);
+            assert!(mixed.iter().all(|v| v.abs() <= 1.0), "{channels} channels clipped");
+        }
+    }
 
     #[test]
     fn untrusted_peer_id_validation() {

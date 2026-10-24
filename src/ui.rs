@@ -209,6 +209,7 @@ pub fn start(args: &mut [String]) {
         let mut tokenexp = crate::common::take_env_secret(crate::common::ENV_PEER_TOKEN);
         let mut remaining_args_vec: Vec<String> = Vec::new();
         let mut kvm_link = String::new();
+        let mut kvm_remembered = false;
 
         // Check for --select-for-print specifically after --file-transfer
         if cmd == "--file-transfer" && args.get(1).map_or(false, |s| s == "--select-for-print") {
@@ -231,9 +232,10 @@ pub fn start(args: &mut [String]) {
                     if let Some(t) = iter.next() {
                         tokenexp = t.clone();
                     }
-                } else if arg == "--kvm-link" && cmd == "--connect" {
+                } else if (arg == "--kvm-link" || arg == "--kvm-remembered") && cmd == "--connect" {
                     if let Some(side) = iter.next() {
                         kvm_link = side.clone();
+                        kvm_remembered = arg == "--kvm-remembered";
                     }
                 } else if arg == "--display" {
                     if let Some(d) = iter.next() {
@@ -311,14 +313,20 @@ pub fn start(args: &mut [String]) {
 		}
 
         if !kvm_link.is_empty() {
-            crate::kvm::link::set_side(&kvm_link);
-            let token = crate::kvm::link::fetch_token(&id);
-            if token.is_empty() {
-                log::info!("Desk: no link token for {}", id);
-                return;
+            crate::kvm::link::set_side(&kvm_link, kvm_remembered);
+            if !crate::kvm::side_free(&kvm_link) {
+                log::info!("KVM: the {} side is in use, no link to {}", kvm_link, id);
+                std::process::exit(crate::kvm::link::exit_code("taken"));
             }
-            pass = token.clone();
-            tokenexp = token;
+            if !kvm_remembered {
+                let token = crate::kvm::link::fetch_token(&id);
+                if token.is_empty() {
+                    log::info!("Desk: no link token for {}", id);
+                    return;
+                }
+                pass = token.clone();
+                tokenexp = token;
+            }
             #[cfg(target_os = "macos")]
             {
                 crate::platform::delegate::set_no_activate_on_launch();

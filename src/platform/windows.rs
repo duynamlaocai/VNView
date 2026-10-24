@@ -743,6 +743,11 @@ impl UserProcess {
         unsafe { GetExitCodeProcess(self.0, &mut code) != 0 && code == STILL_ACTIVE }
     }
 
+    pub fn exit_code(&self) -> Option<u32> {
+        let mut code = 0;
+        (unsafe { GetExitCodeProcess(self.0, &mut code) } != 0 && code != STILL_ACTIVE).then_some(code)
+    }
+
     pub fn kill(&self) {
         unsafe { winapi::um::processthreadsapi::TerminateProcess(self.0, 1) };
     }
@@ -1009,7 +1014,7 @@ pub fn get_active_username() -> String {
 }
 
 
-fn get_current_session_username() -> Option<String> {
+pub(crate) fn get_current_session_username() -> Option<String> {
     let Some(sid) = get_current_process_session_id() else {
         log::error!("get_current_process_session_id failed");
         return None;

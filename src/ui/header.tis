@@ -1365,10 +1365,11 @@ function startKvm(side) {
 }
 
 function openKvmNotice(side) {
+    var remember = handler.kvm_remember_state(side);
     kvm_notice = view.window({
         type: View.FRAME_WINDOW,
-        width: scaleIt(360),
-        height: scaleIt(220),
+        width: scaleIt(380),
+        height: scaleIt(remember ? 340 : 220),
         client: true,
         parameters: {
             name: get_id(),
@@ -1376,18 +1377,45 @@ function openKvmNotice(side) {
             hotkey: translate(is_osx ? "Control+Option+Esc" : "Ctrl+Alt+Esc"),
             icon: handler.get_icon(),
             dark: isDarkTheme(),
+            remember: remember,
+            saved_password: handler.kvm_saved_password(),
+            onremember: function(on) { handler.kvm_remember(side, on); },
             onstop: function() { stopKvm(); },
             onclose: function() { kvm_notice = null; stopKvm(); },
         },
         caption: translate("KVM mode"),
         url: self.url("kvm.html"),
     });
-    if (!kvm_notice) stopKvm();
+    if (!kvm_notice) stopKvm("ended");
 }
 
-function stopKvm() {
+var kvm_sign_in_failed = false;
+function showKvmSignInFailed() {
+    if (kvm_sign_in_failed) return;
+    kvm_sign_in_failed = true;
+    handler.kvm_link_hang_up();
+    kvm_notice = view.window({
+        type: View.FRAME_WINDOW,
+        width: scaleIt(380),
+        height: scaleIt(200),
+        client: true,
+        parameters: {
+            name: get_id(),
+            message: translate("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.").replace("{}", get_id()),
+            icon: handler.get_icon(),
+            dark: isDarkTheme(),
+            onstop: function() { closeKvmLink("sign-in"); },
+            onclose: function() { closeKvmLink("sign-in"); },
+        },
+        caption: translate("KVM mode"),
+        url: self.url("kvm.html"),
+    });
+    if (!kvm_notice) closeKvmLink("sign-in");
+}
+
+function stopKvm(reason = "stopped") {
     if (kvm_link) {
-        closeKvmLink("stopped");
+        closeKvmLink(reason);
         return;
     }
     if (!kvm_on) return;
@@ -1413,7 +1441,7 @@ function stopKvm() {
 }
 
 handler.kvmEvent = function(name) {
-    if (name == "stopped") stopKvm();
+    if (name == "stopped") stopKvm("ended");
     else header.update();
 }
 
@@ -1431,6 +1459,7 @@ function startKvmLink() {
         return;
     }
     kvm_on = true;
+    if (kvm_link_remembered) openKvmNotice(kvm_link);
 }
 
 function closeKvmLink(reason) {
@@ -1439,6 +1468,12 @@ function closeKvmLink(reason) {
 }
 
 function kvmLinkMsgbox(type, text) {
+    if (kvm_sign_in_failed) return;
+    if (kvm_link_remembered && (type.indexOf("password") >= 0 || type.indexOf("2fa") >= 0
+        || type.indexOf("wait-remote-accept") >= 0)) {
+        showKvmSignInFailed();
+        return;
+    }
     if (type.indexOf("error") >= 0 || type.indexOf("password") >= 0 || type.indexOf("2fa") >= 0
         || type.indexOf("login") >= 0 || type == "relay-hint") {
         closeKvmLink(type + " " + text);

@@ -397,6 +397,8 @@ pub enum Data {
     TamperAttempt(String),
     #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
     KvmLinkToken(String),
+    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+    KvmLinkOwned(Option<bool>),
 }
 
 // ── IPC transport layer ── (not available on iOS) ──────────────────────
@@ -635,6 +637,10 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
         Data::KvmLinkToken(target) => {
             let token = if crate::is_server() { crate::kvm::link::token_for(&target, stream.peer_pid()) } else { String::new() };
             allow_err!(stream.send(&Data::KvmLinkToken(token)).await);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+        Data::KvmLinkOwned(_) => {
+            allow_err!(stream.send(&Data::KvmLinkOwned(crate::kvm::link::owns(stream.peer_pid()))).await);
         }
         Data::DashboardRelinked => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

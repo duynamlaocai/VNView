@@ -1,5 +1,6 @@
 import UIKit
 import Flutter
+import AVFoundation
 
 /// Top-level C-compatible function for the Rust log callback.
 /// Must be a free function (not a closure) for @convention(c) compatibility.
@@ -16,6 +17,11 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    do {
+      try AVAudioSession.sharedInstance().setCategory(.ambient)
+    } catch {
+      NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
+    }
     dummyMethodToEnforceBundling();
 
     // Register NSLog callback so Rust code can write to the iOS system log.

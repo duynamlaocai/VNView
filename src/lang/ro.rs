@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "Modul KVM are nevoie de Accesibilitate și Monitorizare intrare. Faceți clic pe OK pentru a deschide Configurări sistem, activați HopToDesk în ambele liste, apoi încercați din nou."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Memorează acest PC"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Când HopToDesk pornește, se conectează la acest PC și activează singur modul KVM."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Bifați „Memorează parola” data viitoare când vă conectați, ca HopToDesk să se poată autentifica singur."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk nu s-a putut autentifica singur la {}, așa că nu se mai reconectează la el. Conectați-vă cu „Memorează parola” bifat, apoi activați din nou modul KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Pentru un birou, Stații de lucru din planul Business asociază PC-uri din panoul de control."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk nu a putut încărca pluginul GStreamer PipeWire necesar pentru capturarea ecranului, instalați pipewire-gstreamer (Fedora) sau gstreamer1.0-pipewire (Debian, Ubuntu) pe dispozitivul la distanță"),
+        ("Company name", "Numele companiei"),
+        ("Computer name", "Numele computerului"),
+        ("Device Name", "Numele dispozitivului"),
     ].iter().cloned().collect();
 }

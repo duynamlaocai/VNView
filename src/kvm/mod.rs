@@ -358,19 +358,32 @@ fn read_policy() -> bool {
 }
 
 fn watch_policy(run: usize, peer: String) {
+    let linked = !link::side().is_empty();
+    let mut missed = 0;
     loop {
         std::thread::sleep(POLICY_EVERY);
         if !ON.load(Ordering::SeqCst) || RUN.load(Ordering::SeqCst) != run {
             return;
         }
-        let options = read_options();
+        let options = if linked {
+            match link::check_service(&mut missed) {
+                link::Service::Up(options) => options,
+                link::Service::Unsure => continue,
+                link::Service::Gone => {
+                    turn_off("the service that started this link is gone");
+                    return;
+                }
+            }
+        } else {
+            read_options()
+        };
         if crate::desk::switched_off(&options) {
             store_policy(false);
             turn_off("turned off by policy");
             return;
         }
         if !link::still_wanted(&options, &peer) {
-            turn_off("the desk changed");
+            turn_off(if link::is_remembered() { "this PC was forgotten" } else { "the desk changed" });
             return;
         }
     }
@@ -378,6 +391,15 @@ fn watch_policy(run: usize, peer: String) {
 
 pub fn open_settings() {
     platform::ask_permission();
+}
+
+fn side_lock(side: &str) -> Option<std::fs::File> {
+    Side::parse(side)?;
+    platform::lock_file(&Config::path(format!("kvm-{}.lock", side)))
+}
+
+pub fn side_free(side: &str) -> bool {
+    side_lock(side).is_some()
 }
 
 pub fn start(side: &str, display: i32) -> String {
@@ -396,7 +418,7 @@ pub fn start(side: &str, display: i32) -> String {
     #[cfg(target_os = "macos")]
     crate::keyboard::client::restart_grab_loop_if_stopped();
     stop();
-    let Some(lock) = platform::lock_file(&Config::path(format!("kvm-{}.lock", side))) else {
+    let Some(lock) = side_lock(side) else {
         return "taken".to_owned();
     };
     let (tx, rx) = mpsc::channel();

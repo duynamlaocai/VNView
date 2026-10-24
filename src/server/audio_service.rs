@@ -253,26 +253,29 @@ mod cpal_impl {
     fn send(
         data: Vec<f32>,
         sample_rate0: u32,
-        sample_rate: u32,
         device_channel: u16,
         encode_channel: u16,
+        resampler: &mut Option<crate::common::AudioResampler>,
+        pending: &mut Vec<f32>,
+        encode_len: usize,
         encoder: &mut Encoder,
         sp: &GenericService,
     ) {
-        let mut data = data;
-        if sample_rate0 != sample_rate {
-            data = crate::common::audio_resample(&data, sample_rate0, sample_rate, device_channel);
+        let data = crate::common::audio_rechannel(
+            data,
+            sample_rate0,
+            sample_rate0,
+            device_channel,
+            encode_channel,
+        );
+        match resampler {
+            Some(r) => pending.extend(r.process(&data)),
+            None => pending.extend(data),
         }
-        if device_channel != encode_channel {
-            data = crate::common::audio_rechannel(
-                data,
-                sample_rate,
-                sample_rate,
-                device_channel,
-                encode_channel,
-            )
+        while pending.len() >= encode_len {
+            let frame: Vec<f32> = pending.drain(..encode_len).collect();
+            send_f32(&frame, encoder, sp);
         }
-        send_f32(&data, encoder, sp);
     }
 
     #[cfg(feature = "screencapturekit")]
@@ -411,7 +414,7 @@ mod cpal_impl {
             12000
         } else if sample_rate_0 < 24000 {
             16000
-        } else if sample_rate_0 < 48000 {
+        } else if sample_rate_0 < 32000 {
             24000
         } else {
             48000
@@ -446,7 +449,8 @@ mod cpal_impl {
         encode_channel: magnum_opus::Channels,
     ) -> ResultType<(cpal::Stream, CaptureErrorHandler)>
     where
-        T: cpal::SizedSample + dasp::sample::ToSample<f32>,
+        T: cpal::SizedSample,
+        f32: cpal::FromSample<T>,
     {
         let errors = CaptureErrorHandler::default();
         let callback_errors = errors.clone();
@@ -464,8 +468,12 @@ mod cpal_impl {
         // Because we find `sample_rate as usize / 100` will cause encoder error in `encoder.encode_vec_float()` sometimes.
         // https://github.com/xiph/opus/blob/2554a89e02c7fc30a980b4f7e635ceae1ecba5d6/src/opus_encoder.c#L725
         let frame_size = sample_rate_0 as usize / 100; // 10 ms
-        let encode_len = frame_size * encode_channel as usize;
-        let rechannel_len = encode_len * device_channel as usize / encode_channel as usize;
+        let rechannel_len = frame_size * device_channel as usize;
+        let encode_len = sample_rate as usize / 100 * encode_channel as usize;
+        let mut resampler = (sample_rate_0 != sample_rate).then(|| {
+            crate::common::AudioResampler::new(sample_rate_0, sample_rate, encode_channel as u16)
+        });
+        let mut pending: Vec<f32> = Vec::with_capacity(encode_len * 2);
         INPUT_BUFFER.lock().unwrap().clear();
         let timeout = None;
         let stream_config = StreamConfig {
@@ -476,7 +484,7 @@ mod cpal_impl {
         let stream = device.build_input_stream(
             &stream_config,
             move |data: &[T], _: &InputCallbackInfo| {
-                let buffer: Vec<f32> = data.iter().map(|s| T::to_sample(*s)).collect();
+                let buffer: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
                 let mut lock = INPUT_BUFFER.lock().unwrap();
                 lock.extend(buffer);
                 while lock.len() >= rechannel_len {
@@ -484,9 +492,11 @@ mod cpal_impl {
                     send(
                         frame,
                         sample_rate_0,
-                        sample_rate,
                         device_channel,
                         encode_channel as _,
+                        &mut resampler,
+                        &mut pending,
+                        encode_len,
                         &mut encoder,
                         &sp,
                     );

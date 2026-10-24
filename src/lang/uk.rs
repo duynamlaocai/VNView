@@ -1078,5 +1078,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "Для режиму KVM потрібні дозволи «Доступність» і «Моніторинг вводу». Натисніть OK, щоб відкрити Системні параметри, увімкніть HopToDesk в обох списках і спробуйте ще раз."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Remember this PC", "Запамʼятати цей ПК"),
+        ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Під час запуску HopToDesk підключається до цього ПК і сам вмикає режим KVM."),
+        ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Під час наступного підключення позначте «Запамʼятати пароль», щоб HopToDesk міг входити сам."),
+        ("HopToDesk could not sign in to {} by itself, so it no longer reconnects to it. Connect to it with Remember password ticked, then turn on KVM mode again.", "HopToDesk не зміг сам увійти в {}, тому більше не перепідключатиметься до нього. Підключіться до нього з позначкою «Запамʼятати пароль», потім знову увімкніть режим KVM."),
+        ("For an office, Desks on the Business plan pairs PCs from the dashboard.", "Для офісу функція «Робочі місця» в плані Business поєднує ПК з панелі керування."),
+        ("HopToDesk could not load the GStreamer PipeWire plugin needed for screen capture, install pipewire-gstreamer (Fedora) or gstreamer1.0-pipewire (Debian, Ubuntu) on the remote device", "HopToDesk не вдалося завантажити плагін GStreamer PipeWire, потрібний для захоплення екрана, встановіть pipewire-gstreamer (Fedora) або gstreamer1.0-pipewire (Debian, Ubuntu) на віддаленому пристрої"),
+        ("Company name", "Назва компанії"),
+        ("Computer name", "Ім'я комп'ютера"),
+        ("Device Name", "Назва пристрою"),
     ].iter().cloned().collect();
 }
