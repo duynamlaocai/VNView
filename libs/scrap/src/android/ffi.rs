@@ -14,9 +14,8 @@ use hbb_common::{message_proto::MultiClipboards, protobuf::Message};
 use jni::errors::{Error as JniError, Result as JniResult};
 use lazy_static::lazy_static;
 use serde::Deserialize;
-use std::ops::Not;
 use std::os::raw::c_void;
-use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering::SeqCst};
+use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -266,7 +265,6 @@ pub extern "system" fn Java_ffi_FFI_setClipboardManager(
 ) {
     log::debug!("ClipboardManager init from java");
     if let Ok(jvm) = env.get_java_vm() {
-        let java_vm = jvm.get_java_vm_pointer() as *mut c_void;
         let mut jvm_lock = JVM.write().unwrap();
         if jvm_lock.is_none() {
             *jvm_lock = Some(jvm);
@@ -586,7 +584,7 @@ fn init_ndk_context(java_vm: *mut c_void, context_jobject: *mut c_void) {
 // https://cjycode.com/flutter_rust_bridge/guides/how-to/ndk-init
 #[no_mangle]
 pub extern "C" fn JNI_OnLoad(vm: jni::JavaVM, res: *mut std::os::raw::c_void) -> jni::sys::jint {
-    if let Ok(env) = vm.get_env() {
+    if vm.get_env().is_ok() {
         let vm = vm.get_java_vm_pointer() as *mut std::os::raw::c_void;
         init_ndk_context(vm, res);
     }

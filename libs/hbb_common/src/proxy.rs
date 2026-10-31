@@ -128,6 +128,12 @@ pub async fn resolve_proxy_type(conf: &Socks5Server) -> ProxyType {
     }
 }
 
+pub async fn resolve_configured_proxy() {
+    if let Some(conf) = Config::get_socks() {
+        resolve_proxy_type(&conf).await;
+    }
+}
+
 /// Connect to a target through the configured proxy (SOCKS5 or HTTP CONNECT).
 /// Returns a raw TcpStream tunneled through the proxy.
 pub async fn connect_via_proxy(

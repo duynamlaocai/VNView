@@ -45,6 +45,11 @@ function shownDeviceName() {
     return handler.get_option("pending-device-name") || handler.get_option("dashboard_device_name");
 }
 var dashboard_device_name = shownDeviceName();
+function typedDeviceName() {
+    var company = handler.get_option("device-name-company");
+    var pcname = handler.get_option("device-name-pc") || handler.get_hostname();
+    return company ? company + "-" + pcname : pcname;
+}
 var can_rename_device = handler.is_prompt_device_name() && handler.get_option("hide-device-name") != "Y";
 
 var svg_menu = <svg #menu title={translate('Menu')} tabindex="0" viewBox="0 0 512 512">
@@ -578,13 +583,12 @@ class App: Reactor.Component
                                             {(show_ip || key_confirmed) ? <div #copy-id .copy-pill tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
                                             {key_confirmed && !isquicksupport && !show_ip ? <div #invite-pill .invite-pill tabindex="0" title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
                                         </div>
-                                        {!show_ip && !can_rename_device && dashboard_device_name ? <div .device-name>{dashboard_device_name}</div> : ""}
                                         {!show_ip && can_rename_device && handler.get_option("device-name-company") ? <div .device-name>{translate('Company name') + ": " + handler.get_option("device-name-company")}</div> : ""}
                                         {!show_ip && can_rename_device ? <div .name-row>
                                             <div .device-name>{translate('Computer name') + ": " + (handler.get_option("device-name-pc") || handler.get_hostname())}</div>
                                             <div #rename-pill .pw-pill tabindex="0" title={translate('Device Name')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Change')}</div>
                                         </div> : ""}
-                                        {!show_ip && can_rename_device && dashboard_device_name ? <div .device-name>{translate('Device Name') + ": " + dashboard_device_name}</div> : ""}
+                                        {!show_ip && can_rename_device && dashboard_device_name && dashboard_device_name != typedDeviceName() ? <div .device-name>{translate('Device Name') + ": " + dashboard_device_name}</div> : ""}
                                     </div>
                                     <PasswordArea />
                                 </div>
@@ -808,7 +812,7 @@ class App: Reactor.Component
                     </div> : ""}
                     <div .settings-section>
                         <div .section-label>{translate("Network")}</div>
-                        <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>
+                        {is_win && handler.is_installed() && handler.get_option("dashboard_user_id") != "" ? "" : <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>}
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div class={settingRowClass("direct-server")} tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
@@ -1500,6 +1504,10 @@ function self.ready() {
         self.timer(500ms, showMacPermissions);
     }
     if (!dashboard_linked) {
+        if (!is_win) {
+            handler.start_invite_file_lookup();
+            self.timer(2s, offerInviteFile);
+        }
         self.timer(10s, function() {
             if (handler.get_option("dashboard_user_id") != "") {
                 dashboard_linked = true;
@@ -1757,7 +1765,6 @@ function showDashboardLinkDialog() {
                         function(res) {
                             if (res) {
                                 handler.set_option("dashboard_user_id", "");
-                                handler.set_option("dashboard-device-key", "");
                                 handler.set_option("invite_code", "");
                                 msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Dashboard"),
                                     translate("Device has been unlinked from the dashboard."),
@@ -1795,6 +1802,36 @@ function showDashboardLinkDialog() {
                 }
             }, 240, 500, false, "size: *; margin: 0;");
     }
+}
+
+var invite_offer_tries = 0;
+function offerInviteFile() {
+    var offer = $(#msgbox button) ? "" : handler.take_invite_file_offer();
+    if (!offer) {
+        invite_offer_tries += 1;
+        if (invite_offer_tries < 30) self.timer(2s, offerInviteFile);
+        return;
+    }
+    offer = JSON.parse(offer);
+    msgbox("custom-hasno-hasyes-nocancel-nook", translate("Accept Dashboard Invite?"),
+        <div>
+            <div>{translate('{} is inviting this computer to join their dashboard.').replace('{}', offer.account || translate("this technician"))}</div>
+            <div style="margin-top:0.5em;">{translate('You can undo this any time in Settings > Dashboard.')}</div>
+        </div>,
+        null,
+        function(res) {
+            if (!res) {
+                handler.set_local_option("invite-file-declined", offer.code);
+                return;
+            }
+            var problem = handler.check_invite_code(offer.code);
+            if (problem) {
+                msgbox("custom-error", translate("Error"), translate(problem));
+                return;
+            }
+            handler.set_option("invite_code", offer.code);
+            msgbox("custom-success-noedit", translate("Dashboard"), translate("Linking to dashboard... This device will appear in the dashboard shortly."));
+        }, 220, 500);
 }
 
 function validateInviteCode(code) {
@@ -2128,13 +2165,17 @@ function updateCheck() {
 }
 updateCheck();
 
+function attrEscape(text) {
+    return text.replace(/&/g, "&amp;").replace(/'/g, "&#39;");
+}
+
 function showDeviceNamePrompt() {
-    var company = handler.get_option("device-name-company").replace(/'/g, "&#39;");
-    var pcname = (handler.get_option("device-name-pc") || handler.get_hostname()).replace(/'/g, "&#39;");
+    var company = attrEscape(handler.get_option("device-name-company"));
+    var pcname = attrEscape(handler.get_option("device-name-pc") || handler.get_hostname());
     msgbox("custom", translate("Device Name"), "<div .form> \
         <div>" + translate("Enter a name for this device. Your support provider will see it in their dashboard.") + "</div> \
-        <input|text .outline-focus name='company' maxlength='20' value='" + company + "' placeholder='" + translate("Company (optional)") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
-        <input|text name='pcname' maxlength='43' value='" + pcname + "' placeholder='" + translate("Device Name") + "' style=\"margin-top: 10px; max-width: 100%\" /> \
+        <input|text .outline-focus name='company' maxlength='20' value='" + company + "' placeholder='" + attrEscape(translate("Company (optional)")) + "' style=\"margin-top: 10px; max-width: 100%\" /> \
+        <input|text name='pcname' maxlength='43' value='" + pcname + "' placeholder='" + attrEscape(translate("Device Name")) + "' style=\"margin-top: 10px; max-width: 100%\" /> \
         </div>", "", function(res=null) {
         handler.set_option("device-name-prompt-done", "Y");
         if (!res) return;
@@ -2143,7 +2184,7 @@ function showDeviceNamePrompt() {
         if (!pcname) pcname = handler.get_hostname();
         handler.set_option("device-name-company", company);
         handler.set_option("device-name-pc", pcname);
-        handler.set_option("pending-device-name", company ? company + "-" + pcname : pcname);
+        handler.set_option("pending-device-name", typedDeviceName());
     }, 320);
 }
 

@@ -9,7 +9,6 @@ use portable_pty::{CommandBuilder, PtySize};
 use std::{
     collections::{HashMap, VecDeque},
     io::{Read, Write},
-    ops::{Deref, DerefMut},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
@@ -49,15 +48,6 @@ enum EscState {
     Normal,
     Esc,
     Csi,
-}
-
-/// Service metadata that is sent to clients
-#[derive(Clone, Debug)]
-pub struct ServiceMetadata {
-    pub service_id: String,
-    pub created_at: Instant,
-    pub terminal_count: usize,
-    pub is_persistent: bool,
 }
 
 /// Generate a new persistent service ID
@@ -111,15 +101,10 @@ fn get_default_shell() -> String {
     }
 }
 
-pub fn is_service_specified_user(service_id: &str) -> Option<bool> {
-    get_service(service_id).map(|s| s.lock().unwrap().is_specified_user)
-}
-
 /// Get or create a persistent terminal service
 pub fn get_or_create_service(
     service_id: String,
     is_persistent: bool,
-    is_specified_user: bool,
 ) -> Result<Arc<Mutex<PersistentTerminalService>>> {
     let mut services = TERMINAL_SERVICES.lock().unwrap();
 
@@ -142,7 +127,6 @@ pub fn get_or_create_service(
             Arc::new(Mutex::new(PersistentTerminalService::new(
                 service_id.clone(),
                 is_persistent,
-                is_specified_user,
             )))
         })
         .clone();
@@ -167,22 +151,6 @@ fn remove_service(service_id: &str) {
             session.stop();
         }
     }
-}
-
-/// List all active terminal services
-pub fn list_services() -> Vec<ServiceMetadata> {
-    let services = TERMINAL_SERVICES.lock().unwrap();
-    services
-        .iter()
-        .filter_map(|(id, service)| {
-            service.lock().ok().map(|svc| ServiceMetadata {
-                service_id: id.clone(),
-                created_at: svc.created_at,
-                terminal_count: svc.sessions.len(),
-                is_persistent: svc.is_persistent,
-            })
-        })
-        .collect()
 }
 
 /// Get service by ID
@@ -284,83 +252,7 @@ fn ensure_cleanup_task() {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub fn get_terminal_session_count(include_zombie_tasks: bool) -> usize {
-    let mut c = TERMINAL_SERVICES.lock().unwrap().len();
-    if include_zombie_tasks {
-        c += TERMINAL_TASKS.lock().unwrap().len();
-    }
-    c
-}
-
 pub type UserToken = u64;
-
-#[derive(Clone)]
-pub struct TerminalService {
-    sp: GenericService,
-    user_token: Option<UserToken>,
-}
-
-impl Deref for TerminalService {
-    type Target = ServiceTmpl<ConnInner>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.sp
-    }
-}
-
-impl DerefMut for TerminalService {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.sp
-    }
-}
-
-pub fn get_service_name(source: VideoSource, idx: usize) -> String {
-    format!("{}{}", source.service_name_prefix(), idx)
-}
-
-pub fn new(
-    service_id: String,
-    is_persistent: bool,
-    user_token: Option<UserToken>,
-) -> GenericService {
-    // Create the service with initial persistence setting
-    allow_err!(get_or_create_service(
-        service_id.clone(),
-        is_persistent,
-        user_token.is_some()
-    ));
-    let svc = TerminalService {
-        sp: GenericService::new(service_id.clone(), false),
-        user_token,
-    };
-    GenericService::run(&svc.clone(), move |sp| run(sp, service_id.clone()));
-    svc.sp
-}
-
-fn run(sp: TerminalService, service_id: String) -> ResultType<()> {
-    while sp.ok() {
-        let responses = TerminalServiceProxy::new(service_id.clone(), None, sp.user_token.clone())
-            .read_outputs();
-        for response in responses {
-            let mut msg_out = Message::new();
-            msg_out.set_terminal_response(response);
-            sp.send(msg_out);
-        }
-
-        thread::sleep(Duration::from_millis(30)); // Read at ~33fps for responsive terminal
-    }
-
-    // Clean up non-persistent service when loop exits
-    if let Some(service) = get_service(&service_id) {
-        let should_remove = !service.lock().unwrap().is_persistent;
-        if should_remove {
-            remove_service(&service_id);
-        }
-    }
-
-    Ok(())
-}
 
 /// Output buffer for terminal session
 struct OutputBuffer {
@@ -390,6 +282,7 @@ impl OutputBuffer {
                 // Find first newline in new data
                 if let Some(newline_pos) = data.iter().position(|&b| b == b'\n') {
                     last_line.extend_from_slice(&data[..=newline_pos]);
+                    self.total_size += newline_pos + 1;
                     start = newline_pos + 1;
                     self.last_line_incomplete = false;
                 } else {
@@ -485,7 +378,6 @@ pub struct TerminalSession {
     input_tx: Option<SyncSender<Vec<u8>>>,
     // Channel for receiving output from the reader thread
     output_rx: Option<Receiver<Vec<u8>>>,
-    // Channel for echoing input back (Windows piped mode)
     #[cfg(target_os = "windows")]
     output_tx: Option<SyncSender<Vec<u8>>>,
     exiting: Arc<AtomicBool>,
@@ -493,16 +385,13 @@ pub struct TerminalSession {
     reader_thread: Option<thread::JoinHandle<()>>,
     writer_thread: Option<thread::JoinHandle<()>>,
     output_buffer: OutputBuffer,
-    title: String,
     pid: u32,
     rows: u16,
     cols: u16,
     // Track if we've already sent the closed message
     closed_message_sent: bool,
     is_opened: bool,
-    // Buffer for detecting command lines (keystroke-by-keystroke)
     command_buffer: String,
-    // Line buffer for Windows piped mode (no PTY line editing)
     #[cfg(target_os = "windows")]
     line_buffer: String,
     #[cfg(target_os = "windows")]
@@ -512,7 +401,7 @@ pub struct TerminalSession {
 }
 
 impl TerminalSession {
-    fn new(terminal_id: i32, rows: u16, cols: u16) -> Self {
+    fn new(rows: u16, cols: u16) -> Self {
         Self {
             created_at: Instant::now(),
             last_activity: Instant::now(),
@@ -526,7 +415,6 @@ impl TerminalSession {
             reader_thread: None,
             writer_thread: None,
             output_buffer: OutputBuffer::new(),
-            title: format!("Terminal {}", terminal_id),
             pid: 0,
             rows,
             cols,
@@ -643,11 +531,10 @@ pub struct PersistentTerminalService {
     last_activity: Instant,
     pub is_persistent: bool,
     needs_session_sync: bool,
-    is_specified_user: bool,
 }
 
 impl PersistentTerminalService {
-    pub fn new(service_id: String, is_persistent: bool, is_specified_user: bool) -> Self {
+    pub fn new(service_id: String, is_persistent: bool) -> Self {
         Self {
             service_id,
             sessions: HashMap::new(),
@@ -655,48 +542,11 @@ impl PersistentTerminalService {
             last_activity: Instant::now(),
             is_persistent,
             needs_session_sync: false,
-            is_specified_user,
         }
     }
 
     fn update_activity(&mut self) {
         self.last_activity = Instant::now();
-    }
-
-    /// Get list of terminal metadata
-    pub fn list_terminals(&self) -> Vec<(i32, String, u32, Instant)> {
-        self.sessions
-            .iter()
-            .map(|(id, session)| {
-                let s = session.lock().unwrap();
-                (*id, s.title.clone(), s.pid, s.created_at)
-            })
-            .collect()
-    }
-
-    /// Get buffered output for a terminal
-    pub fn get_terminal_buffer(&self, terminal_id: i32, max_bytes: usize) -> Option<Vec<u8>> {
-        self.sessions.get(&terminal_id).map(|session| {
-            let session = session.lock().unwrap();
-            session.output_buffer.get_recent(max_bytes)
-        })
-    }
-
-    /// Get terminal info for recovery
-    pub fn get_terminal_info(&self, terminal_id: i32) -> Option<(u16, u16, Vec<u8>)> {
-        self.sessions.get(&terminal_id).map(|session| {
-            let session = session.lock().unwrap();
-            (
-                session.rows,
-                session.cols,
-                session.output_buffer.get_recent(4096),
-            )
-        })
-    }
-
-    /// Check if service has active terminals
-    pub fn has_active_terminals(&self) -> bool {
-        !self.sessions.is_empty()
     }
 
     fn reset_status(&mut self, is_persistent: bool) {
@@ -715,15 +565,6 @@ pub struct TerminalServiceProxy {
     #[cfg(target_os = "windows")]
     #[allow(dead_code)] // Will be used when portable-pty supports set_user_token
     user_token: Option<UserToken>,
-}
-
-pub fn set_persistent(service_id: &str, is_persistent: bool) -> Result<()> {
-    if let Some(service) = get_service(service_id) {
-        service.lock().unwrap().is_persistent = is_persistent;
-        Ok(())
-    } else {
-        Err(anyhow!("Service {} not found", service_id))
-    }
 }
 
 impl TerminalServiceProxy {
@@ -745,10 +586,6 @@ impl TerminalServiceProxy {
             #[cfg(target_os = "windows")]
             user_token: _user_token,
         }
-    }
-
-    pub fn get_service_id(&self) -> &str {
-        &self.service_id
     }
 
     pub fn handle_action(&mut self, action: &TerminalAction) -> Result<Option<TerminalResponse>> {
@@ -856,7 +693,7 @@ impl TerminalServiceProxy {
             service.service_id
         );
         let mut session =
-            TerminalSession::new(open.terminal_id, open.rows as u16, open.cols as u16);
+            TerminalSession::new(open.rows as u16, open.cols as u16);
 
         // Use default shell for the platform
         let shell = get_default_shell();
@@ -1161,7 +998,6 @@ impl TerminalServiceProxy {
 
     fn get_fullscreen_command_hint(cmd: &str) -> Option<String> {
         let cmd_name = cmd.trim().split_whitespace().next().unwrap_or("");
-        // Strip any path prefix (e.g. /usr/bin/top -> top)
         let base = cmd_name.rsplit('/').next().unwrap_or(cmd_name);
         match base {
             "top" => Some(
@@ -1246,7 +1082,6 @@ impl TerminalServiceProxy {
                         session.line_buffer.clear();
                         Self::send_ctrl_c(session.pid);
                     } else if ch == '\t' {
-                        // Tab — ignore in piped mode (no tab completion)
                     } else if ch >= ' ' {
                         session.line_buffer.push(ch);
                         echo.push(ch);
@@ -1321,7 +1156,6 @@ impl TerminalServiceProxy {
             let mut session = session_arc.lock().unwrap();
             #[allow(unused_mut)]
             let exit_code = if let Some(mut child) = session.child.take() {
-                // Kill entire process tree (not just the shell, but also its children)
                 #[cfg(target_os = "windows")]
                 {
                     use std::os::windows::process::CommandExt;
@@ -1462,7 +1296,6 @@ impl TerminalServiceProxy {
             }
         }
 
-        // Clean up closed terminals (requires service lock briefly)
         if !closed_terminals.is_empty() {
             for terminal_id in closed_terminals {
                 let mut exit_code = 0;
@@ -1505,7 +1338,19 @@ impl TerminalServiceProxy {
 
 #[cfg(test)]
 mod tests {
-    use super::{OutputBuffer, MAX_OUTPUT_BUFFER_SIZE};
+    use super::{OutputBuffer, MAX_BUFFER_LINES, MAX_OUTPUT_BUFFER_SIZE};
+
+    #[test]
+    fn output_buffer_counts_lines_split_across_reads() {
+        let mut buffer = OutputBuffer::new();
+        for _ in 0..(MAX_BUFFER_LINES * 2) {
+            buffer.append(b"start of a long log line ");
+            buffer.append(b"end of it\n");
+        }
+        let stored: usize = buffer.lines.iter().map(|l| l.len()).sum();
+        assert_eq!(buffer.total_size, stored);
+        assert!(buffer.lines.len() <= MAX_BUFFER_LINES);
+    }
 
     #[test]
     fn output_buffer_trims_output_without_newlines() {

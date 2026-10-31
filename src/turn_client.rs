@@ -77,7 +77,7 @@ async fn get_server_configs() -> Option<ServerConfigs> {
 
             seen_addrs.insert(addr.clone());
 
-            if server["protocol"].as_str()? == "turn" {
+            if server["protocol"].as_str()? == "turn" && !cfg!(feature = "fips") {
                 turn_servers.push(TurnConfig {
                     addr,
                     username: server["username"].as_str()?.to_string(),
@@ -96,7 +96,7 @@ async fn get_server_configs() -> Option<ServerConfigs> {
                 });
             }
         }
-    } else {
+    } else if !cfg!(feature = "fips") {
         turn_servers.push(TurnConfig {
             addr: "127.0.0.1:3478".to_string(),
             username: "".to_string(),
@@ -497,7 +497,6 @@ impl TurnClient {
         if Config::get_socks().is_some() {
             tcp_turn.set_peer_addr(turn_server_addr);
         }
-        // Pass proxy config to TURN client for sub-connections (CONNECTION_ATTEMPT)
         let socks5_proxy = Config::get_socks().map(|conf| {
             let resolved_type = match conf.proxy_type {
                 hbb_common::config::ProxyType::Http => turn::client::ProxyType::Http,

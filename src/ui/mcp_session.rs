@@ -1,0 +1,295 @@
+use std::sync::{
+    atomic::{AtomicI32, Ordering},
+    Mutex,
+};
+
+use hbb_common::message_proto::*;
+use serde_json::{json, Value};
+
+use super::remote::RemoteUiHandler;
+use crate::{
+    client::{send_mouse, Data, Interface},
+    input::*,
+    keyboard,
+    ui_session_interface::Session,
+};
+
+const SCREENSHOT_SID: &str = "mcp:";
+
+lazy_static::lazy_static! {
+    static ref SESSION: Mutex<Option<Session<RemoteUiHandler>>> = Default::default();
+    static ref DISPLAY_ORIGINS: Mutex<Vec<(i32, i32)>> = Default::default();
+}
+static CURRENT_DISPLAY: AtomicI32 = AtomicI32::new(0);
+
+pub fn set_session(session: Session<RemoteUiHandler>) {
+    *SESSION.lock().unwrap() = Some(session);
+}
+
+pub fn set_displays(displays: &[DisplayInfo]) {
+    *DISPLAY_ORIGINS.lock().unwrap() = displays.iter().map(|d| (d.x, d.y)).collect();
+}
+
+pub fn set_current_display(display: i32) {
+    if display >= 0 {
+        CURRENT_DISPLAY.store(display, Ordering::SeqCst);
+    }
+}
+
+pub fn handle_command(request: &str) {
+    let Ok(v) = serde_json::from_str::<Value>(request) else {
+        return;
+    };
+    let id = v["id"].as_str().unwrap_or_default();
+    if !crate::mcp_server::is_session_request_id(id) {
+        return;
+    }
+    let session = SESSION.lock().unwrap().clone();
+    let result = match session {
+        None => Err("The session is not open yet".to_string()),
+        Some(session) => run(&session, id, &v),
+    };
+    match result {
+        Ok(None) => {}
+        Ok(Some(out)) => crate::mcp_server::write_session_result(id, &out, None),
+        Err(e) => crate::mcp_server::write_session_result(id, &json!({ "error": e }), None),
+    }
+}
+
+pub fn handle_screenshot_resp(sid: &str, msg: &str) -> bool {
+    let Some((display, id)) = sid.strip_prefix(SCREENSHOT_SID).and_then(|s| s.split_once(':')) else {
+        return false;
+    };
+    if !crate::mcp_server::is_session_request_id(id) {
+        return true;
+    }
+    let png = crate::client::screenshot::take_png();
+    match png {
+        Some(png) if msg.is_empty() => {
+            let out = json!({ "display": display.parse::<i32>().unwrap_or(0) });
+            crate::mcp_server::write_session_result(id, &out, Some(&png));
+        }
+        _ => {
+            let error = if msg.is_empty() { "No screenshot came back" } else { msg };
+            crate::mcp_server::write_session_result(id, &json!({ "error": error }), None);
+        }
+    }
+    true
+}
+
+fn run(session: &Session<RemoteUiHandler>, id: &str, v: &Value) -> Result<Option<Value>, String> {
+    let display = v["display"]
+        .as_i64()
+        .map(|d| d as i32)
+        .unwrap_or_else(|| CURRENT_DISPLAY.load(Ordering::SeqCst));
+    match v["op"].as_str().unwrap_or_default() {
+        "screenshot" => {
+            if !session.is_screenshot_supported() {
+                return Err("The remote app is too old to send screenshots".into());
+            }
+            session.take_screenshot(display, format!("{SCREENSHOT_SID}{display}:{id}"));
+            Ok(None)
+        }
+        "click" => {
+            require_input(session)?;
+            let (ox, oy) = display_origin(display)?;
+            let x = ox + v["x"].as_i64().ok_or("Missing x")? as i32;
+            let y = oy + v["y"].as_i64().ok_or("Missing y")? as i32;
+            let button = match v["button"].as_str().unwrap_or("left") {
+                "left" => MOUSE_BUTTON_LEFT,
+                "right" => MOUSE_BUTTON_RIGHT,
+                "middle" => MOUSE_BUTTON_WHEEL,
+                b => return Err(format!("Unknown button {b}")),
+            };
+            let clicks = if v["double"].as_bool().unwrap_or(false) { 2 } else { 1 };
+            send_mouse(MOUSE_TYPE_MOVE, x, y, false, false, false, false, session);
+            for _ in 0..clicks {
+                send_mouse(button << 3 | MOUSE_TYPE_DOWN, x, y, false, false, false, false, session);
+                send_mouse(button << 3 | MOUSE_TYPE_UP, x, y, false, false, false, false, session);
+            }
+            Ok(Some(json!({ "x": x, "y": y })))
+        }
+        "key" => {
+            require_input(session)?;
+            let name = v["key"].as_str().ok_or("Missing key")?;
+            let mods = modifiers(v)?;
+            if session.peer_platform().eq_ignore_ascii_case("windows") {
+                send_windows_keys(session, windows_vk(name)?, &mods);
+                return Ok(Some(json!({})));
+            }
+            let mut event = key_event(name)?;
+            event.press = true;
+            keyboard::client::legacy_modifiers(
+                &mut event,
+                mods.contains(&"alt"),
+                mods.contains(&"ctrl"),
+                mods.contains(&"shift"),
+                mods.contains(&"win"),
+            );
+            event.mode = KeyboardMode::Legacy.into();
+            let mut msg = Message::new();
+            msg.set_key_event(event);
+            session.send(Data::Message(msg));
+            Ok(Some(json!({})))
+        }
+        "type" => {
+            require_input(session)?;
+            for (i, c) in v["text"].as_str().ok_or("Missing text")?.chars().enumerate() {
+                if i > 0 {
+                    std::thread::sleep(crate::mcp_server::SESSION_TYPE_CHAR_GAP);
+                }
+                session.input_string(&c.to_string());
+            }
+            Ok(Some(json!({})))
+        }
+        "clipboard" => {
+            if !*session.server_clipboard_enabled.read().unwrap() {
+                return Err("The remote side turned off the clipboard for this session".into());
+            }
+            let text = v["text"].as_str().ok_or("Missing text")?;
+            let mut msg = Message::new();
+            msg.set_multi_clipboards(MultiClipboards {
+                clipboards: vec![Clipboard {
+                    content: text.as_bytes().to_vec().into(),
+                    format: ClipboardFormat::Text.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            session.send(Data::Message(msg));
+            Ok(Some(json!({})))
+        }
+        op => Err(format!("Unknown session operation {op}")),
+    }
+}
+
+fn require_input(session: &Session<RemoteUiHandler>) -> Result<(), String> {
+    if !*session.server_keyboard_enabled.read().unwrap() {
+        return Err("The remote side turned off keyboard and mouse for this session".into());
+    }
+    if session.get_toggle_option("view-only".to_string()) {
+        return Err("This session is view only".into());
+    }
+    Ok(())
+}
+
+fn display_origin(display: i32) -> Result<(i32, i32), String> {
+    DISPLAY_ORIGINS
+        .lock()
+        .unwrap()
+        .get(display.max(0) as usize)
+        .copied()
+        .ok_or_else(|| format!("The remote PC has no display {display}"))
+}
+
+fn modifiers(v: &Value) -> Result<Vec<&'static str>, String> {
+    let mut mods = Vec::new();
+    for m in v["modifiers"].as_array().into_iter().flatten().filter_map(|m| m.as_str()) {
+        mods.push(match m.to_lowercase().as_str() {
+            "ctrl" | "control" => "ctrl",
+            "alt" => "alt",
+            "shift" => "shift",
+            "win" | "meta" | "cmd" | "command" | "super" => "win",
+            _ => return Err(format!("Unknown modifier {m}")),
+        });
+    }
+    Ok(mods)
+}
+
+fn send_windows_keys(session: &Session<RemoteUiHandler>, vk: u32, mods: &[&str]) {
+    let mut vks: Vec<u32> = mods
+        .iter()
+        .map(|m| match *m {
+            "ctrl" => 0xA2,
+            "alt" => 0xA4,
+            "shift" => 0xA0,
+            _ => 0x5B,
+        })
+        .collect();
+    vks.push(vk);
+    let presses = vks.iter().map(|vk| (*vk, true)).chain(vks.iter().rev().map(|vk| (*vk, false)));
+    for (vk, down) in presses {
+        let scancode = match rdev::win_key_from_keycode(vk) {
+            rdev::Key::Unknown(_) => 0,
+            key => rdev::win_scancode_from_key(key).unwrap_or(0),
+        };
+        let mut event = KeyEvent::new();
+        event.set_chr(if scancode >> 8 == 0xE0 { scancode } else { vk << 16 | scancode });
+        event.down = down;
+        event.mode = KeyboardMode::Translate.into();
+        let mut msg = Message::new();
+        msg.set_key_event(event);
+        session.send(Data::Message(msg));
+    }
+}
+
+fn windows_vk(name: &str) -> Result<u32, String> {
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        return match c.to_ascii_uppercase() {
+            c @ ('A'..='Z' | '0'..='9') => Ok(c as u32),
+            ' ' => Ok(0x20),
+            '-' => Ok(0xBD),
+            '=' => Ok(0xBB),
+            '[' => Ok(0xDB),
+            ']' => Ok(0xDD),
+            '\\' => Ok(0xDC),
+            ';' => Ok(0xBA),
+            '\'' => Ok(0xDE),
+            ',' => Ok(0xBC),
+            '.' => Ok(0xBE),
+            '/' => Ok(0xBF),
+            '`' => Ok(0xC0),
+            _ => Err(format!("No key types {c}; use session_type for it")),
+        };
+    }
+    named_key(name).map(|(_, vk)| vk).ok_or_else(|| format!("Unknown key {name}"))
+}
+
+fn key_event(name: &str) -> Result<KeyEvent, String> {
+    let mut event = KeyEvent::new();
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        event.set_chr(c.to_ascii_lowercase() as u32);
+        return Ok(event);
+    }
+    let (key, _) = named_key(name).ok_or_else(|| format!("Unknown key {name}"))?;
+    event.set_control_key(key);
+    Ok(event)
+}
+
+fn named_key(name: &str) -> Option<(ControlKey, u32)> {
+    Some(match name.to_lowercase().as_str() {
+        "enter" | "return" => (ControlKey::Return, 0x0D),
+        "escape" | "esc" => (ControlKey::Escape, 0x1B),
+        "tab" => (ControlKey::Tab, 0x09),
+        "backspace" => (ControlKey::Backspace, 0x08),
+        "delete" | "del" => (ControlKey::Delete, 0x2E),
+        "insert" => (ControlKey::Insert, 0x2D),
+        "home" => (ControlKey::Home, 0x24),
+        "end" => (ControlKey::End, 0x23),
+        "pageup" => (ControlKey::PageUp, 0x21),
+        "pagedown" => (ControlKey::PageDown, 0x22),
+        "up" => (ControlKey::UpArrow, 0x26),
+        "down" => (ControlKey::DownArrow, 0x28),
+        "left" => (ControlKey::LeftArrow, 0x25),
+        "right" => (ControlKey::RightArrow, 0x27),
+        "space" => (ControlKey::Space, 0x20),
+        "win" | "meta" | "cmd" | "super" => (ControlKey::Meta, 0x5B),
+        "capslock" => (ControlKey::CapsLock, 0x14),
+        "printscreen" => (ControlKey::Snapshot, 0x2C),
+        "f1" => (ControlKey::F1, 0x70),
+        "f2" => (ControlKey::F2, 0x71),
+        "f3" => (ControlKey::F3, 0x72),
+        "f4" => (ControlKey::F4, 0x73),
+        "f5" => (ControlKey::F5, 0x74),
+        "f6" => (ControlKey::F6, 0x75),
+        "f7" => (ControlKey::F7, 0x76),
+        "f8" => (ControlKey::F8, 0x77),
+        "f9" => (ControlKey::F9, 0x78),
+        "f10" => (ControlKey::F10, 0x79),
+        "f11" => (ControlKey::F11, 0x7A),
+        "f12" => (ControlKey::F12, 0x7B),
+        _ => return None,
+    })
+}

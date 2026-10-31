@@ -352,7 +352,9 @@ fn ui_parent(
                 let last_line = buf.lines().last().unwrap_or(&buf).trim().to_string();
                 log::info!("read from child: {}", buf);
 
-                if last_line.starts_with("sudo:") || last_line.starts_with("su:") {
+                if (last_line.starts_with("sudo:") || last_line.starts_with("su:"))
+                    && last_line != "sudo: Authentication failed, try again."
+                {
                     if let Err(e) = tx_to_ui.send(Message::ErrorDialog(last_line)) {
                         log::error!("Channel error: {e:?}");
                         kill_child(child);
@@ -420,6 +422,7 @@ fn ui_parent(
                     if !last_line.is_empty() && initial_password.is_some() {
                         log::error!("received not empty line: {last_line}, clear initial password");
                         initial_password = None;
+                        first = true;
                     }
                 }
             }
@@ -550,7 +553,6 @@ fn get_echo_turn_off(fd: RawFd) -> Result<bool, Error> {
 fn turn_off_echo(fd: RawFd) -> Result<(), Error> {
     use termios::*;
     let mut termios = Termios::from_fd(fd)?;
-    // termios.c_lflag &= !(ECHO | ECHONL | ICANON | IEXTEN);
     termios.c_lflag &= !ECHO;
     tcsetattr(fd, TCSANOW, &termios)?;
     Ok(())

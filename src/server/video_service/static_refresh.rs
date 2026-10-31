@@ -18,6 +18,7 @@ const MAX_REPEAT_NO_OUTPUTS: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HardwareBackend {
+    #[cfg(any(feature = "nativecodec", test))]
     VideoToolbox,
     Other,
 }
@@ -26,6 +27,7 @@ fn max_repeat_frames(codec: CodecFormat, quality: f32, backend: HardwareBackend)
     let (low, low_to_balanced, balanced_to_best, best) = match (codec, backend) {
         (CodecFormat::VP8, _) => (20, 20, 20, 30),
         (CodecFormat::VP9, _) => (40, 20, 20, 20),
+        #[cfg(any(feature = "nativecodec", test))]
         (CodecFormat::H265, HardwareBackend::VideoToolbox) => (90, 90, 50, 90),
         (CodecFormat::H264, _) => (90, 60, 60, 30),
         (CodecFormat::H265, _) => (90, 60, 60, 30),

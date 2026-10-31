@@ -24,7 +24,6 @@ use std::{
     ptr::null_mut,
     sync::{atomic::Ordering, Arc, Mutex, OnceLock},
     time::{Duration, Instant},
-	//process::Command,
 };
 use wallpaper;
 use winapi::um::sysinfoapi::{GetNativeSystemInfo, SYSTEM_INFO};
@@ -475,12 +474,6 @@ extern "C" {
         as_user: BOOL,
         token_pid: &mut DWORD,
     ) -> HANDLE;
-    /*fn GetSessionUserTokenWin(
-        lphUserToken: LPHANDLE,
-        dwSessionId: DWORD,
-        as_user: BOOL,
-        token_pid: &mut DWORD,
-    ) -> BOOL;*/
     fn selectInputDesktop() -> BOOL;
     fn inputDesktopSelected() -> BOOL;
     fn is_windows_server() -> BOOL;
@@ -495,7 +488,6 @@ extern "C" {
     ) -> i32;
     fn drawOutline(out: *mut u8, in_: *const u8, width: i32, height: i32, out_size: i32);
     fn get_di_bits(out: *mut u8, dc: HDC, hbmColor: HBITMAP, width: i32, height: i32) -> i32;
-    fn blank_screen(v: BOOL);
     fn win32_enable_lowlevel_keyboard(hwnd: HWND) -> i32;
     fn win32_disable_lowlevel_keyboard(hwnd: HWND);
     fn win_stop_system_key_propagate(v: BOOL);
@@ -547,6 +539,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     // Tell the system that the service is running now
     status_handle.set_service_status(next_status)?;
 
+    unsafe { winapi::um::errhandlingapi::SetErrorMode(SEM_FAILCRITICALERRORS) };
     let mut session_id = unsafe { get_current_session(share_rdp()) };
     log::info!("session id {}", session_id);
     let mut h_process = launch_server(session_id, true).await.unwrap_or(NULL);
@@ -1542,6 +1535,30 @@ fn write_uninstall_reg(
     Ok(())
 }
 
+pub fn write_send_menu(exe: &str) -> ResultType<()> {
+    if config::is_incoming_only() {
+        return Ok(());
+    }
+    let ext = url_scheme(&crate::get_app_name());
+    let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
+    let label = crate::lang::translate("Send to connected device".to_owned());
+    let shown_before = crate::send_file::top_menu_registered(exe);
+    let top_menu = crate::send_file::install_top_menu(exe, &label);
+    for target in ["*", "Directory"] {
+        let key = format!("{}\\shell\\{}sendfile", target, ext);
+        if top_menu && shown_before {
+            hkcr.delete_subkey_all(&key).ok();
+            continue;
+        }
+        let (k_send, _) = hkcr.create_subkey(&key)?;
+        k_send.set_value("MUIVerb", &label)?;
+        k_send.set_value("Icon", &format!("\"{}\",0", exe))?;
+        let (k_send_cmd, _) = k_send.create_subkey("command")?;
+        k_send_cmd.set_value("", &format!("\"{}\" --send-file \"%1\"", exe))?;
+    }
+    Ok(())
+}
+
 fn write_after_install_reg(app_name: &str, exe: &str) -> ResultType<()> {
     let ext = url_scheme(&app_name);
     let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
@@ -1556,6 +1573,8 @@ fn write_after_install_reg(app_name: &str, exe: &str) -> ResultType<()> {
     k_proto.set_value("URL Protocol", &"".to_string())?;
     let (k_proto_open_cmd, _) = k_proto.create_subkey("shell\\open\\command")?;
     k_proto_open_cmd.set_value("", &format!("\"{}\" \"--connect\" \"%1\"", exe))?;
+
+    write_send_menu(exe)?;
 
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let (sas, _) = hklm.create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System")?;
@@ -1825,6 +1844,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     let _ = fs::remove_file(tmp_path.join("PrivacyMode.dll"));
     let _ = fs::remove_file(tmp_path.join("privacyhelper.exe"));
     let _ = fs::remove_file(tmp_path.join(&broker_exe));
+    crate::send_file::stop_menu_host();
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path)?;
 
@@ -1893,8 +1913,16 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
             copy_if_exists(&src, &shared_cfg.join(name));
         }
     }
-    if let Some(src) = resolve_source("Enrolled.key") {
-        copy_if_exists(&src, &PathBuf::from(format!("{}\\Enrolled.key", local_service_cfg)));
+    let session_user_key = || {
+        get_active_user_home()
+            .map(|home| home.join(format!("AppData\\Roaming\\{}\\config\\Enrolled.key", app_name)))
+            .filter(|p| p.exists())
+    };
+    let service_key = PathBuf::from(format!("{}\\Enrolled.key", local_service_cfg));
+    let source_key = resolve_source("Enrolled.key")
+        .or_else(|| if service_key.exists() { None } else { session_user_key() });
+    if let Some(src) = source_key {
+        copy_if_exists(&src, &service_key);
     }
 
     write_uninstall_reg(
@@ -2036,6 +2064,8 @@ fn get_before_uninstall(kill_self: bool) -> String {
     taskkill /F /IM \"{app_name}.exe\"{filter}
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
+    reg delete \"HKEY_CLASSES_ROOT\\*\\shell\\{ext}sendfile\" /f
+    reg delete \"HKEY_CLASSES_ROOT\\Directory\\shell\\{ext}sendfile\" /f
     reg delete \"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{app_name}\" /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
     ",
@@ -2059,6 +2089,7 @@ fn get_uninstall(kill_self: bool) -> String {
         "
     {before_uninstall}
     {uninstall_idd}
+    {remove_top_menu}
     reg delete \"{subkey}\" /f
 	schtasks /delete /tn PrivacyHelper /f
     if exist \"{path}\" rd /s /q \"{path}\"
@@ -2073,6 +2104,7 @@ fn get_uninstall(kill_self: bool) -> String {
     ",
         before_uninstall=get_before_uninstall(kill_self),
         uninstall_idd=get_uninstall_htd_idd(),
+        remove_top_menu=crate::send_file::top_menu_remove_cmds(),
         subkey=subkey,
         app_name = app_name,
         broker_exe = broker_exe,
@@ -2097,8 +2129,14 @@ fn write_cmds(cmds: String, ext: &str, tip: &str) -> ResultType<std::path::PathB
             tmp = dir;
         }
     }
-    tmp.push(format!("{}_{}.{}", crate::get_app_name(), tip, ext));
-    let mut file = std::fs::File::create(&tmp)?;
+    tmp.push(format!(
+        "{}_{}_{}.{}",
+        crate::get_app_name(),
+        tip,
+        uuid::Uuid::new_v4().simple(),
+        ext
+    ));
+    let mut file = hbb_common::fs::create_private_file(&tmp)?;
     if ext == "bat" {
         let tmp2 = get_undone_file(&tmp)?;
         std::fs::File::create(&tmp2).ok();
@@ -2150,20 +2188,9 @@ pub fn run_cmds(cmds: String, show: bool, tip: &str) -> ResultType<()> {
         .show(show)
         .force_prompt(true)
         .status();
-    if let Ok(res) = res {
-        if res.success() {
-            //allow_err!(std::fs::remove_file(tmp));
-        }
-    }
+    let _ = fs::remove_file(&tmp);
     let _ = res?;
     Ok(())
-}
-
-pub fn toggle_blank_screen(v: bool) {
-    let v = if v { TRUE } else { FALSE };
-    unsafe {
-        blank_screen(v);
-    }
 }
 
 pub fn block_input(v: bool) -> (bool, String) {
@@ -2242,16 +2269,6 @@ fn get_reg_of(subkey: &str, name: &str) -> String {
     "".to_owned()
 }
 
-/*
-pub fn get_license_from_exe_name() -> ResultType<CustomServer> {
-    let mut exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
-    // if defined portable appname entry, replace original executable name with it.
-    if let Ok(portable_exe) = std::env::var(PORTABLE_APPNAME_RUNTIME_ENV_KEY) {
-        exe = portable_exe;
-    }
-    get_custom_server_from_string(&exe)
-}
-*/
 #[inline]
 pub fn is_win_server() -> bool {
     unsafe { is_windows_server() > 0 }
@@ -2331,28 +2348,7 @@ pub fn get_win_key_state() -> bool {
 
 pub fn quit_gui() {
     std::process::exit(0);
-    //unsafe { PostQuitMessage(0) }; // some how not work
 }
-/*
-pub fn get_user_token(session_id: u32, as_user: bool) -> HANDLE {
-    let mut token = NULL as HANDLE;
-    unsafe {
-        let mut _token_pid = 0;
-        if FALSE
-            == GetSessionUserTokenWin(
-                &mut token as _,
-                session_id,
-                if as_user { TRUE } else { FALSE },
-                &mut _token_pid,
-            )
-        {
-            NULL as _
-        } else {
-            token
-        }
-    }
-}
-*/
 pub fn run_background(exe: &str, arg: &str) -> ResultType<bool> {
     let wexe = wide_string(exe);
     let warg;
@@ -3018,27 +3014,6 @@ pub fn user_accessible_folder() -> ResultType<PathBuf> {
     Ok(dir)
 }
 
-/*
-#[inline]
-pub fn uninstall_cert() -> ResultType<()> {
-    cert::uninstall_cert()
-}
-
-mod cert {
-    use hbb_common::ResultType;
-
-    extern "C" {
-        fn DeleteRustDeskTestCertsW();
-    }
-    pub fn uninstall_cert() -> ResultType<()> {
-        unsafe {
-            DeleteRustDeskTestCertsW();
-        }
-        Ok(())
-    }
-}
-*/
-
 #[inline]
 pub fn get_char_from_vk(vk: u32) -> Option<char> {
     get_char_from_unicode(get_unicode_from_vk(vk)?)
@@ -3212,9 +3187,17 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
 
 pub fn install_service() -> bool {
     log::info!("Installing service...");
-    let _installing = crate::platform::InstallingService::new();
     let (_, _, _, exe) = get_install_info();
-    let tmp_path = std::env::temp_dir().to_string_lossy().to_string();
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "{}_{}",
+        crate::get_app_name(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    if let Err(err) = fs::create_dir(&tmp_dir) {
+        log::error!("Failed to create the install folder: {}", err);
+        return true;
+    }
+    let tmp_path = tmp_dir.to_string_lossy().to_string();
     let tray_shortcut = get_tray_shortcut(&exe, &tmp_path).unwrap_or_default();
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     Config::set_option("stop-service".into(), "".into());
@@ -3228,13 +3211,13 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 {import_config}
 {create_service}
 if exist \"{tray_shortcut}\" del /f /q \"{tray_shortcut}\"
+rmdir /s /q \"{tmp_path}\"
     ",
         app_name = crate::get_app_name(),
         import_config = get_import_config(&exe),
         create_service = get_create_service(&exe),
     );
     if let Err(err) = run_cmds(cmds, false, "install") {
-        //Config::set_option("stop-service".into(), "Y".into());
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
@@ -3350,67 +3333,11 @@ mod tests {
     }
 }
 
-/*
-pub fn message_box(text: &str) {
-    let mut text = text.to_owned();
-    let nodialog = std::env::var("NO_DIALOG").unwrap_or_default() == "Y";
-    if !text.ends_with("!") || nodialog {
-        use arboard::Clipboard as ClipboardContext;
-        match ClipboardContext::new() {
-            Ok(mut ctx) => {
-                ctx.set_text(&text).ok();
-                if !nodialog {
-                    text = format!("{}\n\nAbove text has been copied to clipboard", &text);
-                }
-            }
-            _ => {}
-        }
-    }
-    if nodialog {
-        if std::env::var("PRINT_OUT").unwrap_or_default() == "Y" {
-            println!("{text}");
-        }
-        if let Ok(x) = std::env::var("WRITE_TO_FILE") {
-            if !x.is_empty() {
-                allow_err!(std::fs::write(x, text));
-            }
-        }
-        return;
-    }
-    let text = text
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect::<Vec<u16>>();
-    let caption = "HopToDesk Output"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect::<Vec<u16>>();
-    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK) };
-}
-*/
 pub fn alloc_console() {
     unsafe {
         alloc_console_and_redirect();
     }
 }
-
-/*
-fn get_license() -> Option<CustomServer> {
-    let mut lic: CustomServer = Default::default();
-    if let Ok(tmp) = get_license_from_exe_name() {
-        lic = tmp;
-    } else {
-        // for back compatibility from migrating from <= 1.2.1 to 1.2.2
-        lic.key = get_reg("Key");
-        lic.host = get_reg("Host");
-        lic.api = get_reg("Api");
-    }
-    if lic.key.is_empty() || lic.host.is_empty() {
-        return None;
-    }
-    Some(lic)
-}
-*/
 
 
 pub struct WallPaperRemover {

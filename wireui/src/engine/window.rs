@@ -385,6 +385,16 @@ fn apply_window_icon(window: &Window) {
         ) -> isize;
         fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
     }
+    #[cfg(target_pointer_width = "64")]
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetClassLongPtrW(hwnd: isize, index: i32, value: isize) -> usize;
+    }
+    #[cfg(target_pointer_width = "32")]
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetClassLongW(hwnd: isize, index: i32, value: i32) -> u32;
+    }
     #[link(name = "kernel32")]
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> isize;
@@ -399,6 +409,8 @@ fn apply_window_icon(window: &Window) {
     const WM_SETICON: u32 = 0x0080;
     const ICON_SMALL: usize = 0;
     const ICON_BIG: usize = 1;
+    const GCLP_HICON: i32 = -14;
+    const GCLP_HICONSM: i32 = -34;
     const IMAGE_ICON: u32 = 1;
     const ICON_RESOURCE_ID: *const u16 = 1 as *const u16;
 
@@ -438,13 +450,24 @@ fn apply_window_icon(window: &Window) {
             LoadImageW(hinst, ICON_RESOURCE_ID, IMAGE_ICON, cx, cy, 0)
         };
 
+        #[cfg(target_pointer_width = "64")]
+        let set_class_icon = |index: i32, icon: isize| {
+            SetClassLongPtrW(hwnd, index, icon);
+        };
+        #[cfg(target_pointer_width = "32")]
+        let set_class_icon = |index: i32, icon: isize| {
+            SetClassLongW(hwnd, index, icon as i32);
+        };
+
         let small = load(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
         if small != 0 {
             SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small);
+            set_class_icon(GCLP_HICONSM, small);
         }
         let big = load(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
         if big != 0 {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG, big);
+            set_class_icon(GCLP_HICON, big);
         }
     }
 }
@@ -4096,7 +4119,7 @@ pub fn run_window_source(
                         } else {
                             match edge {
                                 Some(d) => resize_cursor_icon(d),
-                                None => host::cursor_at(&engine, hit),
+                                None => host::cursor_at(&engine, hit, cursor.0),
                             }
                         };
                         if icon != current_cursor {
@@ -4224,7 +4247,7 @@ pub fn run_window_source(
                                     let e = engine.borrow();
                                     e.screen_rects
                                         .get(&sel)
-                                        .map_or(false, |r| cursor.0 >= r.0 + r.2 - 22.0)
+                                        .map_or(false, |r| cursor.0 >= r.0 + r.2 - host::SELECT_CHEVRON_HIT)
                                 };
                                 if chevron {
                                     host::open_select_dropdown(&engine, sel);
@@ -5120,6 +5143,7 @@ pub fn run_window_source(
                         uncloak_pending = false;
                         gpu.borrow().flush();
                         set_window_cloak(&window, false);
+                        apply_window_icon(&window);
                     }
                     #[cfg(windows)]
                     {

@@ -457,17 +457,6 @@ pub(super) fn get_original_resolution(
         let (width, height) = match changed_resolutions.get(display_name) {
             Some(res) => {
                 res.original
-                /*
-                The resolution change may not happen immediately, `changed` has been updated,
-                but the actual resolution is old, it will be mistaken for a third-party change.
-                if res.changed.0 != w as i32 || res.changed.1 != h as i32 {
-                    // If the resolution is changed by third process, remove the record in changed_resolutions.
-                    changed_resolutions.remove(display_name);
-                    (w as _, h as _)
-                } else {
-                    res.original
-                }
-                */
             }
             None => (w as _, h as _),
         };
@@ -480,6 +469,7 @@ pub(super) fn get_original_resolution(
     .into()
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) fn get_sync_displays() -> Vec<DisplayInfo> {
     SYNC_DISPLAYS.lock().unwrap().displays.clone()
 }

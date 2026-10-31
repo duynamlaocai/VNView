@@ -24,12 +24,6 @@ pub fn backlight_devices() -> Vec<PathBuf> {
     devices
 }
 
-pub fn can_blank() -> bool {
-    backlight_devices()
-        .into_iter()
-        .any(|d| std::fs::OpenOptions::new().write(true).open(d.join("brightness")).is_ok())
-}
-
 fn read_trimmed(path: &Path) -> ResultType<String> {
     Ok(std::fs::read_to_string(path)?.trim().to_owned())
 }

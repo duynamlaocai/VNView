@@ -33,6 +33,8 @@ pub mod ui;
 mod kvm;
 mod version;
 pub use version::*;
+#[cfg(feature = "fips")]
+pub mod fips;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 mod bridge_generated;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
@@ -48,6 +50,8 @@ mod clipboard;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli")))]
 pub mod core_main;
 mod lang;
+#[cfg(windows)]
+mod send_file;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod port_forward;
 
@@ -63,6 +67,8 @@ mod whiteboard;
 
 pub mod dashboard;
 pub mod desk;
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+pub mod invite_file;
 #[cfg(target_os = "android")]
 pub mod mcp_android;
 mod rendezvous_messages;
@@ -70,8 +76,6 @@ mod turn_client;
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;
-
-//mod hbbs_http;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub mod clipboard_file;

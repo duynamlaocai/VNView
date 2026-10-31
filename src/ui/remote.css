@@ -123,10 +123,6 @@ div#draw-palette .palette-box .width-dot {
 }
 
 
-.goup {
-  transform: rotate(90deg);
-}
-
 table#remote-folder-view {
     context-menu: selector(menu#remote-folder-view);
 }

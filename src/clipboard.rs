@@ -17,9 +17,11 @@ pub const FILE_CLIPBOARD_NAME: &'static str = "file-clipboard";
 pub const CLIPBOARD_INTERVAL: u64 = 333;
 
 // This format is used to store the flag in the clipboard.
-const RUSTDESK_CLIPBOARD_OWNER_FORMAT: &'static str = "dyn.com.hoptodesk.owner";
+#[cfg(not(target_os = "android"))]
+const HOPTODESK_CLIPBOARD_OWNER_FORMAT: &'static str = "dyn.com.hoptodesk.owner";
 
 // Add special format for Excel XML Spreadsheet
+#[cfg(not(target_os = "android"))]
 const CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET: &'static str = "XML Spreadsheet";
 
 #[cfg(not(target_os = "android"))]
@@ -50,7 +52,7 @@ const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     #[cfg(feature = "unix-file-copy-paste")]
     ClipboardFormat::FileUrl,
     ClipboardFormat::Special(CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET),
-    ClipboardFormat::Special(RUSTDESK_CLIPBOARD_OWNER_FORMAT),
+    ClipboardFormat::Special(HOPTODESK_CLIPBOARD_OWNER_FORMAT),
 ];
 
 #[cfg(target_os = "windows")]
@@ -308,12 +310,17 @@ fn update_clipboard_(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) -> b
 }
 
 #[cfg(not(target_os = "android"))]
-pub fn set_clipboard_now(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) -> bool {
-    update_clipboard_(multi_clipboards, side)
+pub fn set_local_text_clipboard(text: &str) -> bool {
+    set_clipboard_data(&[ClipboardData::Text(text.to_owned())])
 }
 
 #[cfg(not(target_os = "android"))]
-fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardSide) -> bool {
+fn do_update_clipboard_(to_update_data: Vec<ClipboardData>, side: ClipboardSide) -> bool {
+    set_clipboard_data(&append_owner_marker(to_update_data, side))
+}
+
+#[cfg(not(target_os = "android"))]
+fn set_clipboard_data(data: &[ClipboardData]) -> bool {
     let mut ctx = CLIPBOARD_CTX.lock().unwrap();
     if ctx.is_none() {
         match ClipboardContext::new() {
@@ -327,8 +334,7 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
         }
     }
     if let Some(ctx) = ctx.as_mut() {
-        to_update_data = append_owner_marker(to_update_data, side);
-        if let Err(e) = ctx.set(&to_update_data) {
+        if let Err(e) = ctx.set(data) {
             log::error!("Failed to set clipboard: {}", e);
             return false;
         }
@@ -340,7 +346,7 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
 #[cfg(not(target_os = "android"))]
 fn append_owner_marker(mut data: Vec<ClipboardData>, side: ClipboardSide) -> Vec<ClipboardData> {
     data.push(ClipboardData::Special((
-        RUSTDESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
+        HOPTODESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
         side.get_owner_data(),
     )));
     data
@@ -468,7 +474,7 @@ impl ClipboardContext {
         if !force {
             for c in data.iter() {
                 if let ClipboardData::Special((s, d)) = c {
-                    if s == RUSTDESK_CLIPBOARD_OWNER_FORMAT && side.is_owner(d) {
+                    if s == HOPTODESK_CLIPBOARD_OWNER_FORMAT && side.is_owner(d) {
                         return Ok(vec![]);
                     }
                 }
@@ -477,7 +483,7 @@ impl ClipboardContext {
         Ok(data
             .into_iter()
             .filter(|c| match c {
-                ClipboardData::Special((s, _)) => s != RUSTDESK_CLIPBOARD_OWNER_FORMAT,
+                ClipboardData::Special((s, _)) => s != HOPTODESK_CLIPBOARD_OWNER_FORMAT,
                 // Skip synchronizing empty text to the remote clipboard
                 ClipboardData::Text(text) => !text.is_empty(),
                 _ => true,
@@ -494,7 +500,7 @@ impl ClipboardContext {
         let data = self.get_formats_filter(
             &[
                 ClipboardFormat::FileUrl,
-                ClipboardFormat::Special(RUSTDESK_CLIPBOARD_OWNER_FORMAT),
+                ClipboardFormat::Special(HOPTODESK_CLIPBOARD_OWNER_FORMAT),
             ],
             side,
             force,
@@ -606,7 +612,7 @@ impl ClipboardContext {
                     .set_formats(&[
                         ClipboardData::Text(clear_holder_text),
                         ClipboardData::Special((
-                            RUSTDESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
+                            HOPTODESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
                             side.get_owner_data(),
                         )),
                     ])
@@ -670,6 +676,7 @@ pub enum ClipboardSide {
     Client,
 }
 
+#[cfg(not(target_os = "android"))]
 impl ClipboardSide {
     // 01: the clipboard is owned by the host
     // 10: the clipboard is owned by the client
@@ -701,13 +708,13 @@ pub use proto::get_msg_if_not_support_multi_clip;
 mod proto {
     #[cfg(not(target_os = "android"))]
     use arboard::ClipboardData;
-    use hbb_common::{
-        compress::compress as compress_func,
-        message_proto::{Clipboard, ClipboardFormat, Message, MultiClipboards},
-    };
+    use hbb_common::message_proto::{ClipboardFormat, Message, MultiClipboards};
+    #[cfg(not(target_os = "android"))]
+    use hbb_common::{compress::compress as compress_func, message_proto::Clipboard};
     #[cfg(not(target_os = "android"))]
     use hbb_common::compress::decompress;
 
+    #[cfg(not(target_os = "android"))]
     fn plain_to_proto(s: String, format: ClipboardFormat) -> Clipboard {
         let compressed = compress_func(s.as_bytes());
         let compress = compressed.len() < s.as_bytes().len();
@@ -768,6 +775,7 @@ mod proto {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn special_to_proto(d: Vec<u8>, s: String) -> Clipboard {
         let compressed = compress_func(&d);
         let compress = compressed.len() < d.len();
@@ -967,7 +975,6 @@ pub mod clipboard_listener {
     }
 
     pub fn subscribe(name: String, tx: Sender<CallbackResult>) -> ResultType<()> {
-        //log::info!("Subscribe clipboard listener: {}", &name);
         let mut listener_lock = CLIPBOARD_LISTENER.lock().unwrap();
         listener_lock
             .subscribers
@@ -977,7 +984,6 @@ pub mod clipboard_listener {
 
         cleanup_stale_listener(&mut listener_lock);
         if listener_lock.handle.is_none() {
-            //log::info!("Start clipboard listener thread");
             let handler = Handler {
                 subscribers: listener_lock.subscribers.clone(),
             };
@@ -994,10 +1000,8 @@ pub mod clipboard_listener {
                 }
             };
             listener_lock.handle = Some((shutdown, h));
-            //log::info!("Clipboard listener thread started");
         }
 
-        //log::info!("Clipboard listener subscribed: {}", name);
         Ok(())
     }
 
@@ -1023,7 +1027,6 @@ pub mod clipboard_listener {
     }
 
     pub fn unsubscribe(name: &str) {
-        //log::info!("Unsubscribe clipboard listener: {}", name);
         let mut listener_lock = CLIPBOARD_LISTENER.lock().unwrap();
         let is_empty = {
             let mut sub_lock = listener_lock.subscribers.lock().unwrap();
@@ -1034,13 +1037,10 @@ pub mod clipboard_listener {
         };
         if is_empty {
             if let Some((shutdown, h)) = listener_lock.handle.take() {
-                //log::info!("Stop clipboard listener thread");
                 shutdown.signal();
                 h.join().ok();
-                //log::info!("Clipboard listener thread stopped");
             }
         }
-        //log::info!("Clipboard listener unsubscribed: {}", name);
     }
 
     fn start_clipbard_master_thread(
@@ -1053,11 +1053,8 @@ pub mod clipboard_listener {
                 tx_start_res
                     .send((Some(master.shutdown_channel()), "".to_owned()))
                     .ok();
-                //log::debug!("Clipboard listener started");
                 if let Err(_err) = master.run() {
-                    //log::error!("Failed to run clipboard listener: {}", err);
                 } else {
-                    //log::debug!("Clipboard listener stopped");
                 }
             }
             Err(err) => {

@@ -146,6 +146,7 @@ pub async fn fetch_token(target: &str) -> String {
     let Ok(mut conn) = crate::ipc::connect(1000, "").await else {
         return String::new();
     };
+    crate::ipc::pull_config(&mut conn).await;
     for _ in 0..5 {
         if conn.send(&crate::ipc::Data::KvmLinkToken(target.to_owned())).await.is_err() {
             return String::new();

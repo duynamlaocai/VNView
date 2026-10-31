@@ -20,8 +20,11 @@ fn pack_ui_archive(root: &std::path::Path, out: &std::path::Path) {
                 let name = rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
                 let lower = name.to_ascii_lowercase();
                 if SUFFIXES.iter().any(|suf| lower.ends_with(suf)) {
-                    let data = std::fs::read(&path)
+                    let mut data = std::fs::read(&path)
                         .unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
+                    if name == "index.tis" && std::env::var("CARGO_FEATURE_FIPS").is_ok() {
+                        data = fips_about(data);
+                    }
                     entries.push((name, data));
                 }
             }
@@ -45,6 +48,45 @@ fn pack_ui_archive(root: &std::path::Path, out: &std::path::Path) {
     println!("cargo:warning=packed {} UI files into {}", entries.len(), out.display());
 }
 
+#[cfg(feature = "packui")]
+fn fips_about(data: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8(data).expect("index.tis is not UTF-8");
+    let needle = r#"Version: " + versionLabel() + "</div>"#;
+    assert!(text.contains(needle), "the About version line is missing from index.tis");
+    text.replacen(needle, &format!("{}<div .about-version>FIPS mode: on</div>", needle), 1).into_bytes()
+}
+
+fn fips_module() {
+    if std::env::var("CARGO_FEATURE_FIPS").is_err() {
+        return;
+    }
+    match std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default().as_str() {
+        "macos" => println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks"),
+        "windows" => {
+            const NAME: &str = "aws_lc_fips_0_13_11_crypto.dll";
+            let include = std::env::var("DEP_AWS_LC_FIPS_0_13_11_INCLUDE").expect("aws-lc-fips-sys gave no include path");
+            let build = std::path::Path::new(&include).parent().unwrap().join("build");
+            let mut stack = vec![build.clone()];
+            let mut found = None;
+            while let Some(dir) = stack.pop() {
+                for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else if path.file_name().map_or(false, |n| n == NAME) {
+                        found = Some(path);
+                    }
+                }
+            }
+            let dll = found.unwrap_or_else(|| panic!("{} not found under {}", NAME, build.display()));
+            println!("cargo:rustc-env=HOP_FIPS_MODULE={}", dll.display());
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{}", NAME);
+            println!("cargo:rustc-link-arg-bins=delayimp.lib");
+        }
+        _ => {}
+    }
+}
+
 #[cfg(windows)]
 fn build_windows() {
 	let file = "src/platform/windows.cc";
@@ -57,6 +99,7 @@ fn build_windows() {
 		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll");
 		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:d3dcompiler_47.dll");
 		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:cfgmgr32.dll");
+		println!("cargo:rustc-link-arg-bins=/DELAYLOAD:mfplat.dll");
 		println!("cargo:rustc-link-arg-bins=delayimp.lib");
 	}
 }
@@ -135,9 +178,30 @@ fn install_android_deps() {
 }
 
 
+fn send_menu_class_id() {
+    use md5::Digest;
+    let toml = std::fs::read_to_string("Cargo.toml").unwrap_or_default();
+    let product = toml
+        .lines()
+        .find_map(|line| line.strip_prefix("ProductName = \""))
+        .map(|rest| rest.trim_end_matches('"'))
+        .unwrap_or("HopToDesk");
+    let hex = format!("{:X}", md5::Md5::digest(product.as_bytes()));
+    println!(
+        "cargo:rustc-env=SEND_MENU_CLSID={{{}-{}-{}-{}-{}}}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+}
+
 fn main() {
+    send_menu_class_id();
     hbb_common::gen_version();
     install_android_deps();
+    fips_module();
 
     #[cfg(all(feature = "packui", ))]
     {

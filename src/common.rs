@@ -1,6 +1,4 @@
 use std::{
-    //collections::HashMap,
-    future::Future,
     sync::{Arc, Mutex, RwLock},
     task::Poll,
 };
@@ -17,8 +15,6 @@ use hbb_common::{
     log,
     message_proto::*,
     protobuf::Enum,
-//    protobuf::Message as _,
-//    rendezvous_proto::*,
     socket_client, 
     tokio::{
         self,
@@ -28,9 +24,6 @@ use hbb_common::{
 };
 use hbb_common::{config::RENDEZVOUS_PORT, futures::future::join_all};
 
-use crate::ui_interface::{get_option, set_option};
-//use std::process::Command;
-
 #[derive(Debug, Eq, PartialEq)]
 pub enum GrabState {
     Ready,
@@ -39,18 +32,12 @@ pub enum GrabState {
     Exit,
 }
 
-pub type NotifyMessageBox = fn(String, String, String, String) -> dyn Future<Output = ()>;
-
 // the executable name of the portable version
-pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "HOPTODESK_APPNAME";
 
 pub const PLATFORM_WINDOWS: &str = "Windows";
-pub const PLATFORM_LINUX: &str = "Linux";
-pub const PLATFORM_MACOS: &str = "Mac OS";
 pub const PLATFORM_ANDROID: &str = "Android";
 
 pub const TIMER_OUT: Duration = Duration::from_secs(1);
-pub const DEFAULT_KEEP_ALIVE: i32 = 60_000;
 
 const MIN_VER_MULTI_UI_SESSION: &str = "1.41.5";
 
@@ -60,6 +47,7 @@ pub mod input {
     pub const MOUSE_TYPE_UP: i32 = 2;
     pub const MOUSE_TYPE_WHEEL: i32 = 3;
     pub const MOUSE_TYPE_TRACKPAD: i32 = 4;
+    pub const MOUSE_TYPE_MOVE_RELATIVE: i32 = 5;
 
     pub const MOUSE_BUTTON_LEFT: i32 = 0x01;
     pub const MOUSE_BUTTON_RIGHT: i32 = 0x02;
@@ -142,18 +130,8 @@ pub fn is_support_file_paste_if_macos(ver: &str) -> bool {
 }
 
 #[inline]
-pub fn is_support_screenshot(ver: &str) -> bool {
-    is_support_multi_ui_session_num(hbb_common::get_version_number(ver))
-}
-
-#[inline]
 pub fn is_support_screenshot_num(ver: i64) -> bool {
     ver >= hbb_common::get_version_number("1.44.2")
-}
-
-#[inline]
-pub fn is_support_file_transfer_resume(ver: &str) -> bool {
-    is_support_file_transfer_resume_num(hbb_common::get_version_number(ver))
 }
 
 #[inline]
@@ -243,30 +221,6 @@ pub fn is_peer_path_allowed(path: &str, allow_empty: bool) -> bool {
 #[inline]
 pub fn is_peer_path_allowed(_path: &str, _allow_empty: bool) -> bool {
     true
-}
-
-#[inline]
-pub fn valid_for_numlock(evt: &KeyEvent) -> bool {
-    if let Some(key_event::Union::ControlKey(ck)) = evt.union {
-        let v = ck.value();
-        (v >= ControlKey::Numpad0.value() && v <= ControlKey::Numpad9.value())
-            || v == ControlKey::Decimal.value()
-    } else {
-        false
-    }
-}
-
-/// Set sound input device.
-pub fn set_sound_input(device: String) {
-    let prior_device = get_option("audio-input".to_owned());
-    if prior_device != device {
-        log::info!("switch to audio input device {}", device);
-        std::thread::spawn(move || {
-            set_option("audio-input".to_owned(), device);
-        });
-    } else {
-        log::info!("audio input is already set to {}", device);
-    }
 }
 
 /// Get system's default sound input device name.
@@ -416,11 +370,34 @@ fn downmix_surround(input: &[f32], in_chan: u16, output_chan: u16) -> Vec<f32> {
             output.push(right);
         }
     }
-    let peak = output.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    if peak > 1.0 {
-        output.iter_mut().for_each(|v| *v /= peak);
-    }
     output
+}
+
+const LIMITER_RELEASE_SECS: f32 = 0.2;
+
+pub struct PeakLimiter {
+    gain: f32,
+    release: f32,
+}
+
+impl PeakLimiter {
+    pub fn new(sample_rate: u32, channels: u16) -> Self {
+        Self {
+            gain: 1.0,
+            release: 1.0 / (LIMITER_RELEASE_SECS * sample_rate as f32 * channels.max(1) as f32),
+        }
+    }
+
+    pub fn process(&mut self, samples: &mut [f32]) {
+        for sample in samples {
+            let level = sample.abs();
+            if level * self.gain > 1.0 {
+                self.gain = 1.0 / level;
+            }
+            *sample *= self.gain;
+            self.gain = (self.gain + self.release).min(1.0);
+        }
+    }
 }
 
 pub fn audio_rechannel(
@@ -557,13 +534,6 @@ audio_rechannel!(audio_rechannel_8_7, 8, 7);
 pub fn test_nat_type() {
     let mut i = 0;
     std::thread::spawn(move || loop {
-        /*match test_nat_type_() {
-            Ok(true) => break,
-            Err(err) => {
-                log::error!("test nat: {}", err);
-            }
-            _ => {}
-        }*/
         if Config::get_nat_type() != 0 {
             break;
         }
@@ -574,77 +544,6 @@ pub fn test_nat_type() {
         std::thread::sleep(std::time::Duration::from_secs(i));
     });
 }
-/*
-#[tokio::main(flavor = "current_thread")]
-async fn test_nat_type_() -> ResultType<bool> {
-    log::info!("Testing nat ...");
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let is_direct = crate::ipc::get_socks_async(1_000).await.is_none(); // sync socks BTW
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let is_direct = Config::get_socks().is_none(); // sync socks BTW
-    if !is_direct {
-        Config::set_nat_type(NatType::SYMMETRIC as _);
-        return Ok(true);
-    }
-    let start = std::time::Instant::now();
-    let (rendezvous_server, _, _) = get_rendezvous_server(1_000).await;
-    let server1 = rendezvous_server;
-    let server2 = crate::increase_port(&server1, -1);
-    let mut msg_out = RendezvousMessage::new();
-    let serial = Config::get_serial();
-    msg_out.set_test_nat_request(TestNatRequest {
-        serial,
-        ..Default::default()
-    });
-    let mut port1 = 0;
-    let mut port2 = 0;
-    let mut local_addr = None;
-    for i in 0..2 {
-        let server = if i == 0 { &*server1 } else { &*server2 };
-        let mut socket =
-            socket_client::connect_tcp_local(server, local_addr, CONNECT_TIMEOUT).await?;
-        if i == 0 {
-            // reuse the local addr is required for nat test
-            local_addr = Some(socket.local_addr());
-            Config::set_option(
-                "local-ip-addr".to_owned(),
-                socket.local_addr().ip().to_string(),
-            );
-        }
-        socket.send(&msg_out).await?;
-        if let Some(msg_in) = get_next_nonkeyexchange_msg(&mut socket, None).await {
-            if let Some(rendezvous_message::Union::TestNatResponse(tnr)) = msg_in.union {
-                log::debug!("Got nat response from {}: port={}", server, tnr.port);
-                if i == 0 {
-                    port1 = tnr.port;
-                } else {
-                    port2 = tnr.port;
-                }
-                if let Some(cu) = tnr.cu.as_ref() {
-                    Config::set_option(
-                        "rendezvous-servers".to_owned(),
-                        cu.rendezvous_servers.join(","),
-                    );
-                    Config::set_serial(cu.serial);
-                }
-            }
-        } else {
-            break;
-        }
-    }
-    let ok = port1 > 0 && port2 > 0;
-    if ok {
-        let t = if port1 == port2 {
-            NatType::ASYMMETRIC
-        } else {
-            NatType::SYMMETRIC
-        };
-        Config::set_nat_type(t as _);
-        log::info!("Tested nat type: {:?} in {:?}", t, start.elapsed());
-    }
-    Ok(ok)
-}
-*/
 
 
 
@@ -700,26 +599,13 @@ async fn test_rendezvous_server_() {
 }
 
 
-// #[cfg(any(target_os = "android", target_os = "ios", feature = "cli"))]
 pub fn test_rendezvous_server() {
     std::thread::spawn(test_rendezvous_server_);
 }
 
-/*
-pub fn refresh_rendezvous_server() {
-    #[cfg(any(target_os = "android", target_os = "ios", feature = "cli"))]
-    test_rendezvous_server();
-    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli")))]
-    std::thread::spawn(|| {
-        if crate::ipc::test_rendezvous_server().is_err() {
-            test_rendezvous_server();
-        }
-    });
-}
-*/
-
 pub const ENV_PEER_PASSWORD: &str = "HOPTODESK_PEER_PASSWORD";
 pub const ENV_PEER_TOKEN: &str = "HOPTODESK_PEER_TOKEN";
+pub const ENV_PEER_CONN_TOKEN: &str = "HOPTODESK_PEER_CONN_TOKEN";
 pub const ENV_INVITE_PASSWORD: &str = "HOPTODESK_INVITE_PASSWORD";
 
 pub fn take_env_secret(key: &str) -> String {
@@ -738,18 +624,7 @@ pub fn run_me_with_secrets<T: AsRef<std::ffi::OsStr>>(
     args: Vec<T>,
     secrets: Vec<(&str, String)>,
 ) -> std::io::Result<std::process::Child> {
-    #[cfg(target_os = "linux")]
-    if let Ok(appdir) = std::env::var("APPDIR") {
-        let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
-        if appimage_cmd.exists() {
-            log::info!("path: {:?}", appimage_cmd);
-            let mut cmd = std::process::Command::new(appimage_cmd);
-            cmd.envs(secrets.iter().map(|(k, v)| (*k, v.as_str())));
-            return cmd.args(&args).spawn();
-        }
-    }
-    let cmd = std::env::current_exe()?;
-    let mut cmd = std::process::Command::new(cmd);
+    let mut cmd = me_command()?;
     cmd.envs(secrets.iter().map(|(k, v)| (*k, v.as_str())));
     #[cfg(windows)]
     let mut force_foreground = false;
@@ -776,6 +651,28 @@ pub fn run_me_with_secrets<T: AsRef<std::ffi::OsStr>>(
         Err(err) => log::error!("run_me: {err:?}"),
     }
     result
+}
+
+pub fn run_me_piped<T: AsRef<std::ffi::OsStr>>(
+    args: Vec<T>,
+    secrets: Vec<(&str, String)>,
+) -> std::io::Result<std::process::Child> {
+    me_command()?
+        .envs(secrets.iter().map(|(k, v)| (*k, v.as_str())))
+        .args(&args)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+}
+
+fn me_command() -> std::io::Result<std::process::Command> {
+    #[cfg(target_os = "linux")]
+    if let Ok(appdir) = std::env::var("APPDIR") {
+        let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
+        if appimage_cmd.exists() {
+            return Ok(std::process::Command::new(appimage_cmd));
+        }
+    }
+    Ok(std::process::Command::new(std::env::current_exe()?))
 }
 
 #[inline]
@@ -811,56 +708,6 @@ pub fn hostname() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     return DEVICE_NAME.lock().unwrap().clone();
 }
-
-/*
-#[inline]
-pub fn get_sysinfo() -> serde_json::Value {
-    use hbb_common::sysinfo::System;
-    let mut system = System::new();
-    system.refresh_memory();
-    system.refresh_cpu();
-    let memory = system.total_memory();
-    let memory = (memory as f64 / 1024. / 1024. / 1024. * 100.).round() / 100.;
-    let cpus = system.cpus();
-    let cpu_name = cpus.first().map(|x| x.brand()).unwrap_or_default();
-    let cpu_name = cpu_name.trim_end();
-    let cpu_freq = cpus.first().map(|x| x.frequency()).unwrap_or_default();
-    let cpu_freq = (cpu_freq as f64 / 1024. * 100.).round() / 100.;
-    let cpu = if cpu_freq > 0. {
-        format!("{}, {}GHz, ", cpu_name, cpu_freq)
-    } else {
-        "".to_owned() // android
-    };
-    let num_cpus = num_cpus::get();
-    let num_pcpus = num_cpus::get_physical();
-    let mut os = system.distribution_id();
-    os = format!("{} / {}", os, system.long_os_version().unwrap_or_default());
-    #[cfg(windows)]
-    {
-        os = format!("{os} - {}", system.os_version().unwrap_or_default());
-    }
-    let hostname = hostname(); // sys.hostname() return localhost on android in my test
-    use serde_json::json;
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let out;
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let mut out;
-    out = json!({
-        "cpu": format!("{cpu}{num_cpus}/{num_pcpus} cores"),
-        "memory": format!("{memory}GB"),
-        "os": os,
-        "hostname": hostname,
-    });
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let username = crate::platform::get_active_username();
-        if !username.is_empty() && (!cfg!(windows) || username != "SYSTEM") {
-            out["username"] = json!(username);
-        }
-    }
-    out
-}
-*/
 
 #[inline]
 pub fn check_port<T: std::string::ToString>(host: T, port: i32) -> String {
@@ -939,11 +786,6 @@ pub fn get_app_name() -> String {
 }
 
 #[inline]
-pub fn is_rustdesk() -> bool {
-    hbb_common::config::APP_NAME.read().unwrap().eq("RustDesk")
-}
-
-#[inline]
 pub fn get_app_name_lower() -> String {
     get_app_name().to_lowercase().replace(' ', "")
 }
@@ -961,12 +803,6 @@ pub fn get_full_name() -> String {
         hbb_common::config::APP_NAME.read().unwrap(),
     )
 }
-
-/*pub fn is_ip(id: &str) -> bool {
-    hbb_common::regex::Regex::new(r"^\d+\.\d+\.\d+\.\d+(:\d+)?$")
-        .unwrap()
-        .is_match(id)
-}*/
 
 
 pub fn is_setup(name: &str) -> bool {
@@ -1008,6 +844,11 @@ pub fn get_api_server(api: String, custom: String) -> String {
     if !s0.is_empty() {
         let s = crate::increase_port(&s0, -2);
         if s == s0 {
+            let s = if hbb_common::is_ipv6_str(&s) && !s.starts_with('[') {
+                format!("[{s}]")
+            } else {
+                s
+            };
             return format!("http://{}:{}", s, config::RENDEZVOUS_PORT - 2);
         } else {
             return format!("http://{}", s);
@@ -1170,7 +1011,6 @@ pub fn make_fd_to_json(id: i32, path: String, entries: &Vec<FileEntry>) -> Strin
 }
 
 pub fn _make_fd_to_json(id: i32, path: String, entries: &Vec<FileEntry>) -> Map<String, Value> {
-    //use serde_json::json;
     let mut fd_json = serde_json::Map::new();
     fd_json.insert("id".into(), json!(id));
     fd_json.insert("path".into(), json!(path));
@@ -1249,67 +1089,6 @@ pub fn decode64<T: AsRef<[u8]>>(input: T) -> Result<Vec<u8>, base64::DecodeError
     #[allow(deprecated)]
     base64::decode(input)
 }
-/*
-pub async fn get_key(sync: bool) -> String {
-    #[cfg(windows)]
-    if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
-        if !lic.key.is_empty() {
-            return lic.key;
-        }
-    }
-    #[cfg(target_os = "ios")]
-    let mut key = Config::get_option("key");
-    #[cfg(not(target_os = "ios"))]
-    let mut key = if sync {
-        Config::get_option("key")
-    } else {
-        let mut options = crate::ipc::get_options_async().await;
-        options.remove("key").unwrap_or_default()
-    };
-    if key.is_empty() {
-        key = config::RS_PUB_KEY.to_owned();
-    }
-    key
-}
-
-pub fn pk_to_fingerprint(pk: Vec<u8>) -> String {
-    let s: String = pk.iter().map(|u| format!("{:02x}", u)).collect();
-    s.chars()
-        .enumerate()
-        .map(|(i, c)| {
-            if i > 0 && i % 4 == 0 {
-                format!(" {}", c)
-            } else {
-                format!("{}", c)
-            }
-        })
-        .collect()
-}
-
-#[inline]
-pub async fn get_next_nonkeyexchange_msg(
-    conn: &mut Stream,
-    timeout: Option<u64>,
-) -> Option<RendezvousMessage> {
-    let timeout = timeout.unwrap_or(READ_TIMEOUT);
-    for _ in 0..2 {
-        if let Some(Ok(bytes)) = conn.next_timeout(timeout).await {
-            if let Ok(msg_in) = RendezvousMessage::parse_from_bytes(&bytes) {
-                match &msg_in.union {
-                    Some(rendezvous_message::Union::KeyExchange(_)) => {
-                        continue;
-                    }
-                    _ => {
-                        return Some(msg_in);
-                    }
-                }
-            }
-        }
-        break;
-    }
-    None
-}
-*/
 
 
 #[allow(unused_mut)]
@@ -1423,80 +1202,6 @@ pub fn get_dst_align_rgba() -> usize {
 pub fn get_dst_align_rgba() -> usize {
     1
 }
-/*
-pub fn read_custom_client(config: &str) {
-    let Ok(data) = decode64(config) else {
-        log::error!("Failed to decode custom client config");
-        return;
-    };
-    const KEY: &str = "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=";
-    let Some(pk) = get_rs_pk(KEY) else {
-        log::error!("Failed to parse public key of custom client");
-        return;
-    };
-    let Ok(data) = sign::verify(&data, &pk) else {
-        log::error!("Failed to dec custom client config");
-        return;
-    };
-    let Ok(mut data) =
-        serde_json::from_slice::<std::collections::HashMap<String, serde_json::Value>>(&data)
-    else {
-        log::error!("Failed to parse custom client config");
-        return;
-    };
-
-    if let Some(app_name) = data.remove("app-name") {
-        if let Some(app_name) = app_name.as_str() {
-            *config::APP_NAME.write().unwrap() = app_name.to_owned();
-        }
-    }
-
-    let mut map_display_settings = HashMap::new();
-    for s in config::keys::KEYS_DISPLAY_SETTINGS {
-        map_display_settings.insert(s.replace("_", "-"), s);
-    }
-    let mut map_local_settings = HashMap::new();
-    for s in config::keys::KEYS_LOCAL_SETTINGS {
-        map_local_settings.insert(s.replace("_", "-"), s);
-    }
-    let mut map_settings = HashMap::new();
-    for s in config::keys::KEYS_SETTINGS {
-        map_settings.insert(s.replace("_", "-"), s);
-    }
-    let mut buildin_settings = HashMap::new();
-    for s in config::keys::KEYS_BUILDIN_SETTINGS {
-        buildin_settings.insert(s.replace("_", "-"), s);
-    }
-    if let Some(default_settings) = data.remove("default-settings") {
-        read_custom_client_advanced_settings(
-            default_settings,
-            &map_display_settings,
-            &map_local_settings,
-            &map_settings,
-            &buildin_settings,
-            false,
-        );
-    }
-    if let Some(overwrite_settings) = data.remove("override-settings") {
-        read_custom_client_advanced_settings(
-            overwrite_settings,
-            &map_display_settings,
-            &map_local_settings,
-            &map_settings,
-            &buildin_settings,
-            true,
-        );
-    }
-    for (k, v) in data {
-        if let Some(v) = v.as_str() {
-            config::HARD_SETTINGS
-                .write()
-                .unwrap()
-                .insert(k, v.to_owned());
-        };
-    }
-}
-*/
 #[cfg(any(windows, target_os = "macos"))]
 pub fn apply_managed_enrollment_config() {
     if !config::Config::get_option("dashboard_user_id").is_empty() {
@@ -1741,9 +1446,35 @@ mod tests {
                 .iter()
                 .map(|v| v * 3.2)
                 .collect();
-            let mixed = audio_rechannel(loud, 48000, 48000, channels as u16, 2);
+            let mut mixed = audio_rechannel(loud, 48000, 48000, channels as u16, 2);
+            PeakLimiter::new(48000, 2).process(&mut mixed);
             assert!(mixed.iter().all(|v| v.abs() <= 1.0), "{channels} channels clipped");
         }
+    }
+
+    #[test]
+    fn peak_limiter_leaves_normal_levels_alone_and_recovers_smoothly() {
+        let quiet = tone(48000, 2, &[0, 1], 1000.0, 0.2);
+        let mut untouched = quiet.clone();
+        PeakLimiter::new(48000, 2).process(&mut untouched);
+        assert_eq!(untouched, quiet);
+
+        let loud: Vec<f32> = quiet.iter().map(|v| v * 10.0).collect();
+        let signal = [loud, quiet.clone(), quiet.clone()].concat();
+        let mut whole = signal.clone();
+        PeakLimiter::new(48000, 2).process(&mut whole);
+        let mut split = signal.clone();
+        let mut limiter = PeakLimiter::new(48000, 2);
+        for chunk in split.chunks_mut(960) {
+            limiter.process(chunk);
+        }
+        assert_eq!(whole, split);
+        assert!(whole.iter().all(|v| v.abs() <= 1.0));
+        let steps = whole.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        let source_steps = signal.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(steps <= source_steps);
+        let tail = &whole[whole.len() - quiet.len()..];
+        assert_eq!(tail, &quiet[..]);
     }
 
     #[test]

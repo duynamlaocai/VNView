@@ -41,8 +41,6 @@ use std::{
     },
 };
 
-//use tokio::task;
-
 #[derive(Serialize, Clone)]
 pub struct Client {
     pub id: i32,
@@ -104,6 +102,8 @@ lazy_static::lazy_static! {
 }
 
 static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
+#[cfg(target_os = "windows")]
+static FILE_OFFER_RECEIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[derive(Clone)]
 pub struct ConnectionManager<T: InvokeUiCM> {
     pub ui_handler: T,
@@ -269,6 +269,7 @@ pub fn authorize(id: i32) {
 }
 
 #[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn set_session_issue(id: i32, text: String) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::SessionIssue(text)));
@@ -276,8 +277,64 @@ pub fn set_session_issue(id: i32, text: String) {
 }
 
 #[inline]
+#[cfg(target_os = "windows")]
+pub fn offer_file(path: String) -> crate::send_file::Delivery {
+    use crate::send_file::Delivery;
+    if !option2bool(
+        OPTION_ENABLE_FILE_TRANSFER,
+        &Config::get_option(OPTION_ENABLE_FILE_TRANSFER),
+    ) {
+        return Delivery::NoTarget;
+    }
+    let target = CLIENTS
+        .read()
+        .unwrap()
+        .values()
+        .filter(|c| {
+            c.authorized
+                && !c.disconnected
+                && c.file
+                && !c.is_file_transfer
+                && !c.is_terminal
+                && !c.is_view_camera
+                && c.port_forward.is_empty()
+        })
+        .max_by_key(|c| c.id)
+        .map(|c| c.tx.clone());
+    let (Some(tx), Some(name)) = (
+        target,
+        std::path::Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned()),
+    ) else {
+        return Delivery::NoTarget;
+    };
+    let size = std::fs::metadata(&path)
+        .map(|m| if m.is_file() { m.len() } else { 0 })
+        .unwrap_or(0);
+    FILE_OFFER_RECEIVED.store(false, Ordering::SeqCst);
+    if tx.send(Data::FileOffer { path, name, size }).is_err() {
+        return Delivery::NoTarget;
+    }
+    for _ in 0..40 {
+        if FILE_OFFER_RECEIVED.load(Ordering::SeqCst) {
+            return Delivery::Sent;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    Delivery::ViewerTooOld
+}
+
 pub fn close(id: i32) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
+        allow_err!(client.tx.send(Data::Close));
+    };
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+pub fn respond_invite(id: i32, accepted: bool) {
+    if let Some(client) = CLIENTS.read().unwrap().get(&id) {
+        allow_err!(client.tx.send(Data::InviteResponse { id, accepted }));
         allow_err!(client.tx.send(Data::Close));
     };
 }
@@ -291,7 +348,6 @@ pub fn remove(id: i32) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn close_all_clients() {
     let clients = CLIENTS.read().unwrap();
-    //let total = clients.len();
     let mut _sent = 0;
     for (_id, client) in clients.iter() {
         if !client.disconnected {
@@ -300,7 +356,6 @@ pub fn close_all_clients() {
                     _sent += 1;
                 }
                 Err(_e) => {
-                    //log::error!("[close_all_clients] Failed to send Data::Close to client #{}: {:?}", id, e);
                 }                
             }
         } 
@@ -373,7 +428,6 @@ pub fn switch_back(id: i32) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl<T: InvokeUiCM> IpcTaskRunner<T> {
     async fn run(&mut self) {
-        //use hbb_common::config::LocalConfig;
 
         // for tmp use, without real conn id
         let mut write_jobs: Vec<fs::TransferJob> = Vec::new();
@@ -500,6 +554,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 Data::ChatMessage { text } => {
                                     self.cm.new_message(self.conn_id, text);
                                 }
+                                #[cfg(target_os = "windows")]
+                                Data::FileOfferReceived => {
+                                    FILE_OFFER_RECEIVED.store(true, Ordering::SeqCst);
+                                }
                                 Data::TechIdentity { id, verified, display_name, org_name, png } => {
                                     self.cm.ui_handler.update_tech_identity(id, verified, display_name, org_name, png);
                                 }
@@ -547,15 +605,6 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         self.file_transfer_enabled_peer = _enabled;
                                     }
                                 }
-                                /*
-                                Data::Theme(dark) => {
-                                    self.cm.change_theme(dark);
-                                }
-                                Data::Language(lang) => {
-                                    LocalConfig::set_option("lang".to_owned(), lang);
-                                    self.cm.change_language();
-                                }
-                                */
                                 Data::DataPortableService(ipc::DataPortableService::CmShowElevation(show)) => {
                                     self.cm.show_elevation(show);
                                 }
@@ -645,14 +694,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                 }
                 Some(data) = self.rx.recv() => {
                     if matches!(&data, Data::Close) {
-                        //log::info!("[IpcTaskRunner] Received Data::Close on rx for conn_id={}, forwarding via IPC stream", self.conn_id);
                     }
                     if let Err(_e) = self.stream.send(&data).await {
-                        //log::error!("[IpcTaskRunner] error sending data via IPC stream for conn_id={}: {}", self.conn_id, e);
                         break;
                     }
                     if matches!(&data, Data::Close) {
-                        //log::info!("[IpcTaskRunner] Successfully forwarded Data::Close via IPC stream for conn_id={}", self.conn_id);
                     }
                     match &data {
                         Data::SwitchPermission{name: _name, enabled: _enabled} => {
@@ -697,11 +743,6 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     	//
                     }
                 },
-                /*
-                Some(job_log) = rx_log.recv() => {
-                    self.cm.ui_handler.file_transfer_log("transfer", &job_log);
-                }
-                */
             }
         }
     }
@@ -740,6 +781,8 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn start_ipc<T: InvokeUiCM>(cm: ConnectionManager<T>) {
+    #[cfg(target_os = "windows")]
+    crate::send_file::listen(offer_file);
     #[cfg(target_os = "windows")]
     ContextSend::enable(option2bool(
         OPTION_ENABLE_FILE_TRANSFER,
@@ -930,7 +973,6 @@ pub(crate) async fn handle_fs(
             conn_id,
             is_bundle,
         } => {
-            // Create empty directories upfront (Dir marker entries have trailing "/")
             for (name, _) in files.iter() {
                 if name.ends_with('/') {
                     let dir_path = PathBuf::from(&path).join(name);
@@ -1295,10 +1337,10 @@ pub fn close_voice_call(id: i32) {
 }
 
 #[inline]
+#[cfg(not(any(target_os = "ios", feature = "cli")))]
 pub fn handle_link_dashboard_response(id: i32, accept: bool) {
     let tx = CLIENTS.read().unwrap().get(&id).map(|c| c.tx.clone());
     if let Some(tx) = tx {
-        #[cfg(not(any(target_os = "ios")))]
         allow_err!(tx.send(Data::LinkDashboardResponse(accept)));
     }
     if let Some(client) = CLIENTS.write().unwrap().get_mut(&id) {
@@ -1315,6 +1357,7 @@ pub fn quit_cm() {
     crate::platform::quit_gui();
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn get_clients_lock() -> Result<std::sync::RwLockReadGuard<'static, HashMap<i32, Client>>, String> {
     CLIENTS.read().map_err(|e| format!("Failed to acquire read lock on CLIENTS: {:?}", e))
 }

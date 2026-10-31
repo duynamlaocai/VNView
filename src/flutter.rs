@@ -35,11 +35,6 @@ pub(crate) const APP_TYPE_CM: &str = "cm";
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub(crate) const APP_TYPE_CM: &str = "main";
 
-// Do not remove the following constants.
-// Uncomment them when they are used.
-//pub(crate) const APP_TYPE_DESKTOP_REMOTE: &str = "remote";
-//pub(crate) const APP_TYPE_DESKTOP_FILE_TRANSFER: &str = "file transfer";
-//pub(crate) const APP_TYPE_DESKTOP_PORT_FORWARD: &str = "port forward";
 pub type FlutterSession = Arc<Session<FlutterHandler>>;
 
 lazy_static::lazy_static! {
@@ -176,6 +171,7 @@ struct SessionHandler {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum RenderType {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     PixelBuffer,
     #[cfg(feature = "vram")]
     Texture,
@@ -679,7 +675,6 @@ impl InvokeUiSession for FlutterHandler {
                     "codec_format",
                     &status.codec_format.map_or(NULL, |it| it.to_string()),
                 ),
-                //("chroma", &status.chroma.map_or(NULL, |it| it.to_string())),
             ],
             &[],
         );
@@ -850,10 +845,6 @@ impl InvokeUiSession for FlutterHandler {
 		for ref f in pi.features.iter() {
             features.insert("privacy_mode", f.privacy_mode);
         }
-        // compatible with 1.40.4
-        //if get_version_number(&pi.version) < get_version_number("1.40.4") {
-			//features.insert("privacy_mode", 1);
-        //}
         let features = serde_json::ser::to_string(&features).unwrap_or("".to_owned());
         let resolutions = serialize_resolutions(&pi.resolutions.resolutions);
         *self.peer_info.write().unwrap() = pi.clone();
@@ -961,6 +952,8 @@ impl InvokeUiSession for FlutterHandler {
     fn new_message(&self, msg: String) {
         self.push_event("chat_client_mode", &[("text", &msg)], &[]);
     }
+
+    fn file_offer(&self, _path: String, _name: String, _size: u64) {}
 
     fn switch_display(&self, display: &SwitchDisplay) {
         let resolutions = serialize_resolutions(&display.resolutions.resolutions);
@@ -1231,7 +1224,6 @@ pub fn session_add(
     let session: Session<FlutterHandler> = Session {
         id: id.to_owned(),
         password: preset_password,
-        //password: password.clone(),
         server_keyboard_enabled: Arc::new(RwLock::new(true)),
         server_file_transfer_enabled: Arc::new(RwLock::new(true)),
         server_clipboard_enabled: Arc::new(RwLock::new(true)),
@@ -1255,7 +1247,6 @@ pub fn session_add(
         tokenex,
     );
     	
-    //session.lc.write().unwrap().initialize(id.to_owned(), conn_type, switch_uuid, force_relay, adapter_luid, shared_password, tokenexp.to_string());
     let session = Arc::new(session.clone());
     sessions::insert_session(session_id.to_owned(), conn_type, session.clone());
 
@@ -2237,27 +2228,4 @@ pub(super) mod async_tasks {
             
     }
 
-/*
-    pub fn query_onlines(ids: Vec<String>) -> ResultType<()> {
-        if let Some(tx) = TX_QUERY_ONLINES.lock().unwrap().as_ref() {
-            // Ignore if the channel is full.
-            let _ = tx.try_send(ids)?;
-        } else {
-            bail!("No tx_query_onlines");
-        }
-        Ok(())
-    }
-
-    fn handle_query_onlines(onlines: Vec<String>, offlines: Vec<String>) {
-        let data = HashMap::from([
-            ("name", "callback_query_onlines".to_owned()),
-            ("onlines", onlines.join(",")),
-            ("offlines", offlines.join(",")),
-        ]);
-        let _res = super::push_global_event(
-            super::APP_TYPE_MAIN,
-            serde_json::ser::to_string(&data).unwrap_or("".to_owned()),
-        );
-    }
-*/    
 }

@@ -54,11 +54,13 @@ lazy_static::lazy_static! {
 }
 
 /// Store print data for later retrieval after user selects printer
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub fn store_print_job(id: i32, data: Vec<u8>) {
     PENDING_PRINT_JOBS.lock().unwrap().insert(id, data);
 }
 
 /// Retrieve and remove print data after printer is selected
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn take_print_job(id: i32) -> Option<Vec<u8>> {
     PENDING_PRINT_JOBS.lock().unwrap().remove(&id)
 }
@@ -664,12 +666,10 @@ impl<T: InvokeUiSession> Session<T> {
             &mark_unsupported,
         );
         let mut vp8 = decoder.ability_vp8 > 0;
-        //let mut av1 = decoder.ability_av1 > 0;
         let mut h264 = decoder.ability_h264 > 0;
         let mut h265 = decoder.ability_h265 > 0;
         let enc = &self.lc.read().unwrap().supported_encoding;
         vp8 = vp8 && enc.vp8;
-        //av1 = av1 && enc.av1;
         h264 = h264 && enc.h264;
         h265 = h265 && enc.h265;
         (vp8, h264, h265)
@@ -715,16 +715,6 @@ impl<T: InvokeUiSession> Session<T> {
     
     pub fn get_audit_server(&self, _typ: String) -> String {
         return "".to_owned();
-        /*
-        if LocalConfig::get_option("access_token").is_empty() {
-            return "".to_owned();
-        }
-        crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            typ,
-        )
-        */
     }
  
     pub fn send_note(&self, note: String) {
@@ -782,7 +772,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::AddPortForward(pf));
     }
 
-    //#[cfg(not(feature = "flutter"))]
     pub fn get_id(&self) -> String {
         self.id.clone()
     }
@@ -944,7 +933,6 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn send_key_event(&self, evt: &KeyEvent) {
-        // mode: legacy(0), map(1), translate(2), auto(3)
 
         let mut msg = evt.clone();
         self.swap_modifier_key(&mut msg);
@@ -1403,7 +1391,6 @@ impl<T: InvokeUiSession> Session<T> {
             (x, y)
         };
 
-        // #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let (alt, ctrl, shift, command) =
             keyboard::client::get_modifiers_state(alt, ctrl, shift, command);
 
@@ -1465,10 +1452,6 @@ impl<T: InvokeUiSession> Session<T> {
         drop(connection_round_state_lock);
 
         let cloned = self.clone();
-        // override only if true
-        //if true == force_relay {
-        //    cloned.lc.write().unwrap().force_relay = true;
-        //}
         self.lc.write().unwrap().peer_info = None;
         self.reconnect_count.fetch_add(1, Ordering::SeqCst);
         let mut lock = self.thread.lock().unwrap();
@@ -1944,6 +1927,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn job_done(&self, id: i32, file_num: i32);
     fn clear_all_jobs(&self);
     fn new_message(&self, msg: String);
+    fn file_offer(&self, path: String, name: String, size: u64);
     fn update_transfer_list(&self);
     fn load_last_job(&self, cnt: i32, job_json: &str, auto_start: bool);
     fn update_folder_files(
@@ -2034,9 +2018,14 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         if text == crate::client::RESTART_FAILED_TIP {
             self.lc.write().unwrap().restarting_remote_device = false;
         }
-        let (ever_connected, ever_logged_in, closed) = {
+        let (ever_connected, ever_logged_in, closed, connected) = {
             let state = self.connection_round_state.lock().unwrap();
-            (state.ever_connected, state.ever_logged_in, state.is_closed())
+            (
+                state.ever_connected,
+                state.ever_logged_in,
+                state.is_closed(),
+                state.is_connected(),
+            )
         };
         if closed && title == "Connection Error" {
             return;
@@ -2053,10 +2042,16 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             return;
         }
         const REJOIN_ATTEMPTS: usize = 6;
+        let reconnect_count = self.reconnect_count.load(Ordering::SeqCst);
         let rejoin = ever_logged_in
             && crate::client::is_remote_session_change(title, text)
-            && self.reconnect_count.load(Ordering::SeqCst) < REJOIN_ATTEMPTS;
+            && reconnect_count < REJOIN_ATTEMPTS;
+        let redial_failed = title == "Connection Error"
+            && !connected
+            && reconnect_count > 0
+            && reconnect_count < REJOIN_ATTEMPTS;
         let retry = rejoin
+            || redial_failed
             || (check_if_retry(msgtype, title, text)
                 && (!ever_connected || crate::client::is_transient_disconnect(text)));
         if retry
@@ -2120,8 +2115,6 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         }
         if self.is_file_transfer() {
             if pi.username.is_empty() && pi.windows_sessions.sessions.is_empty() {
-                //self.on_error("No active console user logged on, please connect and logon first.");
-                //return;
             }
         } else if !self.is_port_forward() && !self.is_terminal() {
             if pi.displays.is_empty() {
@@ -2324,8 +2317,6 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                         let (sender, receiver) = mpsc::unbounded_channel::<Data>();
                         queues.insert(port, sender);
                         let handler = handler.clone();
-                        //let key = key.clone();
-                        //let token = token.clone();
                         tokio::spawn(async move {
                             start_one_port_forward(
                                 handler,
@@ -2333,8 +2324,6 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                                 remote_host,
                                 remote_port,
                                 receiver,
-//                                &key,
-//                                &token,
                             )
                             .await;
                         });
@@ -2371,8 +2360,6 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                 remote_host,
                 remote_port,
                 receiver,
-//                &key,
-//                &token,
             )
             .await;
         }
@@ -2390,8 +2377,6 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     remote_host: String,
     remote_port: i32,
     receiver: mpsc::UnboundedReceiver<Data>,
-//    key: &str,
-//    token: &str,
 ) {
     if let Err(err) = crate::port_forward::listen(
         handler.id.clone(),
@@ -2399,8 +2384,6 @@ async fn start_one_port_forward<T: InvokeUiSession>(
         port,
         handler.clone(),
         receiver,
-//        key,
-//        token,
         handler.lc.clone(),
         remote_host,
         remote_port,

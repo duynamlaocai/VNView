@@ -104,7 +104,12 @@ fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u
     unsafe {
         let cb = std::mem::size_of::<SHFILEINFOW>() as u32;
         let mut sfi: SHFILEINFOW = std::mem::zeroed();
-        let mut got = SHGetFileInfoW(wide.as_ptr(), 0, &mut sfi, cb, SHGFI_ICON | size_flag);
+        let has_path = filename.contains(|c| c == '/' || c == '\\');
+        let mut got = if has_path {
+            SHGetFileInfoW(wide.as_ptr(), 0, &mut sfi, cb, SHGFI_ICON | size_flag)
+        } else {
+            0
+        };
         if got == 0 || sfi.hIcon.is_null() {
             let attrs = if is_dir {
                 FILE_ATTRIBUTE_DIRECTORY
@@ -218,7 +223,7 @@ unsafe fn hicon_to_rgba(
 }
 
 #[cfg(target_os = "macos")]
-fn fetch_os_icon(filename: &str, _is_dir: bool, target_px: u32) -> Option<(u32, u32, Vec<u8>)> {
+fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u32, Vec<u8>)> {
     use objc::runtime::{Object, NO, YES};
     use objc::{class, msg_send, sel, sel_impl};
 
@@ -235,15 +240,30 @@ fn fetch_os_icon(filename: &str, _is_dir: bool, target_px: u32) -> Option<(u32, 
         size: NSPoint,
     }
 
-    let c_path = std::ffi::CString::new(filename).ok()?;
+    let has_path = filename.contains('/') && std::path::Path::new(filename).exists();
+    let lookup = if has_path {
+        filename.to_string()
+    } else if is_dir {
+        "public.folder".to_string()
+    } else {
+        match file_extension(filename) {
+            ext if ext.is_empty() => "public.data".to_string(),
+            ext => ext,
+        }
+    };
+    let c_lookup = std::ffi::CString::new(lookup).ok()?;
     objc::rc::autoreleasepool(|| unsafe {
-        let ns_path: *mut Object =
-            msg_send![class!(NSString), stringWithUTF8String: c_path.as_ptr()];
-        if ns_path.is_null() {
+        let ns_lookup: *mut Object =
+            msg_send![class!(NSString), stringWithUTF8String: c_lookup.as_ptr()];
+        if ns_lookup.is_null() {
             return None;
         }
         let workspace: *mut Object = msg_send![class!(NSWorkspace), sharedWorkspace];
-        let icon: *mut Object = msg_send![workspace, iconForFile: ns_path];
+        let icon: *mut Object = if has_path {
+            msg_send![workspace, iconForFile: ns_lookup]
+        } else {
+            msg_send![workspace, iconForFileType: ns_lookup]
+        };
         if icon.is_null() {
             return None;
         }

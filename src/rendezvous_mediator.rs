@@ -8,7 +8,6 @@ use std::{
     time::{Duration as StdDuration, Instant},
 };
 use tokio::net::TcpStream;
-//use tokio_tungstenite::Connector::NativeTls;
 use tokio_tungstenite::{tungstenite::Message as WsMessage, MaybeTlsStream, WebSocketStream};
 
 use hbb_common::{
@@ -183,7 +182,6 @@ mod wedge_tests {
 
 #[derive(Clone)]
 pub struct RendezvousMediator {
-    //addr: SocketAddr,
 }
 
 impl RendezvousMediator {
@@ -354,7 +352,6 @@ impl RendezvousMediator {
                 Some(data) = socket_packets.next() => {
                     match data {
                     Ok(tokio_tungstenite::tungstenite::Message::Text(msg)) => {
-                        //log::info!("signal msg: {msg}");
 
                         if let Ok(close_sessions) = serde_json::from_str::<rendezvous_messages::CloseSessions>(&msg) {
                             let data: Vec<&str> = close_sessions.data.split(':').collect();
@@ -415,9 +412,7 @@ impl RendezvousMediator {
                                     let server_clone = server.clone();
                                     tokio::spawn(async move {
                                         if let Err(_error) = crate::server::accept(listener, server_clone, true, false).await {
-                                            //log::error!("RendezvousMediator: accept() failed: {:?}", error);
                                         } else {
-                                            //log::info!("RendezvousMediator: Successfully accepted connection (or timed out) for peer.");
                                         }
                                         });
                                         if listening.require_listen_ipv4() {
@@ -550,7 +545,6 @@ async fn create_websocket(
     String,
     WebSocketStream<MaybeTlsStream<TcpStream>>,
 )> {
-    //let hosts = host_list.split(';');
 	
     let mut hosts: Vec<&str> = host_list.split(';').collect();
     let tls_first = Config::get_option(SIGNAL_PREFER_TLS) == "Y";

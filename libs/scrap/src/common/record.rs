@@ -44,6 +44,8 @@ pub struct RecorderContext {
     pub display_idx: usize,
     pub camera: bool,
     pub label: String,
+    pub technician_id: String,
+    pub technician_name: String,
     pub tx: Option<Sender<RecordState>>,
 }
 
@@ -60,20 +62,20 @@ impl RecorderContext2 {
         if !PathBuf::from(&ctx.dir).exists() {
             std::fs::create_dir_all(&ctx.dir)?;
         }
-        let label: String = ctx
-            .label
-            .chars()
-            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-            .take(32)
-            .collect();
+        let part = |s: &str| -> String {
+            let s: String = s
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+                .take(32)
+                .collect();
+            if s.is_empty() { s } else { format!("_{s}") }
+        };
         let file = if ctx.server { "incoming" } else { "outgoing" }.to_string()
             + "_"
             + &ctx.id.clone()
-            + &(if label.is_empty() {
-                String::new()
-            } else {
-                format!("_{label}")
-            })
+            + &part(&ctx.label)
+            + &part(&ctx.technician_id)
+            + &part(&ctx.technician_name)
             + &chrono::Local::now().format("_%Y%m%d%H%M%S%3f_").to_string()
             + &format!(
                 "{}{}_",
@@ -393,14 +395,15 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
     let session_start = (session_end - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339();
     let session_end = session_end.to_rfc3339();
     let line = format!(
-        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
+        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"technician\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
         if ctx.server { "incoming" } else { "outgoing" },
         json_escape(&file_name),
         json_escape(&ctx2.filename),
         file_size,
         duration_secs,
-        json_escape(&ctx.id),
+        json_escape(if ctx.server && !ctx.technician_id.is_empty() { &ctx.technician_id } else { &ctx.id }),
         json_escape(&ctx.label),
+        json_escape(&ctx.technician_name),
         session_start,
         session_end,
     );
@@ -444,6 +447,9 @@ mod tests {
             dir: dir.to_string_lossy().to_string(),
             display_idx: 0,
             camera: false,
+            label: String::new(),
+            technician_id: String::new(),
+            technician_name: String::new(),
             tx: None,
         })
         .unwrap()

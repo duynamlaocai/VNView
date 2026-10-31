@@ -1,14 +1,19 @@
 use crate::{bail, bytes_codec::BytesCodec, ResultType};
 use anyhow::Context as AnyhowCtx;
-use bytes::{BufMut, Bytes, BytesMut};
+#[cfg(not(feature = "fips"))]
+use bytes::BufMut;
+use bytes::{Bytes, BytesMut};
 use futures::{SinkExt, StreamExt};
 use protobuf::Message;
+#[cfg(not(feature = "fips"))]
+use std::io::ErrorKind;
+#[cfg(not(feature = "fips"))]
 use sodiumoxide::crypto::{
     hash::sha256,
     secretbox::{self, Key, Nonce},
 };
 use std::{
-    io::{self, Error, ErrorKind},
+    io::{self, Error},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     ops::{Deref, DerefMut},
     pin::Pin,
@@ -24,9 +29,20 @@ use tokio_util::codec::Framed;
 pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {}
 pub struct DynTcpStream(Box<dyn TcpStreamTrait + Send + Sync>);
 
+#[cfg(not(feature = "fips"))]
 #[derive(Clone)]
 pub struct Encrypt(Key, Key, u64, u64);
 
+#[cfg(feature = "fips")]
+pub trait SessionCipher: Send + Sync {
+    fn enc(&mut self, data: &[u8]) -> ResultType<Vec<u8>>;
+    fn dec(&mut self, bytes: &mut BytesMut) -> Result<(), Error>;
+}
+
+#[cfg(feature = "fips")]
+pub type Encrypt = Box<dyn SessionCipher>;
+
+#[cfg(not(feature = "fips"))]
 fn sha256_key(parts: &[&[u8]]) -> Key {
     let mut state = sha256::State::new();
     for part in parts {
@@ -35,10 +51,12 @@ fn sha256_key(parts: &[&[u8]]) -> Key {
     Key(state.finalize().0)
 }
 
+#[cfg(not(feature = "fips"))]
 pub fn derive_pq_base(classical: &Key, shared_secret: &[u8], ek: &[u8], ct: &[u8]) -> Key {
     sha256_key(&[b"hoptodesk-pq-v1", &classical.0, shared_secret, ek, ct])
 }
 
+#[cfg(not(feature = "fips"))]
 pub fn derive_dual_keys(base: &Key) -> (Key, Key) {
     (
         sha256_key(&[b"hoptodesk-dk-v1-h2v", &base.0]),
@@ -218,10 +236,14 @@ impl FramedStream {
         )
     }
 
+    #[cfg(not(feature = "fips"))]
     pub fn set_raw(&mut self) {
         self.0.codec_mut().set_raw();
         self.2 = None;
     }
+
+    #[cfg(feature = "fips")]
+    pub fn set_raw(&mut self) {}
 
     pub fn is_secured(&self) -> bool {
         self.2.is_some()
@@ -240,12 +262,40 @@ impl FramedStream {
     pub async fn send_raw(&mut self, msg: Vec<u8>) -> ResultType<()> {
         let mut msg = msg;
         if let Some(key) = self.2.as_mut() {
-            msg = key.enc(&msg);
+            #[cfg(not(feature = "fips"))]
+            {
+                msg = key.enc(&msg);
+            }
+            #[cfg(feature = "fips")]
+            {
+                msg = key.enc(&msg)?;
+            }
         }
+        #[cfg(not(feature = "fips"))]
         self.send_bytes(bytes::Bytes::from(msg)).await?;
+        #[cfg(feature = "fips")]
+        self.send_frame(bytes::Bytes::from(msg)).await?;
         Ok(())
     }
 
+    #[cfg(feature = "fips")]
+    #[inline]
+    pub async fn send_bytes(&mut self, bytes: Bytes) -> ResultType<()> {
+        self.send_raw(bytes.to_vec()).await
+    }
+
+    #[cfg(feature = "fips")]
+    #[inline]
+    async fn send_frame(&mut self, bytes: Bytes) -> ResultType<()> {
+        if self.3 > 0 {
+            super::timeout(self.3, self.0.send(bytes)).await??;
+        } else {
+            self.0.send(bytes).await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "fips"))]
     #[inline]
     pub async fn send_bytes(&mut self, bytes: Bytes) -> ResultType<()> {
         if self.3 > 0 {
@@ -308,10 +358,17 @@ impl FramedStream {
         }
     }
 
+    #[cfg(not(feature = "fips"))]
     pub fn set_key(&mut self, tx_key: Key, rx_key: Key) {
         self.2 = Some(Encrypt::new(tx_key, rx_key));
     }
 
+    #[cfg(feature = "fips")]
+    pub fn set_fips_key(&mut self, key: Encrypt) {
+        self.2 = Some(key);
+    }
+
+    #[cfg(not(feature = "fips"))]
     fn get_nonce(seqnum: u64) -> Nonce {
         let mut nonce = Nonce([0u8; secretbox::NONCEBYTES]);
         nonce.0[..std::mem::size_of_val(&seqnum)].copy_from_slice(&seqnum.to_le_bytes());
@@ -405,6 +462,7 @@ impl AsyncWrite for DynTcpStream {
 
 impl<R: AsyncRead + AsyncWrite + Unpin> TcpStreamTrait for R {}
 
+#[cfg(not(feature = "fips"))]
 impl Encrypt {
     pub fn new(tx_key: Key, rx_key: Key) -> Self {
         Self(tx_key, rx_key, 0, 0)
@@ -433,7 +491,7 @@ impl Encrypt {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "fips")))]
 mod tests {
     use super::*;
 

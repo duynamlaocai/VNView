@@ -22,9 +22,30 @@ function isSafePngDataUrl(s) {
     return true;
 }
 
-function permClass(enabled, name) {
-    var cls = enabled ? "" : "disabled";
-    return handler.is_permission_locked(name) ? cls + " locked" : cls;
+var cm_keyboard = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8"/></svg>;
+var cm_clipboard = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>;
+var cm_audio = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>;
+var cm_file = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>;
+var cm_restart = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>;
+var cm_recording = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>;
+var cm_block_input = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>;
+var cm_camera = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>;
+var cm_lock = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
+var cm_shield = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>;
+var cm_chat = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
+var cm_alert = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
+
+function permChip(c, name, icon, label) {
+    var locked = handler.is_permission_locked(name);
+    var cls = "perm " + name + (c[name] ? "" : " off") + (locked ? " locked" : "");
+    return <div class={cls} tabindex="0" title={translate(label)}>{locked ? cm_lock : icon}<span>{translate(label)}</span></div>;
+}
+
+function avatarBox(c, ti_verified) {
+    var ti = c.tech_identity;
+    if (ti_verified) return <div .avatar style={"background-image: url(" + ti.png + ")"} />;
+    if (isSafePngDataUrl(c.avatar_image)) return <div .avatar style={"background-image: url(" + c.avatar_image + ")"} />;
+    return <div .avatar .letter style={"background: " + string2RGB(c.name, 1)}>{c.name[0].toUpperCase()}</div>;
 }
 
 class Body: Reactor.Component
@@ -50,110 +71,94 @@ class Body: Reactor.Component
         var callback = function(msg) {
             me.sendMsg(msg);
         };
-		var userbackground = "";
-		var showletter = "";
         var right_style = show_chat ? "" : "display: none";
         var disconnected = c.disconnected;
-		var avatarimage = c.avatar_image;
-        var show_elevation_btn = handler.can_elevate() && show_elevation && !c.is_file_transfer && !c.is_view_camera && c.port_forward.length == 0;
         var show_accept_btn = handler.get_option('approve-mode') != 'password' || !c.secured || c.guest_timeout > 0;
-
-		var ti = c.tech_identity;
-		var ti_verified = ti && ti.verified && isSafePngDataUrl(ti.png);
-		var ti_unverified = ti && !ti_verified;
-		var shown_name = ti_verified ? ti.display_name : c.name;
-
-		if (ti_verified) {
-			userbackground = "background-image: url(" + ti.png + ")";
-			showletter = "";
-		} else if (isSafePngDataUrl(avatarimage)) {
-			userbackground = "background-image: url(" + avatarimage + ")";
-			showletter = "";
-		} else {
-			userbackground = "background: " + string2RGB(c.name, 1);
-			showletter = c.name[0].toUpperCase();
-		}
-	   // size:* must stay inline: the css rule does not take effect on Linux
+        var ti = c.tech_identity;
+        var ti_verified = ti && ti.verified && isSafePngDataUrl(ti.png);
+        var ti_unverified = ti && !ti_verified;
+        var shown_name = ti_verified ? ti.display_name : c.name;
+        var has_chat = !(c.is_file_transfer || c.port_forward);
+        var show_perms = !(c.is_file_transfer || c.port_forward || disconnected);
+        var org = ti_verified ? (ti.org_name || "") : "";
+        var status = disconnected
+            ? <span .status .ended>{translate('Disconnected')}</span>
+            : <span .status .live>{translate('Connected')} {" "}<span #time>{getElapsed(c.time, c.now)}</span></span>;
+        var tools = <div .card-tools>
+            {has_chat ? <div class={this.security_code ? "keylock link active" : "keylock link"} tabindex="0" title={translate('View Security Code')}>{cm_shield}</div> : ""}
+        </div>;
         return <div .content style="size:*">
             <div .left-panel>
-                <div .icon-and-id>
-                    <div .icon style={userbackground}>
-                    {userbackground ? "" : c.name[0].toUpperCase()}
-					{showletter}
-                    </div>
-                    <div>
-                        <div .id style="font-weight: bold; font-size: 1.1em;">{shown_name}</div>
-                        <div style="color: color(lighter-text); font-size: 0.9em;">({c.peer_id})</div>
-                        {ti_verified ? <div style="font-size: 0.9em;">{ti.org_name} <span style="color: #28A745; font-weight: bold; font-size: 0.85em;">&#10004; {translate('Verified')}</span></div> : ""}
-                        {ti_verified ? <div style="margin-top: 0.3em; font-size: 0.8em; color: color(lighter-text);">{translate('A photo does not guarantee identity. Only accept connections you expect.')}</div> : ""}
-                        {ti_unverified ? <div style="margin-top: 0.3em; font-size: 0.8em; color: #FF8C00;">{translate('This connection claims an identity that could not be verified.')}</div> : ""}
-                        <div style="margin-top: 0.6em; font-size: 0.9em; color: color(light-text);">{translate('Connected')} {" "}<span #time>{getElapsed(c.time, c.now)}</span></div>
-                        {!auth && c.guest_timeout > 0 ? <div style="margin-top: 0.6em; font-size: 0.9em; color: #FF8C00;"><div style="font-weight: bold;">{translate('Guest connection')}</div><span #guest-countdown>{guestCountdownText(c)}</span></div> : ""}
-                        {c.is_terminal ? <div style="margin-top: 0.4em; font-size: 0.85em; color: #0DCAF0; font-weight: bold;">{translate('Remote Terminal')}</div> : ""}
-						{c.is_file_transfer || c.port_forward ? "" : <div class={this.security_code ? "keylock link active" : "keylock link"} title={translate('View Security Code')}>{translate('Security Code')}</div>}
+                <div .scroll>
+                {ti_verified ?
+                    <div .brand>
+                        <div .brand-mark>{(org || shown_name)[0].toUpperCase()}</div>
+                        <div .brand-name>{org || shown_name}</div>
+                    </div> : ""}
+                <div .who .card>
+                    {tools}
+                    {avatarBox(c, ti_verified)}
+                    <div .who-text>
+                    <div .name>{shown_name}</div>
+                    {ti_verified ?
+                        <div .verified>{cm_shield}<span>{translate('Verified')}</span></div> :
+                        <div .peer-id>{c.peer_id}</div>}
+                    {status}
+                    {!auth && c.guest_timeout > 0 ? <div .guest><div style="font-weight: bold;">{translate('Guest connection')}</div><span #guest-countdown>{guestCountdownText(c)}</span></div> : ""}
+                    {c.is_terminal ? <div .tag>{translate('Remote Terminal')}</div> : ""}
+                    {ti_verified && !auth ? <div .disclaimer>{translate('A photo does not guarantee identity. Only accept connections you expect.')}</div> : ""}
                     </div>
                 </div>
-                <div />
-                { c.is_invite ?
-                    <div>
-                        <div id="acceptinvite" style="margin-top: 1.2em; float:left">{translate('Accept invite to connect to this computer?')}</div>
-                    </div>
-                    :
-                    <div></div>
-                }
+                {ti_unverified ? <div .note .warn>{cm_alert}<span>{translate('This connection claims an identity that could not be verified.')}</span></div> : ""}
+                { c.is_invite ? <div .note .quiet id="acceptinvite">{translate('Accept invite to connect to this computer?')}</div> : "" }
                 { c.incoming_link_dashboard ?
                     (c.link_dashboard_existing_account_name ?
-                        <div .link-dashboard-banner style="margin-top: 1em; padding: 10px 12px; background: #FFF3CD; border: 1px solid #FF8C00; border-radius: 6px;">
-                            <div style="font-weight: bold; margin-bottom: 6px; color: #FF8C00;">{translate('Replace existing dashboard link?')}</div>
-                            <div style="margin-bottom: 6px;">{translate('This computer is currently linked to {} dashboard.').replace('{}', c.link_dashboard_existing_account_name)}</div>
-                            <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard instead. The existing link will be removed.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
-                            <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
-                            <div .buttons style="margin-top: 10px;">
+                        <div .link-dashboard-banner .warn>
+                            <div .banner-title>{translate('Replace existing dashboard link?')}</div>
+                            <div>{translate('This computer is currently linked to {} dashboard.').replace('{}', c.link_dashboard_existing_account_name)}</div>
+                            <div>{translate('{} is inviting this computer to join their dashboard instead. The existing link will be removed.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
+                            <div .banner-sub>{translate('You can undo this any time in Settings > Dashboard.')}</div>
+                            <div .buttons>
                                 <button #link_dashboard_yes .control .button>{translate('Accept')}</button>
                                 <button #link_dashboard_no .control .button>{translate('Decline')}</button>
                             </div>
                         </div>
                         :
-                        <div .link-dashboard-banner style="margin-top: 1em; padding: 10px 12px; background: #E3F2FD; border: 1px solid #BBDEFB; border-radius: 6px;">
-                            <div style="font-weight: bold; margin-bottom: 6px;">{translate('Accept Dashboard Invite?')}</div>
-                            <div style="margin-bottom: 6px;">{translate('{} is inviting this computer to join their dashboard.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
-                            <div style="font-size: 0.9em; color: color(light-text);">{translate('You can undo this any time in Settings > Dashboard.')}</div>
-                            <div .buttons style="margin-top: 10px;">
+                        <div .link-dashboard-banner>
+                            <div .banner-title>{translate('Accept Dashboard Invite?')}</div>
+                            <div>{translate('{} is inviting this computer to join their dashboard.').replace('{}', c.link_dashboard_account_name || translate("this technician"))}</div>
+                            <div .banner-sub>{translate('You can undo this any time in Settings > Dashboard.')}</div>
+                            <div .buttons>
                                 <button #link_dashboard_yes .control .button>{translate('Accept')}</button>
                                 <button #link_dashboard_no .control .button>{translate('Decline')}</button>
                             </div>
                         </div>
                     )
-                    :
-                    ""
+                    : ""
                 }
-                <div style="height:*">
-				{c.is_file_transfer || c.port_forward || disconnected ? "" : <div style={c.is_invite ? "visibility:hidden;margin-top: -10px;" : "margin-top: -10px"}>{this.security_code ? translate('Security Code') : translate('Permissions')}</div>}
-                {c.is_file_transfer || c.port_forward || disconnected ? "" :
-                    (this.security_code ?
-                        <div .securitycode-image title={translate('Your Security Code')}>
-                            <div id="seccodee" style="font-size: 13px; font-family: 'Courier New'; line-height: 1.8em; background: color(topbox); border-radius: 6px; padding: 4px 8px;">
-                                {generate_security_number_block(c.security_numbers)}
-                            </div>
-                        </div> :
-                        <div> <div .permissions style={c.is_invite ? "visibility:hidden;" : ""}>
-                    <div class={permClass(c.keyboard, "keyboard")} title={translate('Enable Keyboard/Mouse')}><icon .keyboard tabindex="0" title={translate('Enable Keyboard/Mouse')} /></div>
-                    <div class={permClass(c.clipboard, "clipboard")} title={translate('Enable Clipboard')}><icon .clipboard tabindex="0" title={translate('Enable Clipboard')} /></div>
-                    <div class={permClass(c.audio, "audio")} title={translate('Enable Audio')}><icon .audio tabindex="0" title={translate('Enable Audio')} /></div>
-                    <div class={permClass(c.file, "file")} title={translate('Enable File Transfer')}><icon .file tabindex="0" title={translate('Enable File Transfer')} /></div>
-                    <div class={permClass(c.restart, "restart")} title={translate('Enable remote restart')}><icon .restart tabindex="0" title={translate('Enable remote restart')} /></div>
-                </div> <div .permissions style={c.is_invite ? "visibility:hidden;margin-top:8px;" : "margin-top:8px;"} >
-					{c.is_view_camera ? <div .permissions><div class={permClass(c.camera, "camera")} title={translate('Enable Camera')}><icon .camera tabindex="0" title={translate('Enable Camera')} /></div></div> : ""}
-                    <div class={permClass(c.recording, "recording")} title={c.recording ? translate('This session is being recorded') : translate('Enable Recording Session')}><icon .recording tabindex="0" title={translate('Enable Recording Session')} /></div>
-                    {is_win || is_osx ? <div class={permClass(c.block_input, "block_input")} title={translate('Enable blocking user input')}><icon .block_input tabindex="0" title={translate('Enable blocking user input')} /></div> : ""}
-                </div></div>
-                    )
-                }
-                {c.port_forward ? <div>Port Forwarding: {c.port_forward}</div> : ""}
-                {!c.secured && !disconnected ? <div style="color: #dc3545; font-weight: bold; margin-top: 6px;">{translate('Connection not secure')}</div> : ""}
+                {show_perms ?
+                    <div class="card perms-card" style={c.is_invite ? "visibility:hidden;" : ""}>
+                        <div .card-label>{this.security_code ? translate('Security Code') : translate('Permissions')}</div>
+                        {this.security_code ?
+                            <div .securitycode-image title={translate('Your Security Code')}>
+                                <div id="seccodee">{generate_security_number_block(c.security_numbers)}</div>
+                            </div> :
+                            <div .permissions>
+                                {permChip(c, "keyboard", cm_keyboard, 'Keyboard/Mouse')}
+                                {permChip(c, "clipboard", cm_clipboard, 'Clipboard')}
+                                {permChip(c, "audio", cm_audio, 'Audio')}
+                                {permChip(c, "file", cm_file, 'File Transfer')}
+                                {permChip(c, "restart", cm_restart, 'Remote Restart')}
+                                {permChip(c, "recording", cm_recording, 'Recording')}
+                                {is_win || is_osx ? permChip(c, "block_input", cm_block_input, 'Block user input') : ""}
+                                {c.is_view_camera ? permChip(c, "camera", cm_camera, 'Camera') : ""}
+                            </div>}
+                    </div> : ""}
+                {c.port_forward ? <div .note .quiet>Port Forwarding: {c.port_forward}</div> : ""}
+                {!c.secured && !disconnected ? <div .note .danger>{translate('Connection not secure')}</div> : ""}
                 {c.incoming_voice_call || c.in_voice_call ?
-                <div style="margin-top: 6px;">
-                    <div style="font-weight: bold; margin-bottom: 4px;" title={c.incoming_voice_call ? translate('android_new_voice_call_tip') : ""}>{translate('Voice call')}</div>
+                <div .card .voice>
+                    <div style="font-weight: bold;" title={c.incoming_voice_call ? translate('android_new_voice_call_tip') : ""}>{translate('Voice call')}</div>
                     {c.incoming_voice_call ?
                     <div .buttons>
                         <button #voice_accept .control .button>{translate('Accept')}</button>
@@ -161,28 +166,28 @@ class Body: Reactor.Component
                     </div> : ""}
                 </div> : ""}
                 </div>
-		            { c.is_invite ?
-		                <div .buttons>
-							<button #accept_invite .control .button>{translate("Accept")}</button>
-							<button #decline_invite .control .button>{translate("Dismiss")}</button>
-							{auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
-						</div>
-		                :
-		                <div .buttons-block>
-		                {!auth && show_accept_btn && handler.get_option("session-issue-prompt") == "Y" ?
-		                    <div .session-issue><input|text #session-issue novalue={translate('session_issue_placeholder')} /></div> : ""}
-		                <div .buttons>
-		                    {!auth && show_accept_btn ? <button #accept .control .button>{translate('Accept')}</button> : "" }
-		                    {!auth ? <button #dismiss .control .outline>{translate('Dismiss')}</button> : "" }
-		                     {auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
-		                </div>
-		                </div>
-		            }
-                {c.is_file_transfer || c.port_forward ? "" : <div .chaticon tabindex="0" title={translate('Chat')}>{svg_chat}</div>}
+                { c.is_invite ?
+                    <div .buttons .footer>
+                        <button #decline_invite .control .outline>{translate("Dismiss")}</button>
+                        <button #accept_invite .control .button>{translate("Accept")}</button>
+                        {auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
+                    </div>
+                    :
+                    <div .buttons-block>
+                    {!auth && show_accept_btn && handler.get_option("session-issue-prompt") == "Y" ?
+                        <div .session-issue><input|text #session-issue novalue={translate('session_issue_placeholder')} /></div> : ""}
+                    <div .buttons .footer>
+                        {!auth ? <button #dismiss .control .outline>{translate('Dismiss')}</button> : "" }
+                        {!auth && show_accept_btn ? <button #accept .control .button>{translate('Accept')}</button> : "" }
+                        {auth && has_chat ? <button .chaticon .control .outline tabindex="0" title={translate('Chat')}>{cm_chat}<span>{translate('Chat')}</span></button> : ""}
+                        {auth && !disconnected ? <button .button tabindex="-1" #disconnect>{translate('Disconnect')}</button> : ""}
+                    </div>
+                    </div>
+                }
             </div>
             <div .right-panel style={right_style}>
-                {c.is_file_transfer || c.port_forward ? "" : <div .chat-header><span>{translate('Chat')}</span><div .close-chat tabindex="0" title={translate('Close')}>{svg_close}</div></div>}
-                {c.is_file_transfer || c.port_forward ? "" : <ChatBox msgs={c.msgs} callback={callback} />}
+                {has_chat ? <div .chat-header><span>{translate('Chat')}</span><div .close-chat tabindex="0" title={translate('Close')}>{svg_close}</div></div> : ""}
+                {has_chat ? <ChatBox msgs={c.msgs} callback={callback} /> : ""}
             </div>
         </div>;
     }
@@ -195,7 +200,7 @@ class Body: Reactor.Component
         body.update();
     }
 
-    event click $(icon.keyboard) (e) {
+    event click $(div.perm.keyboard) (e) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("keyboard")) return;
         checkClickTime(function() {
@@ -205,7 +210,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.clipboard) {
+    event click $(div.perm.clipboard) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("clipboard")) return;
         checkClickTime(function() {
@@ -215,7 +220,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.audio) {
+    event click $(div.perm.audio) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("audio")) return;
         checkClickTime(function() {
@@ -225,7 +230,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.file) {
+    event click $(div.perm.file) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("file")) return;
         checkClickTime(function() {
@@ -235,7 +240,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.restart) {
+    event click $(div.perm.restart) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("restart")) return;
         checkClickTime(function() {
@@ -245,7 +250,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.recording) {
+    event click $(div.perm.recording) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("recording")) return;
         checkClickTime(function() {
@@ -255,7 +260,7 @@ class Body: Reactor.Component
         });
     }
     
-    event click $(icon.block_input) {
+    event click $(div.perm.block_input) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("block_input")) return;
         checkClickTime(function() {
@@ -265,7 +270,7 @@ class Body: Reactor.Component
         });
     }
 
-    event click $(icon.camera) {
+    event click $(div.perm.camera) {
         var { cid, connection } = this;
         if (handler.is_permission_locked("camera")) return;
         checkClickTime(function() {
@@ -489,7 +494,7 @@ if (is_osx) {
     setWindowButontsAndIcon(true);
 }
 
-event click $(div.chaticon) {
+event click $(.chaticon) {
     show_chat = !show_chat;
     adaptSizeForChat();
     if (show_chat) {
@@ -733,7 +738,7 @@ function self.ready() {
     adjustBorder();
     var (sw, sh) = view.screenBox(#workarea, #dimension);
     var w = scaleIt(300);
-    var h = scaleIt(450);
+    var h = scaleIt(520);
     view.move(sw - w, 0, w, h);
 }
 

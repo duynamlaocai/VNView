@@ -140,7 +140,7 @@ impl PrivacyModeImpl {
 
             let ds = virtual_display_manager::get_cur_device_string();
             if let Ok(s) = String::from_utf16(&dd.DeviceString) {
-                if s.len() >= ds.len() && &s[..ds.len()] == ds {
+                if s.starts_with(ds) {
                     self.virtual_displays.push(display);
                     continue;
                 }
@@ -367,22 +367,6 @@ impl PrivacyModeImpl {
     #[inline]
     fn commit_change_display(flags: DWORD) -> ResultType<()> {
         unsafe {
-            // use winapi::{
-            //     shared::windef::HDESK,
-            //     um::{
-            //         processthreadsapi::GetCurrentThreadId,
-            //         winnt::MAXIMUM_ALLOWED,
-            //         winuser::{CloseDesktop, GetThreadDesktop, OpenInputDesktop, SetThreadDesktop},
-            //     },
-            // };
-            // let mut desk_input: HDESK = NULL as _;
-            // let desk_current: HDESK = GetThreadDesktop(GetCurrentThreadId());
-            // if !desk_current.is_null() {
-            //     desk_input = OpenInputDesktop(0, FALSE, MAXIMUM_ALLOWED);
-            //     if desk_input.is_null() {
-            //         SetThreadDesktop(desk_input);
-            //     }
-            // }
 
             let rc = ChangeDisplaySettingsExW(NULL as _, NULL as _, NULL as _, flags, NULL as _);
             if rc != DISP_CHANGE_SUCCESSFUL {
@@ -390,12 +374,6 @@ impl PrivacyModeImpl {
                 bail!("Failed ChangeDisplaySettingsEx, {}", err);
             }
 
-            // if !desk_current.is_null() {
-            //     SetThreadDesktop(desk_current);
-            // }
-            // if !desk_input.is_null() {
-            //     CloseDesktop(desk_input);
-            // }
         }
         Ok(())
     }

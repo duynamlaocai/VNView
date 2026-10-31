@@ -608,7 +608,6 @@ pub mod client {
         let mut lock = SHMEM.lock().unwrap();
         if lock.is_some() {
             *lock = None;
-            //log::info!("drop shared memory");
         }
     }
 
@@ -900,12 +899,14 @@ pub mod client {
     pub fn get_cursor_info(pci: PCURSORINFO) -> BOOL {
         if RUNNING.lock().unwrap().clone() {
             let mut option = SHMEM.lock().unwrap();
-            option
+            if option
                 .as_mut()
-                .map_or(FALSE, |sheme| get_cursor_info_(sheme, pci))
-        } else {
-            unsafe { winuser::GetCursorInfo(pci) }
+                .map_or(false, |sheme| get_cursor_info_(sheme, pci) == TRUE)
+            {
+                return TRUE;
+            }
         }
+        unsafe { winuser::GetCursorInfo(pci) }
     }
 
     pub fn handle_mouse(
@@ -917,7 +918,9 @@ pub mod client {
         show_cursor: bool,
     ) {
         if RUNNING.lock().unwrap().clone() {
-            crate::input_service::update_latest_input_cursor_time(conn);
+            if evt.mask & 0x7 != crate::input::MOUSE_TYPE_MOVE_RELATIVE {
+                crate::input_service::update_latest_input_cursor_time(conn);
+            }
             if show_cursor {
                 crate::input_service::handle_mouse_show_cursor_(evt, conn, username.clone(), argb);
             }

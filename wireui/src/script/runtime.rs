@@ -60,6 +60,10 @@ fn as_int(v: &SV) -> i64 {
     }
 }
 
+fn char_to_byte(text: &str, chars: usize) -> usize {
+    text.char_indices().nth(chars).map_or(text.len(), |(b, _)| b)
+}
+
 fn as_float(v: &SV) -> f64 {
     match v {
         SV::Int(i) => *i as f64,
@@ -175,14 +179,21 @@ fn string_method(interp: &mut Interp, s: &Gc<str>, name: &str, argv: &[SV]) -> S
         }
         "indexOf" => {
             let needle = as_str(&arg(argv, 0));
-            Ok(match text.find(&needle) {
-                Some(byte_idx) => SV::Int(text[..byte_idx].chars().count() as i64),
+            let len = text.chars().count() as i64;
+            let from = if argv.len() > 1 { as_int(&argv[1]).clamp(0, len) } else { 0 };
+            let start = char_to_byte(&text, from as usize);
+            Ok(match text[start..].find(&needle) {
+                Some(byte_idx) => SV::Int(text[..start + byte_idx].chars().count() as i64),
                 None => SV::Int(-1),
             })
         }
         "lastIndexOf" => {
             let needle = as_str(&arg(argv, 0));
-            Ok(match text.rfind(&needle) {
+            let len = text.chars().count() as i64;
+            let from = if argv.len() > 1 { as_int(&argv[1]).clamp(0, len) } else { len };
+            let end_char = (from + needle.chars().count() as i64).min(len) as usize;
+            let end = char_to_byte(&text, end_char);
+            Ok(match text[..end].rfind(&needle) {
                 Some(byte_idx) => SV::Int(text[..byte_idx].chars().count() as i64),
                 None => SV::Int(-1),
             })

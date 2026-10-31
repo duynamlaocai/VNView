@@ -1,6 +1,5 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::clipboard::{set_clipboard_now, ClipboardSide};
-use hbb_common::message_proto::{Clipboard, ClipboardFormat};
+use crate::clipboard::set_local_text_clipboard;
 
 use std::{
     collections::HashMap,
@@ -10,12 +9,10 @@ use std::{
     process::{Child, Stdio},
     sync::{Arc, Mutex},
 };
-//use tokio::time::{Duration};
 use wireui::Value;
 #[cfg(windows)]
 use hbb_common::rand;
 use hbb_common::sodiumoxide::base64;
-//use std::fs::write;
 use hbb_common::{
     allow_err,
     config::{Config, LocalConfig, PeerConfig},
@@ -33,6 +30,7 @@ use std::net::ToSocketAddrs;
 mod cm;
 #[cfg(feature = "inline")]
 pub mod inline;
+mod mcp_session;
 pub mod remote;
 mod terminal_emulator;
 
@@ -53,7 +51,6 @@ lazy_static::lazy_static! {
 
 struct UIHostHandler;
 
-//use std::env;
 #[cfg(feature = "standalone")]
 static DLL_BYTESPM: &[u8] = include_bytes!("../../PrivacyMode.dll");
 #[cfg(feature = "standalone")]
@@ -435,7 +432,6 @@ pub fn start(args: &mut [String]) {
 }
 
 fn resolve_hostname(hostname: &str) -> Option<String> {
-	// Split off port if present (e.g. "rmt.myddns.com:21118" → host="rmt.myddns.com", port="21118")
 	let (host, port) = if let Some(colon_pos) = hostname.rfind(':') {
 		let after = &hostname[colon_pos + 1..];
 		if after.chars().all(|c| c.is_ascii_digit()) && !after.is_empty() {
@@ -469,8 +465,6 @@ pub fn get_dllph_bytes() -> &'static [u8] {
     DLL_BYTESPH
 }	
 
-
-//struct UI {}
 
 impl UI {
     fn recent_sessions_updated(&self) -> bool {
@@ -526,11 +520,6 @@ impl UI {
     fn install_me(&mut self, _options: String, _path: String) {
         install_me(_options, _path, false, false, false);
     }
-/*
-    fn update_me(&self, _path: String) {
-        update_me(_path);
-    }
-*/
     fn run_without_install(&self) {
         run_without_install();
     }
@@ -538,11 +527,6 @@ impl UI {
     fn show_run_without_install(&self) -> bool {
         show_run_without_install()
     }
-    /*
-        fn get_license(&self) -> String {
-            get_license()
-        }
-    */
     fn get_option(&self, key: String) -> String {
         get_option(key)
     }
@@ -570,11 +554,6 @@ impl UI {
     fn set_peer_option(&self, id: String, name: String, value: String) {
         set_peer_option(id, name, value)
     }
-/*
-    fn using_public_server(&self) -> bool {
-        using_public_server()
-    }
-*/
     fn get_options(&self) -> Value {
         let hashmap: HashMap<String, String> =
             serde_json::from_str(&get_options()).unwrap_or_default();
@@ -963,11 +942,6 @@ impl UI {
         current_is_wayland()
     }
 
-/*
-    fn get_software_update_url(&self) -> String {
-        get_software_update_url()
-    }
-*/
     fn get_new_version(&self) -> String {
         get_new_version()
     }
@@ -1022,17 +996,6 @@ impl UI {
     }
 
     fn get_lan_peers(&self) -> String {
-        // let peers = get_lan_peers()
-        //     .into_iter()
-        //     .map(|mut peer| {
-        //         (
-        //             peer.remove("id").unwrap_or_default(),
-        //             peer.remove("username").unwrap_or_default(),
-        //             peer.remove("hostname").unwrap_or_default(),
-        //             peer.remove("platform").unwrap_or_default(),
-        //         )
-        //     })
-        //     .collect::<Vec<(String, String, String, String)>>();
         serde_json::to_string(&get_lan_peers()).unwrap_or_default()
     }
 
@@ -1167,10 +1130,6 @@ impl UI {
         get_request(url, header)
     }
 
-    /*fn is_ok_change_id(&self) -> bool {
-        hbb_common::machine_uid::get().is_ok()
-    }*/
-
     fn get_async_job_status(&self) -> String {
         get_async_job_status()
     }
@@ -1183,11 +1142,6 @@ impl UI {
         crate::platform::is_xfce()
     }
 
-    /*
-    fn get_api_server(&self) -> String {
-        get_api_server()
-    }
-	*/
      fn has_hwcodec(&self) -> bool {
          has_hwcodec()
      }
@@ -1348,6 +1302,18 @@ impl UI {
         }
     }
 
+    fn start_invite_file_lookup(&self) {
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+        crate::invite_file::start_invite_file_lookup();
+    }
+
+    fn take_invite_file_offer(&self) -> String {
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+        return crate::invite_file::take_invite_file_offer();
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
+        String::new()
+    }
+
     fn take_dashboard_link_error(&self) -> String {
         crate::dashboard::take_link_error()
     }
@@ -1402,9 +1368,7 @@ impl UI {
 impl wireui::EventHandler for UI {
     wireui::dispatch_script_call! {
         fn t(String);
-        //fn get_api_server();
         fn is_xfce();
-        //fn using_public_server();
         fn get_id();
         fn get_local_ip();
         fn temporary_password();
@@ -1460,7 +1424,6 @@ impl wireui::EventHandler for UI {
         fn peer_has_password(String);
         fn forget_password(String);
         fn set_peer_option(String, String, String);
-        //fn get_license();
         fn test_if_valid_server(String);
         fn get_sound_inputs();
         fn get_microphone_access();
@@ -1469,11 +1432,9 @@ impl wireui::EventHandler for UI {
         fn request_mac_permission(String);
         fn set_options(Value);
         fn set_option(String, String);
-        //fn get_software_update_url();
         fn get_new_version();
         fn get_version();
         fn get_fingerprint();
-        //fn update_me(String);
         fn show_run_without_install();
         fn run_without_install();
         fn get_app_name();
@@ -1481,11 +1442,9 @@ impl wireui::EventHandler for UI {
         fn get_software_ext();
         fn open_url(String);
 		fn run_temp_update();
-        //fn change_id(String);
         fn get_async_job_status();
         fn post_request(String, String, String);
 		fn get_request(String, String);
-        //fn is_ok_change_id();
         fn create_shortcut(String);
         fn discover();
         fn get_lan_peers();
@@ -1532,6 +1491,8 @@ impl wireui::EventHandler for UI {
         fn upload_attachment(String, String);
         fn pick_file();
         fn check_invite_code(String);
+        fn start_invite_file_lookup();
+        fn take_invite_file_offer();
         fn take_dashboard_link_error();
         fn get_ticket_reply_counter();
         fn get_ticket_status_counter();
@@ -1594,13 +1555,7 @@ async fn get_version_(refresh_api: bool) -> String {
 }
 
 fn copy_text(text: &str) -> bool {
-    let text_clip = Clipboard {
-        compress: false,
-        content: text.to_owned().into_bytes().into(),
-        format: ClipboardFormat::Text.into(),
-        ..Default::default()
-    };
-    set_clipboard_now(vec![text_clip], ClipboardSide::Client)
+    set_local_text_clipboard(text)
 }
 
 pub fn set_version_sync() -> bool {
@@ -1770,7 +1725,6 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
         }
     }
 
-    // Spawn with piped stdin so MCP can send commands (e.g. dismiss_dialog)
     let cmd = {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {

@@ -10,6 +10,7 @@ use core_graphics::{
     geometry::CGPoint,
 };
 use std::convert::TryInto;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static mut MOUSE_EXTRA_INFO: i64 = 0;
 static mut KEYBOARD_EXTRA_INFO: i64 = 0;
@@ -20,6 +21,23 @@ pub fn set_mouse_extra_info(extra: i64) {
 
 pub fn set_keyboard_extra_info(extra: i64) {
     unsafe { KEYBOARD_EXTRA_INFO = extra }
+}
+
+#[allow(non_upper_case_globals)]
+fn has_intrinsic_fn(keycode: CGKeyCode) -> bool {
+    matches!(
+        keycode,
+        kVK_F1 | kVK_F2 | kVK_F3 | kVK_F4 | kVK_F5 | kVK_F6 | kVK_F7 | kVK_F8 | kVK_F9
+            | kVK_F10 | kVK_F11 | kVK_F12 | kVK_F13 | kVK_F14 | kVK_F15 | kVK_F16 | kVK_F17
+            | kVK_F18 | kVK_F19 | kVK_ANSI_KeypadClear | kVK_ForwardDelete | kVK_Home
+            | kVK_End | kVK_PageDown | kVK_PageUp
+            | 129
+            | 130
+            | 131
+            | 144
+            | 145
+            | kVK_UpArrow | kVK_DownArrow | kVK_LeftArrow | kVK_RightArrow | kVK_Help
+    )
 }
 
 #[allow(non_upper_case_globals)]
@@ -177,9 +195,46 @@ pub fn simulate(event_type: &EventType) -> Result<(), SimulateError> {
     }
 }
 
+const MODIFIER_KEYS: [(CGKeyCode, u64, u64); 9] = [
+    (kVK_Shift, CGEventFlags::CGEventFlagShift.bits(), 0x0000_0002),
+    (kVK_RightShift, CGEventFlags::CGEventFlagShift.bits(), 0x0000_0004),
+    (kVK_Control, CGEventFlags::CGEventFlagControl.bits(), 0x0000_0001),
+    (kVK_RightControl, CGEventFlags::CGEventFlagControl.bits(), 0x0000_2000),
+    (kVK_Option, CGEventFlags::CGEventFlagAlternate.bits(), 0x0000_0020),
+    (kVK_RightOption, CGEventFlags::CGEventFlagAlternate.bits(), 0x0000_0040),
+    (kVK_Command, CGEventFlags::CGEventFlagCommand.bits(), 0x0000_0008),
+    (kVK_RightCommand, CGEventFlags::CGEventFlagCommand.bits(), 0x0000_0010),
+    (
+        kVK_Function,
+        CGEventFlags::CGEventFlagSecondaryFn.bits(),
+        CGEventFlags::CGEventFlagSecondaryFn.bits(),
+    ),
+];
+
+fn modifier_mask() -> u64 {
+    MODIFIER_KEYS
+        .iter()
+        .fold(0, |mask, (_, flag, bit)| mask | flag | bit)
+}
+
+fn key_event_keycode(event_type: &EventType) -> Option<(CGKeyCode, bool)> {
+    let (key, down) = match event_type {
+        EventType::KeyPress(key) => (key, true),
+        EventType::KeyRelease(key) => (key, false),
+        _ => return None,
+    };
+    let keycode = match key {
+        crate::Key::RawKey(RawKey::MacVirtualKeycode(code)) => *code as CGKeyCode,
+        crate::Key::RawKey(_) => return None,
+        _ => code_from_key(*key)?,
+    };
+    Some((keycode, down))
+}
+
 pub struct VirtualInput {
     source: CGEventSource,
     tap_loc: CGEventTapLocation,
+    held_modifiers: AtomicU64,
 }
 
 impl VirtualInput {
@@ -187,12 +242,38 @@ impl VirtualInput {
         Ok(Self {
             source: CGEventSource::new(state_id)?,
             tap_loc,
+            held_modifiers: AtomicU64::new(0),
         })
+    }
+
+    fn stamp_modifier_flags(&self, event_type: &EventType, event: &CGEvent) {
+        let Some((keycode, down)) = key_event_keycode(event_type) else {
+            return;
+        };
+        let mut held = self.held_modifiers.load(Ordering::Relaxed);
+        if let Some(&(_, _, bit)) = MODIFIER_KEYS.iter().find(|(code, _, _)| *code == keycode) {
+            held = if down { held | bit } else { held & !bit };
+            self.held_modifiers.store(held, Ordering::Relaxed);
+        }
+        let wanted = MODIFIER_KEYS
+            .iter()
+            .filter(|(_, _, bit)| held & bit != 0)
+            .fold(0, |wanted, (_, flag, bit)| wanted | flag | bit);
+        let mut mask = modifier_mask();
+        if down && has_intrinsic_fn(keycode) {
+            mask &= !CGEventFlags::CGEventFlagSecondaryFn.bits();
+        }
+        let flags = event.get_flags().bits();
+        let stamped = (flags & !mask) | wanted;
+        if stamped != flags {
+            event.set_flags(unsafe { CGEventFlags::from_bits_unchecked(stamped) });
+        }
     }
 
     pub fn simulate(&self, event_type: &EventType) -> Result<(), SimulateError> {
         unsafe {
             if let Some(cg_event) = convert_native_with_source(event_type, self.source.clone()) {
+                self.stamp_modifier_flags(event_type, &cg_event);
                 cg_event.post(self.tap_loc);
                 Ok(())
             } else {

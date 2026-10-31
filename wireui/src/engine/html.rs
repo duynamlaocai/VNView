@@ -214,7 +214,7 @@ pub fn parse_into(doc: &mut Document, parent: NodeKey, source: &str) -> ParsedPa
                         }
                         if let Some(node) = doc.arena.get_mut(key) {
                             if has_value {
-                                node.set_attr(&name, &value);
+                                node.set_attr(&name, &decode_entities(&value));
                             } else {
                                 node.set_attr(&name, "");
                             }

@@ -608,13 +608,15 @@ Future<void> stopService() async {
   void showLoginDialog(Client client) {
 	showClientDialog(
 	  client,
-	  client.isFileTransfer
-	      ? "Transfer File"
-	      : client.isViewCamera
-	          ? "View Camera"
-	          : "Share Screen",
-	  'Do you accept?',
-	  'android_new_connection_tip',
+	  client.isInvite
+	      ? "Invite"
+	      : client.isFileTransfer
+	          ? "Transfer File"
+	          : client.isViewCamera
+	              ? "View Camera"
+	              : "Share Screen",
+	  client.isInvite ? 'Accept invite to connect to this computer?' : 'Do you accept?',
+	  client.isInvite ? '' : 'android_new_connection_tip',
 	  () => sendLoginResponse(client, false),
 	  () => sendLoginResponse(client, true),
 	);
@@ -634,6 +636,62 @@ Future<void> stopService() async {
       () => handleVoiceCall(client, false),
       () => handleVoiceCall(client, true),
     );
+  }
+
+  void handleLinkDashboard(Client client, bool accept) {
+    bind.cmHandleLinkDashboard(id: client.id, accept: accept);
+    if (accept && isAndroid) {
+      parent.target?.invokeMethod("start_dashboard_service");
+    }
+  }
+
+  void showLinkDashboardDialog(Client client) {
+    final inviter = client.linkDashboardAccountName.isNotEmpty
+        ? client.linkDashboardAccountName
+        : translate("this technician");
+    final existing = client.linkDashboardExistingAccountName;
+    parent.target?.dialogManager.show((setState, close, context) {
+      decline() {
+        handleLinkDashboard(client, false);
+        close();
+      }
+
+      accept() {
+        handleLinkDashboard(client, true);
+        close();
+      }
+
+      return CustomAlertDialog(
+        title: Text(translate(existing.isNotEmpty
+            ? 'Replace existing dashboard link?'
+            : 'Accept Dashboard Invite?')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClientInfo(client),
+            if (existing.isNotEmpty)
+              Text(translate('This device is currently linked to {} dashboard.')
+                  .replaceAll('{}', existing)),
+            Text(translate(existing.isNotEmpty
+                    ? '{} is inviting this device to join their dashboard instead. The existing link will be removed.'
+                    : '{} is inviting this device to join their dashboard.')
+                .replaceAll('{}', inviter)),
+            const SizedBox(height: 8),
+            Text(
+              translate('You can undo this any time in Settings > Dashboard.'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          dialogButton("Decline", onPressed: decline, isOutline: true),
+          dialogButton("Accept", onPressed: accept),
+        ],
+        onSubmit: accept,
+        onCancel: decline,
+      );
+    }, tag: getLinkDashboardDialogTag(client.id));
   }
 
   showClientDialog(Client client, String title, String contentTitle,
@@ -668,15 +726,16 @@ Future<void> stopService() async {
                 style: const TextStyle(
                     color: Color(0xFFDC3545), fontWeight: FontWeight.bold),
               ),
-            Text(
-              translate(content),
-              style: Theme.of(globalKey.currentContext!).textTheme.bodyMedium,
-            ),
+            if (content.isNotEmpty)
+              Text(
+                translate(content),
+                style: Theme.of(globalKey.currentContext!).textTheme.bodyMedium,
+              ),
           ],
         ),
         actions: [
           dialogButton("Dismiss", onPressed: cancel, isOutline: true),
-          if (approveMode != 'password' || !client.secured)
+          if (client.isInvite || approveMode != 'password' || !client.secured)
             dialogButton("Accept", onPressed: submit),
         ],
         onSubmit: submit,
@@ -695,6 +754,19 @@ Future<void> stopService() async {
   }
 
   void sendLoginResponse(Client client, bool res) async {
+    if (client.isInvite) {
+      bind.cmRespondInvite(connId: client.id, accepted: res);
+      parent.target?.invokeMethod("cancel_notification", client.id);
+      final index = _clients.indexOf(client);
+      if (index >= 0) tabController.remove(index);
+      _clients.remove(client);
+      notifyListeners();
+      if (res) {
+        connect(Get.context!, client.peerId,
+            password: client.passwordToConnectToInviter);
+      }
+      return;
+    }
     if (res) {
       bind.cmLoginRes(connId: client.id, res: res);
       if (!client.isFileTransfer) {
@@ -784,6 +856,28 @@ Future<void> stopService() async {
     }
   }
 
+  void updateLinkDashboardState(Map<String, dynamic> evt) {
+    try {
+      final client = Client.fromJson(jsonDecode(evt["client"]));
+      final index = _clients.indexWhere((element) => element.id == client.id);
+      if (index == -1) return;
+      _clients[index].incomingLinkDashboard = client.incomingLinkDashboard;
+      _clients[index].linkDashboardAccountName =
+          client.linkDashboardAccountName;
+      _clients[index].linkDashboardExistingAccountName =
+          client.linkDashboardExistingAccountName;
+      if (client.incomingLinkDashboard) {
+        if (isAndroid) showLinkDashboardDialog(client);
+      } else {
+        parent.target?.dialogManager
+            .dismissByTag(getLinkDashboardDialogTag(client.id));
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint("updateLinkDashboardState failed: $e");
+    }
+  }
+
   void androidUpdatekeepScreenOn() async {
     if (!isAndroid) return;
     var floatingWindowDisabled =
@@ -831,6 +925,11 @@ class Client {
   bool secured = true;
   bool inVoiceCall = false;
   bool incomingVoiceCall = false;
+  bool incomingLinkDashboard = false;
+  String linkDashboardAccountName = "";
+  String linkDashboardExistingAccountName = "";
+  bool isInvite = false;
+  String passwordToConnectToInviter = "";
 
   RxInt unreadChatMessageCount = 0.obs;
 
@@ -858,6 +957,12 @@ class Client {
     secured = json['secured'] ?? true;
     inVoiceCall = json['in_voice_call'];
     incomingVoiceCall = json['incoming_voice_call'];
+    incomingLinkDashboard = json['incoming_link_dashboard'] ?? false;
+    linkDashboardAccountName = json['link_dashboard_account_name'] ?? '';
+    linkDashboardExistingAccountName =
+        json['link_dashboard_existing_account_name'] ?? '';
+    isInvite = json['is_invite'] ?? false;
+    passwordToConnectToInviter = json['password_to_connect_to_inviter'] ?? '';
   }
 
   Map<String, dynamic> toJson() {
@@ -899,6 +1004,10 @@ class Client {
 
 String getLoginDialogTag(int id) {
   return kLoginDialogTag + id.toString();
+}
+
+String getLinkDashboardDialogTag(int id) {
+  return "link-dashboard-$id";
 }
 
 showInputDisclosure(FFI ffi) {

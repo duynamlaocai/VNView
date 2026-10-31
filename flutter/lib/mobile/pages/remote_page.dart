@@ -116,6 +116,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
     });
+    if (isIOS) _textController.addListener(_onIOSTextChanged);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -236,18 +237,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       newStr = subNewValue.substring(common);
     }
 
-    // Set the value to the old value and early return if is still composing. (1 && 2)
-    // 1. The composing range is valid
-    // 2. The new string is shorter than the composing range.
-    if (_textController.value.isComposingRangeValid) {
-      final composingLength = _textController.value.composing.end -
-          _textController.value.composing.start;
-      if (composingLength > newStr.length) {
-        _value = oldValue;
-        return;
-      }
-    }
-
     // Delete the different part in the old value.
     for (i = 0; i < subOldValue.length - common; ++i) {
       inputModel.inputKey('VK_BACK');
@@ -256,9 +245,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // Input the new string.
     if (newStr.length > 1) {
       bind.sessionInputString(sessionId: sessionId, value: newStr);
-    } else {
+    } else if (newStr.isNotEmpty) {
       inputChar(newStr);
     }
+  }
+
+  void _onIOSTextChanged() {
+    final committed = committedText(_textController.value);
+    if (committed != _value) _handleIOSSoftKeyboardInput(committed);
   }
 
   void _handleNonIOSSoftKeyboardInput(String newValue) {
@@ -591,7 +585,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       controller: _textController,
                       // trick way to make backspace work always
                       keyboardType: TextInputType.multiline,
-                      onChanged: handleSoftKeyboardInput,
+                      onChanged: isIOS ? null : handleSoftKeyboardInput,
                     ),
             ),
           ];

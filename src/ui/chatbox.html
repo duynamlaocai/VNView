@@ -12,7 +12,10 @@
             include "common.tis";
             var p = view.parameters;
             view.refresh = function() {
+                var old = $(input);
+                var draft = old ? old.value : "";
                 $(body).content(<ChatBox msgs={p.msgs} callback={p.callback} />);
+                $(input).value = draft;
                 view.focus = $(input);
             }
             function self.closing() {

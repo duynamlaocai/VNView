@@ -278,7 +278,6 @@ impl CmConnectionManager {
     fn accept_invite(&mut self, id: i32) {
         log::info!("Invite accepted for connection id {}", id);
         if let Some(client) = crate::ui_cm_interface::get_clients_lock().ok().and_then(|clients| clients.get(&id).cloned()) {
-            // Tell the server process to send an InviteResponse(accepted=true)
             if let Err(e) = client.get_tx().send(crate::ipc::Data::InviteResponse { id, accepted: true }) {
                 log::error!("Failed to send accept response for invite: {}", e);
             }
@@ -307,7 +306,6 @@ impl CmConnectionManager {
     fn decline_invite(&mut self, id: i32) {
         log::info!("Invite declined for connection id {}", id);
         if let Some(client) = crate::ui_cm_interface::get_clients_lock().ok().and_then(|clients| clients.get(&id).cloned()) {
-            // Tell the server process to send an InviteResponse(accepted=false)
             if let Err(e) = client.get_tx().send(crate::ipc::Data::InviteResponse { id, accepted: false }) {
                 log::error!("Failed to send decline response for invite: {}", e);
             }

@@ -1708,6 +1708,8 @@ fn sort_streams(
             }
         }
     }
+    sorted_streams.append(streams);
+    sorted_shared_displays.append(shared_displays);
     *streams = sorted_streams;
     *shared_displays = sorted_shared_displays;
 }

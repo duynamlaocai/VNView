@@ -24,6 +24,7 @@ use std::{
 };
 
 pub mod link;
+pub mod relative;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -169,7 +170,7 @@ pub enum KeyRoute {
 
 struct Running {
     thread: JoinHandle<()>,
-    _lock: std::fs::File,
+    _lock: Option<std::fs::File>,
 }
 
 fn now_ms() -> u64 {
@@ -307,7 +308,7 @@ pub fn available(session: &Session<RemoteUiHandler>) -> bool {
     }
     {
         let lc = session.lc.read().unwrap();
-        if lc.direct != Some(true) || lc.get_toggle_option("view-only") {
+        if lc.direct != Some(true) || lc.get_toggle_option("view-only") || lc.is_kvm_disabled_by_peer() {
             return false;
         }
     }
@@ -432,7 +433,7 @@ pub fn start(side: &str, display: i32) -> String {
     let peer = session.id.clone();
     let engine = Engine::new(edge, session, display.max(0) as usize);
     let thread = std::thread::spawn(move || engine.run(rx));
-    *RUNNING.lock().unwrap() = Some(Running { thread, _lock: lock });
+    *RUNNING.lock().unwrap() = Some(Running { thread, _lock: Some(lock) });
     std::thread::spawn(move || watch_policy(run, peer));
     log::info!("KVM: on, the other computer is on the {}", side);
     String::new()
@@ -579,20 +580,110 @@ fn ping(session: &Session<RemoteUiHandler>) {
     session.send(Data::Message(msg));
 }
 
+struct Pointer {
+    buttons: i32,
+    swap_buttons: bool,
+    reverse_wheel: bool,
+    wheel_factor: f64,
+    wheel: (f64, f64),
+}
+
+impl Pointer {
+    fn new(session: &Session<RemoteUiHandler>) -> Self {
+        let wheel_factor = match session.get_option("scroll-speed".to_owned()).as_str() {
+            "scroll-speed-2" => 0.5,
+            "scroll-speed-4" => 0.25,
+            _ => 1.0,
+        };
+        Self {
+            buttons: 0,
+            swap_buttons: session.get_toggle_option("swap-left-right-mouse".to_owned()),
+            reverse_wheel: session.lc.read().unwrap().reverse_mouse_wheel == "Y",
+            wheel_factor,
+            wheel: (0.0, 0.0),
+        }
+    }
+
+    fn button(&mut self, session: &Session<RemoteUiHandler>, button: i32, down: bool) {
+        let button = match button {
+            MOUSE_BUTTON_LEFT if self.swap_buttons => MOUSE_BUTTON_RIGHT,
+            MOUSE_BUTTON_RIGHT if self.swap_buttons => MOUSE_BUTTON_LEFT,
+            button => button,
+        };
+        if down {
+            self.buttons |= button;
+        } else if self.buttons & button != 0 {
+            self.buttons &= !button;
+        } else {
+            return;
+        }
+        let kind = if down { MOUSE_TYPE_DOWN } else { MOUSE_TYPE_UP };
+        send_mouse(session, (button << 3) | kind, 0, 0);
+    }
+
+    fn wheel(&mut self, session: &Session<RemoteUiHandler>, dx: i32, dy: i32, pixels: bool) {
+        let (dx, dy) = if self.reverse_wheel { (-dx, -dy) } else { (dx, dy) };
+        if pixels {
+            send_mouse(session, MOUSE_TYPE_TRACKPAD, -dx, dy);
+            return;
+        }
+        let step = |v: i32| (v as f64).clamp(-WHEEL_MAX, WHEEL_MAX) * self.wheel_factor;
+        self.wheel.0 += step(dx);
+        self.wheel.1 += step(dy);
+        let (x, y) = (self.wheel.0.trunc(), self.wheel.1.trunc());
+        self.wheel.0 -= x;
+        self.wheel.1 -= y;
+        if x != 0.0 || y != 0.0 {
+            send_mouse(session, MOUSE_TYPE_WHEEL, -x as i32, y as i32);
+        }
+    }
+
+    fn release(&self, session: &Session<RemoteUiHandler>) {
+        for button in [
+            MOUSE_BUTTON_LEFT,
+            MOUSE_BUTTON_RIGHT,
+            MOUSE_BUTTON_WHEEL,
+            MOUSE_BUTTON_BACK,
+            MOUSE_BUTTON_FORWARD,
+        ] {
+            if self.buttons & button != 0 {
+                send_mouse(session, (button << 3) | MOUSE_TYPE_UP, 0, 0);
+            }
+        }
+        crate::keyboard::release_remote_keys_quietly();
+    }
+}
+
+fn primary_center(screens: &[Screen]) -> Option<(f64, f64)> {
+    screens
+        .iter()
+        .find(|s| s.primary)
+        .or(screens.first())
+        .map(|s| ((s.x + s.w / 2.0).round(), (s.y + s.h / 2.0).round()))
+}
+
+fn capture_lost(anchor: (f64, f64), lost: &mut u8) -> bool {
+    let drifted = cursor_pos().map_or(false, |(x, y)| {
+        (x - anchor.0).abs() > 2.0 || (y - anchor.1).abs() > 2.0
+    });
+    *lost = if drifted && !platform::recenter(anchor) {
+        lost.saturating_add(1)
+    } else {
+        0
+    };
+    *lost >= 3
+}
+
 struct Away {
     remote: Vec<Screen>,
     v: (f64, f64),
     sent: Option<(i32, i32)>,
-    buttons: i32,
     scale: f64,
     exit: (f64, f64),
     anchor: (f64, f64),
     capture: JoinHandle<()>,
     lost: u8,
-    swap_buttons: bool,
-    reverse_wheel: bool,
-    wheel_factor: f64,
-    wheel: (f64, f64),
+    pointer: Pointer,
 }
 
 struct Engine {
@@ -715,14 +806,7 @@ impl Engine {
     fn away_problem(&mut self) -> Option<&'static str> {
         let blocked = self.blocked;
         let away = self.away.as_mut()?;
-        let drifted = cursor_pos().map_or(false, |(x, y)| {
-            (x - away.anchor.0).abs() > 2.0 || (y - away.anchor.1).abs() > 2.0
-        });
-        away.lost = if drifted && !platform::recenter(away.anchor) {
-            away.lost.saturating_add(1)
-        } else {
-            0
-        };
+        let lost = capture_lost(away.anchor, &mut away.lost);
         if blocked {
             Some("local screen locked or secure desktop")
         } else if !link_ok() {
@@ -731,7 +815,7 @@ impl Engine {
                 now_ms().saturating_sub(LAST_PEER_MS.load(Ordering::Relaxed))
             );
             Some("connection stalled")
-        } else if away.lost >= 3 {
+        } else if lost {
             Some("local mouse capture lost")
         } else {
             None
@@ -750,12 +834,7 @@ impl Engine {
             .find(|s| s.contains(p))
             .map_or(1.0, |s| s.scale)
             .max(0.25);
-        let anchor = self
-            .screens
-            .iter()
-            .find(|s| s.primary)
-            .or(self.screens.first())
-            .map_or(p, |s| ((s.x + s.w / 2.0).round(), (s.y + s.h / 2.0).round()));
+        let anchor = primary_center(&self.screens).unwrap_or(p);
         let Some((capture, anchor)) = platform::start_capture(anchor) else {
             log::error!("KVM: could not capture the local mouse");
             self.rearm_at = Instant::now() + RETRY;
@@ -764,26 +843,17 @@ impl Engine {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         rdev::rehook_keyboard();
         reset_keys();
-        let wheel_factor = match self.session.get_option("scroll-speed".to_owned()).as_str() {
-            "scroll-speed-2" => 0.5,
-            "scroll-speed-4" => 0.25,
-            _ => 1.0,
-        };
         AWAY.store(true, Ordering::SeqCst);
         self.away = Some(Away {
             remote,
             v,
             sent: None,
-            buttons: 0,
             scale,
             exit: p,
             anchor,
             capture,
             lost: 0,
-            swap_buttons: self.session.get_toggle_option("swap-left-right-mouse".to_owned()),
-            reverse_wheel: self.session.lc.read().unwrap().reverse_mouse_wheel == "Y",
-            wheel_factor,
-            wheel: (0.0, 0.0),
+            pointer: Pointer::new(&self.session),
         });
         self.flush();
         log::info!("KVM: mouse went to the other computer");
@@ -802,18 +872,7 @@ impl Engine {
             None => away.exit,
         };
         platform::stop_capture(away.capture, clamp(&self.screens, target, MARGIN));
-        for button in [
-            MOUSE_BUTTON_LEFT,
-            MOUSE_BUTTON_RIGHT,
-            MOUSE_BUTTON_WHEEL,
-            MOUSE_BUTTON_BACK,
-            MOUSE_BUTTON_FORWARD,
-        ] {
-            if away.buttons & button != 0 {
-                send_mouse(&self.session, (button << 3) | MOUSE_TYPE_UP, 0, 0);
-            }
-        }
-        crate::keyboard::release_remote_keys_quietly();
+        away.pointer.release(&self.session);
         self.rearm_at = Instant::now() + REARM;
         log::info!("KVM: mouse came home ({})", reason);
     }
@@ -829,7 +888,7 @@ impl Engine {
             return;
         }
         let inside = clamp(&away.remote, c, 0.0);
-        if away.buttons == 0 && !near_corner(&away.remote, inside) {
+        if away.pointer.buttons == 0 && !near_corner(&away.remote, inside) {
             if let Some(f) = crossed_back(side, bounds(&away.remote), c) {
                 self.go_home(Some(f), "edge");
                 return;
@@ -850,42 +909,14 @@ impl Engine {
     }
 
     fn button(&mut self, button: i32, down: bool) {
-        let Some(away) = self.away.as_mut() else {
-            return;
-        };
-        let button = match button {
-            MOUSE_BUTTON_LEFT if away.swap_buttons => MOUSE_BUTTON_RIGHT,
-            MOUSE_BUTTON_RIGHT if away.swap_buttons => MOUSE_BUTTON_LEFT,
-            button => button,
-        };
-        if down {
-            away.buttons |= button;
-        } else if away.buttons & button != 0 {
-            away.buttons &= !button;
-        } else {
-            return;
+        if let Some(away) = self.away.as_mut() {
+            away.pointer.button(&self.session, button, down);
         }
-        let kind = if down { MOUSE_TYPE_DOWN } else { MOUSE_TYPE_UP };
-        send_mouse(&self.session, (button << 3) | kind, 0, 0);
     }
 
     fn wheel(&mut self, dx: i32, dy: i32, pixels: bool) {
-        let Some(away) = self.away.as_mut() else {
-            return;
-        };
-        let (dx, dy) = if away.reverse_wheel { (-dx, -dy) } else { (dx, dy) };
-        if pixels {
-            send_mouse(&self.session, MOUSE_TYPE_TRACKPAD, -dx, dy);
-            return;
-        }
-        let step = |v: i32| (v as f64).clamp(-WHEEL_MAX, WHEEL_MAX) * away.wheel_factor;
-        away.wheel.0 += step(dx);
-        away.wheel.1 += step(dy);
-        let (x, y) = (away.wheel.0.trunc(), away.wheel.1.trunc());
-        away.wheel.0 -= x;
-        away.wheel.1 -= y;
-        if x != 0.0 || y != 0.0 {
-            send_mouse(&self.session, MOUSE_TYPE_WHEEL, -x as i32, y as i32);
+        if let Some(away) = self.away.as_mut() {
+            away.pointer.wheel(&self.session, dx, dy, pixels);
         }
     }
 
@@ -906,7 +937,7 @@ impl Engine {
         let Some(away) = self.away.as_mut() else {
             return;
         };
-        if away.buttons != 0 {
+        if away.pointer.buttons != 0 {
             return;
         }
         if let Some(v) = from_input(&away.remote, (x, y)) {

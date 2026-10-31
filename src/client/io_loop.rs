@@ -59,6 +59,7 @@ pub static RUNNING_SESSION_LOOPS: AtomicUsize = AtomicUsize::new(0);
 const RECORDING_FINISH_WAIT: Duration = Duration::from_secs(2);
 const PEER_HANG_UP_GRACE: Duration = Duration::from_secs(2);
 
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn wait_for_session_loops() {
     let deadline = std::time::Instant::now()
         + RECORDING_FINISH_WAIT
@@ -105,6 +106,7 @@ pub struct Remote<T: InvokeUiSession> {
     elevation_requested: bool,
     peer_info: ParsedPeerInfo,
     video_threads: HashMap<usize, VideoThread>,
+    last_auto_fps: Option<usize>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
@@ -155,6 +157,7 @@ impl<T: InvokeUiSession> Remote<T> {
             elevation_requested: false,
             peer_info: Default::default(),
             video_threads: Default::default(),
+            last_auto_fps: None,
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
@@ -210,10 +213,7 @@ impl<T: InvokeUiSession> Remote<T> {
 
         match Client::start(
             &self.handler.id,
-//            key,
-//            token,
             conn_type,
-//            self.handler.clone(),
         )
         .await
         {
@@ -230,10 +230,6 @@ impl<T: InvokeUiSession> Remote<T> {
                 if direct && self.handler.is_default() {
                     crate::kvm::prefetch_policy();
                 }
-                /*if conn_type == ConnType::DEFAULT_CONN || conn_type == ConnType::VIEW_CAMERA {
-                    self.handler
-                        .set_fingerprint(crate::common::pk_to_fingerprint(pk.unwrap_or_default()));
-                }*/
 
                 // just build for now
                 #[cfg(not(any(target_os = "windows", feature = "unix-file-copy-paste")))]
@@ -266,6 +262,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut fps_instant = Instant::now();
 
                 loop {
+                    #[cfg(feature = "fips")]
+                    if !peer.is_secured() {
+                        self.handler.msgbox("error", "Connection Error", "FIPS mode: the connection is not encrypted", "");
+                        break;
+                    }
                     if !peer.is_secured() && !self.handler.lc.read().unwrap().allow_insecure {
                         self.handler.msgbox(
                             "input-insecure-nocancel-nook-hasyes-hasno",
@@ -367,7 +368,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 *v.frame_count.write().unwrap() = 0;
                             });
                             
-                            self.fps_control(direct, fps.clone());
+                            self.fps_control(direct, fps.clone(), &mut peer).await;
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
                                 Some(Chroma::I444) => "4:4:4",
@@ -468,7 +469,6 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
             },
             None => {
-                // unreachable!()
             }
         }
     }
@@ -661,6 +661,11 @@ impl<T: InvokeUiSession> Remote<T> {
             Data::Message(msg) => {
                 match &msg.union {
                     Some(message::Union::Misc(misc)) => match misc.union {
+                        Some(misc::Union::Option(ref option)) => {
+                            if option.custom_fps > 0 {
+                                self.last_auto_fps = None;
+                            }
+                        }
                         Some(misc::Union::RefreshVideo(_)) => {
                             self.video_threads.iter().for_each(|(_, v)| {
                                 *v.discard_queue.write().unwrap() = true;
@@ -701,6 +706,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         Vec::new(),
                         od,
                     );
+                    job.set_require_overwrite_confirm(od);
                     job.direct = is_direct;
                     self.write_jobs.push(job);
                     allow_err!(
@@ -780,6 +786,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         od,
                     );
                     job.is_last_job = true;
+                    job.set_require_overwrite_confirm(od);
                     job.direct = self.handler.lc.read().unwrap().direct.unwrap_or(false);
                     self.write_jobs.push(job);
                 } else {
@@ -865,7 +872,6 @@ impl<T: InvokeUiSession> Remote<T> {
                                 );
                             }
                             fs::DataSource::MemoryCursor(_) => {
-                                // unreachable!()
                                 log::error!("Resume job with memory cursor");
                             }
                         }
@@ -1167,7 +1173,6 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     pub async fn sync_jobs_status_to_local(&mut self) -> bool {
-        //log::info!("sync transfer job status");
         let mut config: PeerConfig = self.handler.load_config();
         let mut transfer_metas = TransferSerde::default();
         for job in self.read_jobs.iter() {
@@ -1178,7 +1183,6 @@ impl<T: InvokeUiSession> Remote<T> {
             let json_str = serde_json::to_string(&job.gen_meta()).unwrap_or_default();
             transfer_metas.write_jobs.push(json_str);
         }
-        //log::info!("meta: {:?}", transfer_metas);
         if config.transfer != transfer_metas {
             config.transfer = transfer_metas;
             self.handler.save_config(config);
@@ -1243,8 +1247,12 @@ impl<T: InvokeUiSession> Remote<T> {
 
     // Currently, this function only considers decoding speed and queue length, not network delay.
     // The controlled end can consider auto fps as the maximum decoding fps.
-    #[inline]
-    fn fps_control(&mut self, direct: bool, real_fps_map: HashMap<usize, i32>) {
+    async fn fps_control(
+        &mut self,
+        direct: bool,
+        real_fps_map: HashMap<usize, i32>,
+        peer: &mut Stream,
+    ) {
         self.video_threads.iter_mut().for_each(|(k, v)| {
             let real_fps = real_fps_map.get(k).cloned().unwrap_or_default();
             if real_fps == 0 {
@@ -1284,7 +1292,7 @@ impl<T: InvokeUiSession> Remote<T> {
         if limited_fps > custom_fps {
             limited_fps = custom_fps;
         }
-        let last_auto_fps = self.handler.lc.read().unwrap().last_auto_fps.clone();
+        let last_auto_fps = self.last_auto_fps;
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
         let mut fps_trending = |display: usize| {
             let thread = self.video_threads.get_mut(&display)?;
@@ -1330,9 +1338,9 @@ impl<T: InvokeUiSession> Remote<T> {
                 });
                 let mut msg = Message::new();
                 msg.set_misc(misc);
-                self.sender.send(Data::Message(msg)).ok();
+                allow_err!(peer.send(&msg).await);
                 log::info!("Set fps to {}", auto_fps);
-                self.handler.lc.write().unwrap().last_auto_fps = Some(auto_fps);
+                self.last_auto_fps = Some(auto_fps);
             }
         }
         // send refresh
@@ -1367,24 +1375,6 @@ impl<T: InvokeUiSession> Remote<T> {
         }
         return false;
     }
-
-    /*fn check_terminal_support(&self, peer_version: &str) -> bool {
-        if self.peer_info.support_terminal {
-            return true;
-        }
-        if hbb_common::get_version_number(&peer_version) < hbb_common::get_version_number("1.4.1") {
-            self.handler.msgbox(
-                "error",
-                "Remote terminal not supported",
-                "Remote terminal is not supported by the remote side. Please upgrade to version 1.4.1 or higher.",
-                "",
-            );
-        } else {
-            self.handler
-                .on_error("Remote terminal is not supported by the remote side");
-        }
-        return false;
-    }*/
 
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
@@ -1496,12 +1486,6 @@ impl<T: InvokeUiSession> Remote<T> {
                             crate::flutter::update_file_clipboard_required();
 
                             // on connection established client
-                            /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                            crate::plugin::handle_listen_event(
-                                crate::plugin::EVENT_ON_CONN_CLIENT.to_owned(),
-                                self.handler.get_id(),
-                            );*/
                         }
 
                         if self.handler.is_file_transfer() {
@@ -1744,13 +1728,20 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         Some(file_response::Union::Block(block)) => {
-                        if let Some(job) = fs::get_job(block.id, &mut self.write_jobs) {
-                            if let Err(_err) = job.write(block).await {
-                                // to-do: add "skip" for writing job
+                        let id = block.id;
+                        let mut rejected = None;
+                        if let Some(job) = fs::get_job(id, &mut self.write_jobs) {
+                            if let Err(err) = job.write(block).await {
+                                rejected = Some(err.to_string());
                             }
-                                if job.r#type == fs::JobType::Generic {
-                                    self.update_jobs_status();
-                                }
+                            if job.r#type == fs::JobType::Generic {
+                                self.update_jobs_status();
+                            }
+                        }
+                        if let Some(err) = rejected {
+                            log::warn!("Rejected file block for job {}: {}", id, err);
+                            self.cancel_transfer_job(id, peer).await;
+                            self.handle_job_status(id, -1, Some(err));
                         }
                     }
                         Some(file_response::Union::Done(d)) => {
@@ -1859,6 +1850,16 @@ impl<T: InvokeUiSession> Remote<T> {
             Some(message::Union::Misc(misc)) => match misc.union {
                 Some(misc::Union::AudioFormat(f)) => {
                     self.audio_sender.send(MediaData::AudioFormat(f)).ok();
+                }
+                Some(misc::Union::FileOffer(offer)) => {
+                    let mut misc = Misc::new();
+                    misc.set_file_offer_received(true);
+                    let mut msg = Message::new();
+                    msg.set_misc(misc);
+                    allow_err!(peer.send(&msg).await);
+                    if is_safe_file_offer(&offer) {
+                        self.handler.file_offer(offer.path, offer.name, offer.size);
+                    }
                 }
                 Some(misc::Union::ChatMessage(c)) => {
                     self.handler.new_message(c.text);
@@ -2075,26 +2076,6 @@ impl<T: InvokeUiSession> Remote<T> {
                         #[cfg(feature = "flutter")]
                         self.handler.switch_back(&self.handler.get_id());
                     }
-                    /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    Some(misc::Union::PluginRequest(p)) => {
-                        allow_err!(crate::plugin::handle_server_event(
-                            &p.id,
-                            &self.handler.get_id(),
-                            &p.content
-                        ));
-                        // to-do: show message box on UI when error occurs?
-                    }*/
-                    /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    Some(misc::Union::PluginFailure(p)) => {
-                        let name = if p.name.is_empty() {
-                            "plugin".to_string()
-                        } else {
-                            p.name
-                        };
-                        self.handler.msgbox("custom-nocancel", &name, &p.msg, "");
-                    }*/
                     Some(misc::Union::SupportedEncoding(e)) => {
                         log::info!("update supported encoding:{:?}", e);
                         self.handler.lc.write().unwrap().supported_encoding = e;
@@ -2214,6 +2195,7 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     fn set_peer_info(&mut self, pi: &PeerInfo) {
+        self.last_auto_fps = None;
         self.peer_info.platform = pi.platform.clone();
 
         // Check features field for terminal support
@@ -2409,7 +2391,6 @@ impl<T: InvokeUiSession> Remote<T> {
             back_notification::PrivacyModeState::PrvOffUnknown => {
                 self.handler
                     .msgbox("custom-error", "Privacy Mode", "Turned off", "");
-                // log::error!("Privacy mode is turned off with unknown reason");
                 self.update_privacy_mode(impl_key, false);
             }
             _ => {}
@@ -2578,6 +2559,28 @@ impl<T: InvokeUiSession> Remote<T> {
         msg.set_misc(misc);
         self.sender.send(Data::Message(msg)).ok();
     }
+}
+
+fn is_safe_file_offer(offer: &FileOffer) -> bool {
+    let bad_name_char = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '/' | '\\'
+                    | ':'
+                    | '\u{061c}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{2028}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+    };
+    !offer.name.is_empty()
+        && offer.name != "."
+        && offer.name != ".."
+        && !offer.name.chars().any(bad_name_char)
+        && !offer.path.chars().any(char::is_control)
+        && offer.path.ends_with(&offer.name)
 }
 
 fn decode_cursor_data(mut cd: CursorData) -> hbb_common::ResultType<CursorData> {

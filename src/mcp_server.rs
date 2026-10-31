@@ -305,6 +305,8 @@ pub async fn run_ws_local(port: u16) {
 }
 
 const MCP_AUTH_DEADLINE: Duration = Duration::from_secs(10);
+pub const SESSION_TYPE_CHAR_GAP: Duration = Duration::from_millis(30);
+const SESSION_TYPE_MAX_CHARS: usize = 500;
 
 fn generate_auth_token() -> String {
     use hbb_common::rand::Rng;
@@ -837,6 +839,80 @@ fn handle_tools_list() -> Value {
                     "annotations": { "readOnlyHint": false }
                 },
                 {
+                    "name": "session_screenshot",
+                    "description": "Capture the remote screen of an open session as a PNG, straight from the remote PC at its own resolution. Works while the session window is hidden or small and needs no local screen permission. Coordinates in the image are the ones session_click takes. Crop with x/y/width/height to read small text.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "display": { "type": "integer", "description": "Remote display index. Default: the display the session window shows" },
+                            "x": { "type": "integer", "description": "Crop region left X in remote pixels" },
+                            "y": { "type": "integer", "description": "Crop region top Y in remote pixels" },
+                            "width": { "type": "integer", "description": "Crop region width in remote pixels" },
+                            "height": { "type": "integer", "description": "Crop region height in remote pixels" }
+                        },
+                        "required": ["peer_id"]
+                    },
+                    "annotations": { "readOnlyHint": true }
+                },
+                {
+                    "name": "session_click",
+                    "description": "Click on the remote PC of an open session. x and y are remote pixels on the display, as seen in session_screenshot of that display.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "x": { "type": "integer", "description": "X in remote pixels" },
+                            "y": { "type": "integer", "description": "Y in remote pixels" },
+                            "button": { "type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button. Default: left" },
+                            "double": { "type": "boolean", "description": "Double-click. Default: false" },
+                            "display": { "type": "integer", "description": "Remote display index. Default: the display the session window shows" }
+                        },
+                        "required": ["peer_id", "x", "y"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "session_key",
+                    "description": "Press a key on the remote PC of an open session, with optional modifiers. The keys reach the remote PC exactly as named, whatever this computer's keyboard settings are, so ctrl is always Ctrl and win is always the Windows or Command key.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "key": { "type": "string", "description": "One character (e.g. 'v') or a key name: enter, escape, tab, backspace, delete, insert, home, end, pageup, pagedown, up, down, left, right, space, win, capslock, printscreen, f1-f12" },
+                            "modifiers": { "type": "array", "items": { "type": "string", "enum": ["ctrl", "alt", "shift", "win"] }, "description": "Modifier keys held during the press" }
+                        },
+                        "required": ["peer_id", "key"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "session_type",
+                    "description": "Type text on the remote PC of an open session, into whatever has focus there, at about 30 characters a second. The text arrives as text, so any characters work. At most 500 characters; for longer text use session_clipboard and paste. Does not press Enter; use session_key for that.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "text": { "type": "string", "description": "Text to type" }
+                        },
+                        "required": ["peer_id", "text"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "session_clipboard",
+                    "description": "Put text on the clipboard of the remote PC of an open session, ready to paste there with session_key ctrl+v.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "text": { "type": "string", "description": "Text for the remote clipboard" }
+                        },
+                        "required": ["peer_id", "text"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
                     "name": "transfer_file",
                     "description": "Transfer one file or folder over an open file-transfer window. Open the window first with connect_to_peer using connection_type 'file-transfer'. Use direction 'download' to pull from the remote machine, 'upload' to push from this machine. Returns once the job is queued; poll get_ui_state or the transfer window for progress.",
                     "inputSchema": {
@@ -1318,6 +1394,11 @@ fn handle_tools_call(request: &Value) -> Value {
         "get_ui_state" => tool_get_ui_state(arguments),
         "dismiss_dialog" => tool_dismiss_dialog(arguments),
         "click_toolbar_button" => tool_click_toolbar_button(arguments),
+        "session_screenshot" => tool_session_screenshot(arguments),
+        "session_click" => tool_session_input("click", arguments),
+        "session_key" => tool_session_input("key", arguments),
+        "session_type" => tool_session_input("type", arguments),
+        "session_clipboard" => tool_session_input("clipboard", arguments),
         "transfer_file" => tool_transfer_file(arguments),
         "open_tunnel" => tool_open_tunnel(arguments),
         "set_remote_printer" => tool_set_remote_printer(arguments),
@@ -2416,6 +2497,130 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     return Err("click_toolbar_button not available in this build".to_string());
 }
 
+pub fn is_session_request_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn session_result_path(id: &str, ext: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("hoptodesk-mcp-session-{}.{}", id, ext))
+}
+
+pub fn write_session_result(id: &str, out: &Value, png: Option<&[u8]>) {
+    if let Some(png) = png {
+        let path = session_result_path(id, "png");
+        std::fs::remove_file(&path).ok();
+        if let Err(e) = write_new_private_file(&path, png) {
+            hbb_common::log::error!("MCP session screenshot: {}", e);
+        }
+    }
+    let path = session_result_path(id, "json");
+    std::fs::remove_file(&path).ok();
+    if let Err(e) = write_new_private_file(&path, out.to_string().as_bytes()) {
+        hbb_common::log::error!("MCP session result: {}", e);
+    }
+}
+
+#[cfg(not(any(feature = "flutter", feature = "cli")))]
+fn session_request(peer_id: &str, mut request: Value, timeout: Duration) -> Result<(Value, Option<Vec<u8>>), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = format!(
+        "{}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+        hbb_common::rand::random::<u32>()
+    );
+    let json_path = session_result_path(&id, "json");
+    let png_path = session_result_path(&id, "png");
+    request["id"] = json!(id);
+    if !crate::ui::send_to_child(peer_id, &format!("session:{}", request)) {
+        return Err(format!("No open session with peer {}", peer_id));
+    }
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if let Ok(content) = std::fs::read_to_string(&json_path) {
+            if let Ok(out) = serde_json::from_str::<Value>(&content) {
+                std::fs::remove_file(&json_path).ok();
+                let png = std::fs::read(&png_path).ok();
+                std::fs::remove_file(&png_path).ok();
+                if let Some(e) = out["error"].as_str() {
+                    return Err(e.to_string());
+                }
+                return Ok((out, png));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err(format!("The session with peer {} did not answer in time", peer_id))
+}
+
+fn tool_session_screenshot(args: &Value) -> Result<Value, String> {
+    let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
+    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    {
+        use hbb_common::base64::Engine;
+        let mut request = json!({ "op": "screenshot" });
+        if let Some(d) = args["display"].as_i64() {
+            request["display"] = json!(d);
+        }
+        let (out, png) = session_request(peer_id, request, Duration::from_secs(15))?;
+        let mut png = png.ok_or("The screenshot file is missing")?;
+        let image = image::load_from_memory(&png).map_err(|e| format!("Bad screenshot: {}", e))?;
+        let (w, h) = (image.width(), image.height());
+        if let (Some(x), Some(y), Some(cw), Some(ch)) = (
+            args["x"].as_u64(),
+            args["y"].as_u64(),
+            args["width"].as_u64(),
+            args["height"].as_u64(),
+        ) {
+            let (x, y) = ((x as u32).min(w), (y as u32).min(h));
+            let (cw, ch) = ((cw as u32).min(w - x), (ch as u32).min(h - y));
+            if cw == 0 || ch == 0 {
+                return Err(format!("The crop region is outside the {}x{} screen", w, h));
+            }
+            let cropped = image.crop_imm(x, y, cw, ch).to_rgba8();
+            png.clear();
+            repng::encode(&mut png, cw, ch, cropped.as_raw()).map_err(|e| format!("PNG encode error: {}", e))?;
+        }
+        return Ok(json!([
+            { "type": "text", "text": format!("Remote display {} is {}x{} pixels", out["display"], w, h) },
+            {
+                "type": "image",
+                "data": hbb_common::base64::engine::general_purpose::STANDARD.encode(&png),
+                "mimeType": "image/png"
+            }
+        ]));
+    }
+    #[cfg(any(feature = "flutter", feature = "cli"))]
+    return Err("session_screenshot not available in this build".to_string());
+}
+
+fn tool_session_input(op: &str, args: &Value) -> Result<Value, String> {
+    let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
+    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    {
+        let typed = if op == "type" { args["text"].as_str().map_or(0, |t| t.chars().count()) } else { 0 };
+        if typed > SESSION_TYPE_MAX_CHARS {
+            return Err(format!(
+                "The text has {} characters, more than {} can be typed. Put it on the remote clipboard with session_clipboard and paste it with session_key v and modifiers [\"ctrl\"].",
+                typed, SESSION_TYPE_MAX_CHARS
+            ));
+        }
+        let mut request = args.clone();
+        request["op"] = json!(op);
+        let timeout = Duration::from_secs(5) + SESSION_TYPE_CHAR_GAP * typed as u32;
+        let (out, _) = session_request(peer_id, request, timeout)?;
+        let text = match op {
+            "click" => format!("Clicked at {},{} on peer {}", out["x"], out["y"], peer_id),
+            "key" => format!("Pressed {} on peer {}", args["key"].as_str().unwrap_or_default(), peer_id),
+            "type" => format!("Typed {} characters on peer {}", args["text"].as_str().unwrap_or_default().chars().count(), peer_id),
+            _ => format!("Remote clipboard set on peer {}", peer_id),
+        };
+        return Ok(json!([{ "type": "text", "text": text }]));
+    }
+    #[cfg(any(feature = "flutter", feature = "cli"))]
+    return Err(format!("session_{} not available in this build", op));
+}
+
 #[cfg(not(any(feature = "flutter", feature = "cli")))]
 fn tool_transfer_file(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
@@ -2896,6 +3101,7 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "get_event_logs" => exec_get_event_logs(args),
         "restart_service" => exec_restart_service(args),
         "update_client" => exec_update_client(args),
+        "run_script" => exec_run_script(args),
         _ => Err(format!("Unknown operation: {}", operation)),
     };
 
@@ -2963,8 +3169,16 @@ fn kill_process_tree(child: &mut std::process::Child) {
 }
 
 fn run_with_timeout(
+    command: std::process::Command,
+    timeout_secs: u64,
+) -> Result<std::process::Output, String> {
+    run_with_deadlines(command, timeout_secs, None)
+}
+
+fn run_with_deadlines(
     mut command: std::process::Command,
     timeout_secs: u64,
+    pipe_grace_after_exit: Option<Duration>,
 ) -> Result<std::process::Output, String> {
     command
         .stdout(std::process::Stdio::piped())
@@ -2997,10 +3211,16 @@ fn run_with_timeout(
             Err(e) => return Err(format!("Command failed: {}", e)),
         }
     };
-    let output_deadline = deadline.max(Instant::now() + Duration::from_secs(1));
+    let output_deadline = match pipe_grace_after_exit {
+        Some(grace) => Instant::now() + grace,
+        None => deadline.max(Instant::now() + Duration::from_secs(1)),
+    };
     let collect = |pipe: std::sync::mpsc::Receiver<Vec<u8>>| {
-        pipe.recv_timeout(output_deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| timed_out())
+        let received = pipe.recv_timeout(output_deadline.saturating_duration_since(Instant::now()));
+        match pipe_grace_after_exit {
+            Some(_) => Ok(received.unwrap_or_default()),
+            None => received.map_err(|_| timed_out()),
+        }
     };
     Ok(std::process::Output {
         status,
@@ -3550,11 +3770,12 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
             return Err("Downloaded file does not match the expected checksum".to_string());
         }
         let updater = std::env::temp_dir().join(format!(
-            "{}-update-{}.exe",
+            "{}-update-{}-{}.exe",
             crate::get_app_name().replace(' ', ""),
-            build_id
+            build_id,
+            uuid::Uuid::new_v4().simple()
         ));
-        std::fs::write(&updater, &bytes).map_err(|e| format!("Could not save the update: {}", e))?;
+        write_new_private_file(&updater, &bytes)?;
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
             use std::os::windows::process::CommandExt;
@@ -3567,6 +3788,76 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
             "Update to build {} started; the device reconnects when the install finishes",
             build_id
         ))
+    }
+}
+
+pub fn runs_in_background(payload: &Value) -> bool {
+    payload["method"] == "tools/call"
+        && payload["params"]["name"] == "exec_operation"
+        && payload["params"]["arguments"]["operation"] == "run_script"
+}
+
+fn script_interpreter(shell: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
+    match shell {
+        #[cfg(windows)]
+        "powershell" => Some(("powershell", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"], "ps1")),
+        #[cfg(windows)]
+        "cmd" => Some(("cmd", &["/C"], "cmd")),
+        #[cfg(not(windows))]
+        "sh" => Some(("/bin/sh", &[], "sh")),
+        #[cfg(not(windows))]
+        "bash" => ["/bin/bash", "/usr/local/bin/bash", "/usr/bin/bash"]
+            .iter()
+            .copied()
+            .find(|p| std::path::Path::new(p).exists())
+            .map(|p| (p, &[] as &'static [&'static str], "sh")),
+        _ => None,
+    }
+}
+
+fn write_new_private_file(path: &std::path::Path, contents: &[u8]) -> Result<(), String> {
+    let mut file = hbb_common::fs::create_private_file(path)
+        .map_err(|e| format!("Could not save {}: {}", path.display(), e))?;
+    file.write_all(contents).map_err(|e| {
+        std::fs::remove_file(path).ok();
+        format!("Could not save {}: {}", path.display(), e)
+    })
+}
+
+fn exec_run_script(args: &Value) -> Result<String, String> {
+    let body = args["script"].as_str().unwrap_or("");
+    let sha256 = args["sha256"].as_str().unwrap_or("").to_ascii_lowercase();
+    let shell = args["shell"].as_str().unwrap_or("");
+    let timeout = args["timeout_seconds"].as_u64().unwrap_or(300).clamp(10, 1800);
+    if body.is_empty() || sha256.len() != 64 {
+        return Err("script and sha256 are required".to_string());
+    }
+    use sha2::{Digest, Sha256};
+    if format!("{:x}", Sha256::digest(body.as_bytes())) != sha256 {
+        return Err("The script does not match its approved checksum".to_string());
+    }
+    let (program, flags, ext) =
+        script_interpreter(shell).ok_or_else(|| format!("A {} script cannot run on this system", shell))?;
+    let contents = if cfg!(windows) {
+        let crlf = body.replace('\n', "\r\n");
+        if ext == "ps1" { format!("\u{feff}{}", crlf) } else { crlf }
+    } else {
+        body.to_string()
+    };
+    let path = std::env::temp_dir().join(format!("hoptodesk-script-{}.{}", uuid::Uuid::new_v4().simple(), ext));
+    write_new_private_file(&path, contents.as_bytes())?;
+    let mut command = std::process::Command::new(program);
+    command.args(flags).arg(&path).stdin(std::process::Stdio::null());
+    let result = run_with_deadlines(command, timeout, Some(Duration::from_secs(5)));
+    std::fs::remove_file(&path).ok();
+    let output = result?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let joined = if stderr.trim().is_empty() { stdout.to_string() } else { format!("{}\n{}", stdout, stderr) };
+    let text = cut_at_char_boundary(joined.trim_end(), 64 * 1024).to_string();
+    match output.status.code() {
+        Some(0) => Ok(text),
+        code => Err(format!("Exit code {}\n{}", code.unwrap_or(-1), text)),
     }
 }
 

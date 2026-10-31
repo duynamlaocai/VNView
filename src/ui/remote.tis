@@ -233,6 +233,7 @@ function enterSingleDisplay(idx) {
         multi_display_mode = false;
         handler.set_multi_layout(0, 0, []);
     }
+    wanted_display = idx;
     pi.current_display = idx;
     header.update();
     handler.switch_display(idx);
@@ -261,6 +262,7 @@ function enterAllDisplays() {
         indices.push(i);
     }
     multi_display_mode = true;
+    wanted_display = -1;
     pi.current_display = -1;
     header.update();
     display_width = bbox_w;
@@ -1380,6 +1382,7 @@ class DrawPalette: Reactor.Component
 
 $(#draw-palette).content(<DrawPalette />);
 handler.updateQualityStatus = function(speed, fps, delay, bitrate, codec_format) {
+    if (is_file_transfer || is_port_forward || is_terminal) return;
     speed ? qualityMonitorData[0] = speed:null;
     fps ? qualityMonitorData[1] = fps:null;
     delay ? qualityMonitorData[2] = delay:null;

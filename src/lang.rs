@@ -106,12 +106,10 @@ pub fn translate_locale(name: String, locale: &str) -> String {
     if lang.is_empty() {
         // zh_CN on Linux, zh-Hans-CN on mac, zh_CN_#Hans on Android
         if locale.starts_with("zh") {
-            lang = (if locale.contains("tw") {
-                "zh-tw"
-            } else {
-                "zh-cn"
-            })
-            .to_owned();
+            let traditional = locale.contains("tw")
+                || (!locale.contains("hans")
+                    && ["hk", "mo", "hant"].iter().any(|x| locale.contains(x)));
+            lang = (if traditional { "zh-tw" } else { "zh-cn" }).to_owned();
         }
     }
     if lang.is_empty() {
@@ -149,7 +147,7 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         "pl" => pl::T.deref(),
         "ja" => ja::T.deref(),
         "ko" => ko::T.deref(),
-        "kz" => kz::T.deref(),
+        "kz" | "kk" => kz::T.deref(),
         "uk" => uk::T.deref(),
         "fa" => fa::T.deref(),
         "fi" => fi::T.deref(),

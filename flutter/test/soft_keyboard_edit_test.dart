@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_hbb/mobile/pages/soft_keyboard_edit.dart';
 
@@ -58,5 +59,25 @@ void main() {
     final e = computeSoftKeyboardEdit('1111', '11111');
     expect(e.backspaces, 0);
     expect(e.inserted, '1');
+  });
+
+  test('text still being composed is not committed', () {
+    const v = TextEditingValue(
+        text: '1111中国', composing: TextRange(start: 4, end: 6));
+    expect(committedText(v), '1111');
+  });
+
+  test('ending composition commits the text even when it did not change', () {
+    const before = TextEditingValue(
+        text: '1111中国', composing: TextRange(start: 4, end: 6));
+    const after = TextEditingValue(text: '1111中国');
+    expect(before.text, after.text);
+    expect(committedText(after), '1111中国');
+  });
+
+  test('a committed character stays sent while the next one is composed', () {
+    const v = TextEditingValue(
+        text: '1111中国', composing: TextRange(start: 5, end: 6));
+    expect(committedText(v), '1111中');
   });
 }

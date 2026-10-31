@@ -89,7 +89,6 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
                 }
             }
             Ok(CallbackResult::Stop) => {
-                //log::debug!("Clipboard listener stopped");
                 break;
             }
             Ok(CallbackResult::StopWithError(err)) => {
@@ -97,7 +96,6 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                //log::error!("Clipboard listener disconnected");
                 break;
             }
         }

@@ -273,16 +273,6 @@ pub fn make_menubar(host: Rc<Host>, is_index: bool) {
             TERMINATE_TAG,
         );
         app_menu_item.setSubmenu_(app_menu);
-        /*
-        if !enabled {
-            let () = msg_send![quit_item, setEnabled: NO];
-        }
-
-        if selected {
-            let () = msg_send![quit_item, setState: 1_isize];
-        }
-        let () = msg_send![item, setTag: id as isize];
-        */
         app_menu.addItem_(quit_item);
         NSApp().setMainMenu_(menubar);
     }

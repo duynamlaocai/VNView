@@ -237,7 +237,7 @@ class Header: Reactor.Component {
             <span .toolbar-sep />
             {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
             {!is_view_camera && !is_file_transfer && !handler.is_port_forward() && !is_terminal && handler.is_voice_call_supported() ? <button #voice-call title={translate(voice_call_state == "off" ? "Voice call" : "Stop voice call")}>{voice_call_state == "on" ? svg_voice_call_on : (voice_call_state == "waiting" ? svg_voice_call_waiting : svg_voice_call)}</button> : ""}
-            {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
+            {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD" || pi.platform == "Android") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
             {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
             <button #display title={translate("Display Settings")}>{svg_display}</button>
             {kvm_ok ? <button #kvm title={translate("KVM mode")}>{svg_kvm}</button> : ""}
@@ -293,7 +293,7 @@ class Header: Reactor.Component {
                 {(pi.displays || []).length > 1 ? <div>
                 <div .separator />
                 <li #all-one-window title={translate("All Displays")}>{translate('All Displays')}</li>
-                <li #each-window title={translate("Each monitor in its own window")}>{translate('Each monitor in its own window')}</li>
+                {handler.can_open_display_window() ? <li #each-window title={translate("Each monitor in its own window")}>{translate('Each monitor in its own window')}</li> : ""}
                 </div> : ""}
                 {!cursor_embedded ? <div>
                 <div .separator />
@@ -301,6 +301,7 @@ class Header: Reactor.Component {
                 </div> : ""}
                 <div .separator />
                 <li #scroll-speed-cycle type="scroll-speed-cycle" title={translate(scrollSpeedLabel())}>{translate(scrollSpeedLabel())}</li>
+                {relativeMouseShown() ? <li #relative-mouse title={translate("Relative mouse mode")}>{translate("Relative mouse mode")}</li> : ""}
                 <div .separator />
                 <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
                 <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
@@ -617,6 +618,8 @@ class Header: Reactor.Component {
             handle_custom_image_quality();
         } else if (me.id == "frame-rate") {
             handle_frame_rate();
+        } else if (me.id == "relative-mouse") {
+            askRelativeMouse();
         } else if (me.id == "all-one-window") {
             if (pi.current_display != -1) enterAllDisplays();
         } else if (me.id == "each-window") {
@@ -1041,8 +1044,9 @@ handler.updatePi = function(v) {
         view.windowState = View.WINDOW_MINIMIZED;
     }
     var launch_display = handler.get_launch_display();
-    if (launch_display >= 0 && pi.displays && launch_display < pi.displays.length && pi.current_display != launch_display) {
-        enterSingleDisplay(launch_display);
+    if (launch_display >= 0) wanted_display = launch_display;
+    if (wanted_display >= 0 && pi.displays && wanted_display < pi.displays.length && pi.current_display != wanted_display) {
+        enterSingleDisplay(wanted_display);
         return;
     }
     applyMultiMonitorPreference();
@@ -1050,12 +1054,12 @@ handler.updatePi = function(v) {
 
 function applyMultiMonitorPreference() {
     if (multi_monitor_preference_applied) return;
-    if (!pi.displays || pi.displays.length < 2) return;
+    if (!pi.displays || pi.displays.length < 2 || handler.is_display_child()) return;
     var mode = handler.get_app_option("multi-monitor-layout");
     if (mode != "all" && mode != "separate") return;
     multi_monitor_preference_applied = true;
-    if (mode == "all") enterAllDisplays();
-    else openMonitorWindows();
+    if (mode == "all" || !handler.can_open_display_window()) enterAllDisplays();
+    else if (!monitor_windows_opened) openMonitorWindows();
 }
 
 function openMonitorWindows() {
@@ -1064,6 +1068,7 @@ function openMonitorWindows() {
     if (pi.current_display == -1) {
         enterSingleDisplay(keep);
     }
+    monitor_windows_opened = true;
     var screens = view.screens;
     var opened = 0;
     var cascade = 0;
@@ -1227,6 +1232,19 @@ view.on("size", function() {
 handler.newMessage = function(text) {
     chat_msgs.push({text: text, name: pi.username || "", time: getNowStr()});
     startChat();
+}
+
+var file_offer_open = false;
+
+handler.fileOffer = function(path, name, size) {
+    if (file_offer_open) return;
+    file_offer_open = true;
+    var label = size > 0 ? name + " (" + getSize(4, size) + ")" : name;
+    var text = translate("The remote device wants to send you {}.").replace("{}", label);
+    msgbox("custom", "File Transfer", <div>{text}</div>, "", function(res) {
+        file_offer_open = false;
+        if (res) handler.accept_file_offer(path, name);
+    });
 }
 
 function sendMsg(text) {
@@ -1442,7 +1460,29 @@ function stopKvm(reason = "stopped") {
 
 handler.kvmEvent = function(name) {
     if (name == "stopped") stopKvm("ended");
+    else if (name == "relative-off") view.windowActivate = true;
     else header.update();
+}
+
+function relativeMouseShown() {
+    return !is_view_camera && keyboard_enabled && pi.relative_mouse && !handler.get_toggle_option("view-only")
+        && handler.relative_mouse_available();
+}
+
+function askRelativeMouse() {
+    var hotkey = translate(is_osx ? "Control+Option+Esc" : "Ctrl+Alt+Esc");
+    msgbox("custom", translate("Relative mouse mode"), translate("Your mouse will move only on the remote computer, for games and 3D apps. Press {} to get it back.").replace("{}", hotkey), "", function(r=null) {
+        if (r != null) self.timer(150ms, startRelativeMouse);
+    });
+}
+
+function startRelativeMouse() {
+    if (kvm_on || kvm_link) return;
+    if (handler.relative_mouse_start() == "permission") {
+        msgbox("custom", translate("Relative mouse mode"), translate("relative_mouse_permission_tip"), "", function(r=null) {
+            if (r != null) handler.kvm_open_settings();
+        });
+    }
 }
 
 var kvm_link_tries = 0;

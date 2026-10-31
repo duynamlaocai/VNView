@@ -89,6 +89,7 @@ pub mod client {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub static DIALOG_KEY_PAUSE: AtomicBool = AtomicBool::new(false);
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn start_grab_loop() {
         let mut lock = IS_GRAB_STARTED.lock().unwrap();
         if *lock {
@@ -342,6 +343,7 @@ fn get_keyboard_mode() -> String {
     "legacy".to_string()
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_grab_loop() {
     std::env::set_var("KEYBOARD_ONLY", "y");
     #[cfg(target_os = "windows")]
@@ -577,7 +579,6 @@ mod x11_grab {
     }
 }
 
-// #[allow(dead_code)] is ok here. No need to stop grabbing loop.
 #[allow(dead_code)]
 fn stop_grab_loop() -> Result<(), rdev::GrabError> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -738,16 +739,12 @@ fn parse_add_lock_modes_modifiers(
 ) {
     const CAPS_LOCK: i32 = 1;
     const NUM_LOCK: i32 = 2;
-    // const SCROLL_LOCK: i32 = 3;
     if is_letter_key && (lock_modes & (1 << CAPS_LOCK) != 0) {
         key_event.modifiers.push(ControlKey::CapsLock.into());
     }
     if is_numpad_key && lock_modes & (1 << NUM_LOCK) != 0 {
         key_event.modifiers.push(ControlKey::NumLock.into());
     }
-    // if lock_modes & (1 << SCROLL_LOCK) != 0 {
-    //     key_event.modifiers.push(ControlKey::ScrollLock.into());
-    // }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1277,7 +1274,7 @@ fn _map_keyboard_mode(_peer: &str, event: &Event, mut key_event: KeyEvent) -> Op
     Some(key_event)
 }
 
-#[cfg(not(any(target_os = "ios")))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows", target_os = "macos"))]
 fn try_fill_unicode(_peer: &str, event: &Event, key_event: &KeyEvent, events: &mut Vec<KeyEvent>) {
     match &event.unicode {
         Some(unicode_info) => {

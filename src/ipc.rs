@@ -59,7 +59,10 @@ pub use ipc_drm::{start_drm, DmabufDesc, DrmDisplayInfo};
 pub(crate) use ipc_drm::connect_drm;
 
 #[cfg(all(target_os = "linux", feature = "drm"))]
-pub(crate) use ipc_auth::{authorize_service_scoped_ipc_connection, peer_uid_from_fd};
+pub(crate) use ipc_auth::authorize_service_scoped_ipc_connection;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use ipc_auth::peer_uid_from_fd;
 
 // IPC actions here.
 #[cfg(not(target_os = "ios"))]
@@ -250,6 +253,12 @@ pub enum Data {
     ChatMessage {
         text: String,
     },
+    FileOffer {
+        path: String,
+        name: String,
+        size: u64,
+    },
+    FileOfferReceived,
     TechIdentity {
         id: i32,
         verified: bool,
@@ -728,14 +737,6 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                 std::process::exit(-1); // to make sure --server luauchagent process can restart because SuccessfulExit used
             }
         }
-        /*Data::CloseID(id) => {
-            log::info!("Receive closeid message: {:?}", id);
-            if EXIT_RECV_CLOSE.load(Ordering::SeqCst) {
-                #[cfg(not(target_os = "android"))]
-                crate::server::input_service::fix_key_down_timeout_at_exit();
-                std::process::exit(0);
-            }
-        }		*/
         Data::OnlineStatus(_) => {
             let x = config::get_online_state();
             let confirmed = Config::get_key_confirmed();
@@ -751,7 +752,6 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                 } else {
                     Config::set_socks(Some(data));
                 }
-                //crate::common::test_nat_type();
                 RendezvousMediator::restart();
                 log::info!("socks updated");
             }
@@ -1126,6 +1126,21 @@ pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmp
     Ok(ConnectionTmpl::new(client))
 }
 
+#[cfg(not(target_os = "ios"))]
+pub async fn pull_config(conn: &mut ConnectionTmpl<ConnClient>) {
+    if conn.send(&Data::SyncConfig(None)).await.is_err() {
+        return;
+    }
+    if let Ok(Some(Data::SyncConfig(Some((config, config2))))) = conn.next_timeout(1000).await {
+        if Config::set(config) {
+            log::info!("config synced");
+        }
+        if Config2::set(config2) {
+            log::info!("config2 synced");
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::main(flavor = "current_thread")]
 pub async fn start_pa() {
@@ -1429,10 +1444,6 @@ async fn set_data_async(data: &Data) -> ResultType<()> {
 }
 
 // New public async function
-#[cfg(not(target_os = "ios"))]
-pub async fn send_ipc_message(data: &Data) -> ResultType<()> {
-    set_data_async(data).await
-}
 
 #[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
@@ -1482,11 +1493,6 @@ pub fn get_guest_password() -> String {
 pub fn set_guest_password(v: String) -> ResultType<()> {
     Config::set_guest_password(&v);
     set_config("guest-password", v)
-}
-
-#[cfg(not(target_os = "ios"))]
-pub fn set_password_for_file_transfer(v: String, id: String) -> ResultType<()> {
-    set_config("password-file-transfer", format!("{}:{}", id, v))
 }
 
 #[cfg(feature = "flutter")]
@@ -1713,15 +1719,6 @@ pub async fn set_socks(value: config::Socks5Server) -> ResultType<()> {
         .await?;
     Ok(())
 }
-
-/*
-#[tokio::main(flavor = "current_thread")]
-pub async fn test_rendezvous_server() -> ResultType<()> {
-    let mut c = connect(1000, "").await?;
-    c.send(&Data::TestRendezvousServer).await?;
-    Ok(())
-}
-*/
 
 #[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]

@@ -235,13 +235,6 @@ impl LockModesHandler {
     #[cfg(target_os = "macos")]
     fn new(key_event: &KeyEvent) -> Self {
         let event_caps_enabled = Self::is_modifier_enabled(key_event, ControlKey::CapsLock);
-        // Do not use the following code to detect `local_caps_enabled`.
-        // Because the state of get_key_state will not affect simulation of `VIRTUAL_INPUT_STATE` in this file.
-        //
-        // let local_caps_enabled = VirtualInput::get_key_state(
-        //     CGEventSourceStateID::CombinedSessionState,
-        //     rdev::kVK_CapsLock,
-        // );
         let local_caps_enabled = unsafe {
             let _lock = VIRTUAL_INPUT_MTX.lock();
             VIRTUAL_INPUT_STATE
@@ -470,10 +463,6 @@ lazy_static::lazy_static! {
 
 static EXITING: AtomicBool = AtomicBool::new(false);
 static MOUSE_OWNER_CONN: AtomicI32 = AtomicI32::new(0);
-
-//const MOUSE_MOVE_PROTECTION_TIMEOUT: Duration = Duration::from_millis(1_000);
-// Actual diff of (x,y) is (1,1) here. But 5 may be tolerant.
-//const MOUSE_ACTIVE_DISTANCE: i32 = 5;
 
 static RECORD_CURSOR_POS_RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -823,7 +812,6 @@ pub fn fix_key_down_timeout_at_exit() {
     }
     EXITING.store(true, Ordering::SeqCst);
     fix_key_down_timeout(true);
-    //log::info!("fix_key_down_timeout_at_exit");
 }
 
 #[inline]
@@ -962,76 +950,9 @@ pub fn update_latest_input_cursor_time(conn: i32) {
     lock.conn = conn;
     lock.time = get_time();
 }
-/*
-#[inline]
-fn get_last_input_cursor_pos() -> (i32, i32) {
-    let lock = LATEST_PEER_INPUT_CURSOR.lock().unwrap();
-    (lock.x, lock.y)
-}
-*/
 // check if mouse is moved by the controlled side user to make controlled side has higher mouse priority than remote.
 fn active_mouse_(_conn: i32) -> bool {
     true
-    /* this method is buggy (not working on macOS, making fast moving mouse event discarded here) and added latency (this is blocking way, must do in async way), so we disable it for now
-    // out of time protection
-    if LATEST_SYS_CURSOR_POS
-        .lock()
-        .unwrap()
-        .0
-        .map(|t| t.elapsed() > MOUSE_MOVE_PROTECTION_TIMEOUT)
-        .unwrap_or(true)
-    {
-        return true;
-    }
-
-    // last conn input may be protected
-    if LATEST_PEER_INPUT_CURSOR.lock().unwrap().conn != conn {
-        return false;
-    }
-
-    let in_active_dist = |a: i32, b: i32| -> bool { (a - b).abs() < MOUSE_ACTIVE_DISTANCE };
-
-    // Check if input is in valid range
-    match crate::get_cursor_pos() {
-        Some((x, y)) => {
-            let (last_in_x, last_in_y) = get_last_input_cursor_pos();
-            let mut can_active = in_active_dist(last_in_x, x) && in_active_dist(last_in_y, y);
-            // The cursor may not have been moved to last input position if system is busy now.
-            // While this is not a common case, we check it again after some time later.
-            if !can_active {
-                // 100 micros may be enough for system to move cursor.
-                // Mouse inputs on macOS are asynchronous. 1. Put in a queue to process in main thread. 2. Send event async.
-                // More reties are needed on macOS.
-                #[cfg(not(target_os = "macos"))]
-                let retries = 10;
-                #[cfg(target_os = "macos")]
-                let retries = 100;
-                #[cfg(not(target_os = "macos"))]
-                let sleep_interval: u64 = 10;
-                #[cfg(target_os = "macos")]
-                let sleep_interval: u64 = 30;
-                for _retry in 0..retries {
-                    std::thread::sleep(std::time::Duration::from_micros(sleep_interval));
-                    // Sleep here can also somehow suppress delay accumulation.
-                    if let Some((x2, y2)) = crate::get_cursor_pos() {
-                        let (last_in_x, last_in_y) = get_last_input_cursor_pos();
-                        can_active = in_active_dist(last_in_x, x2) && in_active_dist(last_in_y, y2);
-                        if can_active {
-                            break;
-                        }
-                    }
-                }
-            }
-            if !can_active {
-                let mut lock = LATEST_PEER_INPUT_CURSOR.lock().unwrap();
-                lock.x = INVALID_CURSOR_POS / 2;
-                lock.y = INVALID_CURSOR_POS / 2;
-            }
-            can_active
-        }
-        None => true,
-    }
-    */
 }
 
 pub fn handle_pointer_(evt: &PointerDeviceEvent, conn: i32) {
@@ -1129,6 +1050,10 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
                 y: my,
             };
         }
+        MOUSE_TYPE_MOVE_RELATIVE => {
+            const MAX_DELTA: i32 = 10000;
+            en.mouse_move_relative(evt.x.clamp(-MAX_DELTA, MAX_DELTA), evt.y.clamp(-MAX_DELTA, MAX_DELTA));
+        }
         MOUSE_TYPE_DOWN => match buttons {
             MOUSE_BUTTON_LEFT => {
                 allow_err!(en.mouse_down(MouseButton::Left));
@@ -1182,7 +1107,6 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
             {
                 // TODO: support track pad on win.
 
-                // fix shift + scroll(down/up)
                 if !is_track_pad
                     && evt
                         .modifiers
@@ -1369,9 +1293,6 @@ fn sim_rdev_rawkey_position(code: KeyCode, keydown: bool) {
     let rawkey = RawKey::ScanCode(code);
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     let rawkey = RawKey::LinuxXorgKeycode(code);
-    // // to-do: test android
-    // #[cfg(target_os = "android")]
-    // let rawkey = RawKey::LinuxConsoleKeycode(code);
     #[cfg(target_os = "macos")]
     let rawkey = RawKey::MacVirtualKeycode(code);
 

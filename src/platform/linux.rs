@@ -153,12 +153,6 @@ fn get_active_user_id_name_from_cache() -> Option<(String, String)> {
 
 #[cfg(feature = "drm")]
 #[inline]
-pub fn get_active_userid_fresh() -> String {
-    get_values_of_seat0_with_gdm_wayland(&[1])[0].clone()
-}
-
-#[cfg(feature = "drm")]
-#[inline]
 pub fn get_active_userid_cached() -> Option<u32> {
     get_active_user_id_name_from_cache().and_then(|(uid, _)| uid.parse::<u32>().ok())
 }
@@ -235,7 +229,6 @@ unsafe extern "C" fn handle_x_error(_display: *mut c_void, event: *mut XErrorEve
 #[link(name = "X11")]
 extern "C" {
     fn XOpenDisplay(display_name: *const c_char) -> *mut c_void;
-    // fn XCloseDisplay(d: *mut c_void) -> c_int;
     fn XSetErrorHandler(handler: Option<XErrorHandler>) -> Option<XErrorHandler>;
     fn XGetInputFocus(dpy: *mut c_void, focus: *mut c_ulong, revert_to: *mut c_int) -> c_int;
     fn XDefaultRootWindow(dpy: *mut c_void) -> c_ulong;
@@ -254,7 +247,6 @@ extern "C" {
 
 #[link(name = "Xfixes")]
 extern "C" {
-    // fn XFixesQueryExtension(dpy: *mut c_void, event: *mut c_int, error: *mut c_int) -> c_int;
     fn XFixesGetCursorImage(dpy: *mut c_void) -> *const xcb_xfixes_get_cursor_image;
     fn XFree(data: *mut c_void);
 }
@@ -524,7 +516,6 @@ pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
                         cd.id = (*img).cursor_serial as _;
                         let pixels =
                             std::slice::from_raw_parts((*img).pixels, (cd.width * cd.height) as _);
-                        // cd.colors.resize(pixels.len() * 4, 0);
                         let mut cd_colors = vec![0_u8; pixels.len() * 4];
                         for y in 0..cd.height {
                             for x in 0..cd.width {
@@ -911,7 +902,6 @@ fn should_start_server(
         && ((*cm0 && last_restart.elapsed().as_secs() > 60)
             || last_restart.elapsed().as_secs() > 3600)
     {
-        //let terminal_session_count = crate::ipc::get_terminal_session_count().unwrap_or(0);
         //if terminal_session_count > 0 {
             // There are terminal sessions, so we don't restart the server.
             // We also need to keep `cm0` unchanged, so that we can reach this branch the next time.
@@ -1129,7 +1119,11 @@ fn get_cm() -> bool {
 }
 
 pub fn is_login_wayland() -> bool {
-    let files = ["/etc/gdm3/custom.conf", "/etc/gdm/custom.conf"];
+    let files = [
+        "/etc/gdm3/custom.conf",
+        "/etc/gdm/custom.conf",
+        "/etc/gdm3/daemon.conf",
+    ];
     match (
         Regex::new(r"# *WaylandEnable *= *false"),
         Regex::new(r"WaylandEnable *= *true"),
@@ -1223,7 +1217,17 @@ pub fn is_prelogin() -> bool {
     }
     let name = get_active_username();
     if let Ok(res) = run_cmds(&format!("getent passwd {}", name)) {
-        return res.contains("/bin/false") || res.contains("/usr/sbin/nologin");
+        return res.lines().any(|entry| {
+            let shell = entry.trim().rsplit(':').next().unwrap_or_default();
+            matches!(
+                shell,
+                "/bin/false"
+                    | "/usr/bin/false"
+                    | "/usr/sbin/nologin"
+                    | "/sbin/nologin"
+                    | "/usr/bin/nologin"
+            )
+        });
     }
     false
 }
@@ -1368,6 +1372,9 @@ where
 }
 
 pub fn get_pa_monitor() -> String {
+    if let Some(monitor) = get_default_pa_monitor() {
+        return monitor;
+    }
     get_pa_sources()
         .drain(..)
         .map(|x| x.0)
@@ -1413,6 +1420,23 @@ pub fn get_pa_sources() -> Vec<(String, String)> {
 }
 
 #[cfg(target_os = "freebsd")]
+fn get_default_pa_monitor() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn get_default_pa_monitor() -> Option<String> {
+    use pulsectl::controllers::*;
+    let mut handler = SinkController::create().ok()?;
+    let sink = handler.get_server_info().ok()?.default_sink_name?;
+    handler
+        .get_device_by_name(&sink)
+        .ok()?
+        .monitor_name
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(target_os = "freebsd")]
 pub fn get_default_pa_source() -> Option<(String, String)> {
     None
 }
@@ -1440,10 +1464,6 @@ pub fn lock_screen() {
     if Command::new("loginctl").arg("lock-session").spawn().is_err() {
         Command::new("xdg-screensaver").arg("lock").spawn().ok();
     }
-}
-
-pub fn toggle_blank_screen(_v: bool) {
-    // https://unix.stackexchange.com/questions/17170/disable-keyboard-mouse-input-on-unix-under-x
 }
 
 pub fn block_input(_v: bool) -> (bool, String) {
@@ -1660,59 +1680,15 @@ pub fn quit_gui() {
     unsafe { gtk_main_quit() };
 }
 
-/*
-pub fn exec_privileged(args: &[&str]) -> ResultType<Child> {
-    Ok(Command::new("pkexec").args(args).spawn()?)
-}
-*/
-
 pub fn check_super_user_permission() -> ResultType<bool> {
     gtk_sudo::run(vec!["echo"])?;
     Ok(true)
 }
 
-/*
-pub fn elevate(args: Vec<&str>) -> ResultType<bool> {
-    let cmd = std::env::current_exe()?;
-    match cmd.to_str() {
-        Some(cmd) => {
-            let mut args_with_exe = vec![cmd];
-            args_with_exe.append(&mut args.clone());
-            // -E required for opensuse
-            if is_opensuse() {
-                args_with_exe.insert(0, "-E");
-            }
-            let res = match exec_privileged(&args_with_exe)?.wait() {
-                Ok(status) => {
-                    if status.success() {
-                        true
-                    } else {
-                        log::error!(
-                            "Failed to wait install process, process status: {:?}",
-                            status
-                        );
-                        false
-                    }
-                }
-                Err(e) => {
-                    log::error!("Failed to wait install process, error: {}", e);
-                    false
-                }
-            };
-            Ok(res)
-        }
-        None => {
-            hbb_common::bail!("Failed to get current exe as str");
-        }
-    }
-}
-*/
-
 type GtkSettingsPtr = *mut c_void;
 type GObjectPtr = *mut c_void;
 #[link(name = "gtk-3")]
 extern "C" {
-    // fn gtk_init(argc: *mut c_int, argv: *mut *mut c_char);
     fn gtk_settings_get_default() -> GtkSettingsPtr;
 }
 
@@ -1722,8 +1698,6 @@ extern "C" {
 }
 
 pub fn get_double_click_time() -> u32 {
-    // GtkSettings *settings = gtk_settings_get_default ();
-    // g_object_get (settings, "gtk-double-click-time", &double_click_time, NULL);
     unsafe {
         let mut double_click_time = 0u32;
         let Ok(property) = std::ffi::CString::new("gtk-double-click-time") else {
@@ -1762,13 +1736,13 @@ fn get_width_height_from_captures<'t>(caps: &Captures<'t>) -> Option<(i32, i32)>
 #[inline]
 fn get_xrandr_conn_pat(name: &str) -> String {
     format!(
-        r"{}\s+connected.+?(?P<width>\d+)x(?P<height>\d+)\+(?P<x>\d+)\+(?P<y>\d+).*?\n",
+        r"(?m)^{}\s+connected.+?(?P<width>\d+)x(?P<height>\d+)\+(?P<x>\d+)\+(?P<y>\d+).*?\n",
         name
     )
 }
 
 pub fn resolutions(name: &str) -> Vec<Resolution> {
-    let resolutions_pat = r"(?P<resolutions>(\s*\d+x\d+\s+\d+.*\n)+)";
+    let resolutions_pat = r"(?P<resolutions>(\s*\d+x\d+\S*\s+\d+.*\n)+)";
     let connected_pat = get_xrandr_conn_pat(name);
     let mut v = vec![];
     if let Ok(re) = Regex::new(&format!("{}{}", connected_pat, resolutions_pat)) {
@@ -1869,7 +1843,6 @@ mod desktop {
     pub const XFCE4_PANEL: &str = "xfce4-panel";
     pub const SDDM_GREETER: &str = "sddm-greeter";
 
-    // xdg-desktop-portal runs on all Wayland desktops (GNOME, KDE, wlroots, etc.)
     const XDG_DESKTOP_PORTAL: &str = "xdg-desktop-portal";
     const XWAYLAND: &str = "Xwayland";
     const IBUS_DAEMON: &str = "ibus-daemon";
@@ -2202,7 +2175,6 @@ mod desktop {
         }
 
         fn get_display_by_user(user: &str) -> String {
-            // log::debug!("w {}", &user);
             if let Ok(output) = std::process::Command::new("w").arg(&user).output() {
                 for line in String::from_utf8_lossy(&output.stdout).lines() {
                     let mut iter = line.split_whitespace();
@@ -2398,7 +2370,6 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
 }
 
 pub fn install_service() -> bool {
-    let _installing = crate::platform::InstallingService::new();
     if !has_cmd("systemctl") {
         return false;
     }
@@ -2529,7 +2500,6 @@ pub fn is_x11() -> bool {
 pub fn virtual_printer_name() -> String {
     format!("{}-Printer", crate::get_app_name().replace(' ', ""))
 }
-pub const PRINTER_SOCKET_PATH: &str = "/tmp/hoptodesk-printer.sock";
 
 fn cups_backend_path() -> String {
     format!("/usr/lib/cups/backend/{}", crate::get_app_name_lower())
@@ -2641,16 +2611,7 @@ pub fn get_default_printer() -> Option<String> {
 }
 
 pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<()> {
-    use std::io::Write;
-
-    let tmp_path = std::env::temp_dir().join(format!(
-        "HopToDesk_Print_{}.pdf",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-    ));
-    std::fs::File::create(&tmp_path)?.write_all(&data)?;
+    let tmp_path = hbb_common::fs::write_private_temp_file("HopToDesk_Print", "pdf", &data)?;
 
     let mut cmd = Command::new("lp");
     if let Some(ref name) = printer {
@@ -2712,8 +2673,11 @@ pub fn install_virtual_printer() -> ResultType<()> {
         return Ok(());
     }
 
-    let tmp_ppd = std::env::temp_dir().join("hoptodesk-cups.ppd");
-    std::fs::File::create(&tmp_ppd)?.write_all(CUPS_PPD_CONTENT.as_bytes())?;
+    let tmp_ppd = hbb_common::fs::write_private_temp_file(
+        "hoptodesk-cups",
+        "ppd",
+        CUPS_PPD_CONTENT.as_bytes(),
+    )?;
 
     let status = Command::new("lpadmin")
         .args([
@@ -2755,62 +2719,6 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
     }
 }
 
-pub fn start_print_pipe_server<F: Fn(Vec<u8>) + Send + 'static>(
-    callback: F,
-) -> ResultType<std::sync::mpsc::Sender<()>> {
-    use std::io::Read;
-    use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::UnixListener;
-
-    let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
-
-    let listener = UnixListener::bind(PRINTER_SOCKET_PATH)?;
-    std::fs::set_permissions(
-        PRINTER_SOCKET_PATH,
-        std::fs::Permissions::from_mode(0o777),
-    )?;
-
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
-
-    listener.set_nonblocking(true)?;
-
-    std::thread::spawn(move || {
-        log::info!("Print socket server listening on {}", PRINTER_SOCKET_PATH);
-        loop {
-            if stop_rx.try_recv().is_ok() {
-                break;
-            }
-
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.set_nonblocking(false);
-                    let mut data = Vec::new();
-                    match stream.read_to_end(&mut data) {
-                        Ok(_) if !data.is_empty() => {
-                            log::info!("Received print job: {} bytes", data.len());
-                            callback(data);
-                        }
-                        Ok(_) => log::warn!("Empty print job received"),
-                        Err(e) => log::error!("Error reading print data: {}", e),
-                    }
-                }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
-                Err(e) => {
-                    log::error!("Accept error: {}", e);
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-            }
-        }
-        let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
-        log::info!("Print socket server stopped");
-    });
-
-    Ok(stop_tx)
-}
-
 pub fn cups_print_job(path: Option<&str>) -> ResultType<()> {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
@@ -2827,7 +2735,15 @@ pub fn cups_print_job(path: Option<&str>) -> ResultType<()> {
     if data.is_empty() {
         bail!("Empty print job");
     }
-    let mut stream = UnixStream::connect(PRINTER_SOCKET_PATH)?;
+    let mut stream = UnixStream::connect(super::print_socket::PRINTER_SOCKET_PATH)?;
+    #[cfg(target_os = "linux")]
+    {
+        let server = super::print_socket::peer_uid(&stream);
+        let active = get_active_userid().trim().parse::<u32>().ok();
+        if server != Some(0) && active.is_some() && server != active {
+            bail!("The print socket belongs to another user");
+        }
+    }
     stream.write_all(&data)?;
     Ok(())
 }

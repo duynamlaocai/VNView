@@ -40,6 +40,8 @@ message IdPk {
   bytes pk = 2;
   bytes mlkem_ek = 3;
   bool dual_key = 4;
+  bytes fips_p256 = 5;
+  bytes fips_mlkem_ek = 6;
 }
 
 message DisplayInfo {
@@ -114,6 +116,7 @@ message Features {
   bool switch_sides_disabled = 6;
   bool safe_mode_restart = 7;
   bool os_login = 8;
+  bool kvm_disabled = 9;
 }
 
 message CodecAbility {
@@ -744,6 +747,8 @@ message PublicKey {
   bytes symmetric_value = 2;
   bytes mlkem_ct = 3;
   bool dual_key = 4;
+  bytes fips_p256 = 5;
+  bytes fips_mlkem_ct = 6;
 }
 
 message SignedId { bytes id = 1; }
@@ -887,6 +892,12 @@ message RecordingFinished {
   string session_end = 5;
 }
 
+message FileOffer {
+  string path = 1;
+  string name = 2;
+  uint64 size = 3;
+}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -930,6 +941,8 @@ message Misc {
     SessionNote session_note = 44;
     RecordingFinished recording_finished = 45;
     bool restart_remote_device_safe_mode = 46;
+    FileOffer file_offer = 47;
+    bool file_offer_received = 48;
   }
 }
 

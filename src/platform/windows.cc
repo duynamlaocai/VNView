@@ -517,18 +517,6 @@ extern "C"
         return 0;
     }
 
-    void blank_screen(BOOL set)
-    {
-        if (set)
-        {
-            SendMessage(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
-        }
-        else
-        {
-            SendMessage(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)-1);
-        }
-    }
-
     void AddRecentDocument(PCWSTR path)
     {
         SHAddToRecentDocs(SHARD_PATHW, path);

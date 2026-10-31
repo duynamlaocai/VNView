@@ -411,6 +411,8 @@ class FfiModel with ChangeNotifier {
         parent.target?.chatModel.onVoiceCallIncoming();
       } else if (name == 'update_voice_call_state') {
         parent.target?.serverModel.updateVoiceCallState(evt);
+      } else if (name == 'update_link_dashboard_state') {
+        parent.target?.serverModel.updateLinkDashboardState(evt);
       //} else if (name == 'fingerprint') {
       //  FingerprintState.find(peerId).value = evt['fingerprint'] ?? '';
       //} else if (name == 'plugin_manager') {

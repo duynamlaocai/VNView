@@ -44,7 +44,6 @@ use scrap::vram::{VRamEncoder, VRamEncoderConfig};
 #[cfg(not(windows))]
 use scrap::Capturer;
 use scrap::{
-    //aom::AomEncoderConfig,
     codec::{Encoder, EncoderCfg},
     record::{Recorder, RecorderContext},
     vpxcodec::{VpxEncoderConfig, VpxVideoCodecId},
@@ -153,9 +152,6 @@ impl VideoSource {
         matches!(self, VideoSource::Monitor)
     }
 
-    pub fn is_camera(&self) -> bool {
-        matches!(self, VideoSource::Camera)
-    }
 }
 
 #[derive(Clone)]
@@ -233,7 +229,6 @@ fn create_capturer(
         None => {
             #[cfg(windows)]
             {
-                //log::debug!("Create capturer dxgi|gdi");
                 return crate::portable_service::client::create_capturer(
                     _current,
                     display,
@@ -242,7 +237,6 @@ fn create_capturer(
             }
             #[cfg(not(windows))]
             {
-                //log::debug!("Create capturer from scrap");
                 return Ok(Box::new(
                     Capturer::new(display).with_context(|| "Failed to create capturer")?,
                 ));
@@ -371,18 +365,6 @@ fn get_capturer_monitor(
     }
 
     let (origin, width, height) = (display.origin(), display.width(), display.height());
-    /*let name = display.name();
-    log::debug!(
-        "#displays={}, current={}, origin: {:?}, width={}, height={}, cpus={}/{}, name:{}",
-        ndisplay,
-        current,
-        &origin,
-        width,
-        height,
-        num_cpus::get_physical(),
-        num_cpus::get(),
-        &name,
-    );*/
 
     let privacy_mode_id = get_privacy_mode_conn_id().unwrap_or(INVALID_PRIVACY_MODE_CONN_ID);
     #[cfg(not(windows))]
@@ -518,7 +500,6 @@ fn run(vs: VideoService) -> ResultType<()> {
     };
     #[cfg(windows)]
     if !scrap::codec::enable_directx_capture() && !c.is_gdi() {
-        //log::info!("disable dxgi with option, fall back to gdi");
         c.set_gdi();
     }
     let mut video_qos = VIDEO_QOS.lock().unwrap();
@@ -582,7 +563,6 @@ fn run(vs: VideoService) -> ResultType<()> {
         .lock()
         .unwrap()
         .set_support_changing_quality(&sp.name(), encoder.support_changing_quality());
-    //log::info!("initial quality: {quality:?}");
 
     if sp.is_option_true(OPTION_REFRESH) {
         sp.set_option_bool(OPTION_REFRESH, false);
@@ -594,8 +574,6 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut last_check_displays = time::Instant::now();
     #[cfg(windows)]
     let mut try_gdi = 1;
-    //#[cfg(windows)]
-    //log::info!("gdi: {}", c.is_gdi());
     #[cfg(windows)]
     start_uac_elevation_check();
 
@@ -650,16 +628,13 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         #[cfg(windows)]
         if last_portable_service_running != crate::portable_service::client::running() {
-            //log::info!("switch due to portable service running changed");
             bail!("SWITCH");
         }
         if Encoder::use_i444(&encoder_cfg) != use_i444 {
-            //log::info!("switch due to i444 changed");
             bail!("SWITCH");
         }
         #[cfg(all(windows, feature = "vram"))]
         if c.is_gdi() && encoder.input_texture() {
-            //log::info!("changed to gdi when using vram");
             VRamEncoder::set_fallback_gdi(sp.name(), true);
             bail!("SWITCH");
         }
@@ -855,7 +830,6 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
 
         let elapsed = now.elapsed();
-        // may need to enable frame(timeout)
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
         if elapsed < spf {
             std::thread::sleep(spf - elapsed);
@@ -987,12 +961,6 @@ fn get_encoder_config(
             },
             keyframe_interval,
         }),
-        /*CodecFormat::AV1 => EncoderCfg::AOM(AomEncoderConfig {
-            width: c.width as _,
-            height: c.height as _,
-            quality,
-            keyframe_interval,
-        }),*/
         _ => EncoderCfg::VPX(VpxEncoderConfig {
             width: c.width as _,
             height: c.height as _,
@@ -1013,16 +981,8 @@ fn get_recorder(
     #[cfg(not(windows))]
     let root = false;
     let recorder = if record_incoming {
-        //use crate::hbbs_http::record_upload;
-
-        /*let tx = if record_upload::is_enable() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            record_upload::run(rx);
-            Some(tx)
-        } else {
-            None
-        };*/
         let tx = None;
+        let (technician_id, technician_name) = crate::server::connection::recording_technician();
         Recorder::new(RecorderContext {
             server: true,
             id: Config::get_id(),
@@ -1030,6 +990,8 @@ fn get_recorder(
             display_idx,
             camera,
             label: crate::common::hostname(),
+            technician_id,
+            technician_name,
             tx,
         })
         .map_or(Default::default(), |r| Arc::new(Mutex::new(Some(r))))
@@ -1087,6 +1049,8 @@ fn ai_recorder(actor: &str, display_idx: usize) -> ResultType<Recorder> {
         display_idx,
         camera: false,
         label: actor.to_owned(),
+        technician_id: String::new(),
+        technician_name: String::new(),
         tx: None,
     })
 }
@@ -1278,7 +1242,6 @@ fn handle_one_frame(
             *encode_fail_counter += 1;
             // Encoding errors are not frequent except on Android
             if !cfg!(target_os = "android") {
-                //log::error!("encode fail: {e:?}, times: {}", *encode_fail_counter,);
             }
             let max_fail_times = if cfg!(target_os = "android") && encoder.is_hardware() {
                 9
@@ -1550,6 +1513,8 @@ mod ai_record_tests {
             display_idx: 0,
             camera: false,
             label: "Claude".to_owned(),
+            technician_id: String::new(),
+            technician_name: String::new(),
             tx: None,
         })
         .unwrap();

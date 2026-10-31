@@ -233,7 +233,7 @@ class NewTicketForm: Reactor.Component {
                     ticket_app.switchTab("my");
                     ticket_app.loadTickets();
                 }
-                handler.set_option("ticket-email", email.trim());
+                handler.set_local_option("ticket-email", email.trim());
                 this.$(#ticket-subject).value = "";
                 this.$(#ticket-description).value = "";
                 this.$(#ticket-priority).value = "medium";
@@ -657,7 +657,7 @@ function startBackgroundReplyWatch() {
 }
 
 $(#ticket-root).content(<TicketApp />);
-var saved_email = handler.get_option("ticket-email") || "";
+var saved_email = handler.get_local_option("ticket-email") || handler.get_option("ticket-email") || "";
 if (saved_email != "") {
     var emailEl = $(#ticket-email);
     if (emailEl) emailEl.value = saved_email;

@@ -63,6 +63,7 @@ pub fn set_voice_call_input_device(device: Option<String>, set_if_present: bool)
     restart();
 }
 
+#[cfg(not(target_os = "android"))]
 #[inline]
 fn get_audio_input() -> String {
     VOICE_CALL_INPUT_DEVICE
@@ -255,19 +256,21 @@ mod cpal_impl {
         sample_rate0: u32,
         device_channel: u16,
         encode_channel: u16,
+        limiter: &mut crate::common::PeakLimiter,
         resampler: &mut Option<crate::common::AudioResampler>,
         pending: &mut Vec<f32>,
         encode_len: usize,
         encoder: &mut Encoder,
         sp: &GenericService,
     ) {
-        let data = crate::common::audio_rechannel(
+        let mut data = crate::common::audio_rechannel(
             data,
             sample_rate0,
             sample_rate0,
             device_channel,
             encode_channel,
         );
+        limiter.process(&mut data);
         match resampler {
             Some(r) => pending.extend(r.process(&data)),
             None => pending.extend(data),
@@ -473,6 +476,7 @@ mod cpal_impl {
         let mut resampler = (sample_rate_0 != sample_rate).then(|| {
             crate::common::AudioResampler::new(sample_rate_0, sample_rate, encode_channel as u16)
         });
+        let mut limiter = crate::common::PeakLimiter::new(sample_rate_0, encode_channel as u16);
         let mut pending: Vec<f32> = Vec::with_capacity(encode_len * 2);
         INPUT_BUFFER.lock().unwrap().clear();
         let timeout = None;
@@ -494,6 +498,7 @@ mod cpal_impl {
                         sample_rate_0,
                         device_channel,
                         encode_channel as _,
+                        &mut limiter,
                         &mut resampler,
                         &mut pending,
                         encode_len,

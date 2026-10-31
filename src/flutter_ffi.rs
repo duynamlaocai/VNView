@@ -664,14 +664,12 @@ pub fn session_input_key(
     command: bool,
 ) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        // #[cfg(any(target_os = "android", target_os = "ios"))]
         session.input_key(&name, down, press, alt, ctrl, shift, command);
     }
 }
 
 pub fn session_input_string(session_id: SessionID, value: String) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        // #[cfg(any(target_os = "android", target_os = "ios"))]
         session.input_string(&value);
     }
 }
@@ -1027,7 +1025,6 @@ pub fn main_set_socks(proxy: String, username: String, password: String) {
 
 pub fn main_get_proxy_status() -> bool {
     false
-	//get_proxy_status()
 }
 
 pub fn main_get_socks() -> Vec<String> {
@@ -1047,7 +1044,6 @@ pub fn main_uri_prefix_sync() -> SyncReturn<String> {
 }
 
 pub fn main_get_license() -> String {
-    // get_license()
     "".to_owned()
 }
 
@@ -1098,7 +1094,6 @@ pub fn main_check_connect_status() {
 }
 
 pub fn main_is_using_public_server() -> bool {
-    // using_public_server()
     false
 }
 
@@ -1107,7 +1102,6 @@ pub fn main_discover() {
 }
 
 pub fn main_get_api_server() -> String {
-    // get_api_server()
     "".to_owned()
 }
 
@@ -1187,6 +1181,8 @@ pub fn main_get_input_source() -> SyncReturn<String> {
 }
 
 pub fn main_set_input_source(session_id: SessionID, value: String) {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = (session_id, value);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         change_input_source(session_id, value);
@@ -1540,6 +1536,13 @@ pub fn cm_close_voice_call(id: i32) {
     crate::ui_cm_interface::close_voice_call(id);
 }
 
+pub fn cm_handle_link_dashboard(id: i32, accept: bool) {
+    #[cfg(target_os = "android")]
+    crate::ui_cm_interface::handle_link_dashboard_response(id, accept);
+    #[cfg(not(target_os = "android"))]
+    let _ = (id, accept);
+}
+
 pub fn set_voice_call_input_device(_is_cm: bool, _device: String) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if _is_cm {
@@ -1568,9 +1571,6 @@ pub fn main_get_last_remote_id() -> String {
 }
 
 pub fn main_get_software_update_url() -> String {
-    //if get_local_option("enable-check-update".to_string()) != "N" {
-        //crate::common::check_software_update();
-    //}
     crate::common::SOFTWARE_UPDATE_URL.lock().unwrap().clone()
 }
 
@@ -1896,6 +1896,10 @@ pub fn cm_login_res(conn_id: i32, res: bool) {
     }
 }
 
+pub fn cm_respond_invite(conn_id: i32, accepted: bool) {
+    crate::ui_cm_interface::respond_invite(conn_id, accepted);
+}
+
 pub fn cm_close_connection(conn_id: i32) {
     crate::ui_cm_interface::close(conn_id);
 }
@@ -1981,8 +1985,6 @@ pub fn session_register_gpu_texture(
 }
 
 pub fn query_onlines(_ids: Vec<String>) {
-    //#[cfg(not(any(target_os = "ios")))]
-    // crate::rendezvous_mediator::query_online_states(ids, handle_query_onlines)
 }
 
 pub fn version_to_number(v: String) -> SyncReturn<i64> {
@@ -2039,12 +2041,6 @@ pub fn main_goto_install() -> SyncReturn<bool> {
 pub fn main_get_new_version() -> SyncReturn<String> {
     SyncReturn(get_new_version())
 }
-/*
-pub fn main_update_me() -> SyncReturn<bool> {
-    update_me("".to_owned());
-    SyncReturn(true)
-}
-*/
 pub fn set_cur_session_id(session_id: SessionID) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         set_cur_session_id_(session_id, &session.get_keyboard_mode())
@@ -2074,22 +2070,14 @@ pub fn install_install_path() -> SyncReturn<String> {
 }
 
 pub fn install_install_options() -> SyncReturn<String> {
-    //SyncReturn("".to_owned())
 	SyncReturn(install_options())
 }
 
-pub fn main_account_auth(_op: String, _remember_me: bool) {
-    // let id = get_id();
-    // let uuid = get_uuid();
-    // account_auth(op, id, uuid);
-}
+pub fn main_account_auth(_op: String, _remember_me: bool) {}
 
-pub fn main_account_auth_cancel() {
-    // account_auth_cancel()
-}
+pub fn main_account_auth_cancel() {}
 
 pub fn main_account_auth_result() -> String {
-    // account_auth_result()
     "".to_owned()
 }
 
@@ -2213,182 +2201,6 @@ pub fn send_url_scheme(_url: String) {
     #[cfg(target_os = "macos")]
     std::thread::spawn(move || crate::handle_url_scheme(_url));
 }
-/*
-
-#[inline]
-pub fn plugin_event(_id: String, _peer: String, _event: Vec<u8>) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        allow_err!(crate::plugin::handle_ui_event(&_id, &_peer, &_event));
-    }
-}
-
-pub fn plugin_register_event_stream(_id: String, _event2ui: StreamSink<EventToUI>) {
-    #[cfg(feature = "plugin_framework")]
-    {
-        crate::plugin::native_handlers::session::session_register_event_stream(_id, _event2ui);
-    }
-}
-
-#[inline]
-pub fn plugin_get_session_option(
-    _id: String,
-    _peer: String,
-    _key: String,
-) -> SyncReturn<Option<String>> {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        SyncReturn(crate::plugin::PeerConfig::get(&_id, &_peer, &_key))
-    }
-    #[cfg(any(
-        not(feature = "plugin_framework"),
-        target_os = "android",
-        target_os = "ios"
-    ))]
-    {
-        SyncReturn(None)
-    }
-}
-
-#[inline]
-pub fn plugin_set_session_option(_id: String, _peer: String, _key: String, _value: String) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let _res = crate::plugin::PeerConfig::set(&_id, &_peer, &_key, &_value);
-    }
-}
-
-#[inline]
-pub fn plugin_get_shared_option(_id: String, _key: String) -> SyncReturn<Option<String>> {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        SyncReturn(crate::plugin::ipc::get_config(&_id, &_key).unwrap_or(None))
-    }
-    #[cfg(any(
-        not(feature = "plugin_framework"),
-        target_os = "android",
-        target_os = "ios"
-    ))]
-    {
-        SyncReturn(None)
-    }
-}
-
-#[inline]
-pub fn plugin_set_shared_option(_id: String, _key: String, _value: String) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        allow_err!(crate::plugin::ipc::set_config(&_id, &_key, _value));
-    }
-}
-
-#[inline]
-pub fn plugin_reload(_id: String) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        allow_err!(crate::plugin::ipc::reload_plugin(&_id,));
-        allow_err!(crate::plugin::reload_plugin(&_id));
-    }
-}
-
-#[inline]
-pub fn plugin_enable(_id: String, _v: bool) -> SyncReturn<()> {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        allow_err!(crate::plugin::ipc::set_manager_plugin_config(
-            &_id,
-            "enabled",
-            _v.to_string()
-        ));
-        if _v {
-            allow_err!(crate::plugin::load_plugin(&_id));
-        } else {
-            crate::plugin::unload_plugin(&_id);
-        }
-    }
-    SyncReturn(())
-}
-
-pub fn plugin_is_enabled(_id: String) -> SyncReturn<bool> {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        SyncReturn(
-            match crate::plugin::ipc::get_manager_plugin_config(&_id, "enabled") {
-                Ok(Some(enabled)) => bool::from_str(&enabled).unwrap_or(false),
-                _ => false,
-            },
-        )
-    }
-    #[cfg(any(
-        not(feature = "plugin_framework"),
-        target_os = "android",
-        target_os = "ios"
-    ))]
-    {
-        SyncReturn(false)
-    }
-}
-
-pub fn plugin_feature_is_enabled() -> SyncReturn<bool> {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        #[cfg(debug_assertions)]
-        let enabled = true;
-        #[cfg(not(debug_assertions))]
-        let enabled = is_installed();
-        SyncReturn(enabled)
-    }
-    #[cfg(any(
-        not(feature = "plugin_framework"),
-        target_os = "android",
-        target_os = "ios"
-    ))]
-    {
-        SyncReturn(false)
-    }
-}
-
-pub fn plugin_sync_ui(_sync_to: String) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if plugin_feature_is_enabled().0 {
-            crate::plugin::sync_ui(_sync_to);
-        }
-    }
-}
-
-pub fn plugin_list_reload() {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        crate::plugin::load_plugin_list();
-    }
-}
-
-pub fn plugin_install(_id: String, _b: bool) {
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if _b {
-            if let Err(e) = crate::plugin::install_plugin(&_id) {
-                log::error!("Failed to install plugin '{}': {}", _id, e);
-            }
-        } else {
-            crate::plugin::uninstall_plugin(&_id, true);
-        }
-    }
-}
-*/
 pub fn is_support_multi_ui_session(version: String) -> SyncReturn<bool> {
     SyncReturn(crate::common::is_support_multi_ui_session(&version))
 }
@@ -2569,12 +2381,6 @@ pub mod server_side {
         if let Ok(app_dir) = env.get_string(&app_dir) {
             *config::APP_DIR.write().unwrap() = app_dir.into();
         }
-        /*if let Ok(custom_client_config) = env.get_string(&custom_client_config) {
-            if !custom_client_config.is_empty() {
-                let custom_client_config: String = custom_client_config.into();
-                crate::read_custom_client(&custom_client_config);
-            }
-        }*/
         super::apply_managed_api_url(scrap::android::get_managed_api_url());
         std::thread::spawn(move || start_server(true));
         if crate::dashboard::is_linked() {

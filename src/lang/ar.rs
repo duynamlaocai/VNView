@@ -802,6 +802,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Change password settings", "تغيير إعدادات كلمة المرور"),
         ("Click to load tickets", "انقر لتحميل التذاكر"),
         ("Clipboard", "الحافظة"),
+        ("Audio", "الصوت"),
+        ("Transfer", "نقل"),
+        ("Camera", "الكاميرا"),
         ("Confirm", "تأكيد"),
         ("Connected to", "متصل بـ"),
         ("Connection failed", "فشل الاتصال"),
@@ -1080,6 +1083,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "يحتاج وضع KVM إلى إذني تسهيلات الاستخدام ومراقبة الإدخال. انقر على موافق لفتح إعدادات النظام، ثم فعّل HopToDesk في القائمتين وحاول مرة أخرى."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Relative mouse mode", "وضع الماوس النسبي"),
+        ("Your mouse will move only on the remote computer, for games and 3D apps. Press {} to get it back.", "سيتحرك الماوس على الكمبيوتر البعيد فقط، للألعاب وتطبيقات ثلاثية الأبعاد. اضغط {} لاستعادته."),
+        ("relative_mouse_permission_tip", "يحتاج وضع الماوس النسبي إلى إذن إمكانية الوصول ومراقبة الإدخال. انقر موافق لفتح إعدادات النظام، وفعّل HopToDesk في القائمتين، ثم حاول مرة أخرى."),
         ("Remember this PC", "تذكّر هذا الكمبيوتر"),
         ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "عند بدء تشغيل HopToDesk، يتصل بهذا الكمبيوتر ويشغّل وضع KVM تلقائيًا."),
         ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "حدّد «تذكر كلمة المرور» في المرة القادمة التي تتصل فيها، ليتمكن HopToDesk من تسجيل الدخول تلقائيًا."),
@@ -1089,6 +1095,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Company name", "اسم الشركة"),
         ("Computer name", "اسم الكمبيوتر"),
         ("Device Name", "اسم الجهاز"),
+        ("{} is inviting this device to join their dashboard.", "{} يدعو هذا الجهاز للانضمام إلى لوحة تحكمه."),
+        ("This device is currently linked to {} dashboard.", "هذا الجهاز مرتبط حاليًا بلوحة تحكم {}."),
+        ("{} is inviting this device to join their dashboard instead. The existing link will be removed.", "{} يدعو هذا الجهاز للانضمام إلى لوحة تحكمه بدلاً من ذلك. ستتم إزالة الارتباط الحالي."),
+        ("Send to connected device", "إرسال إلى الجهاز المتصل"),
+        ("No connected device. Start a remote session, then try again.", "لا يوجد جهاز متصل. ابدأ جلسة عن بُعد، ثم حاول مرة أخرى."),
+        ("The remote device wants to send you {}.", "يريد الجهاز البعيد أن يرسل إليك {}."),
+        ("The connected app does not support this. Update it.", "التطبيق المتصل لا يدعم هذا. قم بتحديثه."),
     ].iter().cloned().collect();
 }
 

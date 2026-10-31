@@ -62,7 +62,9 @@ async fn connect_first(addrs: &[SocketAddr], attempt: usize) -> Option<TcpStream
     None
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "ios", windows))]
 const KEEPALIVE_IDLE_SECS: hbb_common::libc::c_int = 30;
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "ios", windows))]
 const KEEPALIVE_INTVL_SECS: hbb_common::libc::c_int = 10;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "ios"))]
 const KEEPALIVE_PROBES: hbb_common::libc::c_int = 3;
@@ -202,6 +204,10 @@ pub(crate) async fn create_websocket_(
     }
 
     let host = split[1];
+    #[cfg(feature = "fips")]
+    if split[0] != "wss" {
+        bail!("FIPS mode: refusing the plain signal address {}", host);
+    }
     let token = hbb_common::api::signal_token().await;
     if !token.is_empty() && !token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
         log::warn!("signal_token holds characters outside letters, digits, dash, underscore and dot; the signal URL may be invalid");
@@ -242,7 +248,10 @@ pub(crate) async fn create_websocket_(
         uri.push_str("&token=");
         uri.push_str(&token);
     }
+    #[cfg(not(feature = "fips"))]
     let allow_invalid_certs = !Config::get_option("custom-rendezvous-server").is_empty();
+    #[cfg(feature = "fips")]
+    let allow_invalid_certs = false;
     let tls_opts = Some(NativeTls(
         native_tls::TlsConnector::builder()
             .danger_accept_invalid_certs(allow_invalid_certs)

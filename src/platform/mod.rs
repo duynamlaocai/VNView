@@ -20,6 +20,11 @@ pub mod delegate;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub mod linux;
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+pub mod print_socket;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+pub use print_socket::start_print_pipe_server;
+
 #[cfg(target_os = "linux")]
 pub mod linux_desktop_manager;
 
@@ -31,17 +36,8 @@ pub mod pinch_zoom;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{message_proto::CursorData, ResultType};
-use std::sync::{Arc, Mutex};
 #[cfg(not(any(target_os = "macos", target_os = "android", target_os = "ios")))]
 pub const SERVICE_INTERVAL: u64 = 300;
-
-lazy_static::lazy_static! {
-    static ref INSTALLING_SERVICE: Arc<Mutex<bool>>= Default::default();
-}
-
-pub fn installing_service() -> bool {
-    INSTALLING_SERVICE.lock().unwrap().clone()
-}
 
 pub fn is_xfce() -> bool {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -101,14 +97,16 @@ pub const PA_SAMPLE_RATE: u32 = 48000;
 
 #[cfg(target_os = "android")]
 #[derive(Default)]
-pub struct WakeLock(Option<android_wakelock::WakeLock>);
+pub struct WakeLock {
+    _lock: Option<android_wakelock::WakeLock>,
+}
 
 #[cfg(target_os = "android")]
 impl WakeLock {
     pub fn new(tag: &str) -> Self {
         let tag = format!("{}:{tag}", crate::get_app_name());
         match android_wakelock::partial(tag) {
-            Ok(lock) => Self(Some(lock)),
+            Ok(lock) => Self { _lock: Some(lock) },
             Err(e) => {
                 hbb_common::log::error!("Failed to get wakelock: {e:?}");
                 Self::default()
@@ -127,23 +125,6 @@ pub fn get_wakelock(_display: bool) -> WakeLock {
     // sleep: prevent system from sleeping, even manually
     #[cfg(not(target_os = "android"))]
     return crate::platform::WakeLock::new(_display, true, false);
-}
-
-#[allow(dead_code)]
-pub(crate) struct InstallingService; // please use new
-
-impl InstallingService {
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
-    pub fn new() -> Self {
-        *INSTALLING_SERVICE.lock().unwrap() = true;
-        Self
-    }
-}
-
-impl Drop for InstallingService {
-    fn drop(&mut self) {
-        *INSTALLING_SERVICE.lock().unwrap() = false;
-    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]

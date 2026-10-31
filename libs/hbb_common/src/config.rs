@@ -17,6 +17,7 @@ use serde as de;
 use serde_derive::{Deserialize, Serialize};
 use serde_json;
 use sodiumoxide::base64;
+#[cfg(not(feature = "fips"))]
 use sodiumoxide::crypto::sign;
 
 use crate::{
@@ -213,6 +214,9 @@ pub struct Config {
     salt: String,
     #[serde(default)]
     key_pair: (Vec<u8>, Vec<u8>), // sk, pk
+    #[cfg(feature = "fips")]
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    key_pair_fips: bool,
     #[serde(default, deserialize_with = "deserialize_bool")]
     key_confirmed: bool,
     #[serde(default, deserialize_with = "deserialize_hashmap_string_bool")]
@@ -895,9 +899,13 @@ impl Config {
 			}
 		};
 
+		#[cfg(feature = "fips")]
+		let plain = None;
+		#[cfg(not(feature = "fips"))]
+		let plain = map["rendezvous"].as_object();
 		let server_list = vec![
 			("wss".to_string(), map["rendezvousssl"].as_object()),
-			("ws".to_string(), map["rendezvous"].as_object()),
+			("ws".to_string(), plain),
 		];
 
 		let avatar = map["avatar"].as_str().unwrap_or("");
@@ -1037,6 +1045,37 @@ impl Config {
         config.store();
     }
 
+    #[cfg(feature = "fips")]
+    pub fn get_key_pair() -> (Vec<u8>, Vec<u8>) {
+        let mut lock = KEY_PAIR.lock().unwrap();
+        if let Some(p) = lock.as_ref() {
+            return p.clone();
+        }
+        let config = Config::load_::<Config>("");
+        if !config.key_pair_fips || config.key_pair.0.is_empty() {
+            return Default::default();
+        }
+        *lock = Some(config.key_pair.clone());
+        config.key_pair
+    }
+
+    #[cfg(feature = "fips")]
+    pub fn set_fips_key_pair(key_pair: (Vec<u8>, Vec<u8>)) -> bool {
+        let mut lock = KEY_PAIR.lock().unwrap();
+        let stored = Config::load_::<Config>("");
+        if stored.key_pair_fips && !stored.key_pair.0.is_empty() {
+            *lock = Some(stored.key_pair);
+            return false;
+        }
+        *lock = Some(key_pair.clone());
+        let mut config = CONFIG.write().unwrap();
+        config.key_pair = key_pair;
+        config.key_pair_fips = true;
+        config.store();
+        true
+    }
+
+    #[cfg(not(feature = "fips"))]
     pub fn get_key_pair() -> (Vec<u8>, Vec<u8>) {
         // lock here to make sure no gen_keypair more than once
         // no use of CONFIG directly here to ensure no recursive calling in Config::load because of password dec which calling this function

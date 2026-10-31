@@ -23,7 +23,6 @@ use crate::{
 use crate::flutter::connection_manager::start_channel;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::common::DEVICE_NAME;
-//use cidr_utils::cidr::IpCidr;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use hbb_common::platform::linux::run_cmds;
 #[cfg(target_os = "android")]
@@ -137,6 +136,7 @@ pub struct ConnInner {
     tx_video: Option<Sender>,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct InputMouse {
     msg: MouseEvent,
     conn_id: i32,
@@ -172,8 +172,6 @@ pub struct SessionKey {
 
 #[derive(Clone, Debug)]
 struct Session {
-    //name: String,
-    //session_id: u64,
     last_recv_time: Arc<Mutex<Instant>>,
     random_password: String,
     tfa: bool,
@@ -197,25 +195,6 @@ pub enum AuthConnType {
     Terminal,
 }
 
-/*#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[derive(Clone, Debug)]
-enum TerminalUserToken {
-    SelfUser,
-    #[cfg(target_os = "windows")]
-    CurrentLogonUser(crate::terminal_service::UserToken),
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-impl TerminalUserToken {
-    fn to_terminal_service_token(&self) -> Option<crate::terminal_service::UserToken> {
-        match self {
-            TerminalUserToken::SelfUser => None,
-            #[cfg(target_os = "windows")]
-            TerminalUserToken::CurrentLogonUser(token) => Some(*token),
-        }
-    }
-}*/
-
 pub struct Connection {
     inner: ConnInner,
     display_idx: usize,
@@ -235,6 +214,7 @@ pub struct Connection {
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
     easy_access_verified: Option<String>,
+    easy_access_purpose: String,
     relayed: bool,
     desk_peer: Option<(String, Instant)>,
     insecure_accepted: bool,
@@ -307,6 +287,7 @@ pub struct Connection {
     session_issue: String,
     #[cfg(target_os = "macos")]
     retina: Retina,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     follow_remote_cursor: bool,
     follow_remote_window: bool,
     multi_ui_session: bool,
@@ -314,6 +295,7 @@ pub struct Connection {
     printer_data: Vec<(Instant, String, Vec<u8>)>,
     security_numbers: String,
     pending_invite_password_to_connect_to_inviter: Option<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     terminal_service_id: String,
 }
 
@@ -406,6 +388,17 @@ pub fn recording_forced_or_enabled() -> bool {
     )
 }
 
+pub fn recording_technician() -> (String, String) {
+    AUTHED_CONNS
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|c| c.1 == AuthConnType::Remote)
+        .map(|c| (c.2.peer_id.clone(), c.2.name.clone()))
+        .unwrap_or_default()
+}
+
 lazy_static::lazy_static! {
     static ref POLICY_TIMEOUT_COOLDOWN: Arc<Mutex<HashMap<String, Instant>>> =
         Arc::new(Mutex::new(HashMap::new()));
@@ -424,6 +417,28 @@ fn policy_timeout_cooldown_active(peer_id: &str) -> bool {
     match POLICY_TIMEOUT_COOLDOWN.lock() {
         Ok(map) => map.get(peer_id).map(|until| *until > Instant::now()).unwrap_or(false),
         Err(_) => false,
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn is_headless_server() -> bool {
+    #[cfg(target_os = "freebsd")]
+    return true;
+    #[cfg(target_os = "linux")]
+    return hbb_common::platform::linux::get_values_of_seat0_with_gdm_wayland(&[2])[0].is_empty();
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    false
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn file_action_changes_files(fa: &FileAction) -> Option<i32> {
+    match &fa.union {
+        Some(file_action::Union::Receive(r)) => Some(r.id),
+        Some(file_action::Union::RemoveDir(d)) => Some(d.id),
+        Some(file_action::Union::RemoveFile(f)) => Some(f.id),
+        Some(file_action::Union::Create(c)) => Some(c.id),
+        Some(file_action::Union::Rename(r)) => Some(r.id),
+        _ => None,
     }
 }
 
@@ -470,7 +485,6 @@ impl Connection {
             challenge: Config::get_auto_password(6),
             ..Default::default()
         };
-        //ALIVE_CONNS.lock().unwrap().push(id);
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
         // holding tx_from_cm_holder to avoid cpu burning of rx_from_cm.recv when all sender closed
         let tx_from_cm = tx_from_cm_holder.clone();
@@ -478,7 +492,6 @@ impl Connection {
         let (tx, mut rx) = mpsc::unbounded_channel::<(Instant, Arc<Message>)>();
         let (tx_video, mut rx_video) = mpsc::unbounded_channel::<(Instant, Arc<Message>)>();
         let (tx_input, _rx_input) = std_mpsc::channel();
-        //let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let (tx_cm_stream_ready, _rx_cm_stream_ready) = mpsc::channel(1);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -515,6 +528,7 @@ impl Connection {
             tx_to_cm,
             authorized: false,
             easy_access_verified: None,
+            easy_access_purpose: String::new(),
             relayed,
             desk_peer: None,
             insecure_accepted: false,
@@ -531,6 +545,7 @@ impl Connection {
             network_delay: 0,
             lock_after_session_end: false,
             show_remote_cursor: false,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             follow_remote_cursor: false,
             follow_remote_window: false,
             multi_ui_session: false,
@@ -593,6 +608,7 @@ impl Connection {
             retina: Retina::default(),
             pending_invite_password_to_connect_to_inviter: None,
             printer_data: Vec::new(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal_service_id: "".to_owned(),
         };
         let addr = hbb_common::try_into_v4(addr);
@@ -614,7 +630,6 @@ impl Connection {
 
         conn.stream.set_send_timeout(SEND_TIMEOUT_VIDEO);
 
-        //let _id_str = id.to_string();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         std::thread::spawn(move || Self::handle_input(_rx_input, tx_cloned));
         let mut second_timer = crate::rustdesk_interval(time::interval(Duration::from_secs(1)));
@@ -734,6 +749,20 @@ impl Connection {
                             let _ = conn.send(msg_out).await;
                             conn.chat_unanswered = false;
                         }
+                        ipc::Data::FileOffer { path, name, size } => {
+                            if conn.file {
+                                let mut misc = Misc::new();
+                                misc.set_file_offer(FileOffer {
+                                    path,
+                                    name,
+                                    size,
+                                    ..Default::default()
+                                });
+                                let mut msg_out = Message::new();
+                                msg_out.set_misc(misc);
+                                let _ = conn.send(msg_out).await;
+                            }
+                        }
                         ipc::Data::SwitchPermission{name, enabled} if !permission_locked(&name) => {
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
@@ -827,15 +856,6 @@ impl Connection {
                         ipc::Data::ClipboardFile(clip) => {
                             match clip {
                                 clipboard::ClipboardFile::Files { files: _ } => {
-                                    /*let files = files.into_iter().map(|(f, s)| {
-                                        (f, s as i64)
-                                    }).collect::<Vec<_>>();
-                                    conn.post_file_audit(
-                                        FileAuditType::RemoteSend,
-                                        "",
-                                        files,
-                                        json!({}),
-                                    );*/
                                 }
                                 _ => {
                                     allow_err!(conn.stream.send(&clip_2_msg(clip)).await);
@@ -929,6 +949,10 @@ impl Connection {
                     }
                 },
                 _ = conn.file_timer.tick() => {
+                    if !conn.read_jobs.is_empty() && conn.file_transfer.is_some() && !conn.file {
+                        conn.close_file_transfer_denied().await;
+                        break;
+                    }
                     if !conn.read_jobs.is_empty() {
                         conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), fs::serialize_transfer_jobs(&conn.read_jobs))));
                         match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream).await {
@@ -946,15 +970,6 @@ impl Connection {
                         conn.file_timer = crate::rustdesk_interval(time::interval_at(Instant::now() + SEC30, SEC30));
                     }
                 }
-/*
-                Ok(conns) = hbbs_rx.recv() => {
-                    if conns.contains(&id) {
-                        conn.send_close_reason_no_retry("Closed manually by web console").await;
-                        conn.on_close("web console", true).await;
-                        break;
-                    }
-                }
-*/
                 Some((instant, value)) = rx_video.recv() => {
                     if !conn.video_ack_required {
                         video_service::notify_video_frame_fetched(id, Some(instant.into()));
@@ -972,7 +987,6 @@ impl Connection {
                     if latency > 1000 {
                         match &msg.union {
                             Some(message::Union::AudioFrame(_)) => {
-                                // log::info!("audio frame latency {}", instant.elapsed().as_secs_f32());
                                 continue;
                             }
                             _ => {}
@@ -1291,7 +1305,6 @@ impl Connection {
         if let Some(mut forward) = self.port_forward_socket.take() {
             log::info!("Running port forwarding loop");
             self.stream.set_raw();
-            //let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
             loop {
                 tokio::select! {
                                     Some(data) = rx_from_cm.recv() => {
@@ -1372,36 +1385,6 @@ impl Connection {
             .await;
         false
     }
-/*
-    async fn check_whitelist(&mut self, addr: &SocketAddr) -> bool {
-        let whitelist: Vec<String> = Config::get_option("whitelist")
-            .split(",")
-            .filter(|x| !x.is_empty())
-            .map(|x| x.to_owned())
-            .collect();
-        if !whitelist.is_empty()
-            && whitelist
-                .iter()
-                .filter(|x| x == &"0.0.0.0")
-                .next()
-                .is_none()
-            && whitelist
-                .iter()
-                .filter(|x| IpCidr::from_str(x).map_or(false, |y| y.contains(addr.ip())))
-                .next()
-                .is_none()
-        {
-            self.send_login_error("Your ip is blocked by the peer")
-                .await;
-            Self::post_alarm_audit(
-                AlarmAuditType::IpWhitelist, //"ip whitelist",
-                json!({ "ip":addr.ip() }),
-            );
-            return false;
-        }
-        true
-    }
-*/
         
     async fn on_open(&mut self, addr: SocketAddr) -> bool {
         log::debug!("#{} Connection opened from {}.", self.inner.id, addr);
@@ -1426,95 +1409,6 @@ impl Connection {
         }));
         true
     }
-
-    /*
-    fn get_api_server(&mut self) {
-        self.server_audit_conn = crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            "conn".to_owned(),
-        );
-        self.server_audit_file = crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            "file".to_owned(),
-        );
-    }
-
-    fn post_conn_audit(&self, v: Value) {
-        if self.server_audit_conn.is_empty() {
-            return;
-        }
-        let url = self.server_audit_conn.clone();
-        let mut v = v;
-        v["id"] = json!(Config::get_id());
-        v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
-        v["conn_id"] = json!(self.inner.id);
-        v["session_id"] = json!(self.lr.session_id);
-        tokio::spawn(async move {
-            allow_err!(Self::post_audit_async(url, v).await);
-        });
-    }
-
-    fn post_file_audit(
-        &self,
-        r#type: FileAuditType,
-        path: &str,
-        files: Vec<(String, i64)>,
-        info: Value,
-    ) {
-        if self.server_audit_file.is_empty() {
-            return;
-        }
-        let url = self.server_audit_file.clone();
-        let file_num = files.len();
-        let mut files = files;
-        files.sort_by(|a, b| b.1.cmp(&a.1));
-        files.truncate(10);
-        let is_file = files.len() == 1 && files[0].0.is_empty();
-        let mut info = info;
-        info["ip"] = json!(self.ip.clone());
-        info["name"] = json!(self.lr.my_name.clone());
-        info["num"] = json!(file_num);
-        info["files"] = json!(files);
-        let v = json!({
-            "id":json!(Config::get_id()),
-            "uuid":json!(crate::encode64(hbb_common::get_uuid())),
-            "peer_id":json!(self.lr.my_id),
-            "type": r#type as i8,
-            "path":path,
-            "is_file":is_file,
-            "info":json!(info).to_string(),
-        });
-        tokio::spawn(async move {
-            allow_err!(Self::post_audit_async(url, v).await);
-        });
-    }
-
-    pub fn post_alarm_audit(typ: AlarmAuditType, info: Value) {
-        let url = crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            "alarm".to_owned(),
-        );
-        if url.is_empty() {
-            return;
-        }
-        let mut v = Value::default();
-        v["id"] = json!(Config::get_id());
-        v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
-        v["typ"] = json!(typ as i8);
-        v["info"] = serde_json::Value::String(info.to_string());
-        tokio::spawn(async move {
-            allow_err!(Self::post_audit_async(url, v).await);
-        });
-    }
-    
-    #[inline]
-    async fn post_audit_async(url: String, v: Value) -> ResultType<String> {
-        crate::post_request(url, v.to_string(), "").await
-    }
-    */
 
 	fn post_conn_audit(&self, _v: Value) {
 	    
@@ -1560,6 +1454,12 @@ impl Connection {
             self.send_login_error(crate::client::REQUIRE_2FA).await;
             return true;
         }
+        #[cfg(feature = "fips")]
+        if !self.stream.is_secured() {
+            self.send_login_error("FIPS mode: the connection is not encrypted").await;
+            return false;
+        }
+        #[cfg(not(feature = "fips"))]
         if !self.stream.is_secured() && !self.insecure_accepted && !self.from_switch {
             return true;
         }
@@ -1618,9 +1518,9 @@ impl Connection {
         #[allow(unused_mut)]
         let mut username = crate::common::configured_display_name();
         let mut res = LoginResponse::new();
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(target_os = "ios"))]
         let dashboard_linked = !crate::dashboard::get_dashboard_user_id().is_empty();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(target_os = "ios")]
         let dashboard_linked = false;
         let mut pi = PeerInfo {
             username: username.clone(),
@@ -1683,6 +1583,8 @@ impl Connection {
                 platform_additions.insert("block_input".into(), json!(true));
             }
         }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        platform_additions.insert("relative_mouse".into(), json!(true));
         #[cfg(target_os = "macos")]
         {
             platform_additions.insert(
@@ -1781,7 +1683,6 @@ impl Connection {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if self.file_transfer.is_some() {
             if crate::platform::is_prelogin() {
-                // }|| self.tx_to_cm.send(ipc::Data::Test).is_err() {
                 username = "".to_owned();
             }
         }
@@ -1802,6 +1703,7 @@ impl Connection {
             switch_sides_disabled: !Connection::permission("enable-switch-sides"),
             safe_mode_restart: Self::is_safe_mode_restart_supported(),
             os_login: cfg!(any(target_os = "windows", target_os = "macos")),
+            kvm_disabled: crate::desk::switched_off(&Config::get_options()),
             ..Default::default()
         })
         .into();
@@ -1918,7 +1820,7 @@ impl Connection {
             log::error!("Failed to send final logon response: {:?}", e);
         }
 
-        if let Some(o) = self.options_in_login.take() {
+        if let Some(o) = self.options_in_login.take().and_then(|o| self.scoped_options(o)) {
             self.update_options(&o).await; // Assuming update_options handles its own send errors if any
         }
 
@@ -2195,6 +2097,22 @@ impl Connection {
         self.fs_local_tx.as_ref().unwrap()
     }
 
+    fn file_transfer_allowed(&self) -> bool {
+        self.file && Connection::permission(keys::OPTION_ENABLE_FILE_TRANSFER)
+    }
+
+    async fn close_file_transfer_denied(&mut self) {
+        self.read_jobs.clear();
+        self.send_close_reason_no_retry("No permission of file transfer").await;
+        self.on_close("file transfer permission removed", false).await;
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn fs_changes_blocked(&mut self) -> bool {
+        *self.fs_prelogin.get_or_insert_with(crate::platform::is_prelogin)
+            && !is_headless_server()
+    }
+
     #[inline]
     fn send_fs(&mut self, data: ipc::FS) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2345,6 +2263,7 @@ impl Connection {
         same
     }
 		
+	#[cfg(not(any(target_os = "android", target_os = "ios")))]
 	async fn validate_sso_password(&self, password: String) -> bool {
 		if password.len() != 32 {
 			return false;
@@ -2404,9 +2323,10 @@ impl Connection {
         }
         log::info!("Checking Easy Access token");
         match crate::dashboard::verify_easy_access(&self.lr.tokenex).await {
-            Some(authorized_by) => {
+            Some((authorized_by, purpose)) => {
                 log::info!("Easy Access connection authorized by {}", authorized_by);
                 self.easy_access_verified = Some(self.lr.tokenex.clone());
+                self.easy_access_purpose = purpose;
                 true
             }
             None => {
@@ -2421,6 +2341,37 @@ impl Connection {
 
     #[cfg(target_os = "ios")]
     async fn easy_access_token_ok(&mut self) -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    async fn approval_skipped_by_policy(&mut self) -> bool {
+        let purpose = match self.login_conn_kind {
+            Some(1) => "file_transfer",
+            Some(4) => "terminal",
+            _ => return false,
+        };
+        if self.lr.tokenex.len() != 32 || !crate::dashboard::policy_skips_approval(purpose) {
+            return false;
+        }
+        if self.easy_access_verified.as_deref() != Some(self.lr.tokenex.as_str()) {
+            let (failure, allowed) = self.check_failure(0).await;
+            if !allowed {
+                return false;
+            }
+            let verified = self.easy_access_token_ok().await;
+            self.update_failure(failure, verified, 0);
+        }
+        let skipped = self.easy_access_verified.as_deref() == Some(self.lr.tokenex.as_str())
+            && self.easy_access_purpose == purpose;
+        if skipped {
+            log::info!("Approval skipped by device policy for a dashboard {} from {}", purpose, self.lr.my_id);
+        }
+        skipped
+    }
+
+    #[cfg(target_os = "ios")]
+    async fn approval_skipped_by_policy(&mut self) -> bool {
         false
     }
 
@@ -2658,7 +2609,6 @@ impl Connection {
 
     async fn on_message(&mut self, msg: Message) -> bool {
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
-            //log::info!("#{} Received LoginRequest. Is invite? {}", self.inner.id(), self.pending_invite_password_to_connect_to_inviter.is_some());
             self.handle_login_request_without_validation(&lr).await;
             if self.authorized {
                 return true;
@@ -2731,7 +2681,7 @@ impl Connection {
                             t.service_id.clone()
                         };
                         if let Err(e) = crate::terminal_service::get_or_create_service(
-                            service_id.clone(), false, false,
+                            service_id.clone(), false,
                         ) {
                             self.send_login_error(format!("Failed to create terminal service: {}", e)).await;
                             sleep(1.).await;
@@ -2806,11 +2756,11 @@ impl Connection {
                 }
                 !verified
             };
+            let policy_skip = !locked_out && self.approval_skipped_by_policy().await;
             if !hbb_common::is_ip_str(&lr.username)
                 && !hbb_common::is_domain_port_str(&lr.username)
                 && lr.username != Config::get_id()
             {
-            	//            if !crate::is_ip(&lr.username) && lr.username != Config::get_id() {
 				self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
                 return false;
@@ -2839,10 +2789,11 @@ impl Connection {
                         .await;
                 }
                 return true;
-            } else if (Self::click_approval_required()
-                && !(crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
-                    && is_logon()))
-                || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
+            } else if !policy_skip
+                && ((Self::click_approval_required()
+                    && !(crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
+                        && is_logon()))
+                    || password::approve_mode() == ApproveMode::Both && !password::has_valid_password())
             {
                 self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
                 if hbb_common::get_version_number(&lr.version)
@@ -3047,6 +2998,10 @@ impl Connection {
 
         } else if self.authorized {
             if self.port_forward_socket.is_some() {
+                return true;
+            }
+            if !self.message_in_session_scope(&msg) {
+                log::debug!("#{} dropped a message outside the session type", self.inner.id());
                 return true;
             }
             match msg.union {
@@ -3335,16 +3290,6 @@ impl Connection {
                                     if let Some(cliprdr::Union::Files(files)) =
                                         cliprdr.union.as_ref()
                                     {
-                                        /*self.post_file_audit(
-                                            FileAuditType::RemoteSend,
-                                            "",
-                                            files
-                                                .files
-                                                .iter()
-                                                .map(|f| (f.name.clone(), f.size as i64))
-                                                .collect::<Vec<(String, i64)>>(),
-                                            json!({}),
-                                        );*/
                                         continue;
                                     }
                                 }
@@ -3357,6 +3302,23 @@ impl Connection {
                     log::info!("[handle_msg_from_peer] FileAction");
                     if self.file_transfer.is_some() {
                         log::info!("[handle_msg_from_peer] file_transfer.is_some()");
+                        if !self.file_transfer_allowed() {
+                            self.close_file_transfer_denied().await;
+                            return false;
+                        }
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        if let Some(job_id) = file_action_changes_files(&fa) {
+                            if self.fs_changes_blocked() {
+                                let _ = self
+                                    .send(fs::new_error(
+                                        job_id,
+                                        "Files cannot be changed while no user is logged in",
+                                        0,
+                                    ))
+                                    .await;
+                                return true;
+                            }
+                        }
                         if self.delayed_read_dir.is_some() {
                             if let Some(file_action::Union::ReadDir(rd)) = fa.union {
                                 self.delayed_read_dir = Some((rd.path, rd.include_hidden));
@@ -3532,17 +3494,6 @@ impl Connection {
                                             _files.iter().map(|f| (f.name.clone(), f.size as i64)).collect(),
                                             self.lr.my_name.clone(),
                                         );
-                                        /*
-                                        self.post_file_audit(
-                                            FileAuditType::RemoteSend,
-                                            &s.path,
-                                            files
-                                                .drain(..)
-                                                .map(|f| (f.name, f.size as _))
-                                                .collect(),
-                                            json!({}),
-                                        );
-                                        */
                                     }
                                 }
                                 self.file_transferred = true;
@@ -3576,18 +3527,6 @@ impl Connection {
                                     r.files.iter().map(|f| (f.name.clone(), f.size as i64)).collect(),
                                     self.lr.my_name.clone(),
                                 );
-                                /*
-                                self.post_file_audit(
-                                    FileAuditType::RemoteReceive,
-                                    &r.path,
-                                    r.files
-                                        .to_vec()
-                                        .drain(..)
-                                        .map(|f| (f.name, f.size as _))
-                                        .collect(),
-                                    json!({}),
-                                );
-                                */
                                 self.file_transferred = true;
                             }
                             Some(file_action::Union::RemoveDir(d)) => {
@@ -3632,11 +3571,6 @@ impl Connection {
                                 }
                                 fs::remove_job(c.id, &mut self.read_jobs);
                             }
-                            /*Some(file_action::Union::SendConfirm(r)) => {
-                                if let Some(job) = fs::get_job(r.id, &mut self.read_jobs) {
-                                    job.confirm(&r);
-                                }
-                            }*/
                             Some(file_action::Union::SendConfirm(r)) => {
                                 if let Some(job) = fs::get_job(r.id, &mut self.read_jobs) {
                                     job.confirm(&r).await;
@@ -3688,6 +3622,12 @@ impl Connection {
                             let _ = self.send(msg_out).await;
                         }
                     }
+                }
+                Some(message::Union::FileResponse(_))
+                    if self.file_transfer.is_some() && !self.file_transfer_allowed() =>
+                {
+                    self.close_file_transfer_denied().await;
+                    return false;
                 }
                 Some(message::Union::FileResponse(fr)) => match fr.union {
                     Some(file_response::Union::Block(block)) => {
@@ -3751,6 +3691,9 @@ impl Connection {
                     Some(misc::Union::TogglePrivacyMode(t)) => {
                         self.toggle_privacy_mode(t).await;
                     }
+                    Some(misc::Union::FileOfferReceived(_)) => {
+                        self.send_to_cm(ipc::Data::FileOfferReceived);
+                    }
                     Some(misc::Union::ChatMessage(c)) => {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
                         self.chat_unanswered = true;
@@ -3765,7 +3708,9 @@ impl Connection {
                         crate::dashboard::queue_relayed_recording(r, &self.lr.my_name);
                     }
                     Some(misc::Union::Option(o)) => {
-                        self.update_options(&o).await;
+                        if let Some(o) = self.scoped_options(o) {
+                            self.update_options(&o).await;
+                        }
                     }
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(misc::Union::Annotation(a)) => {
@@ -3941,11 +3886,11 @@ impl Connection {
                             let _ = self.send(msg_out).await;
                         }
                     }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(target_os = "ios"))]
                     Some(misc::Union::LinkDashboardRequest(req)) => {
                         self.handle_link_dashboard_request(req.invite_code).await;
                     }
-                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    #[cfg(target_os = "ios")]
                     Some(misc::Union::LinkDashboardRequest(_)) => {
                         let mut resp = hbb_common::message_proto::LinkDashboardResponse::new();
                         resp.accepted = false;
@@ -4344,7 +4289,7 @@ impl Connection {
         }
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     async fn handle_link_dashboard_request(&mut self, invite_code: String) {
         let trimmed = invite_code.trim().to_string();
         if trimmed.is_empty() {
@@ -4381,12 +4326,7 @@ impl Connection {
         });
     }
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    async fn handle_link_dashboard_request(&mut self, _invite_code: String) {
-        self.send_link_dashboard_response(false, "not_supported").await;
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     async fn handle_link_dashboard_response(&mut self, accepted: bool) {
         let invite_code = self.pending_link_invite_code.take();
         self.pending_link_request_at = None;
@@ -4411,11 +4351,14 @@ impl Connection {
         }
         hbb_common::config::Config::set_option("invite_code".to_owned(), String::new());
         hbb_common::config::Config::set_option("last_enrolled_invite_code".to_owned(), code);
+        #[cfg(not(target_os = "android"))]
         let _ = crate::ipc::notify_dashboard_relinked().await;
+        #[cfg(target_os = "android")]
+        std::thread::spawn(|| crate::dashboard::start());
         self.send_link_dashboard_response(true, "").await;
     }
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "ios")]
     async fn handle_link_dashboard_response(&mut self, _accepted: bool) {
         self.pending_link_invite_code = None;
         self.pending_link_request_at = None;
@@ -5144,7 +5087,6 @@ impl Connection {
             let mut misc: Misc = Misc::new();
             let supported_encoding = SupportedEncoding {
                 vp8: usable.vp8,
-                //av1: usable.av1,
                 h264: usable.h264,
                 h265: usable.h265,
                 ..last.clone()
@@ -5233,18 +5175,95 @@ impl Connection {
         self.block_input &= grant.block_input;
     }
 
+    fn authed_conn_type(&self) -> Option<AuthConnType> {
+        self.authed_conn_id.as_ref().map(|id| id.conn_type())
+    }
+
     fn is_authed_remote_conn(&self) -> bool {
-        if let Some(id) = self.authed_conn_id.as_ref() {
-            return id.conn_type() == AuthConnType::Remote;
-        }
-        false
+        self.authed_conn_type() == Some(AuthConnType::Remote)
     }
 
     fn is_authed_view_camera_conn(&self) -> bool {
-        if let Some(id) = self.authed_conn_id.as_ref() {
-            return id.conn_type() == AuthConnType::ViewCamera;
+        self.authed_conn_type() == Some(AuthConnType::ViewCamera)
+    }
+
+    fn message_in_session_scope(&self, msg: &Message) -> bool {
+        use message::Union as U;
+        let Some(conn_type) = self.authed_conn_type() else {
+            return false;
+        };
+        if conn_type == AuthConnType::Remote {
+            return true;
         }
-        false
+        let misc = match &msg.union {
+            Some(U::Misc(m)) => m.union.as_ref(),
+            _ => None,
+        };
+        if matches!(
+            misc,
+            Some(
+                misc::Union::CloseReason(_)
+                    | misc::Union::ChatMessage(_)
+                    | misc::Union::SessionNote(_)
+                    | misc::Union::RecordingFinished(_)
+            )
+        ) {
+            return true;
+        }
+        match conn_type {
+            AuthConnType::FileTransfer => {
+                matches!(msg.union, Some(U::FileAction(_) | U::FileResponse(_)))
+                    || matches!(misc, Some(misc::Union::SelectedSid(_)))
+            }
+            AuthConnType::Terminal => {
+                matches!(msg.union, Some(U::TerminalAction(_)))
+                    || matches!(
+                        misc,
+                        Some(misc::Union::Option(_) | misc::Union::SelectedSid(_))
+                    )
+            }
+            AuthConnType::ViewCamera => {
+                matches!(
+                    msg.union,
+                    Some(U::AudioFrame(_) | U::VoiceCallRequest(_) | U::VoiceCallResponse(_))
+                ) || matches!(
+                    misc,
+                    Some(
+                        misc::Union::SwitchDisplay(_)
+                            | misc::Union::CaptureDisplays(_)
+                            | misc::Union::RefreshVideo(_)
+                            | misc::Union::RefreshVideoDisplay(_)
+                            | misc::Union::VideoReceived(_)
+                            | misc::Union::AudioFormat(_)
+                            | misc::Union::AutoAdjustFps(_)
+                            | misc::Union::ClientRecordStatus(_)
+                            | misc::Union::MessageQuery(_)
+                            | misc::Union::SelectedSid(_)
+                            | misc::Union::Option(_)
+                    )
+                )
+            }
+            _ => false,
+        }
+    }
+
+    fn scoped_options(&self, o: OptionMessage) -> Option<OptionMessage> {
+        match self.authed_conn_type() {
+            Some(AuthConnType::Remote) => Some(o),
+            Some(AuthConnType::ViewCamera) => Some(OptionMessage {
+                image_quality: o.image_quality,
+                custom_image_quality: o.custom_image_quality,
+                custom_fps: o.custom_fps,
+                supported_decoding: o.supported_decoding,
+                disable_audio: o.disable_audio,
+                ..Default::default()
+            }),
+            Some(AuthConnType::Terminal) => Some(OptionMessage {
+                terminal_persistent: o.terminal_persistent,
+                ..Default::default()
+            }),
+            _ => None,
+        }
     }
 
     #[cfg(feature = "unix-file-copy-paste")]
@@ -5335,7 +5354,6 @@ async fn start_ipc(
     tx_stream_ready: mpsc::Sender<()>,
     fs_write_backlog: Arc<AtomicUsize>,
 ) -> ResultType<()> {
-    //use hbb_common::anyhow::anyhow;
 
     loop {
         if !crate::platform::is_prelogin() {
@@ -5483,20 +5501,10 @@ fn try_activate_screen() {
     });
 }
 
-/*pub fn remove_session(conn: &Connection) {
-    SESSIONS.lock().unwrap().remove(self.session_key(),);
-    //SESSIONS.lock().unwrap().remove(&conn.lr.my_id);
-}*/
-
 pub enum AlarmAuditType {
     IpWhitelist = 0,
     ExceedThirtyAttempts = 1,
     SixAttemptsWithinOneMinute = 2,
-}
-
-pub enum FileAuditType {
-    RemoteSend = 0,
-    RemoteReceive = 1,
 }
 
 #[derive(Debug, Serialize)]
@@ -5627,7 +5635,6 @@ fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
                 Ok((conn_count, remote_count)) => {
                     if conn_count == 0 {
                         wakelock = None;
-                        //log::info!("drop wakelock");
                     } else {
                         let mut display = remote_count > 0;
                         if let Some(_w) = wakelock.as_mut() {
@@ -5778,7 +5785,7 @@ impl Retina {
     #[inline]
     fn on_mouse_event(&mut self, e: &mut MouseEvent, current: usize) {
         let evt_type = e.mask & 0x7;
-        if evt_type == crate::input::MOUSE_TYPE_WHEEL {
+        if evt_type == crate::input::MOUSE_TYPE_WHEEL || evt_type == crate::input::MOUSE_TYPE_MOVE_RELATIVE {
             // x and y are always 0, +1 or -1
             return;
         }
@@ -5868,7 +5875,6 @@ mod raii {
                     .unwrap()
                     .on_connection_open(conn_id);
             }
-            // Start remote printing service when remote session starts (if enabled)
             #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
             if conn_type == AuthConnType::Remote {
                 if Config::get_option("enable-remote-printing") == "Y" {

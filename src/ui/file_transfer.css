@@ -1,3 +1,13 @@
+html {
+    var(selected-row): #DBEAFE;
+    var(selected-text): #0052CC;
+}
+
+html.darktheme {
+    var(selected-row): #1E3A5F;
+    var(selected-text): #BFDBFE;
+}
+
 div#file-transfer-wrapper {
     size:*;
     min-height: 0;
@@ -8,10 +18,17 @@ div#file-transfer {
     size: *;
     min-height: 0;
     margin: 0;
-    flow: horizontal;
+    flow: vertical;
     background: color(gray-bg);
-    padding: 6px;
-    border-spacing: 6px;
+    padding: 10px;
+    border-spacing: 10px;
+}
+
+div.ft-panes {
+    size: *;
+    min-height: 0;
+    flow: horizontal;
+    border-spacing: 10px;
 }
 
 /* -- Tables --------------------------------------- */
@@ -111,13 +128,12 @@ table.has_current tbody tr:checked td {
   color: white;
 }
 
-/* Drag-and-drop drop target feedback */
 table[drag-over] {
-  border: 2px dashed #2C8CFF;
+  border: color(button) 1px dashed;
 }
 
 table[drag-over] > tbody {
-  background: #E8F4FF;
+  background: color(menu-hover);
 }
 
 table td
@@ -127,10 +143,6 @@ table td
   font-size: 1em;
   height: 1.4em;
   @ELLIPSIS;
-}
-
-table.folder-view td:nth-child(1) {
-  behavior:shell-icon;
 }
 
 table td:nth-child(3), table td:nth-child(4) {
@@ -152,147 +164,75 @@ section {
   size: *;
   min-height: 0;
   background: color(bg);
-  border-radius: 8px;
-  padding: 0.8em;
-  border-spacing: 0.5em;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  border-radius: 12px;
+  padding: 0;
+  border-spacing: 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
 }
 
-table td:nth-child(1)  {
-  foreground-repeat: no-repeat;
-  foreground-position: 50% 50%
+div#file-transfer svg {
+  size: 16px;
+}
+
+/* -- Title (Local / Remote Computer) -------------- */
+
+div.title {
+  flow: horizontal;
+  vertical-align: middle;
+  border-spacing: 8px;
+  padding: 11px 14px 9px;
+  border-bottom: color(gray-bg) 1px solid;
+  font-size: 0.75em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: color(lighter-text);
 }
 
 /* -- Toolbar -------------------------------------- */
 
 div.toolbar {
   flow: horizontal;
+  vertical-align: middle;
+  border-spacing: 4px;
+  padding: 4px 10px 8px;
 }
 
-div.toolbar svg {
-  size: 16px;
+div.toolbar.navbar {
+  padding: 8px 10px 4px;
 }
 
 div.toolbar .spacer {
   width: *;
 }
 
-div.file-filter {
-  width: *;
-  min-width: 60px;
-  margin: 0 6px;
-  position: relative;
-  border: color(border) solid 1px;
-  border-radius: 4px;
-  background: color(bg);
-}
-
-div.file-filter input {
-  width: *;
-  height: 16px;
-  border: none;
-  background: transparent;
-  color: color(text);
-  padding-left: 24px;
-  padding-right: 22px;
-  font-size: 0.95em;
-  overflow: hidden;
-}
-
-div.file-filter span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  padding: 0 5px;
-  flow: vertical;
-  color: color(border);
-}
-
-div.file-filter svg {
-  size: 13px;
-  margin: * 0;
-}
-
-div.file-filter span.search-icon {
-  left: 2px;
-}
-
-div.file-filter span.clear-input {
-  right: 2px;
-}
-
-div.file-filter span.clear-input:hover {
-  color: color(text);
-}
-
 div.toolbar > div.button {
-  padding: 5px 8px;
-  opacity: 0.55;
-  border-radius: 4px;
-}
-
-div.toolbar > div.button:active {
-  opacity: 1;
-  background-color: color(menu-hover);
+  size: 16px;
+  padding: 7px;
+  border-radius: 7px;
+  color: color(light-text);
 }
 
 div.toolbar > div.button:hover {
-  opacity: 1;
   background-color: color(gray-bg);
+  color: color(text);
+}
+
+div.toolbar > div.button:active {
+  background-color: color(menu-hover);
 }
 
 div.toolbar > div.show-hidden.active {
-  opacity: 1;
   color: color(button);
-}
-
-div.toolbar > div.send {
-  flow: horizontal;
-  border-spacing: 0.4em;
-  padding: 4px 10px;
-  border: color(button) 1px solid;
-  border-radius: 4px;
-  opacity: 1;
-  background: transparent;
-}
-
-div.toolbar > div.send:hover {
-  background: color(button);
-}
-
-div.toolbar > div.send:hover span {
-  color: white;
-}
-
-div.toolbar > div.send:hover svg {
-  color: white;
-}
-
-div.toolbar > div.send span {
-  font-weight: 600;
-  color: color(button);
-}
-
-div.toolbar > div.send svg {
-  color: color(button);
-}
-
-div.remote > div.send svg {
-  transform: scale(-1, 1);
-}
-
-/* -- Navigation bar ------------------------------- */
-
-div.navbar {
-  border: color(border) solid 1px;
-  border-radius: 6px;
-  padding: 3px 4px;
-  background: color(bg);
+  background-color: color(menu-hover);
 }
 
 select.select-dir {
   width: *;
-  padding: 0 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: color(border) 1px solid;
+  border-radius: 8px;
   background: color(bg);
   color: color(text);
 }
@@ -316,84 +256,324 @@ html.darktheme select.select-dir option:current {
   color: #FFFFFF;
 }
 
-/* -- Title (Local / Remote Computer) -------------- */
-
-div.title {
-  flow: horizontal;
-  border-spacing: 1em;
+div.file-filter {
+  width: 150px;
+  height: 30px;
+  min-width: 60px;
   position: relative;
+  border: color(border) 1px solid;
+  border-radius: 8px;
+  background: color(bg);
 }
 
-div.title svg.computer {
-  size: 42px;
+div.file-filter input {
+  width: *;
+  height: *;
+  border: none;
+  background: transparent;
+  color: color(text);
+  padding-left: 28px;
+  padding-right: 24px;
+  font-size: 0.95em;
+  overflow: hidden;
 }
 
-div.title div {
-  margin: * 0;
-  color: color(light-text);
-  font-weight: 600;
-}
-
-div.title div.platform {
+div.file-filter span {
   position: absolute;
-  left: 10px;
-  top: 6px;
+  top: 0;
+  bottom: 0;
+  padding: 0 8px;
+  flow: horizontal;
+  vertical-align: middle;
+  color: color(placeholder);
 }
 
-div.title div.platform svg {
-  size: 22px;
+div.file-filter svg {
+  size: 14px;
+  margin: * 0;
 }
 
-/* -- Job table (transfer progress) ---------------- */
+div.file-filter span.search-icon {
+  left: 0;
+}
 
-table.job-table {
+div.file-filter span.clear-input {
+  right: 0;
+}
+
+div.file-filter span.clear-input:hover {
+  color: color(text);
+}
+
+div.toolbar > div.send {
+  flow: horizontal;
+  vertical-align: middle;
+  border-spacing: 6px;
+  width: max-content;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: color(button);
+  color: white;
+}
+
+div.toolbar > div.send:hover {
+  background: #4A9CFF;
+  color: white;
+}
+
+div.toolbar > div.send span {
+  font-weight: 600;
+  margin: * 0;
+}
+
+div.toolbar > div.send svg {
+  margin: * 0;
+}
+
+div.toolbar > div.send.noselection {
+  background: #BFDBFE;
+}
+
+div.toolbar > div.send.noselection:hover {
+  background: #BFDBFE;
+  color: white;
+}
+
+html.darktheme div.toolbar > div.send.noselection,
+html.darktheme div.toolbar > div.send.noselection:hover {
+  background: #1E3A5F;
+  color: #64748B;
+}
+
+div.toolbar > div.trash.noselection,
+div.toolbar > div.trash.noselection:hover,
+div.toolbar > div.trash.noselection:active {
+  background-color: transparent;
+  color: color(border);
+}
+
+/* -- File list ------------------------------------ */
+
+div.table-wrap {
+  size: *;
+  min-height: 0;
+  position: relative;
+  border-top: color(gray-bg) 1px solid;
+}
+
+div.table-wrap > div.empty-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45%;
+  text-align: center;
+  color: color(lighter-text);
+}
+
+div#file-transfer table.folder-view {
+  border: none;
+  border-radius: 0;
+}
+
+div#file-transfer table.folder-view > thead {
+  border-bottom: color(gray-bg) 1px solid;
+}
+
+div#file-transfer table.folder-view th {
+  background-color: color(bg);
+  border-left: none;
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: color(lighter-text);
+  padding: 8px;
+}
+
+div#file-transfer table.folder-view tr:nth-child(odd),
+div#file-transfer table.folder-view tr:nth-child(even) {
+  background-color: color(bg);
+}
+
+div#file-transfer table.folder-view tbody tr:hover {
+  background-color: color(gray-bg-grad);
+}
+
+div#file-transfer table.folder-view.has_current tr:current,
+div#file-transfer table.folder-view.has_current tbody tr:checked {
+  background-color: color(selected-row);
+}
+
+div#file-transfer table.folder-view.has_current tr:current td,
+div#file-transfer table.folder-view.has_current tbody tr:checked td {
+  color: color(selected-text);
+}
+
+div#file-transfer table.folder-view td {
+  height: 1.6em;
+}
+
+div#file-transfer table.folder-view td:nth-child(4),
+div#file-transfer table.folder-view th:nth-child(4) {
+  padding-right: 16px;
+}
+
+table.folder-view td.os-icon {
+  behavior: shell-icon;
+}
+
+span.ft-ic {
+  display: block;
+  size: 14px;
+  margin: * *;
   border-radius: 6px;
+  padding: 3px;
+}
+
+span.ft-ic svg {
+  size: 14px;
+}
+
+span.ft-ic.dir { background: #E3F2FD; color: #2C8CFF; }
+span.ft-ic.doc { background: color(gray-bg); color: color(light-text); }
+span.ft-ic.img { background: #DCFCE7; color: #15803D; }
+span.ft-ic.zip { background: #FEF3C7; color: #B45309; }
+span.ft-ic.exe { background: #EDE9FE; color: #6D28D9; }
+
+html.darktheme span.ft-ic.dir { background: #1E3A5F; color: #93C5FD; }
+html.darktheme span.ft-ic.img { background: #14532D; color: #86EFAC; }
+html.darktheme span.ft-ic.zip { background: #78350F; color: #FCD34D; }
+html.darktheme span.ft-ic.exe { background: #3B0764; color: #C4B5FD; }
+
+div.pane-footer {
+  font-size: 0.85em;
+  color: color(lighter-text);
+  padding: 8px 14px;
+  border-top: color(gray-bg) 1px solid;
+}
+
+/* -- Transfers strip ------------------------------ */
+
+div.transfers {
+  height: max-content;
+  max-height: 34%;
+  min-height: 0;
+  background: color(bg);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  flow: vertical;
+}
+
+div.transfers.empty {
+  display: none;
+}
+
+div#file-transfer table.job-table {
+  border: none;
+  border-radius: 12px;
+  overflow-y: auto;
+}
+
+div#file-transfer table.job-table tr:nth-child(odd),
+div#file-transfer table.job-table tr:nth-child(even) {
+  background-color: color(bg);
 }
 
 table.job-table tr td {
   width: *;
-  padding: 0.6em 1em;
-  border-bottom: color(border) 1px solid;
+  height: max-content;
+  padding: 10px 14px;
+  border-bottom: color(gray-bg) 1px solid;
   flow: horizontal;
-  border-spacing: 0.8em;
-  height: 3em;
+  vertical-align: middle;
+  border-spacing: 12px;
   overflow-x: hidden;
 }
 
-table.job-table tr svg {
-  size: 16px;
+table.job-table div.job-icon {
+  color: color(button);
+  margin: * 0;
 }
 
-table.job-table tr svg.cancel:hover {
+table.job-table tr.done div.job-icon {
+  color: #22C55E;
+}
+
+table.job-table tr.failed div.job-icon,
+table.job-table tr.failed div.status {
   color: color(blood-red);
 }
 
-table.job-table tr td div.job-error {
-  color: color(blood-red);
-}
-
-table.job-table tr.is_remote svg {
-  transform: scale(-1, 1);
-}
-
-table.job-table tr.is_remote div.svg_continue svg {
-  transform: scale(1, 1);
-}
-
-table.job-table tr td div.text {
+table.job-table td div.text {
   width: *;
   overflow-x: hidden;
 }
 
-table.job-table tr td div.path {
-  width: *;
-  color: color(light-text);
-  font-size: 0.9em;
+table.job-table td div.path {
+  color: color(text);
   @ELLIPSIS;
 }
 
-table.job-table tr:current td div.path {
-  color: white;
+table.job-table td div.bar {
+  height: 5px;
+  margin: 6px 0;
+  border-radius: 3px;
+  background: color(gray-bg);
+  overflow: hidden;
+}
+
+table.job-table td div.fill {
+  height: *;
+  border-radius: 3px;
+  background: color(button);
+}
+
+table.job-table tr.done div.fill {
+  background: #22C55E;
+}
+
+table.job-table tr.failed div.fill {
+  background: color(blood-red);
+}
+
+table.job-table td div.status {
+  font-size: 0.85em;
+  color: color(lighter-text);
+  @ELLIPSIS;
+}
+
+table.job-table td svg.cancel,
+table.job-table td div.svg_continue {
+  color: color(light-text);
+  margin: * 0;
+}
+
+table.job-table td svg.cancel:hover {
+  color: color(blood-red);
+}
+
+table.job-table td div.svg_continue svg:hover {
+  color: color(button);
+}
+
+div.job-toolbar-bottom {
+  flow: horizontal;
+  padding: 8px 14px;
+}
+
+div.job-toolbar-bottom > div.clear-finished {
+  margin-left: *;
+  padding: 4px 12px;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: color(light-text);
+  border: color(border) 1px solid;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+div.job-toolbar-bottom > div.clear-finished:hover {
+  background: color(gray-bg);
 }
 
 /* -- Port forward table --------------------------- */
@@ -657,80 +837,3 @@ div#file-transfer.rdp-mode {
   margin-top: 8px;
 }
 
-div.table-wrap {
-  size: *;
-  min-height: 0;
-  position: relative;
-}
-
-div.table-wrap > div.empty-hint {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 45%;
-  text-align: center;
-  color: color(lighter-text);
-}
-
-div.pane-footer {
-  font-size: 0.85em;
-  color: color(lighter-text);
-  padding: 0 2px;
-}
-
-div.toolbar > div.send.noselection {
-  opacity: 0.4;
-}
-
-div.toolbar > div.send.noselection:hover {
-  opacity: 0.4;
-  background: transparent;
-}
-
-div.toolbar > div.send.noselection:hover span {
-  color: color(button);
-}
-
-div.toolbar > div.send.noselection:hover svg {
-  color: color(button);
-}
-
-div.job-toolbar-bottom {
-  flow: horizontal;
-  padding: 6px 4px 2px;
-}
-
-div.job-toolbar-bottom > div.clear-finished {
-  margin-left: *;
-  padding: 3px 8px;
-  font-size: 0.9em;
-  color: color(light-text);
-  border: color(border) 1px solid;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-div.job-toolbar-bottom > div.clear-finished:hover {
-  background: color(gray-bg);
-}
-
-div.jobs-empty {
-  size: *;
-}
-
-div.jobs-empty > div.jobs-empty-inner {
-  width: *;
-  margin: * 0;
-  text-align: center;
-  color: color(lighter-text);
-}
-
-div.jobs-empty-icon {
-  text-align: center;
-  margin-bottom: 10px;
-  color: color(lighter-text);
-}
-
-div.jobs-empty-icon > svg {
-  size: 48px;
-}

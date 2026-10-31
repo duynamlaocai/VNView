@@ -40,6 +40,7 @@ pub fn make_http_client() -> reqwest::Client {
 }
 
 pub async fn call_public_api() -> Result<serde_json::Value, ApiError> {
+    crate::proxy::resolve_configured_proxy().await;
     let body = make_http_client().get(API_URI.trim()).send().await?.text().await?;
     Ok(serde_json::from_str(&body)?)
 }
@@ -198,6 +199,7 @@ impl OnceAPI {
         drop(last_calls);
 
         info!("Loading API {}", api_uri);
+        crate::proxy::resolve_configured_proxy().await;
 		let response = make_http_client().get(api_uri).send().await?;
         let body = response.text().await?;
         let json: serde_json::Value = serde_json::from_str(&body)?;

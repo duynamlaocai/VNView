@@ -138,8 +138,6 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
         if cfg!(not(feature = "flutter")) {
             crate::run_me::<&str>(vec![]).ok();
             return;
-	        //crate::run_me(Vec::<&str>::new()).ok();
-	        //std::process::exit(0);
         }
         #[cfg(target_os = "macos")]
         crate::platform::macos::handle_application_should_open_untitled_file();
@@ -222,15 +220,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
 
         if let Ok(event) = menu_channel.try_recv() {
             if event.id == quit_i.id() {
-                /* failed in windows, seems no permission to check system process
-                if !crate::check_process("--server", false) {
                     *control_flow = ControlFlow::Exit;
-                    return;
-                }
-                */
-                //if !crate::platform::uninstall_service(false, false) {
-                    *control_flow = ControlFlow::Exit;
-                //}
             } else if event.id == open_i.id() {
 				open_func();
             } else if let Some(ref ti) = ticket_i {
@@ -469,26 +459,6 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
         hbb_common::sleep(1.).await;
     }
 }
-/*
-fn load_icon_from_asset() -> Option<image::DynamicImage> {
-    let Some(path) = std::env::current_exe().map_or(None, |x| x.parent().map(|x| x.to_path_buf()))
-    else {
-        return None;
-    };
-    #[cfg(target_os = "macos")]
-    let path = path.join("../Frameworks/App.framework/Resources/flutter_assets/assets/icon.png");
-    #[cfg(windows)]
-    let path = path.join(r"data\flutter_assets\assets\icon.png");
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    let path = path.join(r"data/flutter_assets/assets/icon.png");
-    if path.exists() {
-        if let Ok(image) = image::open(path) {
-            return Some(image);
-        }
-    }
-    None
-}
-*/
 
 #[cfg(test)]
 mod tests {

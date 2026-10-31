@@ -809,6 +809,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Change password settings", "Muuta salasana-asetuksia"),
         ("Click to load tickets", "Napsauta ladataksesi tiketit"),
         ("Clipboard", "Leikepöytä"),
+        ("Audio", "Ääni"),
+        ("Transfer", "Siirrä"),
+        ("Camera", "Kamera"),
         ("Confirm", "Vahvista"),
         ("Connected to", "Yhdistetty kohteeseen"),
         ("Connection failed", "Yhteys epäonnistui"),
@@ -1080,6 +1083,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("kvm_permission_tip", "KVM-tila tarvitsee Käyttöapu- ja Syötteen valvonta -oikeudet. Avaa Järjestelmäasetukset valitsemalla OK, laita HopToDesk päälle molemmissa luetteloissa ja yritä uudelleen."),
         ("Ctrl+Alt+Esc", "Ctrl+Alt+Esc"),
         ("Control+Option+Esc", "Control+Option+Esc"),
+        ("Relative mouse mode", "Suhteellinen hiiritila"),
+        ("Your mouse will move only on the remote computer, for games and 3D apps. Press {} to get it back.", "Hiiri liikkuu vain etätietokoneella, peleihin ja 3D-sovelluksiin. Saat sen takaisin painamalla {}."),
+        ("relative_mouse_permission_tip", "Suhteellinen hiiritila tarvitsee Käyttöapu- ja Syötteen valvonta -oikeudet. Avaa Järjestelmäasetukset valitsemalla OK, ota HopToDesk käyttöön kummassakin luettelossa ja yritä uudelleen."),
         ("Remember this PC", "Muista tämä tietokone"),
         ("When HopToDesk starts, it connects to this PC and turns on KVM mode by itself.", "Kun HopToDesk käynnistyy, se yhdistää tähän tietokoneeseen ja ottaa KVM-tilan käyttöön itse."),
         ("Tick Remember password the next time you connect, so HopToDesk can sign in by itself.", "Valitse ”Muista salasana” seuraavalla yhdistämiskerralla, jotta HopToDesk voi kirjautua itse."),
@@ -1089,6 +1095,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Company name", "Yrityksen nimi"),
         ("Computer name", "Tietokoneen nimi"),
         ("Device Name", "Laitteen nimi"),
+        ("{} is inviting this device to join their dashboard.", "{} kutsuu tätä laitetta liittymään koontinäyttöönsä."),
+        ("This device is currently linked to {} dashboard.", "Tämä laite on tällä hetkellä linkitetty {}:n koontinäyttöön."),
+        ("{} is inviting this device to join their dashboard instead. The existing link will be removed.", "{} kutsuu tätä laitetta liittymään koontinäyttöönsä. Olemassa oleva linkitys poistetaan."),
+        ("Send to connected device", "Lähetä yhdistettyyn laitteeseen"),
+        ("No connected device. Start a remote session, then try again.", "Ei yhdistettyä laitetta. Aloita etäistunto ja yritä uudelleen."),
+        ("The remote device wants to send you {}.", "Etälaite haluaa lähettää sinulle kohteen {}."),
+        ("The connected app does not support this. Update it.", "Yhdistetty sovellus ei tue tätä. Päivitä se."),
     ].iter().cloned().collect();
 }
 

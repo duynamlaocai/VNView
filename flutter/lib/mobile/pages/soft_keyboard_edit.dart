@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 class SoftKeyboardEdit {
   final int backspaces;
   final String inserted;
@@ -25,3 +27,8 @@ SoftKeyboardEdit computeSoftKeyboardEdit(String oldValue, String newValue) {
     newValue.substring(prefix, newValue.length - suffix),
   );
 }
+
+String committedText(TextEditingValue value) => value.isComposingRangeValid
+    ? value.composing.textBefore(value.text) +
+        value.composing.textAfter(value.text)
+    : value.text;

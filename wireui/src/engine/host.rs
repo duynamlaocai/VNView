@@ -253,11 +253,11 @@ fn node_from_sv(engine: &EngineRef, val: &SV) -> Option<NodeKey> {
 /// The child-index path (relative to `root`) and current value of the first
 /// focused `<input>` in the subtree, if any. Used to carry a focused text field
 /// across a Reactor re-render, which rebuilds the whole subtree from scratch.
-fn focused_input_path(e: &Engine, root: NodeKey) -> Option<(Vec<usize>, String)> {
-    fn rec(e: &Engine, node: NodeKey, path: &mut Vec<usize>) -> Option<(Vec<usize>, String)> {
+fn focused_input_path(e: &Engine, root: NodeKey) -> Option<(Vec<usize>, String, String)> {
+    fn rec(e: &Engine, node: NodeKey, path: &mut Vec<usize>) -> Option<(Vec<usize>, String, String)> {
         let n = e.doc.arena.get(node)?;
         if is_text_editable(n) && n.states.focus {
-            return Some((path.clone(), n.attr("value").unwrap_or("").to_string()));
+            return Some((path.clone(), n.attr("value").unwrap_or("").to_string(), n.tag.clone()));
         }
         let children = n.children.clone();
         for (i, c) in children.into_iter().enumerate() {
@@ -1091,13 +1091,10 @@ impl NativeObj for ElementNative {
         match name {
             "html" => {
                 let html = to_display(&value);
-                let page = {
-                    let mut engine = self.engine.borrow_mut();
-                    engine.doc.clear_children(self.key);
-                    let key = self.key;
-                    super::html::parse_into(&mut engine.doc, key, &html)
-                };
-                ingest_new_styles(&self.engine, page.styles);
+                let mut engine = self.engine.borrow_mut();
+                engine.doc.clear_children(self.key);
+                let key = self.key;
+                super::html::parse_into(&mut engine.doc, key, &html);
                 true
             }
             "text" => {
@@ -2639,15 +2636,15 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                         {
                             e.instance_roots[idx] = r;
                             restore_subtree_state(&mut e, r, &saved_state);
-                            if let Some((path, val)) = &saved_focus {
+                            if let Some((path, val, tag)) = &saved_focus {
                                 // Prefer the same positional path; if the rebuild
                                 // shifted it (e.g. a filtered list changed the sibling
                                 // count), fall back to the first input in the subtree.
                                 let target = node_at_path(&e, r, path)
                                     .filter(|k| {
-                                        e.doc.arena.get(*k).map_or(false, |n| n.tag == "input")
+                                        e.doc.arena.get(*k).map_or(false, |n| n.tag == *tag)
                                     })
-                                    .or_else(|| first_input(&e, r));
+                                    .or_else(|| (tag == "input").then(|| first_input(&e, r)).flatten());
                                 if let Some(input) = target {
                                     if let Some(node) = e.doc.arena.get_mut(input) {
                                         node.states.focus = true;
@@ -3210,17 +3207,23 @@ fn row_name(doc: &Document, row: NodeKey) -> String {
         .unwrap_or_default()
 }
 
-fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, f64, String) {
+fn row_sort_key(doc: &Document, row: NodeKey, col: usize) -> (bool, bool, f64, String) {
     let cells = row_cells(doc, row);
     let name = row_name(doc, row);
     let is_parent = name.trim() == "..";
+    let is_file = cells
+        .first()
+        .and_then(|&c| doc.arena.get(c))
+        .and_then(|n| n.attr("type"))
+        .and_then(|t| t.trim().parse::<i64>().ok())
+        .map_or(false, |t| t > 3);
     let cell = match cells.get(col) {
         Some(&c) => c,
-        None => return (is_parent, 0.0, String::new()),
+        None => return (is_parent, is_file, 0.0, String::new()),
     };
     match doc.arena.get(cell).and_then(|n| n.attr("value")) {
-        Some(v) => (is_parent, v.trim().parse::<f64>().unwrap_or(0.0), String::new()),
-        None => (is_parent, 0.0, doc.collect_text(cell).trim().to_lowercase()),
+        Some(v) => (is_parent, is_file, v.trim().parse::<f64>().unwrap_or(0.0), String::new()),
+        None => (is_parent, is_file, 0.0, doc.collect_text(cell).trim().to_lowercase()),
     }
 }
 
@@ -3241,10 +3244,11 @@ pub fn grid_sort_rows(engine: &EngineRef, table: NodeKey, th: Option<NodeKey>, c
         .get(col_key)
         .and_then(|n| n.attr("sort"))
         .map(|s| s.to_string());
-    let asc = if clicked {
-        current.as_deref() != Some("asc")
-    } else {
-        current.as_deref() == Some("asc")
+    let desc_first = e.doc.arena.get(col_key).map_or(false, |n| n.attr("desc-first").is_some());
+    let asc = match (clicked, current.as_deref()) {
+        (true, None) => !desc_first,
+        (true, Some(cur)) => cur != "asc",
+        (false, cur) => cur == Some("asc"),
     };
     for &h in &headers {
         if let Some(n) = e.doc.arena.get_mut(h) {
@@ -3275,7 +3279,7 @@ pub fn grid_sort_rows(engine: &EngineRef, table: NodeKey, th: Option<NodeKey>, c
     if rows.is_empty() {
         return false;
     }
-    let mut keyed: Vec<(NodeKey, (bool, f64, String))> = rows
+    let mut keyed: Vec<(NodeKey, (bool, bool, f64, String))> = rows
         .drain(..)
         .map(|r| {
             let k = row_sort_key(&e.doc, r, col);
@@ -3286,11 +3290,13 @@ pub fn grid_sort_rows(engine: &EngineRef, table: NodeKey, th: Option<NodeKey>, c
         if a.1 .0 != b.1 .0 {
             return b.1 .0.cmp(&a.1 .0);
         }
-        let ord = if a.1 .2.is_empty() && b.1 .2.is_empty() {
-            a.1 .1.partial_cmp(&b.1 .1).unwrap_or(std::cmp::Ordering::Equal)
-        } else {
-            a.1 .2.cmp(&b.1 .2)
-        };
+        let ord = a.1 .1.cmp(&b.1 .1).then_with(|| {
+            if a.1 .3.is_empty() && b.1 .3.is_empty() {
+                a.1 .2.partial_cmp(&b.1 .2).unwrap_or(std::cmp::Ordering::Equal)
+            } else {
+                a.1 .3.cmp(&b.1 .3)
+            }
+        });
         if asc { ord } else { ord.reverse() }
     });
     let ordered: Vec<NodeKey> = keyed.into_iter().map(|(r, _)| r).collect();
@@ -3912,13 +3918,19 @@ pub fn drain_offthread_calls(_interp: &mut Interp, engine: &EngineRef) {
 /// The OS cursor for the element under the pointer: walk up from the hit node to
 /// the first element with an explicit `cursor` (Sciter/CSS effectively inherits
 /// it down), mapping to a winit icon. None hit or all-inherit -> arrow.
-pub fn cursor_at(engine: &EngineRef, hit: Option<NodeKey>) -> winit::window::CursorIcon {
+pub fn cursor_at(engine: &EngineRef, hit: Option<NodeKey>, x: f32) -> winit::window::CursorIcon {
     use crate::engine::style::Cursor;
     use winit::window::CursorIcon;
     let Some(hit) = hit else { return CursorIcon::Default };
     let e = engine.borrow();
     let mut cur = Some(hit);
     while let Some(k) = cur {
+        let explicit = e.hover_cursors.get(&k).map_or(false, |c| *c != Cursor::Inherit);
+        if !explicit && e.doc.arena.get(k).map_or(false, takes_typed_text) {
+            let on_chevron = e.doc.arena.get(k).map_or(false, |n| n.tag == "select")
+                && e.screen_rects.get(&k).map_or(false, |r| x >= r.0 + r.2 - SELECT_CHEVRON_HIT);
+            return if on_chevron { CursorIcon::Default } else { CursorIcon::Text };
+        }
         if let Some(c) = e.hover_cursors.get(&k) {
             if *c != Cursor::Inherit {
                 return match c {
@@ -5261,6 +5273,23 @@ pub fn focus_move(engine: &EngineRef, backwards: bool) -> bool {
 
 // input, textarea, and `<select editable>` (the file-transfer path box) are
 // text-editable: caret from click, typing, caret painting.
+pub const SELECT_CHEVRON_HIT: f32 = 22.0;
+
+fn takes_typed_text(n: &crate::engine::dom::Node) -> bool {
+    if n.attr("disabled").is_some() {
+        return false;
+    }
+    match n.tag.as_str() {
+        "textarea" => true,
+        "select" => n.attr("editable").is_some(),
+        "input" => matches!(
+            n.attr("type").unwrap_or("text"),
+            "text" | "password" | "number" | "search" | "email" | "url" | "tel"
+        ),
+        _ => false,
+    }
+}
+
 pub fn is_text_editable(n: &crate::engine::dom::Node) -> bool {
     (n.tag == "input" && !is_hslider(n))
         || n.tag == "textarea"
@@ -6459,7 +6488,7 @@ pub fn focus_first_input(engine: &EngineRef) {
         .doc
         .descendants(root)
         .into_iter()
-        .find(|k| e.doc.arena.get(*k).map_or(false, |n| n.tag == "input"))
+        .find(|k| e.doc.arena.get(*k).map_or(false, |n| n.tag == "input" && n.attr("noautofocus").is_none()))
     {
         if let Some(node) = e.doc.arena.get_mut(first_input) {
             node.states.focus = true;

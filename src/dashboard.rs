@@ -18,12 +18,16 @@ const RECONNECT_DELAY_MAX_SECS: u64 = 30;
 const RECONNECT_HEALTHY_RESET_SECS: u64 = 60;
 const WS_LIVENESS_CHECK_SECS: u64 = 30;
 const WS_SEND_TIMEOUT_SECS: u64 = 15;
+const WS_CONNECT_TIMEOUT_SECS: u64 = 30;
 const LINK_RETRY_INTERVAL_SECS: u64 = 300;
+const DEVICE_NAME_MAX_LENGTH: usize = 64;
 const LINK_POLL_INTERVAL_SECS: u64 = 30;
 const KEY_SCHEME: u8 = if cfg!(any(target_os = "macos", target_os = "linux", target_os = "freebsd")) { 1 } else { 2 };
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
+static BACKGROUND_MCP_TX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, serde_json::Value)>>> =
+    Mutex::new(None);
 static SESSION_META: Mutex<(String, String, String, String)> =
     Mutex::new((String::new(), String::new(), String::new(), String::new()));
 static TICKET_REPLY_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -324,8 +328,9 @@ pub fn keep_service_owned_options(
     incoming: &mut std::collections::HashMap<String, String>,
     current: &std::collections::HashMap<String, String>,
 ) {
-    let locked = current.get("dashboard_user_id").map_or(false, |v| !v.is_empty())
-        && current.get("account-access-only").map_or(false, |v| v == "Y");
+    let linked = current.get("dashboard_user_id").map_or(false, |v| !v.is_empty());
+    let locked = linked && current.get("account-access-only").map_or(false, |v| v == "Y");
+    let stays_linked = linked && incoming.get("dashboard_user_id").map_or(false, |v| !v.is_empty());
     let keys: Vec<String> = incoming.keys().chain(current.keys()).cloned().collect();
     for key in keys {
         let owned = key.starts_with("policy-")
@@ -338,7 +343,10 @@ pub fn keep_service_owned_options(
                     | "tamper-code-hash"
                     | "tamper-code-salt"
             )
-            || (locked && (key == "invite_code" || SERVICE_LINK_OPTIONS.contains(&key.as_str())));
+            || (current.contains_key(&key) && crate::core_main::SERVICE_ONLY_OPTIONS.contains(&key.as_str()))
+            || (locked && (key == "invite_code" || SERVICE_LINK_OPTIONS.contains(&key.as_str())))
+            || (stays_linked
+                && matches!(key.as_str(), "custom-api-url" | "dashboard-api-url" | "dashboard-ws-url"));
         if !owned || incoming.get(&key) == current.get(&key) {
             continue;
         }
@@ -429,6 +437,37 @@ fn store_device_key(value: &serde_json::Value) -> bool {
     false
 }
 
+fn fit_device_name(name: &str) -> String {
+    let mut units = 0;
+    let fitted: String = name
+        .trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= DEVICE_NAME_MAX_LENGTH
+        })
+        .collect();
+    fitted.trim_end().to_string()
+}
+
+fn pending_device_name() -> String {
+    let stored = Config::get_option("pending-device-name");
+    let name = fit_device_name(&stored);
+    if name != stored {
+        Config::set_option("pending-device-name".to_owned(), name.clone());
+    }
+    name
+}
+
+fn add_user_device_names(payload: &mut serde_json::Value) {
+    let computer = Config::get_option("device-name-pc");
+    if computer.is_empty() {
+        return;
+    }
+    payload["user_company"] = serde_json::json!(Config::get_option("device-name-company"));
+    payload["user_computer"] = serde_json::json!(computer);
+}
+
 pub const DEVICE_KEY_ERROR_CODES: [&str; 2] = ["device_key_invalid", "device_key_required"];
 
 fn forget_dashboard_link(reason: &str) {
@@ -482,6 +521,8 @@ pub fn policy_option_key(enable_prefix_option: &str) -> String {
 pub const POLICY_FORCED_RECORDING: &str = "policy-force-record-incoming";
 pub const POLICY_SESSION_TIMEOUT: &str = "policy-session-timeout";
 pub const POLICY_REQUIRE_APPROVAL: &str = "policy-require-approval";
+pub const POLICY_SKIP_FILE_TRANSFER_APPROVAL: &str = "policy-skip-file-transfer-approval";
+pub const POLICY_SKIP_TERMINAL_APPROVAL: &str = "policy-skip-terminal-approval";
 pub const POLICY_RECORDING_RETENTION: &str = "policy-recording-retention-days";
 
 pub fn log_file_transfer(transfer_type: &'static str, path: &str, files: Vec<(String, i64)>, peer_name: String) {
@@ -530,6 +571,15 @@ pub fn policy_requires_approval() -> bool {
     is_linked()
         && Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y"
         && !OVERWRITE_SETTINGS.read().unwrap().contains_key("approve-mode")
+}
+
+pub fn policy_skips_approval(purpose: &str) -> bool {
+    let key = match purpose {
+        "file_transfer" => POLICY_SKIP_FILE_TRANSFER_APPROVAL,
+        "terminal" => POLICY_SKIP_TERMINAL_APPROVAL,
+        _ => return false,
+    };
+    is_linked() && Config::get_option(key) == "Y"
 }
 
 pub fn is_option_forced(key: &str) -> bool {
@@ -600,6 +650,12 @@ fn apply_device_policy(data: &serde_json::Value) {
     } else if was_requiring_approval {
         restore_user_option("approve-mode");
     }
+    for (field, option) in [
+        ("skip_approval_file_transfer", POLICY_SKIP_FILE_TRANSFER_APPROVAL),
+        ("skip_approval_terminal", POLICY_SKIP_TERMINAL_APPROVAL),
+    ] {
+        set_policy_option(option, if data[field].as_bool() == Some(true) { "Y" } else { "" });
+    }
 
     let had_retention = !Config::get_option(POLICY_RECORDING_RETENTION).is_empty();
     let retention = data["recording_retention_days"].as_u64().unwrap_or(0);
@@ -649,7 +705,7 @@ fn restore_user_option(option: &str) {
     Config::set_option(saved_key, String::new());
 }
 
-pub async fn verify_easy_access(token: &str) -> Option<String> {
+pub async fn verify_easy_access(token: &str) -> Option<(String, String)> {
     let device_id = Config::get_id();
     if device_id.is_empty() {
         return None;
@@ -680,12 +736,16 @@ pub async fn verify_easy_access(token: &str) -> Option<String> {
     if value["ok"].as_bool() != Some(true) {
         return None;
     }
+    if value["dashboard_user_id"].as_str() != Some(get_dashboard_user_id().as_str()) {
+        log::warn!("verifyEasyAccess: token was issued by another account");
+        return None;
+    }
     let authorized_by = value["authorized_by"]["email"]
         .as_str()
         .or_else(|| value["authorized_by"]["name"].as_str())
         .unwrap_or("dashboard user")
         .to_string();
-    Some(authorized_by)
+    Some((authorized_by, value["purpose"].as_str().unwrap_or("").to_string()))
 }
 
 async fn device_call(action: &str, extra: serde_json::Value) -> Option<serde_json::Value> {
@@ -767,9 +827,9 @@ fn set_link_error(e: &hbb_common::anyhow::Error) {
     Config::set_option("dashboard_link_error".to_owned(), display);
 }
 
-pub fn check_invite_code(invite_code: &str) -> ResultType<()> {
+fn fetch_invite(invite_code: &str, timeout_secs: u64) -> ResultType<serde_json::Value> {
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()?;
     let url = format!(
         "{}?action=validateInvite&invite_code={}",
@@ -784,8 +844,18 @@ pub fn check_invite_code(invite_code: &str) -> ResultType<()> {
             .to_string();
         hbb_common::bail!("{}", reason);
     }
+    Ok(resp)
+}
+
+pub fn check_invite_code(invite_code: &str) -> ResultType<()> {
+    let resp = fetch_invite(invite_code, 20)?;
     apply_region_from_response(&resp);
     Ok(())
+}
+
+pub fn invite_account_name(invite_code: &str) -> ResultType<String> {
+    let resp = fetch_invite(invite_code, 5)?;
+    Ok(resp["invite"]["account_name"].as_str().unwrap_or("").to_string())
 }
 
 pub async fn register_device(
@@ -1285,6 +1355,19 @@ fn sentinel_key_path() -> std::path::PathBuf {
     Config::path("Enrolled.key")
 }
 
+fn restore_device_key_from_sentinel() {
+    if !get_device_key().is_empty() {
+        return;
+    }
+    let Some((user_id, device_id, _, key)) = read_enrollment_sentinel() else {
+        return;
+    };
+    if !key.is_empty() && user_id == get_dashboard_user_id() && device_id == Config::get_id() {
+        Config::set_option("dashboard-device-key".to_owned(), key);
+        log::info!("Dashboard: restored device key from the enrollment sentinel");
+    }
+}
+
 fn refresh_sentinel_key() {
     let path = Config::shared_path("Enrolled.toml");
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -1430,15 +1513,6 @@ fn encrypt_attachment(data: &[u8], dashboard_user_id: &str) -> Vec<u8> {
     out
 }
 
-pub fn decrypt_attachment(data: &[u8], dashboard_user_id: &str) -> Vec<u8> {
-    if data.len() < 4 || &data[..4] != ATTACHMENT_MAGIC {
-        return data.to_vec();
-    }
-    let key: [u8; 32] = Sha256::digest(dashboard_user_id.as_bytes()).into();
-    let encoded = &data[4..];
-    encoded.iter().enumerate().map(|(i, &b)| b ^ key[i % 32]).collect()
-}
-
 fn get_mac_address() -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -1500,6 +1574,7 @@ pub async fn start() {
             release_network_when_unlinked().await;
         }
     } else if crate::is_server() {
+        restore_device_key_from_sentinel();
         refresh_sentinel_key();
     }
 
@@ -1694,16 +1769,20 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         headers.insert(ACCEPT_LANGUAGE, HeaderValue::from_static("en-US,en;q=0.9"));
     }
 
-    let (ws_stream, _) =
-        tokio_tungstenite::connect_async_tls_with_config(request, None, false, tls_opts)
-            .await?;
+    let connect_timeout = Duration::from_secs(WS_CONNECT_TIMEOUT_SECS);
+    let (ws_stream, _) = tokio::time::timeout(
+        connect_timeout,
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, tls_opts),
+    )
+    .await
+    .map_err(|_| hbb_common::anyhow::anyhow!("WS connect timed out after {}s", WS_CONNECT_TIMEOUT_SECS))??;
 
     log::info!("Dashboard WebSocket connected");
     let (mut sender, mut receiver) = ws_stream.split();
 
-    let open_msg = receiver
-        .next()
+    let open_msg = tokio::time::timeout(connect_timeout, receiver.next())
         .await
+        .map_err(|_| hbb_common::anyhow::anyhow!("WS open packet timed out after {}s", WS_CONNECT_TIMEOUT_SECS))?
         .ok_or_else(|| hbb_common::anyhow::anyhow!("WS closed before open packet"))??;
     let open_text = open_msg.to_text()?;
     if !open_text.starts_with('0') {
@@ -1712,9 +1791,9 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     send_ws_message(&mut sender, WsMessage::Text("40/device,".to_string())).await?;
 
-    let ack_msg = receiver
-        .next()
+    let ack_msg = tokio::time::timeout(connect_timeout, receiver.next())
         .await
+        .map_err(|_| hbb_common::anyhow::anyhow!("WS namespace ACK timed out after {}s", WS_CONNECT_TIMEOUT_SECS))?
         .ok_or_else(|| hbb_common::anyhow::anyhow!("WS closed before namespace ACK"))??;
     let ack_text = ack_msg.to_text()?;
     if !ack_text.starts_with("40/device") {
@@ -1733,14 +1812,14 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let follower = follows_service();
     let device_key = device_key(follower).await;
-    let register_data = serde_json::json!({
+    let mut register_data = serde_json::json!({
         "device_id": device_id,
         "dashboard_user_id": dashboard_user_id,
         "key_capable": !follower,
         "key_scheme": KEY_SCHEME,
         "device_key": device_key,
         "timezone": timezone,
-        "requested_name": Config::get_option("pending-device-name"),
+        "requested_name": pending_device_name(),
         "computer_name": computer_name,
         "os": os_name,
         "mac_address": mac,
@@ -1749,6 +1828,8 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         "two_fa": !Config::get_option("2fa").is_empty(),
         "desk_capable": cfg!(not(any(target_os = "android", target_os = "ios")))
     });
+
+    add_user_device_names(&mut register_data);
 
     hbb_common::sleep(0.5).await;
     send_socketio_event(&mut sender, "register", &register_data).await?;
@@ -1771,6 +1852,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
 
     let (mcp_tx, mut mcp_rx) =
         tokio::sync::mpsc::unbounded_channel::<(String, serde_json::Value)>();
+    *BACKGROUND_MCP_TX.lock().unwrap() = Some(mcp_tx.clone());
 
     loop {
         select! {
@@ -1845,12 +1927,14 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 });
                 send_socketio_event(&mut sender, "heartbeat", &heartbeat).await?;
 
-                let pending_name = Config::get_option("pending-device-name");
+                let pending_name = pending_device_name();
                 if !pending_name.is_empty() {
-                    send_socketio_event(&mut sender, "device:set_name", &serde_json::json!({
+                    let mut set_name = serde_json::json!({
                         "device_id": device_id,
                         "name": pending_name
-                    })).await?;
+                    });
+                    add_user_device_names(&mut set_name);
+                    send_socketio_event(&mut sender, "device:set_name", &set_name).await?;
                 }
 
                 drain_note_and_recording_outboxes(&mut sender, &device_id).await?;
@@ -2533,9 +2617,7 @@ fn handle_incoming_message(
                             if let Some(name) = data["device_name"].as_str() {
                                 if !name.is_empty() {
                                     Config::set_option("dashboard_device_name".to_owned(), name.to_string());
-                                    if Config::get_option("pending-device-name") == name {
-                                        Config::set_option("pending-device-name".to_owned(), String::new());
-                                    }
+                                    Config::set_option("pending-device-name".to_owned(), String::new());
                                 }
                             }
                             if !data["session_notes"].is_null() {
@@ -2609,9 +2691,7 @@ fn handle_incoming_message(
                         if let Some(data) = arr.get(1) {
                             if let Some(name) = data["name"].as_str() {
                                 Config::set_option("dashboard_device_name".to_owned(), name.to_string());
-                                if Config::get_option("pending-device-name") == name {
-                                    Config::set_option("pending-device-name".to_owned(), String::new());
-                                }
+                                Config::set_option("pending-device-name".to_owned(), String::new());
                             }
                         }
                     }
@@ -2681,6 +2761,20 @@ fn handle_incoming_message(
                             }
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             {
+                                if crate::mcp_server::runs_in_background(payload) {
+                                    std::thread::spawn(move || {
+                                        let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
+                                            .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
+                                        let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
+                                        if let Some(tx) = BACKGROUND_MCP_TX.lock().unwrap().as_ref() {
+                                            let _ = tx.send(("mcp:response".to_string(), serde_json::json!({
+                                                "request_id": request_id,
+                                                "response": resp_val
+                                            })));
+                                        }
+                                    });
+                                    return Ok(None);
+                                }
                                 let mcp_resp = crate::mcp_server::handle_mcp_request(&payload_str)
                                     .unwrap_or_else(|| r#"{"error":"no response"}"#.to_string());
                                 let resp_val: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap_or_default();
@@ -2801,11 +2895,16 @@ pub fn fetch_support_contact() -> ResultType<serde_json::Value> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
-    let url = format!(
-        "{}?action=getBranding&dashboard_user_id={}",
-        dashboard_api_base(), dashboard_user_id
-    );
-    let resp: serde_json::Value = client.get(&url).send()?.json()?;
+    let url = format!("{}?action=getBranding", dashboard_api_base());
+    let resp: serde_json::Value = client
+        .post(&url)
+        .form(&[
+            ("dashboard_user_id", dashboard_user_id),
+            ("device_id", Config::get_id()),
+            ("device_key", get_device_key()),
+        ])
+        .send()?
+        .json()?;
     let b = &resp["branding"];
     Ok(serde_json::json!({
         "name": b["company_name"].as_str().unwrap_or(""),
@@ -2982,14 +3081,6 @@ pub fn get_ticket_reply_counter() -> u64 {
 
 pub fn get_ticket_status_counter() -> u64 {
     TICKET_STATUS_COUNTER.load(Ordering::Relaxed)
-}
-
-pub fn get_attachment_download_url(download_url: &str) -> String {
-    if download_url.starts_with("http") {
-        download_url.to_string()
-    } else {
-        format!("{}/{}", dashboard_api_base(), download_url)
-    }
 }
 
 #[derive(Clone)]
@@ -3363,4 +3454,20 @@ pub async fn fetch_avatar_identity(token: &str) -> Option<AvatarIdentity> {
     cache.retain(|(t, at, _)| t != token && at.elapsed().as_secs() < AVATAR_CACHE_TTL_SECS);
     cache.push((token.to_string(), std::time::Instant::now(), identity.clone()));
     Some(identity)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_device_name, DEVICE_NAME_MAX_LENGTH};
+
+    #[test]
+    fn device_name_fits_the_dashboard_limit() {
+        assert_eq!(fit_device_name("  Example Co-DESKTOP-EXAMPLE "), "Example Co-DESKTOP-EXAMPLE");
+        let long = format!("{}-{}", "C".repeat(40), "P".repeat(40));
+        assert_eq!(fit_device_name(&long), long[..DEVICE_NAME_MAX_LENGTH]);
+        let spaced = format!("{} rest", "a".repeat(DEVICE_NAME_MAX_LENGTH - 1));
+        assert_eq!(fit_device_name(&spaced), "a".repeat(DEVICE_NAME_MAX_LENGTH - 1));
+        let emoji = format!("{}\u{1F600}", "a".repeat(DEVICE_NAME_MAX_LENGTH - 1));
+        assert_eq!(fit_device_name(&emoji), "a".repeat(DEVICE_NAME_MAX_LENGTH - 1));
+    }
 }

@@ -59,11 +59,6 @@ pub fn start_xdesktop() {
     });
 }
 
-pub fn stop_xdesktop() {
-    DESKTOP_RUNNING.store(false, Ordering::SeqCst);
-    *DESKTOP_MANAGER.lock().unwrap() = None;
-}
-
 fn detect_headless() -> Option<&'static str> {
     match run_cmds(&format!("which {}", DesktopManager::get_xorg())) {
         Ok(output) => {
@@ -319,9 +314,6 @@ impl DesktopManager {
                 "XDG_RUNTIME_DIR",
                 format!("/run/user/{}", userinfo.uid().to_string()),
             ),
-            // ("DISPLAY", self.display.clone()),
-            // ("XAUTHORITY", self.xauth.clone()),
-            // (ENV_DESKTOP_PROTOCOL, XProtocol::X11.to_string()),
         ]);
         self.child_exit.store(false, Ordering::SeqCst);
         let is_child_running = self.is_child_running.clone();
@@ -507,7 +499,6 @@ impl DesktopManager {
 
         std::env::set_var("DISPLAY", &display);
         std::env::set_var("XAUTHORITY", &xauth);
-        // start window manager (startwm.sh)
         let child_wm = match Self::start_x_window_manager(uid, gid, &envs) {
             Ok(c) => c,
             Err(e) => {

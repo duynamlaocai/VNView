@@ -8,9 +8,7 @@ use std::{
 use bytes::Bytes;
 
 pub use connection::*;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use hbb_common::config::Config2;
-use hbb_common::{is_direct_initial_public_key_request, socket_client, tcp::new_listener};
+use hbb_common::{is_direct_initial_public_key_request, socket_client};
 use hbb_common::{
     allow_err,
     anyhow::{anyhow, Context},
@@ -19,8 +17,10 @@ use hbb_common::{
     log,
     message_proto::*,
     protobuf::{Enum, Message as _},
-    sodiumoxide::crypto::{box_, secretbox, sign},
 };
+#[cfg(not(feature = "fips"))]
+use hbb_common::sodiumoxide::crypto::{box_, secretbox, sign};
+#[cfg(not(feature = "fips"))]
 use ml_kem::{
     kem::Decapsulate, Ciphertext, EncodedSizeUser, KemCore, MlKem768,
 };
@@ -188,16 +188,6 @@ pub fn new() -> ServerPtr {
     Arc::new(RwLock::new(server))
 }
 
-async fn accept_connection_(server: ServerPtr, socket: Stream, secure: bool, direct: bool) -> ResultType<()> {
-    let local_addr = socket.local_addr();
-    drop(socket);
-    // even we drop socket, below still may fail if not use reuse_addr,
-    // there is TIME_WAIT before socket really released, so sometimes we
-    // see "Only one usage of each socket address is normally permitted" on windows sometimes,
-    accept(new_listener(local_addr, true).await?, server, secure, direct).await?;
-    Ok(())
-}
-
 pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, direct: bool) -> ResultType<()> {
     log::info!("Accepting connection...");
     let local_addr = listener.local_addr()?;
@@ -218,8 +208,72 @@ pub async fn accept(listener: TcpListener, server: ServerPtr, secure: bool, dire
     Ok(())
 }
 
+#[cfg(feature = "fips")]
+async fn fips_handshake(stream: &mut Stream, secure: bool, direct: bool) -> ResultType<String> {
+    use hop_fips as fips;
+    if !secure {
+        bail!("FIPS mode: refused a connection without encryption");
+    }
+    let (sk, initial_pk) = Config::get_key_pair();
+    let offer = fips::HostOffer::new()?;
+    let peer_id = if !direct {
+        Config::get_id()
+    } else {
+        let local_ip = stream.local_addr().ip();
+        if local_ip.is_unspecified() {
+            socket_client::get_lan_ipv4()?.to_string()
+        } else {
+            local_ip.to_string()
+        }
+    };
+    let id_pk = IdPk {
+        id: peer_id,
+        fips_p256: Bytes::from(offer.p256.clone()),
+        fips_mlkem_ek: Bytes::from(offer.mlkem_ek.clone()),
+        ..Default::default()
+    };
+    let signed = fips::sign(&sk, &id_pk.write_to_bytes()?)?;
+    let mut msg_out = Message::new();
+    msg_out.set_signed_id(SignedId {
+        id: Bytes::from(signed.clone()),
+        ..Default::default()
+    });
+    send_handshake_msg(stream, &msg_out, "signed_id").await?;
+
+    let left = |e| {
+        log::error!("FIPS mode: the viewer closed the connection before the FIPS handshake finished (a standard or older app, the web client and the XP app close here)");
+        e
+    };
+    let mut msg_in = next_message_for_handshake(stream).await.map_err(left)?;
+    if is_direct_initial_public_key_request(&msg_in) {
+        let mut misc = Misc::new();
+        misc.set_unauthenticated_initial_public_key_response(UnauthenticatedInitialPublicKeyResponse {
+            unauthenticated_initial_public_key: Bytes::from(initial_pk),
+            ..Default::default()
+        });
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        send_handshake_msg(stream, &msg_out, "initial_pk_response").await?;
+        msg_in = next_message_for_handshake(stream).await.map_err(left)?;
+    }
+    match msg_in.union {
+        Some(message::Union::PublicKey(pk)) if !pk.fips_p256.is_empty() => {
+            let session = offer.accept(&signed, &pk.fips_p256, &pk.fips_mlkem_ct)?;
+            stream.set_fips_key(Box::new(session.host()));
+            log::info!("Session keys: FIPS suite, ECDH P-256 + ML-KEM-768, HKDF-SHA-256, AES-256-GCM");
+            Ok(session.security_code)
+        }
+        _ => {
+            log::error!("{}", fips::VIEWER_NOT_FIPS);
+            bail!(fips::VIEWER_NOT_FIPS)
+        }
+    }
+}
+
+#[cfg(not(feature = "fips"))]
 type MlKemDecapsulationKey = <MlKem768 as KemCore>::DecapsulationKey;
 
+#[cfg(not(feature = "fips"))]
 fn process_client_public_key_message(
     pk_msg: PublicKey,
     our_sk_b: &box_::SecretKey,
@@ -324,9 +378,15 @@ pub async fn create_tcp_connection(
     stream.set_max_packet_length(hbb_common::bytes_codec::PRE_LOGIN_MAX_PACKET_LENGTH);
 
     let id = server.write().unwrap().get_new_id();
+    #[cfg(feature = "fips")]
+    let security_numbers = fips_handshake(&mut stream, secure, direct).await?;
+    #[cfg(not(feature = "fips"))]
     let (sk, initial_pk) = Config::get_key_pair();
+    #[cfg(not(feature = "fips"))]
     log::info!("create tcp connection {} - {} - {}",secure,initial_pk.len(),sk.len());
+    #[cfg(not(feature = "fips"))]
     let mut security_numbers = String::new();
+    #[cfg(not(feature = "fips"))]
     if secure && initial_pk.len() == sign::PUBLICKEYBYTES && sk.len() == sign::SECRETKEYBYTES {
         let mut sk_ = [0u8; sign::SECRETKEYBYTES];
         sk_[..].copy_from_slice(&sk);
@@ -411,18 +471,6 @@ pub async fn create_tcp_connection(
     Ok(())
 }
 
-
-pub async fn accept_connection(
-    server: ServerPtr,
-    socket: Stream,
-    peer_addr: SocketAddr,
-    secure: bool,
-    direct: bool
-) {
-    if let Err(err) = accept_connection_(server, socket, secure, direct).await {
-        log::error!("Failed to accept connection from {}: {}", peer_addr, err);
-    }
-}
 
 impl Server {
     fn is_video_service_name(name: &str) -> bool {
@@ -670,8 +718,6 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             log::info!("DISPLAY={:?}", std::env::var("DISPLAY"));
             log::info!("XAUTHORITY={:?}", std::env::var("XAUTHORITY"));
         }
-        //#[cfg(windows)]
-        //hbb_common::platform::windows::start_cpu_performance_monitor();
     });
 
     if is_server {
@@ -711,28 +757,12 @@ pub async fn start_server(is_server: bool, no_server: bool) {
     } else {
         match crate::ipc::connect(1000, "").await {
             Ok(mut conn) => {
-                if conn.send(&Data::SyncConfig(None)).await.is_ok() {
-                    if let Ok(Some(data)) = conn.next_timeout(1000).await {
-                        match data {
-                            Data::SyncConfig(Some(configs)) => {
-                                let (config, config2) = configs;
-                                if Config::set(config) {
-                                    log::info!("config synced");
-                                }
-                                if Config2::set(config2) {
-                                    log::info!("config2 synced");
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+                crate::ipc::pull_config(&mut conn).await;
                 #[cfg(feature = "nativecodec")]
                 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))]
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }
             Err(_err) => {
-                //log::info!("server not started: {err:?}, no_server: {no_server}");
                 if no_server {
                     hbb_common::sleep(1.0).await;
                     std::thread::spawn(|| start_server(false, true));
@@ -788,6 +818,7 @@ pub async fn start_ipc_url_server() {
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 async fn sync_and_watch_config_dir() {
+    use hbb_common::config::Config2;
     if crate::platform::is_root() {
         return;
     }

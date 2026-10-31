@@ -93,6 +93,41 @@ lazy_static::lazy_static! {
     static ref MCP_DEBUG: Mutex<String> = Mutex::new(String::new());
     // MCP state result: TIS writes full UI state JSON here, parent reads via temp file
     static ref MCP_STATE_RESULT: Mutex<String> = Mutex::new(String::new());
+    static ref SEND_TO_DOWNLOADS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static ref RECEIVE_TO_DOWNLOADS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static ref FILE_TRANSFER_WINDOW: Mutex<Option<std::process::Child>> = Mutex::new(None);
+}
+
+fn tell_file_transfer_window(
+    id: &str,
+    password: &str,
+    tokenexp: &str,
+    conn_token: Option<String>,
+    line: &str,
+) {
+    use std::io::Write;
+    let mut window = FILE_TRANSFER_WINDOW.lock().unwrap();
+    if !matches!(window.as_mut().map(|child| child.try_wait()), Some(Ok(None))) {
+        let mut secrets = vec![
+            (crate::common::ENV_PEER_PASSWORD, password.to_owned()),
+            (crate::common::ENV_PEER_TOKEN, tokenexp.to_owned()),
+        ];
+        if let Some(token) = conn_token {
+            secrets.push((crate::common::ENV_PEER_CONN_TOKEN, token));
+        }
+        match crate::common::run_me_piped(vec!["--file-transfer", id], secrets) {
+            Ok(child) => *window = Some(child),
+            Err(err) => {
+                log::error!("Failed to spawn file transfer: {}", err);
+                return;
+            }
+        }
+    }
+    if let Some(stdin) = window.as_mut().and_then(|child| child.stdin.as_mut()) {
+        if writeln!(stdin, "{}", line).and_then(|_| stdin.flush()).is_err() {
+            log::error!("Failed to reach the file transfer window");
+        }
+    }
 }
 
 /// Start a background thread that reads commands from stdin (piped from parent process).
@@ -125,51 +160,15 @@ pub fn start_stdin_command_reader() {
                         *MCP_TRANSFER_FILE.lock().unwrap() = cmd["transfer_file:".len()..].to_string();
                     } else if cmd.starts_with("open_tunnel:") {
                         *MCP_OPEN_TUNNEL.lock().unwrap() = cmd["open_tunnel:".len()..].to_string();
+                    } else if let Some(path) = cmd.strip_prefix("send_to_downloads:") {
+                        SEND_TO_DOWNLOADS.lock().unwrap().push(path.to_owned());
+                    } else if let Some(item) = cmd.strip_prefix("receive_to_downloads:") {
+                        RECEIVE_TO_DOWNLOADS.lock().unwrap().push(item.to_owned());
+                    } else if let Some(request) = cmd.strip_prefix("session:") {
+                        super::mcp_session::handle_command(request);
                     }
                 }
                 Err(_) => break,
-            }
-        }
-    });
-}
-
-pub fn start_file_command_watcher() {
-    std::thread::spawn(|| {
-        let cmd_file = std::env::temp_dir().join("htd-mcp-cmd.txt");
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            if cmd_file.exists() {
-                match std::fs::read_to_string(&cmd_file) {
-                    Ok(contents) => {
-                        let _ = std::fs::remove_file(&cmd_file);
-                        for line in contents.lines() {
-                            let cmd = line.trim().to_string();
-                            if cmd.is_empty() { continue; }
-                            if cmd == "dismiss" {
-                                MCP_DISMISS_FLAG.store(true, Ordering::SeqCst);
-                            } else if cmd == "query_state" {
-                                MCP_STATE_RESULT.lock().unwrap().clear();
-                                MCP_QUERY_STATE_FLAG.store(true, Ordering::SeqCst);
-                            } else if cmd.starts_with("click_button:") {
-                                let button_id = cmd["click_button:".len()..].to_string();
-                                *MCP_CLICK_BUTTON.lock().unwrap() = button_id;
-                            } else if cmd.starts_with("chat:") {
-                                let msg = cmd["chat:".len()..].to_string();
-                                *MCP_CHAT_MSG.lock().unwrap() = msg;
-                            } else if cmd.starts_with("password:") {
-                                let pw = cmd["password:".len()..].to_string();
-                                *MCP_PASSWORD.lock().unwrap() = pw;
-                            } else if cmd.starts_with("transfer_file:") {
-                                *MCP_TRANSFER_FILE.lock().unwrap() = cmd["transfer_file:".len()..].to_string();
-                            } else if cmd.starts_with("open_tunnel:") {
-                                *MCP_OPEN_TUNNEL.lock().unwrap() = cmd["open_tunnel:".len()..].to_string();
-                            }
-                        }
-                    }
-                    Err(_) => {
-                        let _ = std::fs::remove_file(&cmd_file);
-                    }
-                }
             }
         }
     });
@@ -520,6 +519,8 @@ impl InvokeUiSession for RemoteUiHandler {
 
     fn set_peer_info(&self, pi: &PeerInfo) {
         crate::kvm::set_remote_displays(&pi.displays);
+        super::mcp_session::set_displays(&pi.displays);
+        super::mcp_session::set_current_display(pi.current_display);
         let mut pi_value = Value::map();
         pi_value.set_item("username", pi.username.clone());
         pi_value.set_item("hostname", pi.hostname.clone());
@@ -539,12 +540,16 @@ impl InvokeUiSession for RemoteUiHandler {
             if additions["block_input"].as_bool() == Some(true) {
                 pi_value.set_item("block_input", true);
             }
+            if additions["relative_mouse"].as_bool() == Some(true) {
+                pi_value.set_item("relative_mouse", true);
+            }
         }
         self.call("updatePi", &make_args!(pi_value));
     }
 
     fn set_displays(&self, displays: &Vec<DisplayInfo>) {
         crate::kvm::set_remote_displays(displays);
+        super::mcp_session::set_displays(displays);
         self.call(
             "updateDisplays",
             &make_args!(Self::make_displays_array(displays)),
@@ -556,6 +561,7 @@ impl InvokeUiSession for RemoteUiHandler {
     }
     
     fn set_current_display(&self, _disp_idx: i32) {
+        super::mcp_session::set_current_display(_disp_idx);
         self.call("setCurrentDisplay", &make_args!(_disp_idx));
     }
 
@@ -612,6 +618,11 @@ impl InvokeUiSession for RemoteUiHandler {
         self.call("newMessage", &make_args!(msg));
     }
 
+    fn file_offer(&self, path: String, name: String, size: u64) {
+        FOCUS_REQUESTED.store(true, Ordering::SeqCst);
+        self.call("fileOffer", &make_args!(path, name, size as f64));
+    }
+
     fn switch_display(&self, display: &SwitchDisplay) {
         self.call("switchDisplay", &make_args!(display.display));
     }
@@ -657,7 +668,10 @@ impl InvokeUiSession for RemoteUiHandler {
         self.call("updateRecordFailed", &make_args!(true));
     }
 
-    fn handle_screenshot_resp(&self, _sid: String, msg: String) {
+    fn handle_screenshot_resp(&self, sid: String, msg: String) {
+        if super::mcp_session::handle_screenshot_resp(&sid, &msg) {
+            return;
+        }
         self.call("screenshot", &make_args!(msg));
     }
 
@@ -806,7 +820,6 @@ impl wireui::EventHandler for RemoteSession {
     }
 
     wireui::dispatch_script_call! {
-        //fn get_audit_server();
         fn send_note(String);
         fn send_session_note(String, bool);
         fn is_display_child();
@@ -870,6 +883,7 @@ impl wireui::EventHandler for RemoteSession {
         fn get_launch_monitor();
         fn get_launch_cascade();
         fn open_display_window(i32, i32, i32);
+        fn can_open_display_window();
         fn remove_dir_all(i32, String, bool, bool);
         fn confirm_delete_files(i32, i32);
         fn set_no_confirm(i32);
@@ -919,6 +933,8 @@ impl wireui::EventHandler for RemoteSession {
         fn kvm_start(String, i32);
         fn kvm_stop();
         fn kvm_open_settings();
+        fn relative_mouse_available();
+        fn relative_mouse_start();
         fn kvm_link_side();
         fn kvm_link_remembered();
         fn kvm_link_closed(String);
@@ -960,6 +976,10 @@ impl wireui::EventHandler for RemoteSession {
         fn take_focus_request();
         fn get_mcp_click_button();
         fn get_mcp_transfer_file();
+        fn take_send_to_downloads();
+        fn take_receive_to_downloads();
+        fn local_downloads_dir();
+        fn accept_file_offer(String, String);
         fn get_mcp_open_tunnel();
         fn get_mcp_chat_msg();
         fn get_mcp_password();
@@ -1006,6 +1026,8 @@ impl RemoteSession {
         };
 
         let invoked_switch_uuid = crate::core_main::SWITCH_SIDES_INVOKED_UUID.lock().unwrap().take();
+        let conn_token = Some(crate::common::take_env_secret(crate::common::ENV_PEER_CONN_TOKEN))
+            .filter(|token| !token.is_empty());
 
         session
             .lc
@@ -1018,13 +1040,29 @@ impl RemoteSession {
                 force_relay,
                 None,
                 None,
-                None,
+                conn_token,
                 tokenexp
             );
 
+        super::mcp_session::set_session(session.clone());
         // Start stdin command reader for MCP dismiss_dialog support
         start_stdin_command_reader();
-        start_file_command_watcher();
+        #[cfg(windows)]
+        if cmd == "--connect" {
+            let (id, password, tokenexp, lc) = (
+                session.id.clone(),
+                session.password.clone(),
+                session.tokenexp.clone(),
+                session.lc.clone(),
+            );
+            crate::send_file::listen(move |path| {
+                let line = format!("send_to_downloads:{}", path);
+                let token = lc.read().unwrap().get_child_window_token();
+                tell_file_transfer_window(&id, &password, &tokenexp, token.clone(), &line);
+                tell_file_transfer_window(&id, &password, &tokenexp, token, "focus");
+                crate::send_file::Delivery::Sent
+            });
+        }
 
         RemoteSession {
             session,
@@ -1183,7 +1221,6 @@ impl RemoteSession {
             config.size = size;
         }
         self.save_config(config);
-        //log::info!("size saved");
     }
 
     fn set_selected_windows_session_id(&mut self, u_sid: String) {
@@ -1307,6 +1344,14 @@ impl RemoteSession {
 
     fn kvm_open_settings(&self) {
         crate::kvm::open_settings();
+    }
+
+    fn relative_mouse_available(&self) -> bool {
+        crate::kvm::relative::available(&self.session)
+    }
+
+    fn relative_mouse_start(&self) -> String {
+        crate::kvm::relative::start()
     }
 
     fn get_size(&mut self) -> Value {
@@ -1449,10 +1494,6 @@ impl RemoteSession {
     fn get_key_event(&self, down_or_up: i32, name: &str, code: i32) -> Option<KeyEvent> {
         let mut key_event = KeyEvent::new();
         if down_or_up == 2 {
-            /* windows send both keyup/keydown and keychar, so here we avoid keychar
-               for <= 0xFF, best practice should only avoid those not on keyboard, but
-               for now, we have no way to test, so avoid <= 0xFF totally
-            */
             if code <= 0xFF {
                 return None;
             }
@@ -1566,15 +1607,8 @@ impl RemoteSession {
     }
 
     fn transfer_file(&mut self) {
-        let id = self.get_id();
-        let mut args = vec!["--file-transfer", &id, &self.password];
-        if !self.tokenexp.is_empty() {
-            args.push("--tokenex");
-            args.push(&self.tokenexp);
-        }
-        if let Err(err) = crate::run_me(args) {
-            log::error!("Failed to spawn file transfer: {}", err);
-        }
+        let token = self.lc.read().unwrap().get_child_window_token();
+        tell_file_transfer_window(&self.get_id(), &self.password, &self.tokenexp, token, "focus");
     }
 
     fn get_launch_display(&self) -> i32 {
@@ -1613,6 +1647,12 @@ impl RemoteSession {
             && unix_millis().saturating_sub(signalled_ms) < 10_000
     }
 
+    fn can_open_display_window(&self) -> bool {
+        !self.password.is_empty()
+            || !self.tokenexp.is_empty()
+            || self.lc.read().unwrap().get_child_window_token().is_some()
+    }
+
     fn open_display_window(&self, display: i32, monitor: i32, cascade: i32) {
         let id = self.get_id();
         let display = display.to_string();
@@ -1625,6 +1665,9 @@ impl RemoteSession {
         }
         if !self.tokenexp.is_empty() {
             secrets.push((crate::common::ENV_PEER_TOKEN, self.tokenexp.clone()));
+        }
+        if let Some(token) = self.lc.read().unwrap().get_child_window_token() {
+            secrets.push((crate::common::ENV_PEER_CONN_TOKEN, token));
         }
         args.push("--display");
         args.push(&display);
@@ -1695,7 +1738,6 @@ impl RemoteSession {
     }
 
     fn remote_print(&self) {
-        // Handled from TIScript via showPrinterDialog()
     }
 
     fn get_printer_names(&self) -> Value {
@@ -1791,6 +1833,28 @@ impl RemoteSession {
         val
     }
 
+    fn take_send_to_downloads(&self) -> String {
+        std::mem::take(&mut *SEND_TO_DOWNLOADS.lock().unwrap()).join("\n")
+    }
+
+    fn take_receive_to_downloads(&self) -> String {
+        std::mem::take(&mut *RECEIVE_TO_DOWNLOADS.lock().unwrap()).join("\n")
+    }
+
+    fn local_downloads_dir(&self) -> String {
+        let dir = hbb_common::config::Config::get_home().join("Downloads");
+        std::fs::create_dir_all(&dir).ok();
+        dir.to_string_lossy().into_owned()
+    }
+
+    fn accept_file_offer(&self, path: String, name: String) {
+        let id = self.get_id();
+        let line = format!("receive_to_downloads:{}\t{}", name, path);
+        let token = self.lc.read().unwrap().get_child_window_token();
+        tell_file_transfer_window(&id, &self.password, &self.tokenexp, token.clone(), &line);
+        tell_file_transfer_window(&id, &self.password, &self.tokenexp, token, "focus");
+    }
+
     fn get_mcp_transfer_file(&self) -> String {
         let mut lock = MCP_TRANSFER_FILE.lock().unwrap();
         let val = lock.clone();
@@ -1827,7 +1891,10 @@ impl RemoteSession {
         *MCP_STATE_RESULT.lock().unwrap() = state_json.clone();
         // Write to temp file so parent process can read it
         let path = std::env::temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
-        let _ = std::fs::write(&path, &state_json);
+        std::fs::remove_file(&path).ok();
+        if let Ok(mut file) = hbb_common::fs::create_private_file(&path) {
+            let _ = std::io::Write::write_all(&mut file, state_json.as_bytes());
+        }
     }
 
     fn set_mcp_debug(&self, msg: String) {

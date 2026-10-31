@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.74"
+version = "1.46.80"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -17,6 +17,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 inline = []
 packui = []
 standalone = []
+send-menu = []
 playstore = []
 cli = []
 appimage = []
@@ -31,6 +32,7 @@ unix-file-copy-paste = []
 screencapturekit = ["cpal/screencapturekit"]
 drm = ["scrap/drm"]
 drm-wake = ["drm"]
+fips = ["dep:aws-lc-rs", "dep:aws-lc-fips-sys", "dep:hop_fips", "hbb_common/fips"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -43,7 +45,6 @@ hbb_common = { path = "libs/hbb_common" }
 serde_derive = "1.0"
 serde = "1.0"
 serde_json = { version = "1.0", features = ["preserve_order"] }
-serde_repr = "0.1"
 cfg-if = "1.0"
 lazy_static = "1.4"
 sha2 = "0.10"
@@ -60,7 +61,6 @@ bytes = { version = "1.4", features = ["serde"] }
 wol-rs = "1.0"
 flutter_rust_bridge = { version = "=1.80", features = ["uuid"], optional = true}
 errno = "0.3"
-url = { version = "=2.4.0", features = ["serde"] }
 crossbeam-queue = "0.3"
 chrono = "0.4.41"
 turn = { path = "libs/turn" }
@@ -72,6 +72,9 @@ fon = "0.6"
 shutdown_hooks = "0.1"
 totp-rs = { version = "5.4", default-features = false, features = ["gen_secret", "otpauth"] }
 ringbuf = "0.3"
+aws-lc-rs = { version = "=1.17.1", default-features = false, features = ["fips"], optional = true }
+aws-lc-fips-sys = { version = "=0.13.11", optional = true }
+hop_fips = { path = "libs/fips", optional = true }
 
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
@@ -116,6 +119,9 @@ winapi = { version = "0.3", features = [
 	"fileapi"] }
 clipboard-win = "5.4.0"
 windows = { version = "0.61.1", features = [
+    "ApplicationModel",
+    "Foundation",
+    "Management_Deployment",
     "Win32",
     "Win32_System",
     "Win32_System_Diagnostics",
@@ -214,7 +220,7 @@ android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 openssl = { version = "0.10.66", features = ["vendored"] }
 
 [workspace]
-members = ["libs/scrap", "libs/hbb_common", "libs/enigo", "libs/clipboard", "libs/stun", "libs/turn", "libs/magnum-opus", "libs/privacyhelper"]
+members = ["libs/scrap", "libs/hbb_common", "libs/fips", "libs/enigo", "libs/clipboard", "libs/stun", "libs/turn", "libs/magnum-opus", "libs/privacyhelper"]
 exclude = ["vdi/host", "examples/custom_plugin", "wireui"]
 
 [patch.crates-io]
@@ -254,6 +260,7 @@ winapi = { version = "0.3", features = [ "winnt", "pdh", "synchapi" ] }
 [build-dependencies]
 cc = "1.0"
 hbb_common = { path = "libs/hbb_common" }
+md-5 = "0.10"
 os-version = "0.2"
 
 [dev-dependencies]
@@ -290,6 +297,9 @@ panic = 'abort'
 strip = true
 opt-level = 'z' # only have smaller size after strip
 rpath = true
+
+[profile.release.package.aws-lc-fips-sys]
+opt-level = 3
 
 [profile.release.package.tiny-skia]
 opt-level = 3

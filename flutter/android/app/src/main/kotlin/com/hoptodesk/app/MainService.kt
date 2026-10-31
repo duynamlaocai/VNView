@@ -141,7 +141,9 @@ class MainService : Service() {
 					val peerId = jsonObject["peer_id"] as String
 					val authorized = jsonObject["authorized"] as Boolean
 					val isFileTransfer = jsonObject["is_file_transfer"] as Boolean
-					val type = if (isFileTransfer) {
+					val type = if (jsonObject.optBoolean("is_invite")) {
+						translate("Invite")
+					} else if (isFileTransfer) {
 						translate("File Connection")
 					} else {
 						translate("Screen Connection")

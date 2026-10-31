@@ -34,7 +34,28 @@ pub fn can_bundle_transfer(version: i64) -> bool {
 }
 
 fn bundle_name(id: i32) -> String {
-    format!("{}{}{}", BUNDLE_PREFIX, id, BUNDLE_SUFFIX)
+    format!("{}{}-{}{}", BUNDLE_PREFIX, id, random_suffix(), BUNDLE_SUFFIX)
+}
+
+fn random_suffix() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+pub fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+pub fn write_private_temp_file(prefix: &str, ext: &str, contents: &[u8]) -> std::io::Result<PathBuf> {
+    let path = std::env::temp_dir().join(format!("{}-{}.{}", prefix, random_suffix(), ext));
+    std::io::Write::write_all(&mut create_private_file(&path)?, contents)?;
+    Ok(path)
 }
 
 fn is_bundle_name(name: &str) -> bool {
@@ -57,7 +78,7 @@ impl Drop for BundleTemp {
 fn build_bundle(id: i32, dir: &Path, files: &[FileEntry]) -> ResultType<(PathBuf, u64, String)> {
     let name = bundle_name(id);
     let archive_path = std::env::temp_dir().join(&name);
-    let out = std::fs::File::create(&archive_path)?;
+    let out = create_private_file(&archive_path)?;
     let encoder = zstd::stream::write::Encoder::new(out, 1)?.auto_finish();
     let mut builder = tar::Builder::new(encoder);
     builder.follow_symlinks(false);
@@ -604,6 +625,10 @@ pub struct TransferJob {
     bundle_temp: Option<BundleTemp>,
     #[serde(skip_serializing)]
     is_bundle: bool,
+    #[serde(skip_serializing)]
+    require_overwrite_confirm: bool,
+    #[serde(skip_serializing)]
+    overwrite_confirmed_file: Option<i32>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
@@ -838,7 +863,13 @@ impl TransferJob {
 
     #[inline]
     pub fn set_bundle(&mut self, v: bool) {
-        self.is_bundle = v;
+        self.is_bundle =
+            v && self.files.len() == 1 && is_bundle_name(&self.files[0].name);
+    }
+
+    #[inline]
+    pub fn set_require_overwrite_confirm(&mut self, v: bool) {
+        self.require_overwrite_confirm = v;
     }
 
     pub fn bundle_archive_and_dest(&self) -> Option<(PathBuf, PathBuf)> {
@@ -855,6 +886,9 @@ impl TransferJob {
 
     #[inline]
     pub fn set_files(&mut self, files: Vec<FileEntry>) -> ResultType<()> {
+        if !self.files.is_empty() {
+            bail!("The file list was already set");
+        }
         validate_transfer_file_names(&files)?;
         // Create empty directories upfront (Dir marker entries have trailing "/")
         if let DataSource::FilePath(p) = &self.data_source {
@@ -976,6 +1010,15 @@ impl TransferJob {
                     self.modify_time();
                     if let Some(DataStream::FileStream(file)) = self.data_stream.as_mut() {
                         file.sync_all().await?;
+                    }
+                    if self.require_overwrite_confirm
+                        && self.r#type == JobType::Generic
+                        && self.overwrite_confirmed_file != Some(block.file_num)
+                    {
+                        let target = Self::join(p, &self.files[file_num].name);
+                        if std::fs::symlink_metadata(&target).is_ok() {
+                            bail!("Overwrite of {} was not confirmed", get_string(&target));
+                        }
                     }
                     self.file_num = block.file_num;
                     let entry = &self.files[file_num];
@@ -1336,6 +1379,9 @@ impl TransferJob {
     }
 
     pub async fn confirm(&mut self, r: &FileTransferSendConfirmRequest) -> bool {
+        if let Some(file_transfer_send_confirm_request::Union::OffsetBlk(_)) = r.union {
+            self.overwrite_confirmed_file = Some(r.file_num);
+        }
         if self.file_num() != r.file_num {
             //log::info!("file num truncated, ignoring");
         } else {

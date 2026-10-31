@@ -171,7 +171,6 @@ pub fn create_print_job_messages(job: &PrintJob) -> Vec<Message> {
     messages
 }
 
-// Stub implementations for platforms without printing support (Linux, etc.)
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd")))]
 pub fn start_remote_printing() {
     hbb_common::log::warn!("Remote printing is not available on this platform");

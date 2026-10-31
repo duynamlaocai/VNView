@@ -511,9 +511,11 @@ class ConnectionManager extends StatelessWidget {
     return Column(
         children: serverModel.clients
             .map((client) => PaddingCard(
-                title: translate(client.isFileTransfer
-                    ? "File Connection"
-                    : "Screen Connection"),
+                title: translate(client.isInvite
+                    ? "Invite"
+                    : client.isFileTransfer
+                        ? "File Connection"
+                        : "Screen Connection"),
                 titleIcon: client.isFileTransfer
                     ? Icon(Icons.folder_outlined)
                     : Icon(Icons.mobile_screen_share),
@@ -543,7 +545,9 @@ class ConnectionManager extends StatelessWidget {
                   client.authorized
                       ? const SizedBox.shrink()
                       : Text(
-                          translate("android_new_connection_tip"),
+                          translate(client.isInvite
+                              ? "Accept invite to connect to this computer?"
+                              : "android_new_connection_tip"),
                           style: Theme.of(context).textTheme.bodyMedium,
                         ).marginOnly(bottom: 5),
                   client.authorized
@@ -602,7 +606,7 @@ class ConnectionManager extends StatelessWidget {
           onPressed: () {
             serverModel.sendLoginResponse(client, false);
           }).marginOnly(right: 15),
-      if (serverModel.approveMode != 'password')
+      if (client.isInvite || serverModel.approveMode != 'password')
         ElevatedButton.icon(
             icon: const Icon(Icons.check),
             label: Text(translate("Accept")),

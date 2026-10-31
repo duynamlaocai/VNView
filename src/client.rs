@@ -16,6 +16,7 @@ use magnum_opus::{Channels::*, Decoder as AudioDecoder};
 use ringbuf::{ring_buffer::RbBase, Rb};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(not(feature = "fips"))]
 use ml_kem::{
     kem::{Encapsulate, EncapsulationKey},
     Encoded, EncodedSizeUser, MlKem768Params,
@@ -23,7 +24,6 @@ use ml_kem::{
 use std::{
     collections::HashMap,
     ffi::c_void,
-    //io,
     net::{IpAddr, SocketAddr},
     ops::Deref,
     str::FromStr,
@@ -54,8 +54,6 @@ use hbb_common::tokio;
 #[cfg(not(feature = "flutter"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::tokio::sync::mpsc::UnboundedSender;
-//#[cfg(not(any(target_os = "android", target_os = "ios")))]
-//use hbb_common::tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use hbb_common::{
     allow_err,
     anyhow::anyhow,
@@ -69,13 +67,16 @@ use hbb_common::{
     protobuf::{Message as _, MessageField},
     rand,
     rendezvous_proto::*,
-    set_direct_initial_public_key_request,
     socket_client,
-    sodiumoxide::{base64, crypto::{box_, secretbox, sign}},
+    sodiumoxide::{base64, crypto::sign},
     timeout,
     tokio::{net::TcpStream, time::Duration},
     ResultType, Stream
 };
+#[cfg(not(feature = "fips"))]
+use hbb_common::sodiumoxide::crypto::{box_, secretbox};
+#[cfg(not(feature = "fips"))]
+use hbb_common::set_direct_initial_public_key_request;
 use hbb_common::{
     tokio::sync::mpsc::UnboundedReceiver,
 };
@@ -162,6 +163,7 @@ pub(crate) struct ClientClipboardContext {
 /// Client of the remote desktop.
 pub struct Client;
 
+#[cfg(not(feature = "fips"))]
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum InitialPublicKeySource {
     Signal,
@@ -170,7 +172,6 @@ pub enum InitialPublicKeySource {
 }
 
 pub type WsSender = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, WsMessage>;
-//use std::cell::RefCell;
 use crate::{
     rendezvous_messages::{self, ToJson},
     turn_client,
@@ -199,6 +200,7 @@ lazy_static::lazy_static! {
     static ref DIRECT_PEER_ADDR: Mutex<Option<SocketAddr>> = Default::default();
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn direct_peer_addr() -> Option<SocketAddr> {
     *DIRECT_PEER_ADDR.lock().unwrap()
 }
@@ -329,11 +331,10 @@ impl Peer {
 
 
 impl Client {
+    #[cfg(not(target_os = "android"))]
     const CLIENT_CLIPBOARD_NAME: &'static str = "client-clipboard";
     pub async fn start(
         peer: &str,
-        //key: &str,
-        //token: &str,
         conn_type: ConnType,
     ) -> ResultType<(
         Stream,
@@ -385,8 +386,6 @@ impl Client {
     /// Start a new connection.
     async fn _start(
         peer_id: &str,
-        //key: &str,
-        //token: &str,
         conn_type: ConnType,
     ) -> ResultType<(
         Stream,
@@ -407,7 +406,10 @@ impl Client {
 		if is_ip {
 			log::info!("peer_id is an IP address, connecting directly without fetching peer info");
 			let peer = Peer::from_peer_id(peer_id).await?;
-			let mut conn = Self::connect_directly(peer_id, &peer).await?;
+			let mut conn = Self::connect_directly(peer_id, &peer).await.map_err(|err| {
+				let masked = hbb_common::truncate_socket_addr(peer.peer_addr);
+				anyhow!(err.to_string().replace(&masked, &peer.peer_addr.to_string()))
+			})?;
 			let (security_numbers, avatar_image, changed_peer_pk) =
 				Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
 			Ok((conn, None, true, security_numbers, avatar_image, changed_peer_pk))
@@ -552,7 +554,6 @@ async fn _connect_both(
                 .as_nanos(),
             hbb_common::rand::random::<u32>(),
         );
-        //log::info!("get peer info via signal {}", rendezvous_server);
         let mut conn_attempt = 0usize;
         let (my_addr, _, websocket_client) =
             crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id, conn_attempt)
@@ -763,14 +764,12 @@ async fn _connect_both(
         let time_used = start.elapsed().as_millis() as u64;
         log::info!("{}ms used to establish connection", time_used);
 
-        //Self::secure_connection(peer_id, id_pk, &mut conn).await?;
         Ok((conn, relay))
     }
 
     async fn connect_directly(peer_id: &str, peer: &Peer) -> ResultType<Stream> {
         let connect_timeout = peer.connect_timeout(peer_id).await;
 
-        // Collect all unique addresses to try, prioritizing LAN (fastest path)
         let mut addrs_to_try: Vec<SocketAddr> = Vec::new();
         if let Some(lan_addr) = peer.peer_lan_ipv4 {
             if lan_addr.port() != 0 {
@@ -863,6 +862,7 @@ async fn _connect_both(
         }
     }
 
+    #[cfg(not(feature = "fips"))]
     pub async fn get_initial_public_key_for_handshake(
         peer_id: &str,
         id_pk: Vec<u8>,
@@ -941,6 +941,57 @@ async fn _connect_both(
         }
     }
 
+    #[cfg(feature = "fips")]
+    pub async fn secure_connection(
+        peer_id: &str,
+        id_pk: Vec<u8>,
+        conn: &mut Stream,
+    ) -> ResultType<(String, String, Option<Vec<u8>>)> {
+        use hop_fips as fips;
+        let signed_id = match timeout(CONNECT_TIMEOUT, conn.next()).await? {
+            Some(res) => match Message::parse_from_bytes(&res?).map(|m| m.union) {
+                Ok(Some(message::Union::SignedId(si))) => si,
+                _ => bail!(fips::PEER_NOT_FIPS),
+            },
+            None => bail!("Connection lost"),
+        };
+        let Some(sign_pk) = get_pk(&id_pk).or_else(|| get_pk(&PeerConfig::load(peer_id).public_key)) else {
+            bail!(fips::HOST_KEY_UNKNOWN);
+        };
+        let sign_pk = sign::PublicKey(sign_pk);
+        let Ok((id, id_pk)) = decode_id_pk(&signed_id.id, &sign_pk) else {
+            bail!("encrypted handshake failed: peer identity could not be verified");
+        };
+        if id != peer_id && !Self::direct_ip_matches(&id, peer_id) {
+            log::error!("Handshake failed: signed id {} does not match {}", id, peer_id);
+            bail!("encrypted handshake failed: peer identity mismatch");
+        }
+        if id_pk.fips_p256.is_empty() {
+            bail!(fips::PEER_NOT_FIPS);
+        }
+        let (p256, mlkem_ct, session) =
+            fips::answer(&signed_id.id, &id_pk.fips_p256, &id_pk.fips_mlkem_ek)?;
+        let mut msg_out = Message::new();
+        msg_out.set_public_key(PublicKey {
+            fips_p256: p256.into(),
+            fips_mlkem_ct: mlkem_ct.into(),
+            ..Default::default()
+        });
+        timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
+        conn.set_fips_key(Box::new(session.viewer()));
+        log::info!("Session keys: FIPS suite, ECDH P-256 + ML-KEM-768, HKDF-SHA-256, AES-256-GCM");
+        let mut changed_peer_pk = None;
+        let mut peer_config = PeerConfig::load(peer_id);
+        if peer_config.public_key.is_empty() {
+            peer_config.public_key = sign_pk.0.to_vec();
+            peer_config.store(peer_id);
+        } else if peer_config.public_key != sign_pk.0.to_vec() {
+            changed_peer_pk = Some(sign_pk.0.to_vec());
+        }
+        Ok((session.security_code, String::new(), changed_peer_pk))
+    }
+
+    #[cfg(not(feature = "fips"))]
     pub async fn secure_connection(
         peer_id: &str,
         id_pk: Vec<u8>,
@@ -1013,7 +1064,14 @@ async fn _connect_both(
                     }
                 }
                 if let Ok((id, their_pk_b, id_pk)) = decoded {
-                    if id == peer_id || Self::direct_ip_matches(&id, peer_id) {
+                    let identity_matches = id == peer_id || Self::direct_ip_matches(&id, peer_id);
+                    let direct_host_behind_nat = !identity_matches
+                        && pk_source != InitialPublicKeySource::Signal
+                        && id.parse::<IpAddr>().is_ok();
+                    if direct_host_behind_nat {
+                        log::info!("Direct host signed {} for dialed {}; encrypting with the host's own key", id, peer_id);
+                    }
+                    if identity_matches || direct_host_behind_nat {
                         let their_pk_b = box_::PublicKey(their_pk_b);
                         let (our_pk_b, out_sk_b) = box_::gen_keypair();
                         let key = secretbox::gen_key();
@@ -1063,6 +1121,7 @@ async fn _connect_both(
         }
     }
 
+    #[cfg(not(feature = "fips"))]
     fn encapsulate_to_peer(classical: &secretbox::Key, peer_ek: &[u8]) -> (secretbox::Key, Bytes) {
         let Ok(encoded) = Encoded::<EncapsulationKey<MlKem768Params>>::try_from(peer_ek) else {
             return (classical.clone(), Bytes::new());
@@ -1130,7 +1189,6 @@ async fn _connect_both(
         if let Err(_e) =
             clipboard_listener::subscribe(Self::CLIENT_CLIPBOARD_NAME.to_owned(), tx_cb_result)
         {
-            //log::error!("Failed to subscribe clipboard listener: {}", e);
             return None;
         }
 
@@ -1155,16 +1213,13 @@ async fn _connect_both(
                         handler.check_clipboard();
                     }
                     Ok(CallbackResult::Stop) => {
-                        //log::debug!("Clipboard listener stopped");
                         break;
                     }
                     Ok(CallbackResult::StopWithError(_err)) => {
-                        //log::error!("Clipboard listener stopped with error: {}", err);
                         break;
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {
-                        //log::error!("Clipboard listener disconnected");
                         break;
                     }
                 }
@@ -1208,6 +1263,7 @@ async fn _connect_both(
         None
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub async fn establish_secure_stream_for_invite(peer_id_to_invite: &str) -> ResultType<(Stream, Vec<u8>)> {
         log::info!("[Client] establish_secure_stream_for_invite - START for peer_id: {}", peer_id_to_invite);
         let (peer_info, ws_sender) = match Self::get_peer_info(peer_id_to_invite).await {
@@ -1556,7 +1612,6 @@ impl AudioHandler {
         let device = AUDIO_HOST
             .default_output_device()
             .ok_or_else(|| anyhow!("Failed to get default output device"))?;
-        //log::info!("Using default output device: \"{}\"",device.name().unwrap_or("".to_owned()));
         let config = device.default_output_config().map_err(|e| anyhow!(e))?;
         let sample_format = config.sample_format();
         log::info!("Default output format: {:?}", config);
@@ -1728,7 +1783,10 @@ impl AudioHandler {
 
                 let mut n = data.len();
                 let mut lock = audio_buffer.lock().unwrap();
+                #[cfg(not(target_os = "android"))]
                 let mut having = lock.occupied_len();
+                #[cfg(target_os = "android")]
+                let having = lock.occupied_len();
                 // android two timestamps, one from zero, another not
                 #[cfg(not(target_os = "android"))]
                 if having < n {
@@ -1903,6 +1961,10 @@ impl VideoHandler {
                 display_idx,
                 camera,
                 label,
+                technician_id: Config::get_id(),
+                technician_name: Some(crate::common::configured_display_name())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(crate::common::hostname),
                 tx: None,
             })
             .map_or(Default::default(), |r| Arc::new(Mutex::new(Some(r))));
@@ -1996,7 +2058,6 @@ pub struct LoginConfigHandler {
     pub save_ab_password_to_recent: bool, // true: connected with ab password
     pub other_server: Option<(String, String, String)>,
     pub custom_fps: Arc<Mutex<Option<usize>>>,
-    pub last_auto_fps: Option<usize>,
     pub adapter_luid: Option<i64>,
     pub mark_unsupported: Vec<CodecFormat>,
     pub selected_windows_session_id: Option<u32>,
@@ -2042,44 +2103,6 @@ impl LoginConfigHandler {
         tokenex: String,
  
     ) {
-/*
-        let mut id = id;
-        if id.contains("@") {
-            let mut v = id.split("@");
-            let raw_id: &str = v.next().unwrap_or_default();
-            let mut server_key = v.next().unwrap_or_default().split('?');
-            let server = server_key.next().unwrap_or_default();
-            let args = server_key.next().unwrap_or_default();
-            let key = if server == PUBLIC_SERVER {
-                config::RS_PUB_KEY.to_owned()
-            } else {
-                let mut args_map: HashMap<String, &str> = HashMap::new();
-                for arg in args.split('&') {
-                    if let Some(kv) = arg.find('=') {
-                        let k = arg[0..kv].to_lowercase();
-                        let v = &arg[kv + 1..];
-                        args_map.insert(k, v);
-                    }
-                }
-                let key = args_map.remove("key").unwrap_or_default();
-                key.to_owned()
-            };
-
-            // here we can check <id>/r@server
-            let real_id = crate::ui_interface::handle_relay_id(raw_id).to_string();
-            if real_id != raw_id {
-                force_relay = true;
-            }
-            self.other_server = Some((real_id.clone(), server.to_owned(), key));
-            id = format!("{real_id}@{server}");
-        } else {
-            let real_id = crate::ui_interface::handle_relay_id(&id);
-            if real_id != id {
-                force_relay = true;
-                id = real_id.to_owned();
-            }
-        }
-*/        
         self.id = id.clone();
         self.conn_type = conn_type;
         self.tokenex = tokenex;
@@ -2124,18 +2147,11 @@ impl LoginConfigHandler {
         self.force_relay =
             config::option2bool("force-always-relay", &self.get_option("force-always-relay"))
                 || force_relay;
-        /*if let Some((real_id, server, key)) = &self.other_server {
-            let other_server_key = self.get_option("other-server-key");
-            if !other_server_key.is_empty() && key.is_empty() {
-                self.other_server = Some((real_id.to_owned(), server.to_owned(), other_server_key));
-            }
-        }*/
         self.direct = None;
         self.received = false;
 
         self.from_switch = switch_uuid.is_some();
         self.switch_uuid = switch_uuid.clone();
-        //log::info!("LoginConfigHandler::initialize called for id: {}, conn_type: {:?}, received switch_uuid: {:?}", id, conn_type, switch_uuid);
         
         self.adapter_luid = adapter_luid;        
         self.selected_windows_session_id = None;
@@ -2627,6 +2643,10 @@ impl LoginConfigHandler {
         }
     }
 
+    pub fn is_kvm_disabled_by_peer(&self) -> bool {
+        self.features.as_ref().map_or(false, |f| f.kvm_disabled)
+    }
+
     pub fn is_annotation_v2_supported(&self) -> bool {
         if let Some(features) = &self.features {
             features.annotation
@@ -2809,8 +2829,11 @@ impl LoginConfigHandler {
         if remember {
             // remember is true: use PeerConfig password or ui login
             // not sync shared password to recent
+            let password_is_token = (self.tokenex.len() == 32 || crate::desk::is_token(&self.tokenex))
+                && PasswordSource::equal(&self.tokenex, &password, &hash);
             if !password.is_empty()
                 && password != password0
+                && !password_is_token
                 && !self.password_source.is_shared_ab(&password, &hash)
             {
                 config.password = password.clone();
@@ -2826,20 +2849,6 @@ impl LoginConfigHandler {
                 log::debug!("remove password of {}", self.id);
             }
         }
-/*
-        if let Some((_, b, c)) = self.other_server.as_ref() {
-            if b != PUBLIC_SERVER {
-                config
-                    .options
-                    .insert("other-server-key".to_owned(), c.clone());
-            }
-        }
-        if self.force_relay {
-            config
-                .options
-                .insert("force-always-relay".to_owned(), "Y".to_owned());
-        }
-*/
         #[cfg(feature = "flutter")]
         {
             // sync connected password to personal ab automatically if it is not shared password
@@ -2899,7 +2908,6 @@ impl LoginConfigHandler {
     ) -> Message {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let my_id = Config::get_id_or(crate::DEVICE_ID.lock().unwrap().clone());
-        //let my_id = Config::get_id_or(crate::common::DEVICE_ID.lock().unwrap().clone());
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let my_id = Config::get_id();
         let avatar = Config::get_option("avatar");
@@ -2977,7 +2985,6 @@ impl LoginConfigHandler {
             my_platform,
             option: self.get_option_message(true).into(),
             session_id: self.session_id,
-            //version: crate::VERSION.to_string(),
 			version: "1.40.7".to_string(),
             os_login: Some(OSLogin {
                 username: os_username,
@@ -3063,13 +3070,21 @@ impl LoginConfigHandler {
     }
 
     pub fn get_conn_token(&self) -> Option<String> {
+        self.conn_token_with_session(self.session_id)
+    }
+
+    pub fn get_child_window_token(&self) -> Option<String> {
+        self.conn_token_with_session(0)
+    }
+
+    fn conn_token_with_session(&self, session_id: u64) -> Option<String> {
         if self.password.is_empty() {
             return None;
         }
         serde_json::to_string(&ConnToken {
             password: self.password.clone(),
             password_source: self.password_source.clone(),
-            session_id: self.session_id,
+            session_id,
         })
         .ok()
     }
@@ -3118,9 +3133,6 @@ pub fn start_video_thread<F, T>(
     let is_view_camera = session.is_view_camera();
 
     std::thread::spawn(move || {
-        //#[cfg(windows)]
-        //sync_cpu_usage();
-        //get_hwcodec_config();
         let mut video_handler = None;
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
@@ -3147,7 +3159,6 @@ pub fn start_video_thread<F, T>(
                                 }
                             }
                             _ => {
-                                // unreachable!();
                                 continue;
                             }
                         };
@@ -3365,61 +3376,6 @@ fn fps_calculate(
         *duration = Duration::ZERO;
     }
 }
-/*
-fn get_hwcodec_config() {
-    // for wireui and unilink
-    #[cfg(feature = "nativecodec")]
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        use std::sync::Once;
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| {
-            let start = std::time::Instant::now();
-            if let Err(e) = crate::ipc::get_hwcodec_config_from_server() {
-                log::error!(
-                    "Failed to get hwcodec config: {e:?}, elapsed: {:?}",
-                    start.elapsed()
-                );
-            } else {
-                log::info!("{:?} used to get hwcodec config", start.elapsed());
-            }
-        });
-    }
-}
-
-#[cfg(windows)]
-fn sync_cpu_usage() {
-    use std::sync::Once;
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let t = std::thread::spawn(do_sync_cpu_usage);
-        t.join().ok();
-    });
-}
-
-#[cfg(windows)]
-#[tokio::main(flavor = "current_thread")]
-async fn do_sync_cpu_usage() {
-    use crate::ipc::{connect, Data};
-    let start = std::time::Instant::now();
-    match connect(50, "").await {
-        Ok(mut conn) => {
-            if conn.send(&&Data::SyncWinCpuUsage(None)).await.is_ok() {
-                if let Ok(Some(data)) = conn.next_timeout(50).await {
-                    match data {
-                        Data::SyncWinCpuUsage(cpu_usage) => {
-                            hbb_common::platform::windows::sync_cpu_usage(cpu_usage);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-    log::info!("{:?} used to sync cpu usage", start.elapsed());
-}
-*/
 /// Handle latency test.
 ///
 /// # Arguments
@@ -3565,15 +3521,6 @@ fn activate_os(interface: &impl Interface, send_left_click: bool) {
     std::thread::sleep(Duration::from_millis(50));
     send_mouse(click_down, 0, 0, false, false, false, false, interface);
     send_mouse(click_up, 0, 0, false, false, false, false, interface);
-    /*
-    let mut key_event = KeyEvent::new();
-    // do not use Esc, which has problem with Linux
-    key_event.set_control_key(ControlKey::RightArrow);
-    key_event.press = true;
-    let mut msg_out = Message::new();
-    msg_out.set_key_event(key_event.clone());
-    interface.send(Data::Message(msg_out.clone()));
-    */
 }
 
 /// Input the OS's password.
@@ -4307,6 +4254,13 @@ fn get_pk(pk: &[u8]) -> Option<[u8; 32]> {
     }
 }
 
+#[cfg(feature = "fips")]
+fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, IdPk)> {
+    let res = IdPk::parse_from_bytes(&hop_fips::open_signed(signed, &key.0)?)?;
+    Ok((res.id.clone(), res))
+}
+
+#[cfg(not(feature = "fips"))]
 fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8; 32], IdPk)> {
     let res = IdPk::parse_from_bytes(
         &sign::verify(signed, key).map_err(|_| anyhow!("Signature mismatch"))?,

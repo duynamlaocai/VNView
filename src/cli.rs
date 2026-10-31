@@ -116,44 +116,6 @@ impl Interface for Session {
         self.sender.send(data).ok();
     }
 }
-/*
-#[tokio::main(flavor = "current_thread")]
-pub async fn connect_test(id: &str, key: String, token: String) {
-    let (sender, mut receiver) = mpsc::unbounded_channel::<Data>();
-    let handler = Session::new(&id, sender);
-    match crate::client::Client::start(id, &key, &token, ConnType::PORT_FORWARD, handler).await {
-        Err(err) => {
-            log::error!("Failed to connect {}: {}", &id, err);
-        }
-        Ok((mut stream, direct)) => {
-            log::info!("direct: {}", direct);
-            // rpassword::prompt_password("Input anything to exit").ok();
-            loop {
-                tokio::select! {
-                    res = hbb_common::timeout(READ_TIMEOUT, stream.next()) => match res {
-                        Err(_) => {
-                            log::error!("Timeout");
-                            break;
-                        }
-                        Ok(Some(Ok(bytes))) => {
-                            if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
-                                match msg_in.union {
-                                    Some(message::Union::Hash(hash)) => {
-                                        log::info!("Got hash");
-                                        break;
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-}
-*/
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn start_one_port_forward(
@@ -161,8 +123,6 @@ pub async fn start_one_port_forward(
     port: i32,
     remote_host: String,
     remote_port: i32,
-//    key: String,
-//    token: String,
 ) {
 	crate::common::test_rendezvous_server();
     crate::common::test_nat_type();
@@ -174,8 +134,6 @@ pub async fn start_one_port_forward(
         port,
         handler.clone(),
         receiver,
-//        &key,
-//        &token,
         handler.lc.clone(),
         remote_host,
         remote_port,

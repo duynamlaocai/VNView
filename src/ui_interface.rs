@@ -2,10 +2,8 @@
 use hbb_common::{password_security, bytes::Bytes};
 use hbb_common::{
     allow_err,
-    //bytes::Bytes,
     config::{self, keys::*, Config, LocalConfig, PeerConfig},
     directories_next, 
-    //futures::future::join_all,
     log, 
     tokio,
 };
@@ -17,30 +15,23 @@ use hbb_common::{
     ResultType,
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{
     sleep,
     tokio::{sync::mpsc, time},
 };
 use serde_derive::Serialize;
-//#[cfg(not(any(target_os = "android", target_os = "ios")))]
-//use std::process::Child;
 use std::{
     collections::HashMap,
-    //sync::atomic::{AtomicUsize, Ordering},    
     process::Child,
     sync::{Arc, Mutex},
 };
 
 use crate::{common::SOFTWARE_UPDATE_URL};
-//#[cfg(feature = "flutter")]
-//use crate::hbbs_http::account;
 #[cfg(not(any(target_os = "ios")))]
 use crate::ipc;
 
-//type Message = RendezvousMessage;
-//#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub type Children = Arc<Mutex<(bool, HashMap<(String, String), Child>)>>;
 
 #[derive(Clone, Debug, Serialize)]
@@ -85,7 +76,6 @@ lazy_static::lazy_static! {
     static ref OPTION_SYNCED: Arc<Mutex<bool>> = Default::default();
     static ref OPTIONS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(Config::get_options()));
     pub static ref SENDER : Mutex<mpsc::UnboundedSender<ipc::Data>> = Mutex::new(check_connect_status(true));
-    //static ref CHILDREN : Children = Default::default();
 }
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 const INIT_ASYNC_JOB_STATUS: &str = " ";
@@ -127,12 +117,6 @@ pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool, 
 		std::process::exit(0);
     });
 }
-/*
-#[inline]
-pub fn update_me(_path: String) {
-    goto_install();
-}
-*/
 
 #[inline]
 pub fn run_without_install() {
@@ -150,24 +134,6 @@ pub fn show_run_without_install() -> bool {
     }
     false
 }
-
-/*
-#[inline]
-pub fn get_license() -> String {
-    #[cfg(windows)]
-    if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
-        #[cfg(feature = "flutter")]
-        return format!("Key: {}\nHost: {}\nAPI: {}", lic.key, lic.host, lic.api);
-        // default license format is html formed
-        #[cfg(not(feature = "flutter"))]
-        return format!(
-            "<br /> Key: {} <br /> Host: {} API: {}",
-            lic.key, lic.host, lic.api
-        );
-    }
-    Default::default()
-}
-*/
 
 #[inline]
 pub fn refresh_options() {
@@ -480,7 +446,6 @@ pub fn set_option(key: String, value: String) {
         #[cfg(target_os = "macos")]
         {
             if value == "Y" {
-                // Install virtual printer now (one-time admin prompt)
                 if let Err(e) = crate::platform::install_virtual_printer() {
                     log::error!("Failed to install virtual printer: {}", e);
                 }
@@ -700,6 +665,7 @@ pub fn set_permanent_password(password: String) {
 }
 
 #[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn guest_password() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     return Config::get_guest_password();
@@ -708,6 +674,7 @@ pub fn guest_password() -> String {
 }
 
 #[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn set_guest_password(password: String) {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     Config::set_guest_password(&password);
@@ -729,17 +696,6 @@ pub fn get_fav() -> Vec<String> {
 pub fn store_fav(fav: Vec<String>) {
     LocalConfig::set_fav(fav);
 }
-/*
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn close_remotes() {
-    for (k, mut child) in CHILDREN.lock().unwrap().1.drain() {
-        log::info!("Killing {}", k.0);
-        if let Err(err) = child.kill() {
-            log::error!("Failed to kill remote: {}", err);
-        }
-    }
-}
-*/
 
 #[cfg(not(target_os = "ios"))]
 pub fn close_remote(id: &str) {
@@ -964,13 +920,6 @@ pub fn get_request(url: String, header: String) {
         };
     });
 }
-/*
-#[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn is_ok_change_id() -> bool {
-    hbb_common::machine_uid::get().is_ok()
-}
-*/
 
 #[inline]
 pub fn get_async_job_status() -> String {
@@ -1005,6 +954,7 @@ pub fn choose_recordings_dir(root_dir: &str, user_dir: &str) -> String {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn recordings_directory() -> String {
     let user_dir = video_save_directory(false);
     #[cfg(windows)]
@@ -1039,7 +989,6 @@ pub fn video_save_directory(root: bool) -> String {
             return dir.to_string_lossy().to_string();
         }
     }
-    //let dir = Config::get_option("video-save-directory");
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
     let dir = LocalConfig::get_option_from_file(OPTION_VIDEO_SAVE_DIRECTORY);
     #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
@@ -1088,15 +1037,6 @@ pub fn video_save_directory(root: bool) -> String {
     Default::default()
 }
 
-/*
-#[inline]
-pub fn get_api_server() -> String {
-    crate::get_api_server(
-        get_option("api-server"),
-        get_option("custom-rendezvous-server"),
-    )
-}
-*/
 #[inline]
 pub fn has_hwcodec() -> bool {
     // Has real hardware codec using gpu
@@ -1173,19 +1113,6 @@ pub fn check_zombie() {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
-/*
-#[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
-pub fn recent_sessions_updated() -> bool {
-    let mut children = CHILDREN.lock().unwrap();
-    if children.0 {
-        children.0 = false;
-        true
-    } else {
-        false
-    }
-}
-*/
 // Make sure `SENDER` is inited here.
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1200,22 +1127,6 @@ fn check_connect_status(reconnect: bool) -> mpsc::UnboundedSender<ipc::Data> {
     std::thread::spawn(move || check_connect_status_(reconnect, rx));
     tx
 }
-/*
-#[cfg(feature = "flutter")]
-pub fn account_auth(op: String, id: String, uuid: String, remember_me: bool) {
-    account::OidcSession::account_auth(get_api_server(), op, id, uuid, remember_me);
-}
-
-#[cfg(feature = "flutter")]
-pub fn account_auth_cancel() {
-    account::OidcSession::auth_cancel();
-}
-
-#[cfg(feature = "flutter")]
-pub fn account_auth_result() -> String {
-    serde_json::to_string(&account::OidcSession::get_result()).unwrap_or_default()
-}
-*/
 
 #[cfg(feature = "flutter")]
 pub fn set_user_default_option(key: String, value: String) {
@@ -1233,7 +1144,6 @@ pub fn get_fingerprint() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     if Config::get_key_confirmed() {
         return "".to_owned();
-		//return crate::common::pk_to_fingerprint(Config::get_key_pair().1);
     } else {
         return "".to_owned();
     }
@@ -1401,18 +1311,6 @@ pub(crate) async fn send_to_cm(data: &ipc::Data) {
 }
 
 
-/*
-pub(crate) async fn send_close_to_cm() {
-    let data = &ipc::Data::Close;
-	if let Ok(mut c) = ipc::connect(1000, "_cm").await {
-        c.send(data).await.ok();
-    }
-}
-*/
-
-//const INVALID_FORMAT: &'static str = "Invalid format";
-//const UNKNOWN_ERROR: &'static str = "Unknown error";
-
 #[inline]
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
@@ -1426,124 +1324,9 @@ pub async fn change_id_shared(id: String, old_id: String) -> String {
 pub async fn change_id_shared_(id: String, _old_id: String) -> &'static str {
     hbb_common::api::erase_api().await;
     Config::set_id(&id);
-    //let err: Arc<Mutex<&str>> = Default::default();
     let err: &'static str = "";
     err    
-    /*
-    if !hbb_common::is_valid_custom_id(&id) {
-        return INVALID_FORMAT;
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let uuid = Bytes::from(
-        hbb_common::machine_uid::get()
-            .unwrap_or("".to_owned())
-            .as_bytes()
-            .to_vec(),
-    );
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let uuid = Bytes::from(hbb_common::get_uuid());
-
-    if uuid.is_empty() {
-        log::error!("Failed to change id, uuid is_empty");
-        return UNKNOWN_ERROR;
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let rendezvous_servers = crate::ipc::get_rendezvous_servers(1_000).await;
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let rendezvous_servers = Config::get_rendezvous_servers();
-
-    let mut futs = Vec::new();
-    let err: Arc<Mutex<&str>> = Default::default();
-    for rendezvous_server in rendezvous_servers {
-        let err = err.clone();
-        let id = id.to_owned();
-        let uuid = uuid.clone();
-        let old_id = old_id.clone();
-        futs.push(tokio::spawn(async move {
-            let tmp = check_id(rendezvous_server, old_id, id, uuid).await;
-            if !tmp.is_empty() {
-                *err.lock().unwrap() = tmp;
-            }
-        }));
-    }
-    join_all(futs).await;
-    let err = *err.lock().unwrap();
-    if err.is_empty() {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        crate::ipc::set_config_async("id", id.to_owned()).await.ok();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            Config::set_key_confirmed(false);
-            Config::set_id(&id);
-        }
-    }
-    err
-*/
 }
-/*
-async fn check_id(
-    rendezvous_server: String,
-    old_id: String,
-    id: String,
-    uuid: Bytes,
-) -> &'static str {
-    if let Ok(mut socket) = hbb_common::socket_client::connect_tcp(
-        crate::check_port(rendezvous_server, RENDEZVOUS_PORT),
-        CONNECT_TIMEOUT,
-    )
-    .await
-    {
-        let mut msg_out = Message::new();
-        msg_out.set_register_pk(RegisterPk {
-            old_id,
-            id,
-            uuid,
-            ..Default::default()
-        });
-        let mut ok = false;
-        if socket.send(&msg_out).await.is_ok() {
-            if let Some(msg_in) =
-                crate::common::get_next_nonkeyexchange_msg(&mut socket, None).await
-            {
-                match msg_in.union {
-                    Some(rendezvous_message::Union::RegisterPkResponse(rpr)) => {
-                        match rpr.result.enum_value() {
-                            Ok(register_pk_response::Result::OK) => {
-                                ok = true;
-                            }
-                            Ok(register_pk_response::Result::ID_EXISTS) => {
-                                return "Not available";
-                            }
-                            Ok(register_pk_response::Result::TOO_FREQUENT) => {
-                                return "Too frequent";
-                            }
-                            Ok(register_pk_response::Result::NOT_SUPPORT) => {
-                                return "server_not_support";
-                            }
-                            Ok(register_pk_response::Result::SERVER_ERROR) => {
-                                return "Server error";
-                            }
-                            Ok(register_pk_response::Result::INVALID_ID_FORMAT) => {
-                                return INVALID_FORMAT;
-                            }
-                            _ => {}
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if !ok {
-            return UNKNOWN_ERROR;
-        }
-    } else {
-        return "Failed to connect to signal server";
-    }
-    ""
-}
-*/
 // if it's relay id, return id processed, otherwise return original id
 pub fn handle_relay_id(id: &str) -> &str {
     if id.ends_with(r"\r") || id.ends_with(r"/r") {
@@ -1725,30 +1508,29 @@ pub async fn process_invite_request(target_peer_id: String, self_id: String, inv
         return Err(anyhow!("Failed to send InviteRequest: {}", e));
     }
 
-    loop {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while Instant::now() < deadline {
         match secured_stream.next_timeout(15000).await {
-            Some(Ok(bytes)) => {
-            match Message::parse_from_bytes(&bytes) { 
-                    Ok(msg) => {
-                        if let Some(message::Union::InviteResponse(_ir)) = msg.union {
-                            return Ok(());
-                        } else {
-                                continue;
+            Some(Ok(bytes)) => match Message::parse_from_bytes(&bytes) {
+                Ok(msg) => match msg.union {
+                    Some(message::Union::InviteResponse(ir)) => {
+                        log::info!("Invite to {} answered, accepted: {}", target_peer_id, ir.accepted);
+                        return Ok(());
                     }
-                }
-        Err(_e) => {
-                        continue;
-                }
-            }
-        }
-            Some(Err(e)) => {
-                return Err(e.into());
-        }
-            None => {
-                return Err(anyhow!("Timed out waiting for response"));
-        }
+                    Some(message::Union::TestDelay(t)) => {
+                        let mut msg_out = Message::new();
+                        msg_out.set_test_delay(t);
+                        allow_err!(secured_stream.send(&msg_out).await);
+                    }
+                    _ => {}
+                },
+                Err(_) => {}
+            },
+            Some(Err(e)) => return Err(e.into()),
+            None => break,
         }
     }
+    Err(anyhow!("Timed out waiting for response"))
 }
 
 #[cfg(test)]

@@ -67,6 +67,12 @@ pub fn core_main() -> Option<Vec<String>> {
         }
         return None;
     }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--send-file") {
+        hbb_common::init_log(false, "send-file");
+        crate::send_file::send(std::env::args().skip(2).collect());
+        return None;
+    }
     std::thread::spawn(hbb_common::fs::sweep_stale_bundles);
     hbb_common::config::migrate_peer_keyboard_mode_map_to_auto();
     crate::common::apply_builtin_custom_client();
@@ -219,6 +225,8 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    #[cfg(feature = "fips")]
+    crate::fips::require_approved_mode();
     #[cfg(windows)]
     if crate::platform::is_installed() && !crate::platform::is_root() {
         Config::keep_options_in_memory(&SERVICE_ONLY_OPTIONS);
@@ -254,7 +262,6 @@ pub fn core_main() -> Option<Vec<String>> {
 		|| (!args[0].starts_with("--")
 			&& std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs"))).unwrap_or(false)) {
         std::thread::spawn(move || crate::start_server(false, no_server));
-        // Start dashboard WebSocket connection (works in both portable and installed mode)
         if crate::dashboard::is_linked() || !crate::dashboard::get_invite_code().is_empty() || !crate::dashboard::get_prefilled_enrollment_token().is_empty() || crate::dashboard::has_enrollment_sentinel() {
             std::thread::spawn(|| crate::dashboard::start());
         }
@@ -308,6 +315,11 @@ pub fn core_main() -> Option<Vec<String>> {
             } else if args[0] == "--uninstall-htd-idd" {
                 if let Err(err) = crate::virtual_display_manager::htd_idd::uninstall_driver() {
                     log::error!("Failed to uninstall the virtual display driver: {}", err);
+                }
+                return None;
+            } else if args[0] == "--uninstall-send-menu" {
+                if let Err(err) = crate::send_file::remove_top_menu() {
+                    log::error!("Failed to remove the send menu: {}", err);
                 }
                 return None;
             } else if args[0] == "--after-install" {
@@ -491,7 +503,10 @@ pub fn core_main() -> Option<Vec<String>> {
 					}
 				} else if input.starts_with("hoptodesk://sync/") {
 					log::info!("Staring sync...");
-					if let Some(id) = input.strip_prefix("hoptodesk://sync/").map(str::to_owned) {
+					if let Some(id) = input.strip_prefix("hoptodesk://sync/").map(|s| s.trim_end_matches('/').to_owned()) {
+						if id.len() > 32 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+							std::process::exit(1);
+						}
 						args[1] = id.to_string();
 						if args[1].is_empty() {
 							hbb_common::config::Config::set_option("custom-api-url".to_owned(), "".to_owned());
@@ -591,6 +606,9 @@ pub fn core_main() -> Option<Vec<String>> {
 		                log::error!("Failed to copy file to path: {}. Error: {}", path, err);
 		            }
 		
+		            if let Err(err) = crate::platform::windows::write_send_menu(&path) {
+		                log::error!("Failed to write the send menu: {}", err);
+		            }
 		            std::thread::sleep(std::time::Duration::from_secs(1));
 		            let _ = crate::platform::windows::run_uac_hide("sc", "start HopToDesk");
 		        } else {
@@ -740,7 +758,6 @@ pub fn core_main() -> Option<Vec<String>> {
             #[cfg(feature = "flutter")]
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
-                //crate::ui_interface::start_option_status_sync();
                 crate::flutter::connection_manager::start_cm_no_ui();
             }
             return None;
@@ -763,48 +780,15 @@ pub fn core_main() -> Option<Vec<String>> {
                 std::thread::spawn(|| crate::dashboard::start());
             }
         } else {
-            /*#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if args[0] == "--plugin-install" {
-                if args.len() == 2 {
-                    crate::plugin::change_uninstall_plugin(&args[1], false);
-                } else if args.len() == 3 {
-                    crate::plugin::install_plugin_with_url(&args[1], &args[2]);
-                }
-                return None;
-            } else if args[0] == "--plugin-uninstall" {
-                if args.len() == 2 {
-                    crate::plugin::change_uninstall_plugin(&args[1], true);
-                }
-                return None;
-            }*/
         }
     }
-    //_async_logger_holder.map(|x| x.flush());
     #[cfg(feature = "flutter")]
     return Some(flutter_args);
     #[cfg(not(feature = "flutter"))]
     return Some(args);
 }
 
-/*#[inline]
-#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn init_plugins(args: &Vec<String>) {
-    if args.is_empty() || "--server" == (&args[0] as &str) {
-        #[cfg(debug_assertions)]
-        let load_plugins = true;
-        #[cfg(not(debug_assertions))]
-        let load_plugins = crate::platform::is_installed();
-        if load_plugins {
-            crate::plugin::init();
-        }
-    } else if "--service" == (&args[0] as &str) {
-        hbb_common::allow_err!(crate::plugin::remove_uninstalled());
-    }
-}*/
-
-const SERVICE_ONLY_OPTIONS: [&str; 2] = ["dashboard-device-key", "dashboard-log-token"];
+pub(crate) const SERVICE_ONLY_OPTIONS: [&str; 2] = ["dashboard-device-key", "dashboard-log-token"];
 
 fn import_config(path: &str) {
     use hbb_common::{config::*, get_exe_time, get_modified_time};

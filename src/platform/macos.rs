@@ -343,14 +343,6 @@ pub fn get_cursor_pos() -> Option<(i32, i32)> {
         CFRelease(e);
         Some((point.x as _, point.y as _))
     }
-    /*
-    let mut pt: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
-    let screen: id = unsafe { msg_send![class!(NSScreen), currentScreenForMouseLocation] };
-    let frame: NSRect = unsafe { msg_send![screen, frame] };
-    pt.x -= frame.origin.x;
-    pt.y -= frame.origin.y;
-    Some((pt.x as _, pt.y as _))
-    */
 }
 
 pub fn get_focused_display(displays: Vec<DisplayInfo>) -> Option<usize> {
@@ -464,12 +456,6 @@ fn unsafe_get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
             bail!("Get empty [NSImage representations]");
         }
         let rep: id = msg_send![reps, objectAtIndex: 0];
-        /*
-        let n: id = msg_send![class!(NSNumber), numberWithFloat:1.0];
-        let props: id = msg_send![class!(NSDictionary), dictionaryWithObject:n forKey:NSString::alloc(nil).init_str("NSImageCompressionFactor")];
-        let image_data: id = msg_send![rep, representationUsingType:2 properties:props];
-        let () = msg_send![image_data, writeToFile:NSString::alloc(nil).init_str("cursor.jpg") atomically:0];
-        */
         let mut colors: Vec<u8> = Vec::new();
         colors.reserve((size.height * size.width) as usize * 4);
         // TIFF is rgb colorspace, no need to convert
@@ -477,7 +463,6 @@ fn unsafe_get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
         for y in 0..(size.height as _) {
             for x in 0..(size.width as _) {
                 let color: id = msg_send![rep, colorAtX:x as cocoa::foundation::NSInteger y:y as cocoa::foundation::NSInteger];
-                // let color: id = msg_send![color, colorUsingColorSpace: cs];
                 if color == nil {
                     continue;
                 }
@@ -604,67 +589,6 @@ pub fn start_os_service() {
         log::error!("Failed to start ipc_service: {}", err);
     }
 
-    /* // mouse/keyboard works in prelogin now with launchctl asuser.
-       // below can avoid multi-users logged in problem, but having its own below problem.
-       // Not find a good way to start --cm without root privilege (affect file transfer).
-       // one way is to start with `launchctl asuser <uid> open -n -a /Applications/HopToDesk.app/ --args --cm`,
-       // this way --cm is started with the user privilege, but we will have problem to start another HopToDesk.app
-       // with open in explorer.
-        use std::sync::{
-            atomic::{AtomicBool, Ordering},
-            Arc,
-        };
-        let running = Arc::new(AtomicBool::new(true));
-        let r = running.clone();
-        let mut uid = "".to_owned();
-        let mut server: Option<std::process::Child> = None;
-        if let Err(err) = ctrlc::set_handler(move || {
-            r.store(false, Ordering::SeqCst);
-        }) {
-            println!("Failed to set Ctrl-C handler: {}", err);
-        }
-        while running.load(Ordering::SeqCst) {
-            let tmp = get_active_userid();
-            let mut start_new = false;
-            if tmp != uid && !tmp.is_empty() {
-                uid = tmp;
-                log::info!("active uid: {}", uid);
-                if let Some(ps) = server.as_mut() {
-                    hbb_common::allow_err!(ps.kill());
-                }
-            }
-            if let Some(ps) = server.as_mut() {
-                match ps.try_wait() {
-                    Ok(Some(_)) => {
-                        server = None;
-                        start_new = true;
-                    }
-                    _ => {}
-                }
-            } else {
-                start_new = true;
-            }
-            if start_new {
-                match run_as_user("--server") {
-                    Ok(Some(ps)) => server = Some(ps),
-                    Err(err) => {
-                        log::error!("Failed to start server: {}", err);
-                    }
-                    _ => { /*no happen*/ }
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(super::SERVICE_INTERVAL));
-        }
-
-        if let Some(ps) = server.take().as_mut() {
-            hbb_common::allow_err!(ps.kill());
-        }
-        log::info!("Exit");
-    */
-}
-
-pub fn toggle_blank_screen(_v: bool) {
-    // https://unix.stackexchange.com/questions/17115/disable-keyboard-mouse-temporarily
 }
 
 pub fn block_input(v: bool) -> (bool, String) {
@@ -900,7 +824,6 @@ impl WakeLock {
 pub fn virtual_printer_name() -> String {
     format!("{}-Printer", crate::get_app_name().replace(' ', ""))
 }
-pub const PRINTER_SOCKET_PATH: &str = "/tmp/hoptodesk-printer.sock";
 
 fn cups_backend_path() -> String {
     format!("/usr/libexec/cups/backend/{}", crate::get_app_name_lower())
@@ -913,6 +836,11 @@ fn cups_backend_script() -> String {
 # HopToDesk virtual printer backend — pipes print data to Unix socket
 if [ $# -eq 0 ]; then
     echo "direct {scheme} \"Unknown\" \"HopToDesk Printer\""
+    exit 0
+fi
+SOCKET_OWNER=$(/usr/bin/stat -f %u /tmp/hoptodesk-printer.sock 2>/dev/null)
+CONSOLE_OWNER=$(/usr/bin/stat -f %u /dev/console 2>/dev/null)
+if [ -n "$SOCKET_OWNER" ] && [ -n "$CONSOLE_OWNER" ] && [ "$SOCKET_OWNER" != "0" ] && [ "$SOCKET_OWNER" != "$CONSOLE_OWNER" ]; then
     exit 0
 fi
 # CUPS passes filename as $6 if available, otherwise data is on stdin
@@ -996,17 +924,7 @@ pub fn get_default_printer() -> Option<String> {
 
 /// Send print data (PDF) to a local printer
 pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<()> {
-    use std::io::Write;
-
-    let tmp_dir = std::env::temp_dir();
-    let tmp_path = tmp_dir.join(format!(
-        "HopToDesk_Print_{}.pdf",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-    ));
-    std::fs::File::create(&tmp_path)?.write_all(&data)?;
+    let tmp_path = hbb_common::fs::write_private_temp_file("HopToDesk_Print", "pdf", &data)?;
 
     let mut cmd = std::process::Command::new("lp");
     if let Some(ref name) = printer {
@@ -1049,20 +967,23 @@ pub fn install_virtual_printer() -> ResultType<()> {
         log::info!("Virtual printer installed but backend outdated, updating...");
     }
 
-    use std::io::Write;
-
     // Write backend script and PPD to temp files
-    let tmp_script = "/tmp/hoptodesk-cups-backend";
-    let tmp_ppd = "/tmp/hoptodesk-cups.ppd";
-    std::fs::File::create(tmp_script)?.write_all(cups_backend_script().as_bytes())?;
-    std::fs::File::create(tmp_ppd)?.write_all(CUPS_PPD_CONTENT.as_bytes())?;
+    let tmp_script = hbb_common::fs::write_private_temp_file(
+        "hoptodesk-cups-backend",
+        "sh",
+        cups_backend_script().as_bytes(),
+    )?;
+    let tmp_ppd = hbb_common::fs::write_private_temp_file(
+        "hoptodesk-cups",
+        "ppd",
+        CUPS_PPD_CONTENT.as_bytes(),
+    )?;
 
-    // Copy backend to system dir and create printer using PPD file directly (-P flag)
     let install_cmd = format!(
-        r#"do shell script "cp {tmp_script} {backend} && chmod 700 {backend} && /usr/sbin/lpadmin -p {printer} -v {uri} -E -P {tmp_ppd} -o printer-is-shared=false" with administrator privileges"#,
-        tmp_script = tmp_script,
+        r#"do shell script "cp '{tmp_script}' {backend} && chmod 700 {backend} && /usr/sbin/lpadmin -p {printer} -v {uri} -E -P '{tmp_ppd}' -o printer-is-shared=false" with administrator privileges"#,
+        tmp_script = tmp_script.display(),
         backend = cups_backend_path(),
-        tmp_ppd = tmp_ppd,
+        tmp_ppd = tmp_ppd.display(),
         printer = virtual_printer_name(),
         uri = crate::get_uri_prefix(),
     );
@@ -1072,8 +993,8 @@ pub fn install_virtual_printer() -> ResultType<()> {
         .arg(&install_cmd)
         .status()?;
 
-    let _ = std::fs::remove_file(tmp_script);
-    let _ = std::fs::remove_file(tmp_ppd);
+    let _ = std::fs::remove_file(&tmp_script);
+    let _ = std::fs::remove_file(&tmp_ppd);
 
     if status.success() {
         log::info!("Virtual printer installed successfully");
@@ -1105,69 +1026,6 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
     } else {
         bail!("Failed to uninstall virtual printer")
     }
-}
-
-/// Start a Unix socket server that receives print jobs from the CUPS backend.
-/// Returns a Sender that can be used to signal the server to stop.
-pub fn start_print_pipe_server<F: Fn(Vec<u8>) + Send + 'static>(
-    callback: F,
-) -> ResultType<std::sync::mpsc::Sender<()>> {
-    use std::io::Read;
-    use std::os::unix::net::UnixListener;
-
-    // Clean up stale socket
-    let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
-
-    let listener = UnixListener::bind(PRINTER_SOCKET_PATH)?;
-    // Make socket world-writable so the CUPS backend (running as lp user) can connect
-    std::process::Command::new("chmod")
-        .arg("777")
-        .arg(PRINTER_SOCKET_PATH)
-        .status()?;
-
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
-
-    // Use non-blocking mode so we can poll the stop signal
-    listener.set_nonblocking(true)?;
-
-    std::thread::spawn(move || {
-        log::info!("Print socket server listening on {}", PRINTER_SOCKET_PATH);
-        loop {
-            // Check stop signal
-            if stop_rx.try_recv().is_ok() {
-                break;
-            }
-
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    // Got a connection — read in blocking mode
-                    let _ = stream.set_nonblocking(false);
-                    let mut data = Vec::new();
-                    match stream.read_to_end(&mut data) {
-                        Ok(_) if !data.is_empty() => {
-                            log::info!("Received print job: {} bytes", data.len());
-                            callback(data);
-                        }
-                        Ok(_) => log::warn!("Empty print job received"),
-                        Err(e) => log::error!("Error reading print data: {}", e),
-                    }
-                }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    // No connection pending — sleep briefly and retry
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                    continue;
-                }
-                Err(e) => {
-                    log::error!("Accept error: {}", e);
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                }
-            }
-        }
-        let _ = std::fs::remove_file(PRINTER_SOCKET_PATH);
-        log::info!("Print socket server stopped");
-    });
-
-    Ok(stop_tx)
 }
 
 fn prelogin_owner_config_dirs() -> Vec<PathBuf> {

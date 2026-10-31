@@ -8,6 +8,7 @@ edition = "2018"
 
 [features]
 wayland_probe = []
+fips = []
 
 [dependencies]
 # new flexi_logger failed on rustc 1.75

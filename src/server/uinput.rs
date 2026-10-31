@@ -82,7 +82,6 @@ pub mod client {
             match self.send_get_key_state(Data::Keyboard(DataKeyboard::GetKeyState(key))) {
                 Ok(state) => state,
                 Err(e) => {
-                    // unreachable!()
                     log::error!("Failed to get key state {}", &e);
                     false
                 }
@@ -250,12 +249,10 @@ pub mod service {
             // (enigo::Key::Convert, evdev::Key::KEY_CONVERT),
             (enigo::Key::Select, evdev::Key::KEY_SELECT),
             (enigo::Key::Print, evdev::Key::KEY_PRINT),
-            // (enigo::Key::Execute, evdev::Key::KEY_EXECUTE),
             (enigo::Key::Snapshot, evdev::Key::KEY_SYSRQ),
             (enigo::Key::Insert, evdev::Key::KEY_INSERT),
             (enigo::Key::Help, evdev::Key::KEY_HELP),
             (enigo::Key::Sleep, evdev::Key::KEY_SLEEP),
-            // (enigo::Key::Separator, evdev::Key::KEY_SEPARATOR),
             (enigo::Key::Scroll, evdev::Key::KEY_SCROLLLOCK),
             (enigo::Key::NumLock, evdev::Key::KEY_NUMLOCK),
             (enigo::Key::RWin, evdev::Key::KEY_RIGHTMETA),
@@ -373,7 +370,6 @@ pub mod service {
                 ('"', (evdev::Key::KEY_APOSTROPHE, true)),
             ]);
 
-        // ((minx, maxx), (miny, maxy))
         static ref RESOLUTION: Mutex<((i32, i32), (i32, i32))> = Mutex::new(((0, 0), (0, 0)));
     }
 
@@ -419,12 +415,6 @@ pub mod service {
                         return Ok((k.clone(), is_shift.clone(), false));
                     }
                 }
-                // enigo::Key::Raw(c) => {
-                //     let k = evdev::Key::new(c);
-                //     if !format!("{:?}", &k).contains("unknown key") {
-                //         return Ok(k.clone());
-                //     }
-                // }
                 _ => {}
             }
         }
@@ -661,7 +651,6 @@ pub mod service {
                     match keyboard.get_led_state() {
                         Ok(leds) => leds.contains(evdev::LedType::LED_CAPSL),
                         Err(_e) => {
-                            // log::debug!("Failed to get led state {}", &_e);
                             false
                         }
                     }
@@ -669,7 +658,6 @@ pub mod service {
                     match keyboard.get_led_state() {
                         Ok(leds) => leds.contains(evdev::LedType::LED_NUML),
                         Err(_e) => {
-                            // log::debug!("Failed to get led state {}", &_e);
                             false
                         }
                     }
@@ -695,7 +683,6 @@ pub mod service {
                             _ => false,
                         },
                         Err(_e) => {
-                            // log::debug!("Failed to get key state: {}", &_e);
                             false
                         }
                     }
@@ -772,7 +759,6 @@ pub mod service {
                 }
             }
             DataMouse::Refresh => {
-                // unreachable!()
             }
         }
     }
@@ -891,7 +877,6 @@ pub mod service {
                     res = stream.next() => {
                         match res {
                             Err(_err) => {
-                                // log::info!("UInput controller ipc connection closed: {}", err);
                                 break;
                             }
                             Ok(Some(data)) => {
@@ -962,15 +947,6 @@ pub mod service {
         start_service(IPC_POSTFIX_CONTROL, spawn_controller_handler).await;
     }
 
-    pub fn stop_service_keyboard() {
-        log::info!("stop uinput keyboard service");
-    }
-    pub fn stop_service_mouse() {
-        log::info!("stop uinput mouse service");
-    }
-    pub fn stop_service_control() {
-        log::info!("stop uinput control service");
-    }
 }
 
 // https://github.com/emrebicer/mouce
@@ -1109,7 +1085,6 @@ mod mouce {
             };
             let fd = manager.uinput_file.as_raw_fd();
             unsafe {
-                // For press events (also needed for mouse movement)
                 ioctl(fd, UI_SET_EVBIT, EV_KEY);
                 ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
                 ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
