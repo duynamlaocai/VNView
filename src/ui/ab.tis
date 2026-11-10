@@ -126,6 +126,7 @@ class AddressBook: Reactor.Component
     }
     
     event click $(#remove-tag) (_, me) {
+        closePopupMenu();
         var tag = current_menu_tag;
         var i = ab.tags.indexOf(tag);
         ab.tags.splice(i, 1);
@@ -140,6 +141,7 @@ class AddressBook: Reactor.Component
     }
     
     event click $(#unselect-tags) (_, me) {
+        closePopupMenu();
         this.selectedTags = [];
         handler.set_local_option("selected-tags", "");
         this.update();
@@ -342,7 +344,7 @@ class SessionList: Reactor.Component {
                     <li #viewcamera>{translate('View Camera')}</li>
                     <li #terminal>{translate('Remote Terminal')}</li>
                     <li #tunnel>{translate('TCP Tunneling')}</li>
-                    <li #rdp>RDP<EditRdpPort /></li>
+                    <li #rdp>RDP<span #edit-rdp-port style="margin-left: 12px; padding: 0 6px; display: inline-block;" .link>{svg_edit}</span></li>
                     <li #wol>{translate('WOL')}</li>
                     <div .separator />
                     <li #rename>{translate('Rename')}</li>
@@ -350,6 +352,7 @@ class SessionList: Reactor.Component {
 					<li #copy-peer-id>{translate('Copy ID')}</li>
                     {is_win && <li #shortcut>{translate('Create Desktop Shortcut')}</li>}
                     <li #forget-password>{translate('Forget Password')}</li>
+                    <li #force-always-relay .check-option><span>{svg_checkmark}</span>{translate('Always connect via relay')}</li>
                     {(!this.type || this.type == "fav") && <li #add-fav>{translate('Add to Favorites')}</li>}
                     {(!this.type || this.type == "fav") && <li #remove-fav>{translate('Remove from Favorites')}</li>}
                     {this.type == "ab" && <li #edit-tag>{translate('Edit Tag')}</li>}
@@ -436,15 +439,16 @@ class SessionList: Reactor.Component {
         return true;
     }
 
-    event click $(#menu) (_, me) {
-        var id = me.parent.parent.id;
-        var platform = me.parent.parent.attributes["platform"];
+    function prepareRemoteMenu(peer) {
+        var id = peer.id;
+        var platform = peer.attributes["platform"];
         this.$(#rdp).style.set{
             display: (platform == "Windows" && is_win) ? "block" : "none",
         };
         this.$(#forget-password).style.set{
             display: handler.peer_has_password(id) ? "block" : "none",
         };
+        this.$(#force-always-relay).attributes.toggleClass("selected", handler.get_peer_option(id, "force-always-relay") == "Y");
         if (!this.type || this.type == "fav") {
             var in_fav = handler.get_fav().indexOf(id) >= 0;
             this.$(#add-fav).style.set{
@@ -454,11 +458,10 @@ class SessionList: Reactor.Component {
                 display: in_fav ? "block" : "none",
             };
         }
-        var menu = this.$(menu#remote-context);
         current_menu_peer_id = id;
         var conn = this.$(menu #connect);
         if (conn) {
-          var alias = me.parent.parent.$(#alias);
+          var alias = peer.$(#alias);
           if (alias) {
             alias = alias.text.replace(' ', '');
             if (alias != id) {
@@ -468,10 +471,29 @@ class SessionList: Reactor.Component {
             }
           }
         }
-        showPopupMenu(me, menu);
+    }
+
+    event click $(#menu) (_, me) {
+        this.prepareRemoteMenu(me.parent.parent);
+        showPopupMenu(me, this.$(menu#remote-context));
+    }
+
+    event mouseup $(div.remote-session-link) (evt, me) {
+        if (evt.propButton) this.prepareRemoteMenu(me);
+    }
+
+    event mouseup $(div.recent-sessions-content) (evt, me) {
+        return evt.propButton && evt.target === me;
+    }
+
+    event click $(#edit-rdp-port) {
+        closePopupMenu();
+        editRdpPort();
+        return true;
     }
 
     event click $(menu#remote-context li) (evt, me) {
+        closePopupMenu();
         var action = me.id;
         var id = current_menu_peer_id;
 		app.update();
@@ -523,10 +545,6 @@ class SessionList: Reactor.Component {
         } else if (action == "shortcut") {
             handler.create_shortcut(id);
         } else if (action == "rdp") {
-            if (is_edit_rdp_port) {
-                is_edit_rdp_port = false;
-                return;
-            }
             createNewConnect(id, "rdp");
         } else if (action == "add-fav") {
             var favs = handler.get_fav();
@@ -782,20 +800,6 @@ function updateAbPeer() {
     if (updated) {
         updateAb();
         //stdout.println("Ab peer updated");
-    }
-}
-
-var is_edit_rdp_port;
-class EditRdpPort: Reactor.Component {
-    function render() {
-        return <span style="margin-left: 12px; padding: 0 6px; display: inline-block;" .link>{svg_edit}</span>;
-    }
-
-    function onMouse(evt) {
-        if (evt.type == Event.MOUSE_DOWN) {
-            is_edit_rdp_port = true;
-            editRdpPort();
-        }
     }
 }
 

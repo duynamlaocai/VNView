@@ -56,6 +56,8 @@ mod camera {
 }
 
 pub mod audio_service;
+#[cfg(windows)]
+pub mod local_mouse;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod terminal_service;
 cfg_if::cfg_if! {
@@ -492,15 +494,12 @@ impl Server {
         }
     }
 
-    pub fn try_add_primay_video_service(&mut self) {
-        let primary_video_service_name = video_service::get_service_name(
-            VideoSource::Monitor,
-            *display_service::PRIMARY_DISPLAY_IDX,
-        );
-        if !self.contains(&primary_video_service_name) {
+    pub fn try_add_monitor_video_service(&mut self, display_idx: usize) {
+        let video_service_name = video_service::get_service_name(VideoSource::Monitor, display_idx);
+        if !self.contains(&video_service_name) {
             self.add_service(Box::new(video_service::new(
                 VideoSource::Monitor,
-                *display_service::PRIMARY_DISPLAY_IDX,
+                display_idx,
             )));
         }
     }
@@ -516,14 +515,16 @@ impl Server {
         self.connections.insert(conn.id(), conn);
     }
     
-    pub fn add_connection(&mut self, conn: ConnInner, noperms: &Vec<&'static str>) {
-        let primary_video_service_name = video_service::get_service_name(
-            VideoSource::Monitor,
-            *display_service::PRIMARY_DISPLAY_IDX,
-        );
+    pub fn add_connection(
+        &mut self,
+        conn: ConnInner,
+        noperms: &Vec<&'static str>,
+        display_idx: usize,
+    ) {
+        let video_service_name = video_service::get_service_name(VideoSource::Monitor, display_idx);
         for s in self.services.values() {
             let name = s.name();
-            if Self::is_video_service_name(&name) && name != primary_video_service_name {
+            if Self::is_video_service_name(&name) && name != video_service_name {
                 continue;
             }
             if !noperms.contains(&(&name as _)) {
@@ -707,6 +708,15 @@ pub async fn start_server(_is_server: bool) {
 /// * `is_server` - Whether the current client is definitely the server.
 /// If true, the server will be started.
 /// Otherwise, client will check if there's already a server and start one if not.
+#[cfg(windows)]
+async fn start_window_ipc() -> ResultType<()> {
+    let secure = crate::ipc::new_secure_main_listener().await?;
+    let incoming = crate::ipc::new_listener("").await?;
+    tokio::spawn(async move { crate::ipc::start_with_listener("", secure).await });
+    tokio::spawn(async move { crate::ipc::start_with_listener("", incoming).await });
+    Ok(())
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
@@ -721,17 +731,27 @@ pub async fn start_server(is_server: bool, no_server: bool) {
     });
 
     if is_server {
-        crate::common::set_server_running(true);
-        std::thread::spawn(move || {
-            if let Err(err) = crate::ipc::start("") {
-                log::error!("Failed to start ipc: {}", err);
-                if crate::is_server() {
-                    log::error!("ipc is occupied by another process, try kill it");
-                    std::thread::spawn(stop_main_window_process).join().ok();
-                }
-                std::process::exit(-1);
+        #[cfg(windows)]
+        if !crate::is_server() {
+            if let Err(err) = start_window_ipc().await {
+                log::error!("Not hosting in this window: the main IPC listener did not start: {}", err);
+                std::thread::spawn(|| start_server(false, true));
+                return;
             }
-        });
+        }
+        crate::common::set_server_running(true);
+        if !cfg!(windows) || crate::is_server() {
+            std::thread::spawn(move || {
+                if let Err(err) = crate::ipc::start("") {
+                    log::error!("Failed to start ipc: {}", err);
+                    if crate::is_server() {
+                        log::error!("ipc is occupied by another process, try kill it");
+                        std::thread::spawn(stop_main_window_process).join().ok();
+                    }
+                    std::process::exit(-1);
+                }
+            });
+        }
         #[cfg(all(target_os = "linux", feature = "drm"))]
         if drm_capturer::drm_capture_enabled() {
             if let Err(err) = std::thread::Builder::new()

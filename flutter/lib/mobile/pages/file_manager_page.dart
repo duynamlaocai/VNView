@@ -3,19 +3,28 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
 import 'package:flutter_hbb/models/file_model.dart';
+import 'package:flutter_hbb/models/model.dart';
 import 'package:get/get.dart';
 import 'package:toggle_switch/toggle_switch.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../common.dart';
 import '../../common/widgets/dialog.dart';
 
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
-      {Key? key, required this.id, this.password, this.isSharedPassword})
+      {Key? key,
+      required this.id,
+      this.password,
+      this.isSharedPassword,
+      this.connToken,
+      this.alongsideSession = false})
       : super(key: key);
   final String id;
   final String? password;
   final bool? isSharedPassword;
+  final String? connToken;
+  final bool alongsideSession;
 
   @override
   State<StatefulWidget> createState() => _FileManagerPageState();
@@ -57,7 +66,8 @@ extension SelectModeExt on Rx<SelectMode> {
 }
 
 class _FileManagerPageState extends State<FileManagerPage> {
-  final model = gFFI.fileModel;
+  late final FFI _ffi = widget.alongsideSession ? FFI(Uuid().v4obj()) : gFFI;
+  late final model = _ffi.fileModel;
   final selectMode = SelectMode.none.obs;
   final _wakelockKey = UniqueKey();
 
@@ -71,23 +81,37 @@ class _FileManagerPageState extends State<FileManagerPage> {
   @override
   void initState() {
     super.initState();
-    gFFI.start(widget.id,
+    _ffi.start(widget.id,
         isFileTransfer: true,
         password: widget.password,
-        isSharedPassword: widget.isSharedPassword);
+        isSharedPassword: widget.isSharedPassword,
+        connToken: widget.connToken);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      gFFI.dialogManager
-          .showLoading(translate('Connecting...'), onCancel: closeConnection);
+      _ffi.dialogManager.showLoading(translate('Connecting...'),
+          onCancel: () => closeConnection(sessionId: _ffi.sessionId));
     });
-    gFFI.ffiModel.updateEventListener(gFFI.sessionId, widget.id);
+    if (widget.alongsideSession) {
+      mobileSidePageClosers[_ffi.sessionId] = _removePage;
+    } else {
+      gFFI.ffiModel.updateEventListener(gFFI.sessionId, widget.id);
+    }
     WakelockManager.enable(_wakelockKey);
+  }
+
+  void _removePage() {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   @override
   void dispose() {
+    mobileSidePageClosers.remove(_ffi.sessionId);
     model.close().whenComplete(() {
-      gFFI.close();
-      gFFI.dialogManager.dismissAll();
+      _ffi.close();
+      _ffi.dialogManager.dismissAll();
       WakelockManager.disable(_wakelockKey);
     });
     model.jobController.clear();
@@ -111,9 +135,11 @@ class _FileManagerPageState extends State<FileManagerPage> {
           backgroundColor:  MyTheme.headerGray,
 		  leading: Row(children: [
             IconButton(
-                icon: Icon(Icons.close),
-                onPressed: () =>
-                    clientClose(gFFI.sessionId, gFFI.dialogManager)),
+                icon: Icon(
+                    widget.alongsideSession ? Icons.arrow_back : Icons.close),
+                onPressed: () => widget.alongsideSession
+                    ? Navigator.pop(context)
+                    : clientClose(_ffi.sessionId, _ffi.dialogManager)),
           ]),
           centerTitle: true,
           title: ToggleSwitch(
@@ -207,7 +233,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
                   } else if (v == "folder") {
                     final name = TextEditingController();
                     String? errorText;
-                    gFFI.dialogManager.show((setState, close, context) {
+                    _ffi.dialogManager.show((setState, close, context) {
                       name.addListener(() {
                         if (errorText != null) {
                           setState(() {
@@ -523,7 +549,10 @@ class _FileManagerViewState extends State<FileManagerView> {
                                   enabled: false,
                                 ),
                                 if (!entries[index].isDrive &&
-                                    versionCmp(gFFI.ffiModel.pi.version,
+                                    versionCmp(
+                                            controller.rootState.target?.ffiModel
+                                                    .pi.version ??
+                                                '',
                                             "1.3.0") >=
                                         0)
                                   PopupMenuItem(

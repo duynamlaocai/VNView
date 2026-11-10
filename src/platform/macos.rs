@@ -62,6 +62,12 @@ extern "C" {
     fn MacGetMode(display: u32, width: *mut u32, height: *mut u32) -> BOOL;
     fn MacSetMode(display: u32, width: u32, height: u32, tryHiDPI: bool) -> BOOL;
     fn MacSetBlockInput(on: bool) -> bool;
+    fn MacPreciseSleepNanos(nanos: u64);
+}
+
+pub fn precise_sleep(duration: std::time::Duration) {
+    let nanos = duration.as_nanos().min(i64::MAX as u128) as u64;
+    unsafe { MacPreciseSleepNanos(nanos) }
 }
 
 pub fn major_version() -> u32 {
@@ -923,7 +929,7 @@ pub fn get_default_printer() -> Option<String> {
 }
 
 /// Send print data (PDF) to a local printer
-pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<()> {
+pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<Option<String>> {
     let tmp_path = hbb_common::fs::write_private_temp_file("HopToDesk_Print", "pdf", &data)?;
 
     let mut cmd = std::process::Command::new("lp");
@@ -936,7 +942,7 @@ pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> Resul
     let _ = std::fs::remove_file(&tmp_path);
     if status.success() {
         log::info!("Print job sent successfully");
-        Ok(())
+        Ok(None)
     } else {
         bail!("lp command failed with status {}", status)
     }

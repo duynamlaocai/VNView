@@ -119,6 +119,11 @@ pub fn translate_locale(name: String, locale: &str) -> String {
             .map(|x| x.split("_").next().unwrap_or_default())
             .unwrap_or_default()
             .to_owned();
+        if lang == "iw" {
+            lang = "he".to_owned();
+        } else if lang == "in" {
+            lang = "id".to_owned();
+        }
     }
     let lang = lang.to_lowercase();
     let m = match lang.as_str() {

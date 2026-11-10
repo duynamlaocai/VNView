@@ -307,6 +307,7 @@ pub async fn run_ws_local(port: u16) {
 const MCP_AUTH_DEADLINE: Duration = Duration::from_secs(10);
 pub const SESSION_TYPE_CHAR_GAP: Duration = Duration::from_millis(30);
 const SESSION_TYPE_MAX_CHARS: usize = 500;
+const SESSION_TYPE_WAIT_PER_CHAR: Duration = Duration::from_millis(120);
 
 fn generate_auth_token() -> String {
     use hbb_common::rand::Rng;
@@ -766,6 +767,10 @@ fn handle_tools_list() -> Value {
                             "password": {
                                 "type": "string",
                                 "description": "Optional password for the remote peer. If provided, skips the password dialog."
+                            },
+                            "always_relay": {
+                                "type": "boolean",
+                                "description": "Optional. true saves 'Always connect via relay' for this peer before connecting, false clears it. Omit to keep the current setting."
                             }
                         },
                         "required": ["peer_id"]
@@ -909,6 +914,20 @@ fn handle_tools_list() -> Value {
                             "text": { "type": "string", "description": "Text for the remote clipboard" }
                         },
                         "required": ["peer_id", "text"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "session_resolution",
+                    "description": "Read or change the screen resolution of the remote PC of an open session. Without width and height it returns the current resolution of the display the session shows and the resolutions that display offers. With width and height it switches that display to one of the offered resolutions. The remote PC goes back to its own resolution when the session ends, and later connections from this PC to that peer ask for the same resolution again.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "width": { "type": "integer", "description": "New width in pixels, one of the offered resolutions. Leave out to read" },
+                            "height": { "type": "integer", "description": "New height in pixels, one of the offered resolutions. Leave out to read" }
+                        },
+                        "required": ["peer_id"]
                     },
                     "annotations": { "readOnlyHint": false }
                 },
@@ -1378,6 +1397,14 @@ fn handle_tools_list() -> Value {
 fn handle_tools_call(request: &Value) -> Value {
     let tool_name = request["params"]["name"].as_str().unwrap_or("");
     let arguments = &request["params"]["arguments"];
+    let injects_input = matches!(
+        tool_name,
+        "mouse_click" | "type_text" | "key_press" | "mouse_move" | "scroll" | "mouse_drag"
+            | "click_text" | "key_hold" | "key_release" | "replay_workflow"
+    );
+    if injects_input {
+        crate::local_activity::remote_input();
+    }
 
     let result = match tool_name {
         "screenshot" => tool_screenshot(arguments),
@@ -1399,6 +1426,7 @@ fn handle_tools_call(request: &Value) -> Value {
         "session_key" => tool_session_input("key", arguments),
         "session_type" => tool_session_input("type", arguments),
         "session_clipboard" => tool_session_input("clipboard", arguments),
+        "session_resolution" => tool_session_input("resolution", arguments),
         "transfer_file" => tool_transfer_file(arguments),
         "open_tunnel" => tool_open_tunnel(arguments),
         "set_remote_printer" => tool_set_remote_printer(arguments),
@@ -1436,6 +1464,9 @@ fn handle_tools_call(request: &Value) -> Value {
         "android_tap" => tool_android_tap(arguments),
         _ => Err(format!("Unknown tool: {}", tool_name)),
     };
+    if injects_input {
+        crate::local_activity::remote_input();
+    }
 
     if !matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
         if let Ok(mut state) = WORKFLOW_STATE.lock() {
@@ -2127,6 +2158,7 @@ fn tool_list_peers(args: &Value) -> Result<Value, String> {
                     "hostname": config.info.hostname,
                     "platform": config.info.platform,
                     "alias": config.options.get("alias").unwrap_or(&String::new()).clone(),
+                    "always_relay": config.options.get("force-always-relay").map_or(false, |v| v == "Y"),
                     "last_seen_epoch": last_seen
                 })
             })
@@ -2164,6 +2196,16 @@ fn tool_connect_to_peer(args: &Value) -> Result<Value, String> {
     match conn_type {
         "connect" | "file-transfer" | "port-forward" => {}
         _ => return Err(format!("Invalid connection_type: {}. Use: connect, file-transfer, port-forward", conn_type)),
+    }
+    if crate::ui_session_interface::is_own_id(peer_id, &hbb_common::config::Config::get_id()) {
+        return Err(crate::ui_session_interface::OWN_ID_ERROR.to_string());
+    }
+    if let Some(always_relay) = args["always_relay"].as_bool() {
+        crate::ui_interface::set_peer_option(
+            peer_id.to_string(),
+            "force-always-relay".to_string(),
+            if always_relay { "Y" } else { "" }.to_string(),
+        );
     }
 
     crate::ui::new_remote(
@@ -2607,12 +2649,17 @@ fn tool_session_input(op: &str, args: &Value) -> Result<Value, String> {
         }
         let mut request = args.clone();
         request["op"] = json!(op);
-        let timeout = Duration::from_secs(5) + SESSION_TYPE_CHAR_GAP * typed as u32;
+        let timeout = Duration::from_secs(5) + SESSION_TYPE_WAIT_PER_CHAR * typed as u32;
         let (out, _) = session_request(peer_id, request, timeout)?;
         let text = match op {
             "click" => format!("Clicked at {},{} on peer {}", out["x"], out["y"], peer_id),
             "key" => format!("Pressed {} on peer {}", args["key"].as_str().unwrap_or_default(), peer_id),
             "type" => format!("Typed {} characters on peer {}", args["text"].as_str().unwrap_or_default().chars().count(), peer_id),
+            "resolution" if args["width"].is_null() => out.to_string(),
+            "resolution" => format!(
+                "Asked peer {} to switch display {} from {}x{} to {}x{}. Call session_resolution without width and height to check it.",
+                peer_id, out["display"], out["previous"]["width"], out["previous"]["height"], out["requested"]["width"], out["requested"]["height"]
+            ),
             _ => format!("Remote clipboard set on peer {}", peer_id),
         };
         return Ok(json!([{ "type": "text", "text": text }]));
@@ -3717,10 +3764,23 @@ fn exec_clear_temp_files() -> Result<String, String> {
 }
 
 fn exec_update_client(args: &Value) -> Result<String, String> {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        if hbb_common::config::custom_build_id().is_empty() || hbb_common::config::custom_owner().is_empty() {
+            return Err("This device runs a build that cannot update itself; install the new build by hand once".to_string());
+        }
+        if !crate::platform::is_installed() {
+            return Err("The client is not installed on this device, so it cannot be updated in place".to_string());
+        }
+        if crate::platform::is_root() {
+            return crate::custom_update::linux::install_as_root(args);
+        }
+        install_update_through_root_service(args.to_string())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = args;
-        Err("Client update is supported on Windows only".to_string())
+        Err("Client update is supported on Windows and Linux only".to_string())
     }
     #[cfg(windows)]
     {
@@ -4079,6 +4139,23 @@ pub fn restart_service_as_root(name: &str) -> Result<String, String> {
     }
     run_command("systemctl", &["restart", name], 60)?;
     run_command("systemctl", &["is-active", name], 10).map(|state| state.trim().to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "current_thread")]
+async fn install_update_through_root_service(request: String) -> Result<String, String> {
+    let mut stream = crate::ipc::connect(1000, crate::POSTFIX_SERVICE)
+        .await
+        .map_err(|e| format!("Service not reachable: {}", e))?;
+    stream
+        .send(&crate::ipc::Data::InstallUpdate { request, output: None, error: None })
+        .await
+        .map_err(|e| format!("Service request failed: {}", e))?;
+    match stream.next_timeout(600_000).await {
+        Ok(Some(crate::ipc::Data::InstallUpdate { output: Some(output), .. })) => Ok(output),
+        Ok(Some(crate::ipc::Data::InstallUpdate { error: Some(error), .. })) => Err(error),
+        _ => Err("No answer from the service".to_string()),
+    }
 }
 
 #[cfg(target_os = "linux")]

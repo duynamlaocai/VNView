@@ -26,6 +26,11 @@ lazy_static::lazy_static! {
     static ref SYNC_CAMERA_DISPLAYS: Arc<Mutex<Vec<DisplayInfo>>> = Arc::new(Mutex::new(Vec::new()));
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+lazy_static::lazy_static! {
+    static ref SYNC_CAMERA_INDICES: Mutex<Vec<CameraIndex>> = Mutex::new(Vec::new());
+}
+
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 const CAMERA_NOT_SUPPORTED: &str = "This platform doesn't support camera yet";
 
@@ -42,7 +47,9 @@ impl Cameras {
         match query(ApiBackend::Auto) {
             Ok(cameras) => {
                 let mut camera_displays = SYNC_CAMERA_DISPLAYS.lock().unwrap();
+                let mut camera_indices = SYNC_CAMERA_INDICES.lock().unwrap();
                 camera_displays.clear();
+                camera_indices.clear();
                 // FIXME: nokhwa returns duplicate info for one physical camera on linux for now.
                 // issue: https://github.com/l1npengtul/nokhwa/issues/171
                 // Use only one camera as a temporary hack.
@@ -76,10 +83,17 @@ impl Cameras {
                             }).into(),
                             ..Default::default()
                         });
+                        camera_indices.push(camera_index);
                     } else {
                         let mut x = 0;
                         for info in &cameras {
-                            let camera = Self::create_camera(info.index())?;
+                            let camera = match Self::create_camera(info.index()) {
+                                Ok(camera) => camera,
+                                Err(e) => {
+                                    hbb_common::log::warn!("Skipping camera {}: {}", info.human_name(), e);
+                                    continue;
+                                }
+                            };
                             let resolution = camera.resolution();
                             let (width, height) = (resolution.width() as i32, resolution.height() as i32);
                             camera_displays.push(DisplayInfo {
@@ -98,6 +112,7 @@ impl Cameras {
                                 }).into(),
                                 ..Default::default()
                             });
+                            camera_indices.push(info.index().clone());
                             x += width;
                         }
                     }
@@ -133,8 +148,17 @@ impl Cameras {
         }
     }
 
+    fn camera_index(display: usize) -> CameraIndex {
+        SYNC_CAMERA_INDICES
+            .lock()
+            .unwrap()
+            .get(display)
+            .cloned()
+            .unwrap_or(CameraIndex::Index(display as u32))
+    }
+
     pub fn get_camera_resolution(index: usize) -> ResultType<Resolution> {
-        let index = CameraIndex::Index(index as u32);
+        let index = Self::camera_index(index);
         let camera = Self::create_camera(&index)?;
         let resolution = camera.resolution();
         Ok(Resolution {
@@ -189,7 +213,7 @@ pub struct CameraCapturer;
 impl CameraCapturer {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn new(current: usize) -> ResultType<Self> {
-        let index = CameraIndex::Index(current as u32);
+        let index = Cameras::camera_index(current);
         let camera = Cameras::create_camera(&index)?;
         Ok(CameraCapturer {
             camera,

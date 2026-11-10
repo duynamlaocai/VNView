@@ -425,6 +425,11 @@ pub(crate) fn peer_is_another_executable(
     {
         return false;
     }
+    #[cfg(windows)]
+    if postfix.is_empty() && super::ipc_signed_build::is_same_app_not_older(&peer_exe, &current_exe)
+    {
+        return false;
+    }
     log::warn!(
         "Rejected ipc connection from another executable on channel '{}': peer_pid={}, peer_exe='{}', current_exe='{}'",
         postfix,

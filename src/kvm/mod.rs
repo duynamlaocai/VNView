@@ -80,6 +80,7 @@ const RETRY: Duration = Duration::from_secs(2);
 const MARGIN: f64 = 8.0;
 const CORNER: f64 = 100.0;
 const WHEEL_MAX: f64 = 3.0;
+const PIXELS_PER_WHEEL_CLICK: f64 = 40.0;
 const ABSOLUTE_GAP: Duration = Duration::from_millis(250);
 
 const CTRL_LEFT: u8 = 1;
@@ -585,7 +586,13 @@ struct Pointer {
     swap_buttons: bool,
     reverse_wheel: bool,
     wheel_factor: f64,
+    wheel_in_clicks: bool,
     wheel: (f64, f64),
+}
+
+fn wheel_clicks(v: i32, pixels: bool) -> f64 {
+    let clicks = if pixels { v as f64 / PIXELS_PER_WHEEL_CLICK } else { v as f64 };
+    clicks.clamp(-WHEEL_MAX, WHEEL_MAX)
 }
 
 impl Pointer {
@@ -600,6 +607,7 @@ impl Pointer {
             swap_buttons: session.get_toggle_option("swap-left-right-mouse".to_owned()),
             reverse_wheel: session.lc.read().unwrap().reverse_mouse_wheel == "Y",
             wheel_factor,
+            wheel_in_clicks: matches!(session.peer_platform().as_str(), "Linux" | "FreeBSD"),
             wheel: (0.0, 0.0),
         }
     }
@@ -623,11 +631,11 @@ impl Pointer {
 
     fn wheel(&mut self, session: &Session<RemoteUiHandler>, dx: i32, dy: i32, pixels: bool) {
         let (dx, dy) = if self.reverse_wheel { (-dx, -dy) } else { (dx, dy) };
-        if pixels {
+        if pixels && !self.wheel_in_clicks {
             send_mouse(session, MOUSE_TYPE_TRACKPAD, -dx, dy);
             return;
         }
-        let step = |v: i32| (v as f64).clamp(-WHEEL_MAX, WHEEL_MAX) * self.wheel_factor;
+        let step = |v: i32| wheel_clicks(v, pixels) * self.wheel_factor;
         self.wheel.0 += step(dx);
         self.wheel.1 += step(dy);
         let (x, y) = (self.wheel.0.trunc(), self.wheel.1.trunc());
@@ -944,5 +952,19 @@ impl Engine {
             away.v = v;
             away.sent = Some((x, y));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trackpad_pixels_become_wheel_clicks() {
+        assert_eq!(wheel_clicks(40, true), 1.0);
+        assert_eq!(wheel_clicks(-20, true), -0.5);
+        assert_eq!(wheel_clicks(400, true), WHEEL_MAX);
+        assert_eq!(wheel_clicks(2, false), 2.0);
+        assert_eq!(wheel_clicks(-120, false), -WHEEL_MAX);
     }
 }

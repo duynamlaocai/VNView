@@ -1,5 +1,5 @@
 use super::{absolute_move, post, relative_move, Msg, Screen};
-use crate::input::*;
+use crate::{input::*, platform::windows::register_raw_mouse};
 use std::{
     cell::{Cell, RefCell},
     fs::File,
@@ -34,8 +34,6 @@ static SWAPPED: AtomicBool = AtomicBool::new(false);
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
 const RAW_WAIT: Duration = Duration::from_millis(200);
-const HID_USAGE_PAGE_GENERIC_DESKTOP: u16 = 0x01;
-const HID_USAGE_MOUSE: u16 = 0x02;
 
 enum Pending {
     Move((i32, i32)),
@@ -149,16 +147,6 @@ unsafe extern "system" fn hidden_cursor_proc(hwnd: HWND, msg: UINT, w: WPARAM, l
         }
         _ => DefWindowProcW(hwnd, msg, w, l),
     }
-}
-
-unsafe fn register_raw_mouse(hwnd: HWND, flags: DWORD) -> bool {
-    let device = RAWINPUTDEVICE {
-        usUsagePage: HID_USAGE_PAGE_GENERIC_DESKTOP,
-        usUsage: HID_USAGE_MOUSE,
-        dwFlags: flags,
-        hwndTarget: hwnd,
-    };
-    RegisterRawInputDevices(&device, 1, mem::size_of::<RAWINPUTDEVICE>() as UINT) != 0
 }
 
 fn moved_from_anchor(p: (i32, i32)) -> Option<Msg> {

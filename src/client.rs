@@ -495,8 +495,7 @@ async fn _connect_both(
         _ = tokio::time::sleep(turn_delay) => {}
     }
 
-    let turn_fut = Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr, relay_443_only);
-    tokio::pin!(turn_fut);
+    let mut turn_fut = Box::pin(Self::connect_over_turn(&peer_id, sender.clone(), peer_c.peer_public_addr, relay_443_only));
 
     let mut turn_done = false;
     let mut turn_result = None;
@@ -507,6 +506,7 @@ async fn _connect_both(
                 direct_done = true;
                 direct_result = Some(result);
                 if direct_result.as_ref().unwrap().is_ok() {
+                    drop(turn_fut);
                     let mut sender = sender.lock().await;
                     let _ = sender.close().await;
                     return direct_result.unwrap().map(|s| (s, None, true));

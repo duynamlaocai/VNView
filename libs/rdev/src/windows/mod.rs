@@ -11,7 +11,8 @@ mod simulate;
 pub use crate::windows::common::*;
 pub use crate::windows::display::display_size;
 pub use crate::windows::grab::{
-    exit_grab, grab, is_grabbed, rehook_keyboard, set_event_popup, set_get_key_unicode,
+    call_next_keyboard_hook, exit_grab, grab, is_grabbed, rehook_keyboard, set_event_popup,
+    set_get_key_unicode,
 };
 pub use crate::windows::keyboard::Keyboard;
 pub use crate::windows::listen::listen;

@@ -106,7 +106,7 @@ function createNewConnect(id, type) {
     if (!id) return;
     var force_relay = false; 
     if (id == my_id) {
-        msgbox("custom-error", "Error", "You cannot connect to your own computer");
+        msgbox("custom-error", "Error", "This ID belongs to this computer. To reach it, connect from another device.");
         return;
     }
     handler.set_remote_id(id);
@@ -763,6 +763,7 @@ class App: Reactor.Component
             if (id == "enable-remote-printing") return handler.get_option(id) == "Y";
             if (id == "direct-server") return handler.get_option(id) == "Y";
             if (id == "relay-443-only") return handler.get_option(id) == "Y";
+            if (id == "allow-local-mouse-priority") return handler.get_option(id) == "Y";
             if (id == "enable-terminal") return handler.get_option(id) == "Y";
             if (id == "enable-drm-capture") return handler.get_option(id) == "Y";
             if (id == "enable-drm-display-wake") return handler.get_option(id) == "Y";
@@ -795,6 +796,7 @@ class App: Reactor.Component
                         <div .section-label>{translate("Remote Access")}</div>
                         {is_osx ? <div .setting-row .setting-action tabindex="0" id="action-mac-permissions" title={translate("Mac permissions")}><span .setting-name>{translate("Mac permissions")}</span>{macMissing ? <span .setting-value style="color: #FF8C00;">{translate("{} missing").replace("{}", macMissing)}</span> : ""}<span .setting-arrow>&#x203A;</span></div> : ""}
                         <div class={settingRowClass("enable-keyboard")} tabindex="0" id="toggle-enable-keyboard" title={translate("Keyboard/Mouse") + " - " + (isEnabled("enable-keyboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Keyboard/Mouse")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-keyboard"))}><div .toggle-knob /></div></div>
+                        {is_win ? <div class={settingRowClass("allow-local-mouse-priority")} tabindex="0" id="toggle-allow-local-mouse-priority" title={translate("Local Mouse Priority") + " - " + (isEnabled("allow-local-mouse-priority") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Local Mouse Priority")}</span><div class={"toggle-switch " + toggleClass(isEnabled("allow-local-mouse-priority"))}><div .toggle-knob /></div></div> : ""}
                         <div class={settingRowClass("enable-clipboard")} tabindex="0" id="toggle-enable-clipboard" title={translate("Clipboard") + " - " + (isEnabled("enable-clipboard") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Clipboard")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-clipboard"))}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("enable-file-transfer")} tabindex="0" id="toggle-enable-file-transfer" title={translate("File Transfer") + " - " + (isEnabled("enable-file-transfer") ? translate("On") : translate("Off"))}><span .setting-name>{translate("File Transfer")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-file-transfer"))}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("enable-remote-restart")} tabindex="0" id="toggle-enable-remote-restart" title={translate("Remote Restart") + " - " + (isEnabled("enable-remote-restart") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Remote Restart")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-remote-restart"))}><div .toggle-knob /></div></div>
@@ -1321,7 +1323,7 @@ class PasswordArea: Reactor.Component {
 					<div style="width:*;" />
 					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
+						<label .toggle-switch tabindex="0" title={translate('Keep the current password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked />
 						    <span .toggle-slider />
 						</label>
@@ -1338,7 +1340,7 @@ class PasswordArea: Reactor.Component {
 					<div style="width:*;" />
 					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch tabindex="0" title={translate('Set a permanent password to allow access to this device at any time, even when no one is present.')}>
+						<label .toggle-switch tabindex="0" title={translate('Keep the current password to allow access to this device at any time, even when no one is present.')}>
 						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" />
 						    <span .toggle-slider />
 						</label>
@@ -1618,7 +1620,7 @@ function showWolInstructions() {
             <div style="margin-bottom:4px;padding-left:8px;">{"\u2022\u00a0" + translate("WoL must be enabled in the device's BIOS/UEFI settings.")}</div>
             <div style="margin-bottom:4px;padding-left:8px;">{"\u2022\u00a0" + translate("The network adapter must have WoL enabled in OS settings.")}</div>
             <div style="margin-bottom:10px;padding-left:8px;">{"\u2022\u00a0" + translate("Another HopToDesk device on the same network must be online to relay the wake signal.")}</div>
-            <div style="color:#6C757D;font-size:0.9em;">{translate("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled.")}</div>
+            <div style="color:#6C757D;font-size:0.9em;">{translate("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the Discovered tab in any HopToDesk client, or from the dashboard if enrolled.")}</div>
         </div>,
         "", function() {}, 280);
 }

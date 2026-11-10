@@ -51,6 +51,7 @@ use crate::{client::Data, client::Interface};
 // Storage for pending print jobs during printer selection dialog
 lazy_static::lazy_static! {
     static ref PENDING_PRINT_JOBS: Mutex<HashMap<i32, Vec<u8>>> = Mutex::new(HashMap::new());
+    static ref PRINT_RESULTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 }
 
 /// Store print data for later retrieval after user selects printer
@@ -63,6 +64,30 @@ pub fn store_print_job(id: i32, data: Vec<u8>) {
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
 pub fn take_print_job(id: i32) -> Option<Vec<u8>> {
     PENDING_PRINT_JOBS.lock().unwrap().remove(&id)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+pub fn print_in_background(printer: Option<String>, data: Vec<u8>) {
+    std::thread::spawn(move || match crate::platform::send_raw_data_to_printer(printer, data) {
+        Ok(Some(saved_path)) => PRINT_RESULTS
+            .lock()
+            .unwrap()
+            .push(("saved".to_owned(), saved_path)),
+        Ok(None) => log::info!("Print job sent to the printer"),
+        Err(e) => {
+            log::error!("Print job error: {e}");
+            PRINT_RESULTS
+                .lock()
+                .unwrap()
+                .push(("failed".to_owned(), e.to_string()));
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+pub fn take_print_result() -> Option<(String, String)> {
+    let mut results = PRINT_RESULTS.lock().unwrap();
+    (!results.is_empty()).then(|| results.remove(0))
 }
 
 const CHANGE_RESOLUTION_VALID_TIMEOUT_SECS: u64 = 15;
@@ -1458,6 +1483,11 @@ impl<T: InvokeUiSession> Session<T> {
         // No need to join the previous thread, because it will exit automatically.
         // And the previous thread will not change important states.
         *lock = Some(std::thread::spawn(move || {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if is_this_computer(&cloned.id) {
+                cloned.on_error(OWN_ID_ERROR);
+                return;
+            }
             io_loop(cloned, round);
         }));
     }
@@ -2257,6 +2287,25 @@ impl<T: InvokeUiSession> Session<T> {
     }
     pub fn ctrl_alt_del(&self) {
         self.send_key_event(&crate::keyboard::client::event_ctrl_alt_del());
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) const OWN_ID_ERROR: &str = "This ID belongs to this computer. To reach it, connect from another device.";
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn is_own_id(peer_id: &str, own_id: &str) -> bool {
+    if own_id.is_empty() || std::env::var_os(crate::common::ENV_ALLOW_SELF_CONNECT).is_some() {
+        return false;
+    }
+    peer_id.chars().filter(|c| !c.is_whitespace()).eq(own_id.chars())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn is_this_computer(peer_id: &str) -> bool {
+    match crate::ipc::get_config("id") {
+        Ok(Some(own_id)) => is_own_id(peer_id, &own_id),
+        _ => false,
     }
 }
 

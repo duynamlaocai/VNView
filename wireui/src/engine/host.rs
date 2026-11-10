@@ -3378,62 +3378,50 @@ pub fn open_context_menu(engine: &EngineRef, from: NodeKey, cx: f32, cy: f32) ->
         }
     };
     close_context_menu(engine);
-    let mut e = engine.borrow_mut();
-    mark_row_current(&mut e, from);
-    let popup_parent = e
-        .doc
-        .arena
-        .get(menu)
-        .and_then(|n| n.parent)
-        .filter(|&p| e.doc.arena.get(p).map_or(false, |pn| pn.tag == "popup"));
-    if let Some(p) = popup_parent {
-        if let Some(pn) = e.doc.arena.get_mut(p) {
-            pn.inline_style.retain(|(k, _)| k != "display");
-            pn.inline_style.push(("display".into(), "block".into()));
+    ensure_layout(engine);
+    {
+        let mut e = engine.borrow_mut();
+        mark_row_current(&mut e, from);
+        let popup_parent = e
+            .doc
+            .arena
+            .get(menu)
+            .and_then(|n| n.parent)
+            .filter(|&p| e.doc.arena.get(p).map_or(false, |pn| pn.tag == "popup"));
+        if let Some(p) = popup_parent {
+            if let Some(pn) = e.doc.arena.get_mut(p) {
+                pn.inline_style.retain(|(k, _)| k != "display");
+                pn.inline_style.push(("display".into(), "block".into()));
+            }
         }
+        let window_h = e.last_rects.get(&e.doc.root).map_or(f32::MAX, |r| r.3);
+        if let Some(n) = e.doc.arena.get_mut(menu) {
+            n.inline_style.push(("max-height".into(), format!("{}px", (window_h - 8.0) as i32)));
+            let mut classes: Vec<String> = n.classes().map(|c| c.to_string()).collect();
+            if !classes.iter().any(|c| c == "osx-popup-active") {
+                classes.push("osx-popup-active".into());
+            }
+            n.set_attr("class", &classes.join(" "));
+        }
+        e.active_context_menu = Some(menu);
     }
-    let viewport_h = e
-        .screen_rects
-        .get(&e.doc.root)
-        .map(|r| r.3)
-        .filter(|h| *h > 0.0)
-        .unwrap_or(f32::MAX);
-    let item_count = e
-        .doc
-        .arena
-        .get(menu)
-        .map(|n| {
-            n.children
-                .iter()
-                .filter(|&&c| {
-                    e.doc.arena.get(c).map_or(false, |cn| {
-                        cn.tag == "li"
-                            && !cn
-                                .inline_style
-                                .iter()
-                                .any(|(k, v)| k == "display" && v == "none")
-                    })
-                })
-                .count()
-        })
-        .unwrap_or(0);
-    let est_h = item_count as f32 * 28.0 + 8.0;
-    let top = if cy + est_h > viewport_h {
-        (cy - est_h).max(0.0)
-    } else {
-        cy
-    };
+    ensure_layout(engine);
+    let mut e = engine.borrow_mut();
+    let (_, _, window_w, window_h) = e.last_rects.get(&e.doc.root).copied().unwrap_or_default();
+    let (_, _, menu_w, menu_h) = e.last_rects.get(&menu).copied().unwrap_or_default();
+    let left = if cx + menu_w > window_w { (window_w - menu_w - 4.0).max(0.0) } else { cx };
+    let mut top = cy;
+    if top + menu_h > window_h {
+        top = cy - menu_h;
+    }
+    if top < 0.0 {
+        top = (window_h - menu_h - 4.0).max(0.0);
+    }
     if let Some(n) = e.doc.arena.get_mut(menu) {
-        let mut classes: Vec<String> = n.classes().map(|c| c.to_string()).collect();
-        if !classes.iter().any(|c| c == "osx-popup-active") {
-            classes.push("osx-popup-active".into());
-        }
-        n.set_attr("class", &classes.join(" "));
-        n.inline_style.retain(|(k, _)| k != "left" && k != "top");
-        n.inline_style.push(("left".into(), format!("{}px", cx as i32)));
+        n.inline_style.push(("left".into(), format!("{}px", left as i32)));
         n.inline_style.push(("top".into(), format!("{}px", top as i32)));
     }
-    e.active_context_menu = Some(menu);
+    super::dom::bump_layout_epoch();
     true
 }
 
@@ -3450,7 +3438,7 @@ pub fn close_context_menu(engine: &EngineRef) -> bool {
             .filter(|c| c != "osx-popup-active")
             .collect();
         n.set_attr("class", &classes.join(" "));
-        n.inline_style.retain(|(k, _)| k != "left" && k != "top");
+        n.inline_style.retain(|(k, _)| !matches!(k.as_str(), "left" | "top" | "max-height"));
     }
     let popup_parent = e
         .doc
@@ -6188,9 +6176,6 @@ pub fn compute_screen_geometry(
         z: i32,
         seq: usize,
         key: NodeKey,
-        offset_x: f32,
-        offset_y: f32,
-        clip: Option<(f32, f32, f32, f32)>,
     }
     #[allow(clippy::too_many_arguments)]
     fn recurse(
@@ -6253,9 +6238,6 @@ pub fn compute_screen_geometry(
                     z,
                     seq: *seq,
                     key: child,
-                    offset_x: child_offset_x,
-                    offset_y: child_offset,
-                    clip: None,
                 });
             } else {
                 recurse(
@@ -6294,9 +6276,9 @@ pub fn compute_screen_geometry(
             styles,
             layout_rects,
             d.key,
-            d.offset_x,
-            d.offset_y,
-            d.clip,
+            0.0,
+            0.0,
+            None,
             &mut out,
             &mut order,
             &mut deferred,

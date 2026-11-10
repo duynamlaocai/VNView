@@ -453,6 +453,7 @@ lazy_static::lazy_static! {
     static ref KEYS_DOWN: Arc<Mutex<HashMap<KeysDown, Instant>>> = Default::default();
     static ref LATEST_PEER_INPUT_CURSOR: Arc<Mutex<Input>> = Default::default();
     static ref LATEST_SYS_CURSOR_POS: Arc<Mutex<(Option<Instant>, (i32, i32))>> = Arc::new(Mutex::new((None, (INVALID_CURSOR_POS, INVALID_CURSOR_POS))));
+    static ref DENIED_MOUSE_MOVES: Arc<Mutex<HashMap<i32, (i32, i32)>>> = Default::default();
 }
 
 #[cfg(target_os = "linux")]
@@ -487,6 +488,8 @@ fn set_last_legacy_mode(v: bool) {
 }
 
 pub fn try_start_record_cursor_pos() -> Option<thread::JoinHandle<()>> {
+    #[cfg(windows)]
+    super::local_mouse::start();
     if RECORD_CURSOR_POS_RUNNING.load(Ordering::SeqCst) {
         return None;
     }
@@ -518,6 +521,8 @@ pub fn try_stop_record_cursor_pos() {
     if *count_lock > 0 {
         return;
     }
+    #[cfg(windows)]
+    super::local_mouse::stop();
     RECORD_CURSOR_POS_RUNNING.store(false, Ordering::SeqCst);
 }
 
@@ -708,17 +713,32 @@ pub fn handle_mouse(
     mut simulate: bool,
     show_cursor: bool,
 ) {
+    #[cfg(windows)]
+    if simulate && super::local_mouse::blocks(evt) {
+        simulate = false;
+    }
     if simulate {
         match claim_mouse(evt, conn) {
-            MouseClaim::Denied => simulate = false,
-            MouseClaim::TakenByClick => {
-                let move_to_click = MouseEvent {
-                    mask: MOUSE_TYPE_MOVE,
-                    x: evt.x,
-                    y: evt.y,
-                    ..Default::default()
-                };
-                dispatch_mouse(&move_to_click, conn, username.clone(), argb, true, false);
+            MouseClaim::Denied => {
+                simulate = false;
+                if evt.mask & 0x7 == MOUSE_TYPE_MOVE {
+                    DENIED_MOUSE_MOVES
+                        .lock()
+                        .unwrap()
+                        .insert(conn, (evt.x, evt.y));
+                }
+            }
+            MouseClaim::Taken => {
+                let denied_move = DENIED_MOUSE_MOVES.lock().unwrap().remove(&conn);
+                if let Some((x, y)) = denied_move {
+                    let move_to_pointer = MouseEvent {
+                        mask: MOUSE_TYPE_MOVE,
+                        x,
+                        y,
+                        ..Default::default()
+                    };
+                    dispatch_mouse(&move_to_pointer, conn, username.clone(), argb, true, false);
+                }
             }
             MouseClaim::Held => {}
         }
@@ -754,27 +774,31 @@ fn dispatch_mouse(
 
 enum MouseClaim {
     Held,
-    TakenByClick,
+    Taken,
     Denied,
 }
 
 fn claim_mouse(evt: &MouseEvent, conn: i32) -> MouseClaim {
     let owner = MOUSE_OWNER_CONN.load(Ordering::SeqCst);
-    if owner == 0 || owner == conn {
-        MOUSE_OWNER_CONN.store(conn, Ordering::SeqCst);
+    if owner == conn {
         MouseClaim::Held
-    } else if evt.mask & 0x7 == MOUSE_TYPE_DOWN {
+    } else if owner == 0 || evt.mask & 0x7 == MOUSE_TYPE_DOWN {
         MOUSE_OWNER_CONN.store(conn, Ordering::SeqCst);
-        MouseClaim::TakenByClick
+        MouseClaim::Taken
     } else {
         MouseClaim::Denied
     }
 }
 
 pub fn release_mouse_owner(conn: i32) {
-    MOUSE_OWNER_CONN
+    DENIED_MOUSE_MOVES.lock().unwrap().remove(&conn);
+    if MOUSE_OWNER_CONN
         .compare_exchange(conn, 0, Ordering::SeqCst, Ordering::SeqCst)
-        .ok();
+        .is_ok()
+    {
+        #[cfg(windows)]
+        super::local_mouse::release_buttons();
+    }
 }
 
 // to-do: merge handle_mouse and handle_pointer
@@ -950,16 +974,8 @@ pub fn update_latest_input_cursor_time(conn: i32) {
     lock.conn = conn;
     lock.time = get_time();
 }
-// check if mouse is moved by the controlled side user to make controlled side has higher mouse priority than remote.
-fn active_mouse_(_conn: i32) -> bool {
-    true
-}
 
-pub fn handle_pointer_(evt: &PointerDeviceEvent, conn: i32) {
-    if !active_mouse_(conn) {
-        return;
-    }
-
+pub fn handle_pointer_(evt: &PointerDeviceEvent, _conn: i32) {
     if EXITING.load(Ordering::SeqCst) {
         return;
     }
@@ -994,10 +1010,6 @@ pub fn handle_mouse_(
 }
 
 pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
-    if !active_mouse_(conn) {
-        return;
-    }
-
     if EXITING.load(Ordering::SeqCst) {
         return;
     }

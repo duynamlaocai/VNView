@@ -785,7 +785,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("WOL", ""),
         ("Your ID", ""),
         ("Partner ID", ""),
-        ("Set a permanent password to allow access to this device at any time, even when no one is present.", ""),
+        ("Keep the current password to allow access to this device at any time, even when no one is present.", "احتفظ بكلمة المرور الحالية للسماح بالوصول إلى هذا الجهاز في أي وقت، حتى عند عدم وجود أحد."),
         ("View camera", "عرض الكاميرا"),
         ("16-character invite code", "رمز دعوة مكون من 16 حرفاً"),
         ("Add File", "إضافة ملف"),
@@ -793,6 +793,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "يجب أن يكون جهاز HopToDesk آخر على نفس الشبكة متصلاً لنقل إشارة الإيقاظ."),
         ("Appearance", "المظهر"),
         ("Are you sure you want to switch sides", "هل أنت متأكد من أنك تريد تبديل الأطراف"),
+        ("The other person will be able to control this computer.", "سيتمكن الطرف الآخر من التحكم في هذا الكمبيوتر."),
         ("Are you sure you want to show your screen", "هل تريد بالتأكيد عرض شاشتك"),
         ("Attachment", "مرفق"),
         ("Attachments", "المرفقات"),
@@ -859,6 +860,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remote Access", "الوصول عن بُعد"),
         ("Remote Print", "الطباعة عن بُعد"),
         ("Remote Print Job", "مهمة طباعة عن بُعد"),
+        ("The print job was saved as a PDF file:", "تم حفظ مهمة الطباعة كملف PDF:"),
+        ("The print job could not be printed:", "تعذّرت طباعة مهمة الطباعة:"),
         ("Remote Printing", "الطباعة عن بُعد"),
         ("Remote Restart", "إعادة التشغيل عن بُعد"),
         ("Requirements:", "المتطلبات:"),
@@ -881,7 +884,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Switch Display", "تبديل الشاشة"),
         ("Switch sides", "تبديل الأطراف"),
         ("The network adapter must have WoL enabled in OS settings.", "يجب تمكين WoL في إعدادات نظام التشغيل لمحول الشبكة."),
-        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled.", "يتم إرسال إشارة الإيقاظ بواسطة جهاز HopToDesk آخر متصل على نفس الشبكة المحلية. يمكنك تفعيلها من دفتر العناوين في أي عميل HopToDesk، أو من لوحة التحكم إذا كنت مسجلاً."),
+        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the Discovered tab in any HopToDesk client, or from the dashboard if enrolled.", "يتم إرسال إشارة الإيقاظ بواسطة جهاز HopToDesk آخر متصل على نفس الشبكة المحلية. يمكنك تفعيلها من علامة التبويب «المكتشفة» في أي عميل HopToDesk، أو من لوحة التحكم إذا كنت مسجلاً."),
         ("This device is linked to a dashboard.", "هذا الجهاز مرتبط بلوحة تحكم."),
         ("This device must be connected via Ethernet (not WiFi).", "يجب أن يكون هذا الجهاز متصلاً عبر إيثرنت (وليس WiFi)."),
         ("Ticket submitted but attachment upload failed:", ""),
@@ -1102,6 +1105,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No connected device. Start a remote session, then try again.", "لا يوجد جهاز متصل. ابدأ جلسة عن بُعد، ثم حاول مرة أخرى."),
         ("The remote device wants to send you {}.", "يريد الجهاز البعيد أن يرسل إليك {}."),
         ("The connected app does not support this. Update it.", "التطبيق المتصل لا يدعم هذا. قم بتحديثه."),
+        ("Local Mouse Priority", "أولوية الفأرة المحلية"),
+        ("This ID belongs to this computer. To reach it, connect from another device.", "هذا المعرّف يخص هذا الكمبيوتر. للوصول إليه، اتصل من جهاز آخر."),
     ].iter().cloned().collect();
 }
 

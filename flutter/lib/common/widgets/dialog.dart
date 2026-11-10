@@ -767,7 +767,7 @@ void wrongPasswordDialog(SessionID sessionId,
   dialogManager.show((setState, close, context) {
     cancel() {
       close();
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     submit() {
@@ -844,7 +844,7 @@ _connectDialog(
   dialogManager.show((setState, close, context) {
     cancel() {
       close();
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     submit() {
@@ -867,7 +867,7 @@ _connectDialog(
       );
       close();
       dialogManager.showLoading(translate('Logging in...'),
-          onCancel: closeConnection);
+          onCancel: () => closeConnection(sessionId: sessionId));
     }
 
     descWidget(String text) {
@@ -1241,7 +1241,7 @@ void showWaitAcceptDialog(SessionID sessionId, String type, String title,
   dialogManager.dismissAll();
   dialogManager.show((setState, close, context) {
     onCancel() {
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     return CustomAlertDialog(
@@ -1913,14 +1913,14 @@ void enter2FaDialog(
   dialogManager.show((setState, close, context) {
     cancel() {
       close();
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     submit() {
       gFFI.send2FA(sessionId, controller.text.trim(), trustThisDevice.value);
       close();
       dialogManager.showLoading(translate('Logging in...'),
-          onCancel: closeConnection);
+          onCancel: () => closeConnection(sessionId: sessionId));
     }
 
     late Dialog2FaField codeField;

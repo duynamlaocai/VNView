@@ -1588,7 +1588,9 @@ impl PeerConfig {
                             .and_then(|m| m.modified())
                             .unwrap_or(std::time::UNIX_EPOCH);
                         let c = Self::load_cached(&id, &p, t);
-                        if c.info.platform.is_empty() {
+                        if c.info.platform.is_empty()
+                            && !c.options.contains_key("force-always-relay")
+                        {
                             fs::remove_file(&p).ok();
                         }
                         (id, t, c)
@@ -2470,6 +2472,16 @@ pub fn custom_build_id() -> String {
         .read()
         .unwrap()
         .get("custom-build-id")
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[inline]
+pub fn custom_owner() -> String {
+    HARD_SETTINGS
+        .read()
+        .unwrap()
+        .get("custom-owner")
         .cloned()
         .unwrap_or_default()
 }

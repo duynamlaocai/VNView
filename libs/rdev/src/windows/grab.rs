@@ -2,7 +2,7 @@ use crate::{
     rdev::{Event, EventType, GrabError},
     windows::common::{convert, get_scan_code, HookError, KEYBOARD},
 };
-use std::{io::Error, ptr::null_mut, sync::Mutex, time::SystemTime};
+use std::{cell::Cell, io::Error, ptr::null_mut, sync::Mutex, time::SystemTime};
 use winapi::{
     shared::{
         basetsd::ULONG_PTR,
@@ -28,6 +28,23 @@ lazy_static::lazy_static! {
     static ref CUR_HOOK_THREAD_ID: Mutex<DWORD> = Mutex::new(0);
 }
 
+thread_local! {
+    static KEYBOARD_HOOK_ARGS: Cell<Option<(i32, usize, isize)>> = Cell::new(None);
+    static KEYBOARD_CHAIN_RESULT: Cell<Option<isize>> = Cell::new(None);
+}
+
+pub fn call_next_keyboard_hook() -> isize {
+    if let Some(result) = KEYBOARD_CHAIN_RESULT.with(Cell::get) {
+        return result;
+    }
+    let Some((code, param, lpdata)) = KEYBOARD_HOOK_ARGS.with(Cell::get) else {
+        return 0;
+    };
+    let result = unsafe { CallNextHookEx(null_mut(), code, param, lpdata) };
+    KEYBOARD_CHAIN_RESULT.with(|cell| cell.set(Some(result)));
+    result
+}
+
 const WM_USER_EXIT_HOOK: u32 = WM_USER + 1;
 const WM_USER_REHOOK: u32 = WM_USER + 2;
 
@@ -46,6 +63,7 @@ unsafe fn raw_callback(
     param: usize,
     lpdata: isize,
     f_get_extra_data: impl FnOnce(isize) -> ULONG_PTR,
+    f_call_next: impl FnOnce() -> isize,
 ) -> isize {
     if code == HC_ACTION {
         let (opt, code) = convert(param, lpdata);
@@ -81,19 +99,32 @@ unsafe fn raw_callback(
             }
         }
     }
-    CallNextHookEx(null_mut(), code, param, lpdata)
+    f_call_next()
 }
 
 unsafe extern "system" fn raw_callback_mouse(code: i32, param: usize, lpdata: isize) -> isize {
-    raw_callback(code, param, lpdata, |data: isize| unsafe {
-        (*(data as PMOUSEHOOKSTRUCT)).dwExtraInfo
-    })
+    raw_callback(
+        code,
+        param,
+        lpdata,
+        |data: isize| unsafe { (*(data as PMOUSEHOOKSTRUCT)).dwExtraInfo },
+        || unsafe { CallNextHookEx(null_mut(), code, param, lpdata) },
+    )
 }
 
 unsafe extern "system" fn raw_callback_keyboard(code: i32, param: usize, lpdata: isize) -> isize {
-    raw_callback(code, param, lpdata, |data: isize| unsafe {
-        (*(data as PKBDLLHOOKSTRUCT)).dwExtraInfo
-    })
+    let outer_args = KEYBOARD_HOOK_ARGS.with(|cell| cell.replace(Some((code, param, lpdata))));
+    let outer_result = KEYBOARD_CHAIN_RESULT.with(|cell| cell.replace(None));
+    let result = raw_callback(
+        code,
+        param,
+        lpdata,
+        |data: isize| unsafe { (*(data as PKBDLLHOOKSTRUCT)).dwExtraInfo },
+        call_next_keyboard_hook,
+    );
+    KEYBOARD_HOOK_ARGS.with(|cell| cell.set(outer_args));
+    KEYBOARD_CHAIN_RESULT.with(|cell| cell.set(outer_result));
+    result
 }
 
 impl From<HookError> for GrabError {

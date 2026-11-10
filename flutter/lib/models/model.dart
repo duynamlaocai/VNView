@@ -787,14 +787,14 @@ class FfiModel with ChangeNotifier {
     clearPermissions();
     dialogManager.dismissAll();
     dialogManager.showLoading(translate('Connecting...'),
-        onCancel: closeConnection);
+        onCancel: () => closeConnection(sessionId: sessionId));
   }
 
   void showRelayHintDialog(SessionID sessionId, String type, String title,
       String text, OverlayDialogManager dialogManager, String peerId) {
     dialogManager.show(tag: '$sessionId-$type', (setState, close, context) {
       onClose() {
-        closeConnection();
+        closeConnection(sessionId: sessionId);
         close();
       }
 

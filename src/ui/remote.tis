@@ -479,12 +479,6 @@ var is_left_down = false;
 var acc_wheel_delta_x = 0;
 var acc_wheel_delta_y = 0;
 var last_wheel_time = 0;
-var inertia_velocity_x = 0;
-var inertia_velocity_y = 0;
-var acc_wheel_delta_x0 = 0;
-var acc_wheel_delta_y0 = 0;
-var total_wheel_time = 0;
-var wheeling = false;
 var rapid_wheel_count = 0;
 var wait_window_toolbar = false;
 var dragging = false;
@@ -494,16 +488,8 @@ function resetWheel() {
     acc_wheel_delta_x = 0;
     acc_wheel_delta_y = 0;
     last_wheel_time = 0;
-    inertia_velocity_x = 0;
-    inertia_velocity_y = 0;
-    acc_wheel_delta_x0 = 0;
-    acc_wheel_delta_y0 = 0;
-    total_wheel_time = 0;
-    wheeling = false;
     rapid_wheel_count = 0;
 }
-
-var INERTIA_ACCELERATION = 30;
 
 var scroll_speed_factor = 1.0;
 
@@ -515,25 +501,9 @@ function refreshScrollSpeed() {
 }
 refreshScrollSpeed();
 
-function accWheel(v, is_x) {
-    if (wheeling) return;
-    var abs_v = Math.abs(v);
-    var max_t = abs_v / INERTIA_ACCELERATION;
-    for (var t = 0.1; t < max_t; t += 0.1) {
-        var d = Math.round((abs_v - t * INERTIA_ACCELERATION / 2) * t).toInteger();
-        if (d >= 1) {
-            abs_v -= t * INERTIA_ACCELERATION;
-            if (v < 0) {
-                d = -d;
-                v = -abs_v;
-            } else {
-                v = abs_v;
-            }
-            handler.send_mouse(3, is_x ? d : 0, !is_x ? d : 0, false, false, false, false);
-            accWheel(v, is_x);
-            break;
-        }
-    }
+function peerScrollsInWheelClicks() {
+    var p = handler.peer_platform();
+    return p == "Linux" || p == "FreeBSD";
 }
 
 var draw_overlay = $(#draw-overlay);
@@ -542,12 +512,17 @@ function annotationV2() {
     return handler.is_annotation_v2_supported();
 }
 
+function toRemote(v, size) {
+    if (size > 0 && v >= size * display_scale - 1) return size - 1;
+    return (v / display_scale).toInteger();
+}
+
 function toRemoteX(x) {
-    return (x / display_scale).toInteger() + display_origin_x;
+    return toRemote(x, display_width) + display_origin_x;
 }
 
 function toRemoteY(y) {
-    return (y / display_scale).toInteger() + display_origin_y;
+    return toRemote(y, display_height) + display_origin_y;
 }
 
 function toLocalX(rx) {
@@ -893,6 +868,7 @@ function handler.onMouse(evt)
         mask = 3;
         {
             var (dx, dy) = evt.wheelDeltas;
+            var (notch_dx, notch_dy) = evt.wheelDeltas;
             if (is_win) {
                 dx = Math.round(dx * WIN_WHEEL_DELTA);
                 dy = Math.round(dy * WIN_WHEEL_DELTA);
@@ -912,6 +888,11 @@ function handler.onMouse(evt)
             if (is_touchpad) {
                 mask = 4;
             }
+            var touchpad_in_clicks = is_touchpad && peerScrollsInWheelClicks();
+            if (touchpad_in_clicks) {
+                dx = notch_dx;
+                dy = notch_dy;
+            }
 
             if (dx > 3) dx = 3;
             else if (dx < -3) dx = -3;
@@ -922,7 +903,7 @@ function handler.onMouse(evt)
             } else {
                 dx = 0;
             }
-            if (is_touchpad) {
+            if (is_touchpad && !touchpad_in_clicks) {
                 dx *= 40;
                 dy *= 40;
             }
@@ -936,40 +917,7 @@ function handler.onMouse(evt)
             wheel_delta_y = acc_wheel_delta_y.toInteger();
             acc_wheel_delta_x -= wheel_delta_x;
             acc_wheel_delta_y -= wheel_delta_y;
-            var now = getTime();
-            var dt = last_wheel_time > 0 ? (now - last_wheel_time) / 1000 : 0;
-            if (dt > 0) {
-                var vx = dx / dt;
-                var vy = dy / dt;
-                if (vx != 0 || vy != 0) {
-                    inertia_velocity_x = vx;
-                    inertia_velocity_y = vy;
-                }
-            }
-            acc_wheel_delta_x0 += dx;
-            acc_wheel_delta_y0 += dy;
-            total_wheel_time += dt;
-            if (dx == 0 && dy == 0) {
-                wheeling = false;
-                if (dt < 0.1 && total_wheel_time > 0) {
-                    var v2 = (acc_wheel_delta_y0 / total_wheel_time) * inertia_velocity_y;
-                    if (v2 > 0) {
-                        v2 = Math.sqrt(v2);
-                        inertia_velocity_y = inertia_velocity_y < 0 ? -v2  : v2;
-                        accWheel(inertia_velocity_y, false);
-                    }
-                    v2 = (acc_wheel_delta_x0 / total_wheel_time) * inertia_velocity_x;
-                    if (v2 > 0) {
-                        v2 = Math.sqrt(v2);
-                        inertia_velocity_x = inertia_velocity_x < 0 ? -v2  : v2;
-                        accWheel(inertia_velocity_x, true);
-                    }
-                }
-                resetWheel();
-            } else {
-                wheeling = true;
-            }
-            last_wheel_time = now;
+            last_wheel_time = now_ms;
             if (wheel_delta_x == 0 && wheel_delta_y == 0) return keyboard_enabled;
         }
         break;
@@ -1021,8 +969,8 @@ function handler.onMouse(evt)
         resetWheel();
     }
     if (!keyboard_enabled) return false;
-    x = (x / display_scale).toInteger();
-    y = (y / display_scale).toInteger();
+    x = toRemoteX(x);
+    y = toRemoteY(y);
     // insert down between two up, osx has this behavior for triple click
     if (last_mouse_mask == 2 && mask == 2) {
         handler.send_mouse((evt.buttons << 3) | 1, 0, 0, evt.altKey,
@@ -1038,8 +986,8 @@ function handler.onMouse(evt)
     }
     // to-do: altKey, ctrlKey etc
     handler.send_mouse((evt.buttons << 3) | mask,
-                (mask == 3 || mask == 4) ? wheel_delta_x : (mask == 0 ? x + display_origin_x : 0),
-                (mask == 3 || mask == 4) ? wheel_delta_y : (mask == 0 ? y + display_origin_y : 0),
+                (mask == 3 || mask == 4) ? wheel_delta_x : (mask == 0 ? x : 0),
+                (mask == 3 || mask == 4) ? wheel_delta_y : (mask == 0 ? y : 0),
                 evt.altKey,
                 evt.ctrlKey, evt.shiftKey, evt.commandKey);
     return true;
@@ -1428,12 +1376,31 @@ handler.printerRequest = function(id, path) {
     }, 220, 450, false);
 }
 
+var waitingPrintResult = null;
+
+function showPrintResult(kind, detail) {
+    var saved = kind == "saved";
+    var lead = translate(saved ? "The print job was saved as a PDF file:" : "The print job could not be printed:");
+    msgbox(saved ? "custom-nocancel" : "custom-error-nocancel", translate("Remote Print Job"),
+        <div>{lead}<br />{detail}</div>, "", function() {}, 180, 500);
+}
+
 self.timer(500ms, function() {
     if (!is_file_transfer && !is_port_forward && !is_terminal) {
         try {
             var req = handler.get_pending_printer_request();
             if (req && req.length == 2) {
                 handler.printerRequest(req[0], req[1]);
+            }
+        } catch(e) {}
+        try {
+            if (!waitingPrintResult) {
+                var printed = handler.take_print_result();
+                if (printed && printed.length == 2) waitingPrintResult = printed;
+            }
+            if (waitingPrintResult && !$(#msgbox button)) {
+                showPrintResult(waitingPrintResult[0], waitingPrintResult[1]);
+                waitingPrintResult = null;
             }
         } catch(e) {}
     }

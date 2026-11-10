@@ -11,6 +11,12 @@ pub mod windows;
 #[cfg(windows)]
 pub mod win_device;
 
+#[cfg(windows)]
+pub mod pdf_print;
+
+#[cfg(windows)]
+pub mod winrt;
+
 #[cfg(target_os = "macos")]
 pub mod macos;
 
@@ -36,6 +42,12 @@ pub mod pinch_zoom;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{message_proto::CursorData, ResultType};
+
+#[cfg(not(target_os = "macos"))]
+pub fn precise_sleep(duration: std::time::Duration) {
+    std::thread::sleep(duration);
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "android", target_os = "ios")))]
 pub const SERVICE_INTERVAL: u64 = 300;
 

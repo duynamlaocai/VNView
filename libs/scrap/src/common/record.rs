@@ -70,9 +70,14 @@ impl RecorderContext2 {
                 .collect();
             if s.is_empty() { s } else { format!("_{s}") }
         };
+        let peer: String = ctx
+            .id
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' })
+            .collect();
         let file = if ctx.server { "incoming" } else { "outgoing" }.to_string()
             + "_"
-            + &ctx.id.clone()
+            + &peer
             + &part(&ctx.label)
             + &part(&ctx.technician_id)
             + &part(&ctx.technician_name)

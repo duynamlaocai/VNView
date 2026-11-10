@@ -681,6 +681,10 @@ menu#connect-more-menu li {
     white-space: nowrap;
 }
 
+menu#remote-context li.check-option.selected span {
+    display: inline-block;
+}
+
 .connect-buttons button#connect {
     background: #2C8CFF;
     border-color: #2C8CFF;

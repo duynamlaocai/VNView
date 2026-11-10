@@ -632,7 +632,6 @@ menu.context.osx-popup-active {
     border-radius: 6px;
     padding: 4px 0;
     min-width: 180px;
-    max-height: 96vh;
     overflow-y: scroll-indicator;
 }
 menu.context.osx-popup-active li {

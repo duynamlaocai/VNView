@@ -14,10 +14,11 @@ use std::{
     process::Command,
     time::Duration,
 };
+use crate::platform::winrt;
 use windows::{
-    core::HSTRING,
+    core::{Interface, HSTRING},
     ApplicationModel::Package,
-    Foundation::Uri,
+    Foundation::{IUriRuntimeClassFactory, Uri},
     Management::Deployment::{
         AddPackageOptions, PackageManager, RemovalOptions, StagePackageOptions,
     },
@@ -105,7 +106,7 @@ pub fn top_menu_registered(exe: &str) -> bool {
         return false;
     };
     is_windows_11()
-        && PackageManager::new().map_or(false, |manager| {
+        && winrt::activate::<PackageManager>().map_or(false, |manager| {
             staged_in(&manager, &HSTRING::from(full_name.trim()), dir)
         })
 }
@@ -154,11 +155,13 @@ fn register_top_menu(
 
 fn file_uri(path: &Path) -> windows::core::Result<Uri> {
     let path = path.to_string_lossy().replace('\\', "/");
-    Uri::CreateUri(&HSTRING::from(format!("file:///{}", path)))
+    let text = HSTRING::from(format!("file:///{}", path));
+    let factory = winrt::factory::<Uri, IUriRuntimeClassFactory>()?;
+    unsafe { winrt::create(&factory, factory.vtable().CreateUri, std::mem::transmute_copy(&text)) }
 }
 
 fn stage_package(manager: &PackageManager, package: &Uri, location: &Uri) -> windows::core::Result<()> {
-    let options = StagePackageOptions::new()?;
+    let options = winrt::activate::<StagePackageOptions>()?;
     options.SetExternalLocationUri(location)?;
     manager
         .StagePackageByUriAsync(package, &options)?
@@ -183,7 +186,7 @@ fn provision_package(msix: &Path, dir: &Path, full_name: &str) -> hbb_common::Re
     let publisher = full_name.rsplit('_').next().unwrap_or_default();
     let family = HSTRING::from(format!("{}_{}", name, publisher));
     let full_name = HSTRING::from(full_name);
-    let manager = PackageManager::new()?;
+    let manager = winrt::activate::<PackageManager>()?;
     let location = file_uri(&dir.join(""))?;
     let package = file_uri(msix)?;
     stage_package(&manager, &package, &location)?;
@@ -198,7 +201,7 @@ fn provision_package(msix: &Path, dir: &Path, full_name: &str) -> hbb_common::Re
     if crate::platform::is_root() {
         return Ok(());
     }
-    let add = AddPackageOptions::new()?;
+    let add = winrt::activate::<AddPackageOptions>()?;
     add.SetExternalLocationUri(&location)?;
     manager
         .AddPackageByUriAsync(&package, &add)?
@@ -253,7 +256,7 @@ pub fn remove_top_menu() -> hbb_common::ResultType<()> {
         return Ok(());
     };
     let name = full_name.trim().split('_').next().unwrap_or_default();
-    let manager = PackageManager::new()?;
+    let manager = winrt::activate::<PackageManager>()?;
     let deprovisioned = deprovision_packages(&manager, name);
     let removed = remove_packages(&manager, name);
     stop_menu_host();

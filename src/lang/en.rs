@@ -273,6 +273,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Another HopToDesk device on the same network must be online to relay the wake signal."),
         ("Appearance", "Appearance"),
         ("Are you sure you want to switch sides", "Are you sure you want to switch sides"),
+        ("The other person will be able to control this computer.", "The other person will be able to control this computer."),
         ("Show my screen", "Show my screen"),
         ("Firewall Mode", "Firewall Mode"),
         ("Are you sure you want to show your screen", "Are you sure you want to show your screen"),
@@ -341,6 +342,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remote Access", "Remote Access"),
         ("Remote Print", "Remote Print"),
         ("Remote Print Job", "Remote Print Job"),
+        ("The print job was saved as a PDF file:", "The print job was saved as a PDF file:"),
+        ("The print job could not be printed:", "The print job could not be printed:"),
         ("Remote Printing", "Remote Printing"),
         ("Remote Restart", "Remote Restart"),
         ("Requirements:", "Requirements:"),
@@ -366,7 +369,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("All", "All"),
         ("Switch sides", "Switch sides"),
         ("The network adapter must have WoL enabled in OS settings.", "The network adapter must have WoL enabled in OS settings."),
-        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled.", "The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled."),
+        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the Discovered tab in any HopToDesk client, or from the dashboard if enrolled.", "The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the Discovered tab in any HopToDesk client, or from the dashboard if enrolled."),
         ("This device is linked to a dashboard.", "This device is linked to a dashboard."),
         ("This device must be connected via Ethernet (not WiFi).", "This device must be connected via Ethernet (not WiFi)."),
         ("Ticket submitted but attachment upload failed:", "Ticket submitted but attachment upload failed:"),
@@ -534,5 +537,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No connected device. Start a remote session, then try again.", "No connected device. Start a remote session, then try again."),
         ("The remote device wants to send you {}.", "The remote device wants to send you {}."),
         ("The connected app does not support this. Update it.", "The connected app does not support this. Update it."),
+        ("Local Mouse Priority", "Local Mouse Priority"),
+        ("This ID belongs to this computer. To reach it, connect from another device.", "This ID belongs to this computer. To reach it, connect from another device."),
     ].iter().cloned().collect();
 }

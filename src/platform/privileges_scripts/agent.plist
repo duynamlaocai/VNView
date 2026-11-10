@@ -9,6 +9,8 @@
           <string>LoginWindow</string>
           <string>Aqua</string>
         </array>
+        <key>ProcessType</key>
+        <string>Interactive</string>
         <key>KeepAlive</key>
         <dict>
             <key>SuccessfulExit</key>

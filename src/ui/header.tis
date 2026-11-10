@@ -193,6 +193,7 @@ class Header: Reactor.Component {
     }
 
     function render() {
+        closePopupMenu();
         var code = this.security_numbers;
         var icon_conn;
         var title_conn;
@@ -271,7 +272,7 @@ class Header: Reactor.Component {
 
     function renderDisplayPop() {
         var codecs = handler.alternative_codecs();
-        var show_codec = codecs[0] || codecs[1] || codecs[2] || codecs[3];
+        var show_codec = codecs[0] || codecs[1] || codecs[2];
 
         var cursor_embedded = false;
         if ((pi.displays || []).length > 0) {
@@ -282,6 +283,7 @@ class Header: Reactor.Component {
 
         var menu = <menu.context #display-options>
                 <li #adjust-window title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
+                {remoteResolutionShown() ? <li #resolution title={translate("Resolution")}>{translate("Resolution")}</li> : ""}
                 <div .separator />
                 <li #original type="view-style" title={translate("Original")}>{translate('Original')}</li>
                 <li #shrink type="view-style" title={translate("Shrink")}>{translate('Shrink')}</li>
@@ -314,9 +316,8 @@ class Header: Reactor.Component {
                 <li #auto type="codec-preference" title={translate("Auto")}>Auto</li>
                 {codecs[0] ? <li #vp8 type="codec-preference">VP8 Codec</li> : ""}
                 <li #vp9 type="codec-preference">VP9 Codec</li>
-                {codecs[1] ? <li #av1 type="codec-preference">AV1 Codec</li> : ""}
-                {codecs[2] ? <li #h264 type="codec-preference">H264 Codec</li> : ""}
-                {codecs[3] ? <li #h265 type="codec-preference">H265 Codec</li> : ""}
+                {codecs[1] ? <li #h264 type="codec-preference">H264 Codec</li> : ""}
+                {codecs[2] ? <li #h265 type="codec-preference">H265 Codec</li> : ""}
                 </div> : ""}
                 <div .separator />
                 {keyboard_enabled ? <li #view-only .toggle-option title={translate("View only")}><span .toggle-track><span .toggle-knob /></span>{translate('View only')}</li> : ""}
@@ -462,7 +463,7 @@ class Header: Reactor.Component {
         msgbox(
             "Switch sides confirmation",
             translate("Switch sides"),
-            translate("Are you sure you want to switch sides") + "?",
+            translate("The other person will be able to control this computer.") + " " + translate("Are you sure you want to switch sides") + "?",
             "",
             function(res=null) {
                 if (res != null) switchAfterNote(function() { handler.switch_sides_handler(); });
@@ -618,6 +619,8 @@ class Header: Reactor.Component {
             handle_custom_image_quality();
         } else if (me.id == "frame-rate") {
             handle_frame_rate();
+        } else if (me.id == "resolution") {
+            handle_remote_resolution();
         } else if (me.id == "relative-mouse") {
             askRelativeMouse();
         } else if (me.id == "all-one-window") {
@@ -647,7 +650,7 @@ class Header: Reactor.Component {
                 else if (me.id == "zoom-reset") handler.resetZoom();
             } else if (type == "codec-preference") {
                 handler.set_option("codec-preference", me.id);
-                handler.change_prefer_codec();
+                handler.update_supported_decodings();
             } else if (type == "cursor-size-cycle") {
                 var cur = handler.get_option("cursor-size") || "cursor-size-1";
                 handler.set_option("cursor-size", cycleValue(["cursor-size-1", "cursor-size-1-5", "cursor-size-2"], cur));
@@ -726,6 +729,27 @@ function handle_frame_rate() {
       });
 }
 
+function remoteResolutionShown() {
+    if (!keyboard_enabled || multi_display_mode) return false;
+    var r = handler.get_remote_resolution();
+    return r && r.list && r.list.length > 1;
+}
+
+function handle_remote_resolution() {
+    var r = handler.get_remote_resolution();
+    if (!r || !r.list) return;
+    var options = r.list.indexOf(r.current) < 0 ? "<option value='" + r.current + "' selected>" + r.current + "</option>" : "";
+    for (var size in r.list) {
+        var label = size == r.original ? translate("resolution_original_tip") + " (" + size + ")" : size;
+        options += "<option value='" + size + "'" + (size == r.current ? " selected" : "") + ">" + label + "</option>";
+    }
+    msgbox("custom-resolution", "Resolution", "<div .form><select name=\"resolution\" style=\"width: *;\">" + options + "</select></div>", "", function(res=null) {
+        if (!res || !res.resolution || res.resolution == r.current) return;
+        var err = handler.set_remote_resolution(res.resolution);
+        if (err) stdout.println("Resolution: " + err);
+    });
+}
+
 function toggleMenuState() {
     var values = [];
     var q = handler.get_image_quality();
@@ -739,7 +763,7 @@ function toggleMenuState() {
     }
     values.push(s);
     var c = handler.get_option("codec-preference");
-    if (!c) c = "auto";
+    if (!c || c == "av1") c = "auto";
     values.push(c);
     for (var el in $$(menu#display-options li)) {
         var want = values.indexOf(el.id) >= 0;

@@ -343,20 +343,57 @@ fn get_keyboard_mode() -> String {
     "legacy".to_string()
 }
 
+#[cfg(target_os = "windows")]
+lazy_static::lazy_static! {
+    static ref FORWARDED_KEY_DOWNS: Mutex<std::collections::HashSet<u32>> = Default::default();
+}
+
+#[cfg(target_os = "windows")]
+static OTHER_HOOKS_TOO_SLOW: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "windows")]
+fn taken_by_another_program(position_code: u32, is_press: bool) -> bool {
+    if !is_press && FORWARDED_KEY_DOWNS.lock().unwrap().remove(&position_code) {
+        return false;
+    }
+    if OTHER_HOOKS_TOO_SLOW.load(Ordering::Relaxed) {
+        return false;
+    }
+    let started = std::time::Instant::now();
+    let blocked = rdev::call_next_keyboard_hook() != 0;
+    if started.elapsed() > std::time::Duration::from_millis(100) {
+        OTHER_HOOKS_TOO_SLOW.store(true, Ordering::Relaxed);
+        log::warn!(
+            "Other keyboard hooks took {:?}; session keys no longer wait for them",
+            started.elapsed()
+        );
+    }
+    if blocked {
+        return true;
+    }
+    if is_press {
+        FORWARDED_KEY_DOWNS.lock().unwrap().insert(position_code);
+    }
+    false
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_grab_loop() {
     std::env::set_var("KEYBOARD_ONLY", "y");
     #[cfg(target_os = "windows")]
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
+        let another_instance_in_front = crate::platform::windows::is_foreground_another_instance();
         if crate::platform::windows::is_foreground_window_ours() {
             FOREGROUND_OURS_POLLS_AGO.store(0, Ordering::Relaxed);
+        } else if another_instance_in_front {
+            FOREGROUND_OURS_POLLS_AGO.store(u64::MAX, Ordering::Relaxed);
         } else {
             let prev = FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed);
             FOREGROUND_OURS_POLLS_AGO.store(prev.saturating_add(1), Ordering::Relaxed);
         }
         POINTER_OVER_OURS.store(
-            crate::platform::windows::is_pointer_over_our_window(),
+            crate::platform::windows::is_pointer_over_our_window() && !another_instance_in_front,
             Ordering::Relaxed,
         );
     });
@@ -414,12 +451,20 @@ pub fn start_grab_loop() {
                     || (!client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
                         && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)))
             {
-                GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
-                let _ = tx.send((event.clone(), kvm));
-                if is_press {
+                #[cfg(target_os = "windows")]
+                let taken = !kvm && taken_by_another_program(event.position_code, is_press);
+                #[cfg(not(target_os = "windows"))]
+                let taken = false;
+                if taken {
                     None
                 } else {
-                    Some(event)
+                    GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
+                    let _ = tx.send((event.clone(), kvm));
+                    if is_press {
+                        None
+                    } else {
+                        Some(event)
+                    }
                 }
             } else {
                 Some(event)

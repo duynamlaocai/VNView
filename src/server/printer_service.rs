@@ -57,6 +57,13 @@ pub fn start_remote_printing() {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    match crate::platform::drop_queued_print_jobs() {
+        Ok(0) => {}
+        Ok(n) => log::info!("Dropped {} print job(s) printed while no session was listening", n),
+        Err(e) => log::warn!("{}", e),
+    }
+
     // Start the named pipe server
     // When a print job is captured, call on_printer_data to send to connections
     match start_print_pipe_server(move |data| {

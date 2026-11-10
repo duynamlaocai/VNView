@@ -164,6 +164,8 @@ mod windows_impl {
     const WM_MOUSEHWHEEL_MSG: u32 = 0x020E;
     const MK_CONTROL: usize = 0x0008;
     const WHEEL_ZOOM_STEP: f64 = 0.1;
+    const RAW_INPUT_CODE_MASK: usize = 0xFF;
+    const RIM_INPUT_FOREGROUND: usize = 0;
 
     fn now_ms() -> u64 {
         std::time::SystemTime::now()
@@ -242,7 +244,11 @@ mod windows_impl {
         lparam: LPARAM,
     ) -> LRESULT {
         if msg == WM_INPUT {
-            handle_hid_input(HRAWINPUT(lparam.0 as *mut std::ffi::c_void));
+            if wparam.0 & RAW_INPUT_CODE_MASK == RIM_INPUT_FOREGROUND {
+                handle_hid_input(HRAWINPUT(lparam.0 as *mut std::ffi::c_void));
+            } else {
+                *LAST_STATE.lock().unwrap() = None;
+            }
         }
         if msg == WM_MOUSEWHEEL_MSG || msg == WM_MOUSEHWHEEL_MSG {
             let last = LAST_TWO_FINGER_MS.load(Ordering::Acquire);

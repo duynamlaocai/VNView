@@ -675,8 +675,15 @@ String formatDurationToTime(Duration duration) {
   return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
 }
 
-closeConnection({String? id}) {
+final Map<SessionID, VoidCallback> mobileSidePageClosers = {};
+
+closeConnection({String? id, SessionID? sessionId}) {
   if (isAndroid || isIOS) {
+    final closeSidePage = mobileSidePageClosers[sessionId];
+    if (closeSidePage != null) {
+      closeSidePage();
+      return;
+    }
     () async {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
           overlays: SystemUiOverlay.values);
@@ -1149,7 +1156,7 @@ void msgBox(SessionID sessionId, String type, String title, String text,
     dialogManager.dismissAll();
     // https://github.com/fufesou/rustdesk/blob/5e9a31340b899822090a3731769ae79c6bf5f3e5/src/ui/common.tis#L263
     if (!type.contains("custom") && desktopType != DesktopType.portForward) {
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
   }
 
@@ -1205,7 +1212,7 @@ void msgBox(SessionID sessionId, String type, String title, String text,
     buttons = [
       dialogButton('No', isOutline: true, onPressed: () {
         dialogManager.dismissAll();
-        closeConnection();
+        closeConnection(sessionId: sessionId);
       }),
       dialogButton('Yes', onPressed: () {
         dialogManager.dismissAll();
@@ -2430,7 +2437,8 @@ connect(BuildContext context, String id,
     String? password,
     String? connToken,
     String? tokenex,
-    bool? isSharedPassword}) async {
+    bool? isSharedPassword,
+    bool alongsideSession = false}) async {
   if (id == '') return;
   if (!isDesktop || desktopType == DesktopType.main) {
     try {
@@ -2444,7 +2452,7 @@ connect(BuildContext context, String id,
       }
     } catch (_) {}
   }
-  id = id.replaceAll(' ', '');
+  id = id.replaceAll(RegExp(r'\s'), '');
   final oldId = id;
   id = await bind.mainHandleRelayId(id: id);
   final forceRelay2 = id != oldId || forceRelay;
@@ -2501,7 +2509,11 @@ connect(BuildContext context, String id,
           context,
           MaterialPageRoute(
             builder: (BuildContext context) => FileManagerPage(
-                id: id, password: password, isSharedPassword: isSharedPassword),
+                id: id,
+                password: password,
+                isSharedPassword: isSharedPassword,
+                connToken: connToken,
+                alongsideSession: alongsideSession),
           ),
         );
       }

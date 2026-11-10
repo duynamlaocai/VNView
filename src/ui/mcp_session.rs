@@ -3,7 +3,7 @@ use std::sync::{
     Mutex,
 };
 
-use hbb_common::message_proto::*;
+use hbb_common::{message_proto::*, protobuf::MessageField};
 use serde_json::{json, Value};
 
 use super::remote::RemoteUiHandler;
@@ -19,8 +19,34 @@ const SCREENSHOT_SID: &str = "mcp:";
 lazy_static::lazy_static! {
     static ref SESSION: Mutex<Option<Session<RemoteUiHandler>>> = Default::default();
     static ref DISPLAY_ORIGINS: Mutex<Vec<(i32, i32)>> = Default::default();
+    static ref DISPLAY_SCALES: Mutex<Vec<f64>> = Default::default();
+    static ref RESOLUTION: Mutex<RemoteResolution> = Default::default();
 }
 static CURRENT_DISPLAY: AtomicI32 = AtomicI32::new(0);
+
+#[derive(Clone, Default)]
+pub struct RemoteResolution {
+    pub display: i32,
+    pub current: (i32, i32),
+    pub original: (i32, i32),
+    pub supported: Vec<(i32, i32)>,
+}
+
+impl RemoteResolution {
+    pub fn can_change(&self) -> bool {
+        self.supported.len() > 1
+    }
+
+    pub fn to_json(&self) -> Value {
+        let size = |(w, h): (i32, i32)| json!({ "width": w, "height": h });
+        json!({
+            "display": self.display,
+            "current": size(self.current),
+            "original": if self.original.0 > 0 { size(self.original) } else { Value::Null },
+            "supported": self.supported.iter().map(|&r| size(r)).collect::<Vec<_>>(),
+        })
+    }
+}
 
 pub fn set_session(session: Session<RemoteUiHandler>) {
     *SESSION.lock().unwrap() = Some(session);
@@ -28,6 +54,88 @@ pub fn set_session(session: Session<RemoteUiHandler>) {
 
 pub fn set_displays(displays: &[DisplayInfo]) {
     *DISPLAY_ORIGINS.lock().unwrap() = displays.iter().map(|d| (d.x, d.y)).collect();
+    *DISPLAY_SCALES.lock().unwrap() = displays.iter().map(|d| d.scale).collect();
+    let mut resolution = RESOLUTION.lock().unwrap();
+    if let Some(d) = displays.get(resolution.display.max(0) as usize) {
+        resolution.current = logical_size(resolution.display, (d.width, d.height));
+        resolution.original = original_size(&d.original_resolution);
+    }
+}
+
+pub fn set_resolution(
+    display: i32,
+    size: (i32, i32),
+    original: &MessageField<Resolution>,
+    supported: &[Resolution],
+) {
+    let mut list: Vec<(i32, i32)> = supported
+        .iter()
+        .map(|r| (r.width, r.height))
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .collect();
+    list.sort_by(|a, b| b.cmp(a));
+    list.dedup();
+    *RESOLUTION.lock().unwrap() = RemoteResolution {
+        display,
+        current: logical_size(display, size),
+        original: original_size(original),
+        supported: list,
+    };
+}
+
+pub fn resolution() -> RemoteResolution {
+    RESOLUTION.lock().unwrap().clone()
+}
+
+pub fn resolution_unavailable(session: &Session<RemoteUiHandler>) -> Option<&'static str> {
+    if session.is_view_camera() {
+        Some("A camera view has no screen resolution to change")
+    } else if super::remote::multi_layout_active() {
+        Some("The session shows all displays at once; switch it to one display first")
+    } else {
+        None
+    }
+}
+
+pub fn request_resolution(
+    session: &Session<RemoteUiHandler>,
+    width: i32,
+    height: i32,
+) -> Result<RemoteResolution, String> {
+    if let Some(e) = resolution_unavailable(session) {
+        return Err(e.into());
+    }
+    if !*session.server_keyboard_enabled.read().unwrap() {
+        return Err("The remote side turned off keyboard and mouse for this session".into());
+    }
+    let r = resolution();
+    if !r.can_change() {
+        return Err("The remote display does not offer other resolutions".into());
+    }
+    if !r.supported.contains(&(width, height)) {
+        let offered: Vec<String> = r.supported.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+        return Err(format!(
+            "{width}x{height} is not offered by the remote display. Offered: {}",
+            offered.join(", ")
+        ));
+    }
+    session.change_resolution(r.display, width, height);
+    Ok(r)
+}
+
+fn logical_size(display: i32, (w, h): (i32, i32)) -> (i32, i32) {
+    let scale = DISPLAY_SCALES
+        .lock()
+        .unwrap()
+        .get(display.max(0) as usize)
+        .copied()
+        .filter(|s| *s > 0.0)
+        .unwrap_or(1.0);
+    ((w as f64 / scale).round() as i32, (h as f64 / scale).round() as i32)
+}
+
+fn original_size(original: &MessageField<Resolution>) -> (i32, i32) {
+    original.as_ref().map(|r| (r.width, r.height)).unwrap_or_default()
 }
 
 pub fn set_current_display(display: i32) {
@@ -136,7 +244,7 @@ fn run(session: &Session<RemoteUiHandler>, id: &str, v: &Value) -> Result<Option
             require_input(session)?;
             for (i, c) in v["text"].as_str().ok_or("Missing text")?.chars().enumerate() {
                 if i > 0 {
-                    std::thread::sleep(crate::mcp_server::SESSION_TYPE_CHAR_GAP);
+                    crate::platform::precise_sleep(crate::mcp_server::SESSION_TYPE_CHAR_GAP);
                 }
                 session.input_string(&c.to_string());
             }
@@ -159,6 +267,21 @@ fn run(session: &Session<RemoteUiHandler>, id: &str, v: &Value) -> Result<Option
             session.send(Data::Message(msg));
             Ok(Some(json!({})))
         }
+        "resolution" => match (v["width"].as_i64(), v["height"].as_i64()) {
+            (None, None) => match resolution_unavailable(session) {
+                Some(e) => Err(e.into()),
+                None => Ok(Some(resolution().to_json())),
+            },
+            (Some(w), Some(h)) => {
+                let before = request_resolution(session, w as i32, h as i32)?;
+                Ok(Some(json!({
+                    "display": before.display,
+                    "previous": { "width": before.current.0, "height": before.current.1 },
+                    "requested": { "width": w, "height": h },
+                })))
+            }
+            _ => Err("Give both width and height, or neither".into()),
+        },
         op => Err(format!("Unknown session operation {op}")),
     }
 }

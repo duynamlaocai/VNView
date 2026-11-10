@@ -378,7 +378,9 @@ pub use crate::windows::set_keyboard_extra_info;
 #[cfg(target_os = "windows")]
 pub use crate::windows::set_mouse_extra_info;
 #[cfg(target_os = "windows")]
-pub use crate::windows::{exit_grab, grab as _grab, is_grabbed, rehook_keyboard};
+pub use crate::windows::{
+    call_next_keyboard_hook, exit_grab, grab as _grab, is_grabbed, rehook_keyboard,
+};
 #[cfg(target_os = "windows")]
 pub use crate::windows::{set_event_popup, set_get_key_unicode};
 

@@ -980,6 +980,27 @@ pub fn is_physical_console_session() -> Option<bool> {
     None
 }
 
+pub fn dns_domain() -> String {
+    use winapi::um::sysinfoapi::{ComputerNameDnsDomain, GetComputerNameExW};
+    let mut size: u32 = 0;
+    unsafe { GetComputerNameExW(ComputerNameDnsDomain, std::ptr::null_mut(), &mut size) };
+    if size == 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; size as usize];
+    if unsafe { GetComputerNameExW(ComputerNameDnsDomain, buf.as_mut_ptr(), &mut size) } == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..size as usize])
+}
+
+pub fn display_version() -> String {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("DisplayVersion"))
+        .unwrap_or_default()
+}
+
 pub fn get_active_username() -> String {
     // get_active_user will give console username higher priority
     if let Some(name) = get_current_session_username() {
@@ -1464,6 +1485,114 @@ fn subkey_to_path(subkey: &str) -> String {
         .to_string()
 }
 
+fn owns_install_dir(path: &str) -> bool {
+    Path::new(path.trim_end_matches('\\'))
+        .file_name()
+        .map_or(false, |name| {
+            name.to_string_lossy()
+                .eq_ignore_ascii_case(&crate::get_app_name())
+        })
+}
+
+fn installed_file_names() -> Vec<String> {
+    let app_name = crate::get_app_name();
+    vec![
+        format!("{}.exe", app_name),
+        "PrivacyMode.dll".to_owned(),
+        "privacyhelper.exe".to_owned(),
+        "send-menu.dll".to_owned(),
+        "send-menu.txt".to_owned(),
+        rbexe(),
+        format!("{}.lnk", app_name),
+        format!("Uninstall {}.lnk", app_name),
+        format!("{} Tray.lnk", app_name),
+    ]
+}
+
+fn remove_install_dir(path: &str) -> std::io::Result<()> {
+    if owns_install_dir(path) {
+        return fs::remove_dir_all(path);
+    }
+    let mut result = Ok(());
+    for name in installed_file_names() {
+        let file = Path::new(path).join(name);
+        if file.exists() {
+            if let Err(e) = fs::remove_file(&file) {
+                result = Err(e);
+            }
+        }
+    }
+    let _ = fs::remove_dir(path);
+    result
+}
+
+fn remove_install_dir_cmds(path: &str) -> String {
+    if owns_install_dir(path) {
+        return format!("if exist \"{path}\" rd /s /q \"{path}\"");
+    }
+    let mut cmds: Vec<String> = installed_file_names()
+        .iter()
+        .map(|name| format!("if exist \"{path}\\{name}\" del /f /q \"{path}\\{name}\""))
+        .collect();
+    cmds.push(format!("if exist \"{path}\" rd \"{path}\" 2>nul"));
+    cmds.join("\n    ")
+}
+
+fn inside_program_files(dir: &Path) -> bool {
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name))
+        .any(|root| dir.starts_with(root))
+}
+
+fn clear_install_dir(path: &str) {
+    match remove_install_dir(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            install_log(&format!("failed to clear install dir {:?}: {}", path, e))
+        }
+        _ => {}
+    }
+}
+
+fn prepare_install_dir(path: &str) -> ResultType<()> {
+    let dir = Path::new(path);
+    if inside_program_files(dir) {
+        clear_install_dir(path);
+        fs::create_dir_all(dir)?;
+        return Ok(());
+    }
+    let acl = dir_protection::AdminOnlyAcl::new()?;
+    let owned = owns_install_dir(path);
+    if owned && dir.is_dir() {
+        if let Err(e) = acl.apply_to(dir) {
+            install_log(&format!("could not lock {:?} before clearing it: {}", path, e));
+        }
+    }
+    clear_install_dir(path);
+    let missing: Vec<&Path> = dir
+        .ancestors()
+        .take_while(|folder| !folder.as_os_str().is_empty() && !folder.is_dir())
+        .collect();
+    let leaf_survived = missing.first() != Some(&dir);
+    for folder in missing.into_iter().rev() {
+        acl.create_dir(folder)
+            .map_err(|e| anyhow!("cannot create {:?}: {}", folder, e))?;
+    }
+    if owned && leaf_survived {
+        acl.apply_to(dir)
+            .map_err(|e| anyhow!("cannot lock the existing folder {:?}: {}", path, e))?;
+        let foreign = dir_protection::entries_not_owned_by_admins(dir)?;
+        if !foreign.is_empty() {
+            bail!(
+                "{:?} still holds files this installer cannot replace: {}",
+                path,
+                foreign.join(", ")
+            );
+        }
+    }
+    Ok(())
+}
+
 fn cleanup_stale_installs(new_path: &str) {
     let app_name = crate::get_app_name();
     let norm = |v: &str| v.trim().trim_end_matches('\\').to_lowercase();
@@ -1496,8 +1625,12 @@ fn cleanup_stale_installs(new_path: &str) {
             }
             let old_exe = PathBuf::from(&loc).join(format!("{}.exe", app_name));
             if old_exe.exists() {
-                match fs::remove_dir_all(&loc) {
-                    Ok(_) => install_log(&format!("removed stale install dir {:?}", loc)),
+                match remove_install_dir(&loc) {
+                    Ok(_) => install_log(&format!(
+                        "removed stale install at {:?} (whole folder: {})",
+                        loc,
+                        owns_install_dir(&loc)
+                    )),
                     Err(e) => {
                         install_log(&format!("failed to remove stale install dir {:?}: {}", loc, e))
                     }
@@ -1845,11 +1978,14 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     let _ = fs::remove_file(tmp_path.join("privacyhelper.exe"));
     let _ = fs::remove_file(tmp_path.join(&broker_exe));
     crate::send_file::stop_menu_host();
-    let _ = fs::remove_dir_all(&path);
-    fs::create_dir_all(&path)?;
+    if let Err(e) = prepare_install_dir(&path) {
+        install_log(&format!("cannot prepare install dir {:?}: {}", path, e));
+        return Err(e);
+    }
 
     let dst_exe = PathBuf::from(&exe);
     copy_if_exists(&src_exe, &dst_exe);
+    warn_if_open_to_standard_users(Path::new(&path), &dst_exe, install_log);
 
     let pm_dst = PathBuf::from(format!("{}\\PrivacyMode.dll", path));
     let ph_dst = PathBuf::from(format!("{}\\privacyhelper.exe", path));
@@ -2092,7 +2228,7 @@ fn get_uninstall(kill_self: bool) -> String {
     {remove_top_menu}
     reg delete \"{subkey}\" /f
 	schtasks /delete /tn PrivacyHelper /f
-    if exist \"{path}\" rd /s /q \"{path}\"
+    {remove_install_dir}
     if exist \"{start_menu}\" rd /s /q \"{start_menu}\"
     if exist \"%PUBLIC%\\Desktop\\{app_name}.lnk\" del /f /q \"%PUBLIC%\\Desktop\\{app_name}.lnk\"
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
@@ -2108,7 +2244,7 @@ fn get_uninstall(kill_self: bool) -> String {
         subkey=subkey,
         app_name = app_name,
         broker_exe = broker_exe,
-        path = path,
+        remove_install_dir = remove_install_dir_cmds(&path),
         start_menu = start_menu,
     )
 }
@@ -2193,10 +2329,19 @@ pub fn run_cmds(cmds: String, show: bool, tip: &str) -> ResultType<()> {
     Ok(())
 }
 
+static LOCAL_INPUT_BLOCKED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_local_input_blocked() -> bool {
+    LOCAL_INPUT_BLOCKED.load(Ordering::SeqCst)
+}
+
 pub fn block_input(v: bool) -> (bool, String) {
+    let blocked = v;
     let v = if v { TRUE } else { FALSE };
     unsafe {
         if BlockInput(v) == TRUE {
+            LOCAL_INPUT_BLOCKED.store(blocked, Ordering::SeqCst);
             (true, "".to_owned())
         } else {
             (false, format!("Error: {}", io::Error::last_os_error()))
@@ -2678,6 +2823,41 @@ pub fn is_foreground_window_ours() -> bool {
     }
 }
 
+pub fn is_foreground_another_instance() -> bool {
+    use hbb_common::platform::windows::RAIIHandle;
+    static OUR_IMAGE: OnceLock<Option<OsString>> = OnceLock::new();
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut process_id: DWORD = 0;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        if process_id == 0 || process_id == GetCurrentProcessId() {
+            return false;
+        }
+        let Some(ours) = OUR_IMAGE.get_or_init(|| process_image(GetCurrentProcess())) else {
+            return false;
+        };
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id);
+        if handle.is_null() {
+            return false;
+        }
+        let _handle = RAIIHandle(handle);
+        process_image(handle).is_some_and(|theirs| theirs.eq_ignore_ascii_case(ours))
+    }
+}
+
+unsafe fn process_image(handle: HANDLE) -> Option<OsString> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as DWORD;
+    if QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut len) == FALSE {
+        return None;
+    }
+    Some(OsString::from_wide(&path[..len as usize]))
+}
+
 pub fn is_pointer_over_our_window() -> bool {
     let pos = match get_cursor_pos() {
         Some(pos) => pos,
@@ -2722,6 +2902,18 @@ pub fn wide_string(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(Some(0).into_iter())
         .collect()
+}
+
+pub unsafe fn register_raw_mouse(hwnd: HWND, flags: DWORD) -> bool {
+    const HID_USAGE_PAGE_GENERIC_DESKTOP: u16 = 0x01;
+    const HID_USAGE_MOUSE: u16 = 0x02;
+    let device = RAWINPUTDEVICE {
+        usUsagePage: HID_USAGE_PAGE_GENERIC_DESKTOP,
+        usUsage: HID_USAGE_MOUSE,
+        dwFlags: flags,
+        hwndTarget: hwnd,
+    };
+    RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) != 0
 }
 
 pub fn cli_quote(s: &str) -> String {
@@ -2882,6 +3074,442 @@ pub fn secure_shared_config_dir() -> ResultType<()> {
     let dir = Config::shared_path("");
     fs::create_dir_all(&dir)?;
     restrict_dir_to_system_admins(&dir)
+}
+
+pub fn secure_install_dir() -> ResultType<()> {
+    let exe = std::env::current_exe()?;
+    let Some(dir) = exe.parent() else {
+        return Ok(());
+    };
+    if inside_program_files(dir) {
+        return Ok(());
+    }
+    if owns_install_dir(&dir.to_string_lossy()) && !dir_protection::is_protected(dir) {
+        dir_protection::AdminOnlyAcl::new()?.apply_to(dir)?;
+        log::info!("Locked the install dir {:?} to SYSTEM and Administrators", dir);
+    }
+    warn_if_open_to_standard_users(dir, &exe, |line| log::warn!("{}", line));
+    Ok(())
+}
+
+fn warn_if_open_to_standard_users(dir: &Path, exe: &Path, log_line: impl Fn(&str)) {
+    if inside_program_files(dir) {
+        return;
+    }
+    match dir_protection::open_to_standard_users(dir, exe) {
+        Ok(open) if !open.is_empty() => log_line(&format!(
+            "warning: programs without administrator rights can change {}. Any of them can replace the program the {} service runs as SYSTEM. Install into a folder only administrators can change, such as Program Files.",
+            open.join("; "),
+            crate::get_app_name()
+        )),
+        Ok(_) => {}
+        Err(e) => log_line(&format!(
+            "could not check who can change \"{}\": {}",
+            dir.display(),
+            e
+        )),
+    }
+}
+
+mod dir_protection {
+    use hbb_common::ResultType;
+    use std::{ffi::c_void, path::Path};
+    use windows::{
+        core::{BOOL, HSTRING, PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{LocalFree, HLOCAL, LUID},
+            Security::{
+                Authorization::{
+                    AuthzAccessCheck, AuthzAddSidsToContext, AuthzFreeContext,
+                    AuthzFreeResourceManager, AuthzInitializeContextFromSid,
+                    AuthzInitializeResourceManager, ConvertSidToStringSidW,
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+                    GetNamedSecurityInfoW, SetNamedSecurityInfoW, AUTHZ_ACCESS_CHECK_FLAGS,
+                    AUTHZ_ACCESS_REPLY, AUTHZ_ACCESS_REQUEST, AUTHZ_CLIENT_CONTEXT_HANDLE,
+                    AUTHZ_RESOURCE_MANAGER_HANDLE, AUTHZ_RM_FLAG_NO_AUDIT, AUTHZ_SKIP_TOKEN_GROUPS,
+                    SDDL_REVISION_1, SE_FILE_OBJECT,
+                },
+                EqualSid, GetAce, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
+                GetSecurityDescriptorOwner, IsWellKnownSid, WinBuiltinAdministratorsSid,
+                WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
+                DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION,
+                OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+                PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SE_DACL_PROTECTED,
+                SID_AND_ATTRIBUTES,
+            },
+            Storage::FileSystem::{
+                CreateDirectoryW, DELETE, FILE_ADD_FILE, FILE_APPEND_DATA,
+                FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD, FILE_WRITE_DATA, WRITE_DAC,
+                WRITE_OWNER,
+            },
+        },
+    };
+
+    const ADMIN_ONLY_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;S-1-15-2-1)(A;OICI;0x1200a9;;;S-1-15-2-2)";
+    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+    const SE_GROUP_ENABLED: u32 = 0x4;
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+    const STANDARD_USER_GROUPS: [&str; 5] = ["S-1-5-11", "S-1-1-0", "S-1-5-32-545", "S-1-5-4", "S-1-2-0"];
+    const PRIVILEGED_SIDS: [&str; 4] = ["S-1-5-18", "S-1-5-19", "S-1-5-20", "S-1-5-32-544"];
+    const NON_USER_SID_PREFIXES: [&str; 3] = ["S-1-5-80-", "S-1-3-", "S-1-15-"];
+
+    struct Descriptor(PSECURITY_DESCRIPTOR);
+
+    impl Drop for Descriptor {
+        fn drop(&mut self) {
+            unsafe { LocalFree(Some(HLOCAL(self.0 .0))) };
+        }
+    }
+
+    pub(super) struct AdminOnlyAcl(Descriptor);
+
+    impl AdminOnlyAcl {
+        pub(super) fn new() -> ResultType<Self> {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    &HSTRING::from(ADMIN_ONLY_SDDL),
+                    SDDL_REVISION_1,
+                    &mut descriptor,
+                    None,
+                )?;
+            }
+            Ok(Self(Descriptor(descriptor)))
+        }
+
+        pub(super) fn create_dir(&self, dir: &Path) -> ResultType<()> {
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: self.0 .0 .0,
+                bInheritHandle: false.into(),
+            };
+            unsafe { CreateDirectoryW(&HSTRING::from(dir), Some(&attributes as *const _))? };
+            Ok(())
+        }
+
+        pub(super) fn apply_to(&self, dir: &Path) -> ResultType<()> {
+            if is_link(dir) {
+                hbb_common::bail!("{:?} is a link, not a folder", dir);
+            }
+            let mut owner = PSID::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            let mut present = BOOL::default();
+            let mut defaulted = BOOL::default();
+            unsafe {
+                GetSecurityDescriptorOwner(self.0 .0, &mut owner, &mut defaulted)?;
+                GetSecurityDescriptorDacl(self.0 .0, &mut present, &mut dacl, &mut defaulted)?;
+                SetNamedSecurityInfoW(
+                    &HSTRING::from(dir),
+                    SE_FILE_OBJECT,
+                    OWNER_SECURITY_INFORMATION
+                        | DACL_SECURITY_INFORMATION
+                        | PROTECTED_DACL_SECURITY_INFORMATION,
+                    Some(owner),
+                    None,
+                    Some(dacl.cast_const()),
+                    None,
+                )
+                .ok()?;
+            }
+            Ok(())
+        }
+    }
+
+    fn is_link(dir: &Path) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        std::fs::symlink_metadata(dir)
+            .map_or(true, |meta| meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0)
+    }
+
+    struct SecurityInfo {
+        descriptor: Descriptor,
+        owner: PSID,
+        dacl: *mut ACL,
+    }
+
+    impl SecurityInfo {
+        fn read(path: &Path) -> Option<Self> {
+            let mut owner = PSID::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    &HSTRING::from(path),
+                    SE_FILE_OBJECT,
+                    OWNER_SECURITY_INFORMATION
+                        | GROUP_SECURITY_INFORMATION
+                        | DACL_SECURITY_INFORMATION,
+                    Some(&mut owner as *mut _),
+                    None,
+                    Some(&mut dacl as *mut _),
+                    None,
+                    &mut descriptor,
+                )
+            };
+            if status.is_err() {
+                return None;
+            }
+            Some(Self {
+                descriptor: Descriptor(descriptor),
+                owner,
+                dacl,
+            })
+        }
+
+        fn principals(&self) -> Vec<PSID> {
+            let mut sids = vec![self.owner];
+            if self.dacl.is_null() {
+                return sids;
+            }
+            for index in 0..unsafe { (*self.dacl).AceCount } {
+                let mut ace = std::ptr::null_mut();
+                if unsafe { GetAce(self.dacl, index.into(), &mut ace) }.is_err() {
+                    continue;
+                }
+                let header = unsafe { &*(ace as *const ACE_HEADER) };
+                if header.AceType == ACCESS_ALLOWED_ACE_TYPE
+                    && usize::from(header.AceSize) >= std::mem::size_of::<ACCESS_ALLOWED_ACE>()
+                {
+                    let ace = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
+                    sids.push(PSID(std::ptr::addr_of!(ace.SidStart) as *mut c_void));
+                }
+            }
+            sids
+        }
+
+        fn owned_by_admins(&self) -> bool {
+            unsafe {
+                IsWellKnownSid(self.owner, WinBuiltinAdministratorsSid).as_bool()
+                    || IsWellKnownSid(self.owner, WinLocalSystemSid).as_bool()
+            }
+        }
+
+        fn dacl_protected(&self) -> bool {
+            let mut control = 0u16;
+            let mut revision = 0u32;
+            unsafe {
+                GetSecurityDescriptorControl(self.descriptor.0, &mut control, &mut revision)
+                    .is_ok()
+                    && control & SE_DACL_PROTECTED.0 != 0
+            }
+        }
+    }
+
+    pub(super) fn is_protected(dir: &Path) -> bool {
+        SecurityInfo::read(dir).map_or(false, |info| info.dacl_protected() && info.owned_by_admins())
+    }
+
+    pub(super) fn entries_not_owned_by_admins(dir: &Path) -> ResultType<Vec<String>> {
+        let mut foreign = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            let trusted = !is_link(&path)
+                && SecurityInfo::read(&path).map_or(false, |info| info.owned_by_admins());
+            if !trusted {
+                foreign.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
+        }
+        Ok(foreign)
+    }
+
+    struct LocalMemory(*mut c_void);
+
+    impl Drop for LocalMemory {
+        fn drop(&mut self) {
+            unsafe { LocalFree(Some(HLOCAL(self.0))) };
+        }
+    }
+
+    struct ResourceManager(AUTHZ_RESOURCE_MANAGER_HANDLE);
+
+    impl Drop for ResourceManager {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = AuthzFreeResourceManager(self.0);
+            }
+        }
+    }
+
+    struct ClientContext(AUTHZ_CLIENT_CONTEXT_HANDLE);
+
+    impl Drop for ClientContext {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = AuthzFreeContext(self.0);
+            }
+        }
+    }
+
+    fn sid_string(sid: PSID) -> Option<String> {
+        let mut text = PWSTR::null();
+        unsafe { ConvertSidToStringSidW(sid, &mut text) }.ok()?;
+        let _text = LocalMemory(text.0.cast());
+        unsafe { text.to_string() }.ok()
+    }
+
+    fn is_standard_user(sid: PSID) -> bool {
+        sid_string(sid).map_or(true, |text| {
+            !PRIVILEGED_SIDS.contains(&text.as_str())
+                && !NON_USER_SID_PREFIXES.iter().any(|prefix| text.starts_with(prefix))
+        })
+    }
+
+    struct StandardUsers {
+        manager: ResourceManager,
+        groups: Vec<LocalMemory>,
+    }
+
+    impl StandardUsers {
+        fn new() -> ResultType<Self> {
+            let mut manager = AUTHZ_RESOURCE_MANAGER_HANDLE::default();
+            unsafe {
+                AuthzInitializeResourceManager(
+                    AUTHZ_RM_FLAG_NO_AUDIT.0,
+                    None,
+                    None,
+                    None,
+                    PCWSTR::null(),
+                    &mut manager,
+                )?;
+            }
+            let manager = ResourceManager(manager);
+            let mut groups = Vec::new();
+            for text in STANDARD_USER_GROUPS {
+                let mut sid = PSID::default();
+                unsafe { ConvertStringSidToSidW(&HSTRING::from(text), &mut sid)? };
+                groups.push(LocalMemory(sid.0));
+            }
+            Ok(Self { manager, groups })
+        }
+
+        fn access(&self, path: &Path) -> ResultType<Option<u32>> {
+            let Some(info) = SecurityInfo::read(path) else {
+                return Ok(None);
+            };
+            let mut granted = self.granted_to(PSID(self.groups[0].0), info.descriptor.0)?;
+            let mut checked: Vec<PSID> = self.groups.iter().map(|group| PSID(group.0)).collect();
+            for principal in info.principals() {
+                if checked.iter().any(|sid| unsafe { EqualSid(*sid, principal) }.is_ok()) {
+                    continue;
+                }
+                checked.push(principal);
+                if is_standard_user(principal) {
+                    granted |= self.granted_to(principal, info.descriptor.0)?;
+                }
+            }
+            Ok(Some(granted))
+        }
+
+        fn granted_to(&self, user: PSID, descriptor: PSECURITY_DESCRIPTOR) -> ResultType<u32> {
+            let mut base = AUTHZ_CLIENT_CONTEXT_HANDLE::default();
+            unsafe {
+                AuthzInitializeContextFromSid(
+                    AUTHZ_SKIP_TOKEN_GROUPS,
+                    user,
+                    self.manager.0,
+                    None,
+                    LUID::default(),
+                    None,
+                    &mut base,
+                )?;
+            }
+            let base = ClientContext(base);
+            let groups: Vec<SID_AND_ATTRIBUTES> = self
+                .groups
+                .iter()
+                .map(|group| SID_AND_ATTRIBUTES {
+                    Sid: PSID(group.0),
+                    Attributes: SE_GROUP_ENABLED,
+                })
+                .collect();
+            let mut context = AUTHZ_CLIENT_CONTEXT_HANDLE::default();
+            unsafe {
+                AuthzAddSidsToContext(
+                    base.0,
+                    Some(groups.as_ptr()),
+                    groups.len() as u32,
+                    None,
+                    0,
+                    &mut context,
+                )?;
+            }
+            let context = ClientContext(context);
+            let request = AUTHZ_ACCESS_REQUEST {
+                DesiredAccess: MAXIMUM_ALLOWED,
+                ..Default::default()
+            };
+            let mut mask = 0u32;
+            let mut error = 0u32;
+            let mut reply = AUTHZ_ACCESS_REPLY {
+                ResultListLength: 1,
+                GrantedAccessMask: &mut mask,
+                SaclEvaluationResults: std::ptr::null_mut(),
+                Error: &mut error,
+            };
+            unsafe {
+                AuthzAccessCheck(
+                    AUTHZ_ACCESS_CHECK_FLAGS(0),
+                    context.0,
+                    &request,
+                    None,
+                    descriptor,
+                    None,
+                    &mut reply,
+                    None,
+                )?;
+            }
+            Ok(if error == 0 { mask } else { 0 })
+        }
+    }
+
+    fn describe(path: &Path, open: u32, is_file: bool) -> String {
+        let mut what = Vec::new();
+        if open & DELETE.0 != 0 {
+            what.push("rename or delete it");
+        }
+        if open & FILE_DELETE_CHILD.0 != 0 {
+            what.push("rename or delete what is in it");
+        }
+        if open & (FILE_WRITE_DATA.0 | FILE_APPEND_DATA.0) != 0 {
+            what.push(if is_file { "overwrite it" } else { "add files to it" });
+        }
+        if open & (WRITE_DAC.0 | WRITE_OWNER.0) != 0 {
+            what.push("change its permissions");
+        }
+        format!("\"{}\" ({})", path.display(), what.join(", "))
+    }
+
+    pub(super) fn open_to_standard_users(dir: &Path, exe: &Path) -> ResultType<Vec<String>> {
+        let users = StandardUsers::new()?;
+        let control = WRITE_DAC.0 | WRITE_OWNER.0;
+        let mut targets = vec![(
+            exe,
+            FILE_WRITE_DATA.0 | FILE_APPEND_DATA.0 | DELETE.0 | control,
+            true,
+        )];
+        for (index, folder) in dir.ancestors().enumerate() {
+            if folder.as_os_str().is_empty() {
+                break;
+            }
+            let mut rights = FILE_DELETE_CHILD.0 | control;
+            if index == 0 {
+                rights |= FILE_ADD_FILE.0;
+            }
+            if folder.parent().is_some() {
+                rights |= DELETE.0;
+            }
+            targets.push((folder, rights, false));
+        }
+        let mut open = Vec::new();
+        for (path, rights, is_file) in targets {
+            if let Some(granted) = users.access(path)? {
+                if granted & rights != 0 {
+                    open.push(describe(path, granted & rights, is_file));
+                }
+            }
+        }
+        Ok(open)
+    }
 }
 
 #[inline]
@@ -3897,7 +4525,7 @@ pub fn is_printer_online(printer_name: &str) -> bool {
     }
 }
 
-pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<()> {
+pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<Option<String>> {
     let target_printer = match printer_name {
         Some(name) if !name.is_empty() => name,
         _ => get_default_printer().ok_or_else(|| anyhow!("No default printer found"))?,
@@ -3920,18 +4548,28 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
             log::info!("Writing PDF directly to: {}", path);
             std::fs::write(&path, &data)?;
             log::info!("Successfully saved PDF ({} bytes) to {}", data.len(), path);
-            return Ok(());
+            return Ok(Some(path));
         } else {
-            return print_pdf_to_printer(&data, &target_printer);
+            return print_pdf_to_printer(&data, &target_printer).map(|_| None);
         }
     }
 
     log::info!("Using RAW spooler passthrough for non-PDF data");
-    send_raw_data_to_printer_spooler(&target_printer, &data)
+    send_raw_data_to_printer_spooler(&target_printer, &data).map(|_| None)
 }
 
 fn print_pdf_to_printer(data: &[u8], printer_name: &str) -> ResultType<()> {
-    print_pdf_via_shell(data, printer_name)
+    if !super::pdf_print::can_render_pdf() {
+        return print_pdf_via_shell(data, printer_name);
+    }
+    let rendered = super::pdf_print::print_pdf(data, printer_name);
+    if let Err(e) = &rendered {
+        log::warn!("Printing the PDF directly failed, trying the PDF app: {e}");
+        if print_pdf_via_shell(data, printer_name).is_ok() {
+            return Ok(());
+        }
+    }
+    rendered
 }
 
 fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
@@ -4252,6 +4890,85 @@ pub fn is_print_pipe_alive() -> bool {
             return true;
         }
         io::Error::last_os_error().raw_os_error() == Some(ERROR_SEM_TIMEOUT)
+    }
+}
+
+pub fn drop_queued_print_jobs() -> ResultType<u32> {
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PRINTER_DEFAULTSW {
+        pDatatype: *mut u16,
+        pDevMode: *mut c_void,
+        DesiredAccess: u32,
+    }
+
+    #[link(name = "winspool")]
+    extern "system" {
+        fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
+        fn EnumJobsW(
+            hPrinter: HANDLE,
+            FirstJob: u32,
+            NoJobs: u32,
+            Level: u32,
+            pJob: *mut u8,
+            cbBuf: u32,
+            pcbNeeded: *mut u32,
+            pcReturned: *mut u32,
+        ) -> i32;
+        fn SetPrinterW(hPrinter: HANDLE, Level: u32, pPrinter: *mut u8, Command: u32) -> i32;
+        fn ClosePrinter(hPrinter: HANDLE) -> i32;
+    }
+
+    const PRINTER_ACCESS_ADMINISTER: u32 = 0x00000004;
+    const PRINTER_CONTROL_PURGE: u32 = 3;
+    const ERROR_INVALID_PRINTER_NAME: i32 = 1801;
+
+    let name = wide_string(VIRTUAL_PRINTER_NAME);
+    let defaults = PRINTER_DEFAULTSW {
+        pDatatype: null_mut(),
+        pDevMode: null_mut(),
+        DesiredAccess: PRINTER_ACCESS_ADMINISTER,
+    };
+    unsafe {
+        let mut handle: HANDLE = null_mut();
+        if OpenPrinterW(name.as_ptr(), &mut handle, &defaults as *const PRINTER_DEFAULTSW as *const c_void) == 0 {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(ERROR_INVALID_PRINTER_NAME) {
+                return Ok(0);
+            }
+            bail!("Failed to open {}: {}", VIRTUAL_PRINTER_NAME, err);
+        }
+
+        let mut needed: u32 = 0;
+        let mut queued: u32 = 0;
+        EnumJobsW(handle, 0, u32::MAX, 1, null_mut(), 0, &mut needed, &mut queued);
+        if needed > 0 {
+            let mut buffer = vec![0u64; (needed as usize + 7) / 8];
+            EnumJobsW(
+                handle,
+                0,
+                u32::MAX,
+                1,
+                buffer.as_mut_ptr() as *mut u8,
+                (buffer.len() * 8) as u32,
+                &mut needed,
+                &mut queued,
+            );
+        }
+
+        let result = if needed == 0 {
+            Ok(0)
+        } else if SetPrinterW(handle, 0, null_mut(), PRINTER_CONTROL_PURGE) != 0 {
+            Ok(queued.max(1))
+        } else {
+            Err(anyhow!(
+                "Failed to clear the {} queue: {}",
+                VIRTUAL_PRINTER_NAME,
+                io::Error::last_os_error()
+            ))
+        };
+        ClosePrinter(handle);
+        result
     }
 }
 

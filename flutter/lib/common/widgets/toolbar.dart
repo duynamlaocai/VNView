@@ -162,16 +162,19 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
         isTcpTunneling: isTcpTunneling,
-        connToken: connToken);
+        connToken: connToken,
+        alongsideSession: true);
   }
 
-  if (isDefaultConn && isDesktop) {
+  if (isDefaultConn && (isDesktop || isAndroid)) {
     v.add(
       TTextMenu(
           child: Text(translate('Transfer File')),
           onPressed: () =>
               connectWithToken(isFileTransfer: true, isTcpTunneling: false)),
     );
+  }
+  if (isDefaultConn && isDesktop) {
     v.add(
       TTextMenu(
           child: Text(translate('View camera')),

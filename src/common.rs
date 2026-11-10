@@ -607,6 +607,7 @@ pub const ENV_PEER_PASSWORD: &str = "HOPTODESK_PEER_PASSWORD";
 pub const ENV_PEER_TOKEN: &str = "HOPTODESK_PEER_TOKEN";
 pub const ENV_PEER_CONN_TOKEN: &str = "HOPTODESK_PEER_CONN_TOKEN";
 pub const ENV_INVITE_PASSWORD: &str = "HOPTODESK_INVITE_PASSWORD";
+pub const ENV_ALLOW_SELF_CONNECT: &str = "HOPTODESK_ALLOW_SELF_CONNECT";
 
 pub fn take_env_secret(key: &str) -> String {
     let value = std::env::var(key).unwrap_or_default();
@@ -703,6 +704,23 @@ pub fn hostname() -> String {
         if name.ends_with(".local") {
             name = name.trim_end_matches(".local").to_owned();
         }
+        name
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return DEVICE_NAME.lock().unwrap().clone();
+}
+
+pub fn display_hostname() -> String {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let name = whoami::fallible::hostname().unwrap_or_else(|_| "localhost".to_string());
+        #[cfg(target_os = "macos")]
+        let name = match name.len().checked_sub(".local".len()) {
+            Some(cut) if name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(".local") => {
+                name[..cut].to_owned()
+            }
+            _ => name,
+        };
         name
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]

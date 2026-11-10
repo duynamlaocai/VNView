@@ -9,9 +9,13 @@ use hbb_common::{
     libloading::{Library, Symbol},
     log,
 };
-use std::sync::OnceLock;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    OnceLock,
+};
 
 pub use hbb_common::x11::xlib::{Display, Screen, Window};
+use hbb_common::x11::xlib::XErrorEvent;
 
 #[repr(C)]
 pub struct xdo_t {
@@ -34,6 +38,8 @@ pub type useconds_t = c_uint;
 pub const CURRENTWINDOW: Window = 0;
 
 type FnXdoNew = unsafe extern "C" fn(*const c_char) -> *mut xdo_t;
+type XErrorHandler = unsafe extern "C" fn(*mut Display, *mut XErrorEvent) -> c_int;
+type FnXSetErrorHandler = unsafe extern "C" fn(Option<XErrorHandler>) -> Option<XErrorHandler>;
 type FnXdoNewWithOpenedDisplay =
     unsafe extern "C" fn(*mut Display, *const c_char, c_int) -> *mut xdo_t;
 type FnXdoFree = unsafe extern "C" fn(*mut xdo_t);
@@ -113,6 +119,7 @@ impl XdoLib {
                 .find_map(|name| Library::new(name).ok().map(|lib| (lib, *name)))?;
 
             log::info!("libxdo-sys Loaded {}", lib_name);
+            install_get_atom_name_error_guard(&lib);
 
             let xdo_new: FnXdoNew = *lib.get(b"xdo_new").ok()?;
             let xdo_free: FnXdoFree = *lib.get(b"xdo_free").ok()?;
@@ -243,6 +250,38 @@ impl XdoLib {
             })
         }
     }
+}
+
+const X_GET_ATOM_NAME: u8 = 17;
+static PREV_X_ERROR_HANDLER: OnceLock<Option<XErrorHandler>> = OnceLock::new();
+static GET_ATOM_NAME_ERROR_LOGGED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" fn skip_get_atom_name_error(
+    display: *mut Display,
+    event: *mut XErrorEvent,
+) -> c_int {
+    if !event.is_null() && (*event).request_code == X_GET_ATOM_NAME {
+        if !GET_ATOM_NAME_ERROR_LOGGED.swap(true, Ordering::Relaxed) {
+            log::warn!(
+                "libxdo-sys ignored X11 error {} on GetAtomName",
+                (*event).error_code
+            );
+        }
+        return 0;
+    }
+    match PREV_X_ERROR_HANDLER.get().copied().flatten() {
+        Some(prev) => prev(display, event),
+        None => 0,
+    }
+}
+
+unsafe fn install_get_atom_name_error_guard(lib: &Library) {
+    let Ok(set_error_handler) = lib.get::<FnXSetErrorHandler>(b"XSetErrorHandler") else {
+        log::warn!("libxdo-sys XSetErrorHandler not found");
+        return;
+    };
+    let prev = set_error_handler(Some(skip_get_atom_name_error));
+    let _ = PREV_X_ERROR_HANDLER.set(prev);
 }
 
 static XDO_LIB: OnceLock<Option<XdoLib>> = OnceLock::new();

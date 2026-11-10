@@ -23,6 +23,7 @@ const kUsePermanentPassword = "use-permanent-password";
 const kUseBothPasswords = "use-both-passwords";
 
 class ServerModel with ChangeNotifier {
+  static bool _mobileInstanceStarted = false;
   bool _isStart = false; // Android MainService status
   bool _isBroadcasting = false; // iOS ReplayKit broadcast active
   bool _broadcastStopRequested = false; // Guard against re-trigger during stop
@@ -138,6 +139,10 @@ class ServerModel with ChangeNotifier {
   ServerModel(this.parent) {
     _emptyIdShow = translate("Generating ...");
     _serverId = IDTextEditingController(text: _emptyIdShow);
+    if (isMobile) {
+      if (_mobileInstanceStarted) return;
+      _mobileInstanceStarted = true;
+    }
 
     /*
     // initital _hideCm at startup

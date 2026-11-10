@@ -14,6 +14,16 @@ unsafe extern "C" fn raw_callback(
     cg_event: CGEventRef,
     _user_info: *mut c_void,
 ) -> CGEventRef {
+    if matches!(
+        _type,
+        CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
+    ) {
+        let tap = TAP;
+        if !tap.is_null() {
+            CGEventTapEnable(tap, true);
+        }
+        return cg_event;
+    }
     // println!("Event ref {:?}", cg_event_ptr);
     // let cg_event: CGEvent = transmute_copy::<*mut c_void, CGEvent>(&cg_event_ptr);
     if let Ok(mut state) = KEYBOARD_STATE.lock() {

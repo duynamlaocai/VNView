@@ -662,6 +662,10 @@ pub fn core_main() -> Option<Vec<String>> {
                 log::warn!("Failed to secure the shared config dir: {}", e);
             }
             #[cfg(windows)]
+            if let Err(e) = crate::platform::secure_install_dir() {
+                log::warn!("Failed to secure the install dir: {}", e);
+            }
+            #[cfg(windows)]
             crate::platform::finish_safe_mode_restart();
             crate::start_os_service();
             return None;

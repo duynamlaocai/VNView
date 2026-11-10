@@ -181,6 +181,29 @@ extern "C" bool MacCheckAdminAuthorization() {
     return Elevate(NULL, NULL);
 }
 
+extern "C" void MacPreciseSleepNanos(uint64_t nanos) {
+    if (nanos == 0) {
+        return;
+    }
+    dispatch_semaphore_t fired = dispatch_semaphore_create(0);
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT,
+        dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+    if (timer == NULL) {
+        dispatch_release(fired);
+        usleep((useconds_t)(nanos / 1000));
+        return;
+    }
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)nanos), DISPATCH_TIME_FOREVER, 0);
+    dispatch_source_set_event_handler(timer, ^{
+        dispatch_semaphore_signal(fired);
+    });
+    dispatch_resume(timer);
+    dispatch_semaphore_wait(fired, DISPATCH_TIME_FOREVER);
+    dispatch_source_cancel(timer);
+    dispatch_release(timer);
+    dispatch_release(fired);
+}
+
 // https://gist.github.com/briankc/025415e25900750f402235dbf1b74e42
 extern "C" float BackingScaleFactor(uint32_t display) {
     @autoreleasepool {
@@ -877,6 +900,19 @@ static bool TurnOffPrivacyModeInternal() {
 }
 
 extern "C" bool MacSetPrivacyMode(bool on) {
+    if (!on && ![NSThread isMainThread]) {
+        {
+            std::lock_guard<std::mutex> lock(g_privacyModeMutex);
+            if (!g_privacyModeActive) {
+                return true;
+            }
+        }
+        __block bool result = true;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            result = MacSetPrivacyMode(false);
+        });
+        return result;
+    }
     std::lock_guard<std::mutex> lock(g_privacyModeMutex);
     if (on) {
         // Already in privacy mode

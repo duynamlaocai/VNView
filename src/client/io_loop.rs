@@ -1808,17 +1808,10 @@ impl<T: InvokeUiSession> Remote<T> {
                                                 );
                                             }
                                             if auto_print && printer_usable {
-                                                let printer_name = saved_printer;
-                                                std::thread::spawn(move || {
-                                                    if let Err(e) =
-                                                        crate::platform::send_raw_data_to_printer(
-                                                            Some(printer_name),
-                                                            data,
-                                                        )
-                                                    {
-                                                        log::error!("Print job error: {}", e);
-                                                    }
-                                                });
+                                                crate::ui_session_interface::print_in_background(
+                                                    Some(saved_printer),
+                                                    data,
+                                                );
                                             } else {
                                                 // Show printer selection dialog
                                                 let job_id = d.id;

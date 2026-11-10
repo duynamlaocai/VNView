@@ -832,7 +832,7 @@ fn run(vs: VideoService) -> ResultType<()> {
         let elapsed = now.elapsed();
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
         if elapsed < spf {
-            std::thread::sleep(spf - elapsed);
+            crate::platform::precise_sleep(spf - elapsed);
         }
     }
 

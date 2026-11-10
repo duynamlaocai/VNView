@@ -91,6 +91,11 @@ pub static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub static MOUSE_MOVE_TIME: AtomicI64 = AtomicI64::new(0);
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+lazy_static::lazy_static! {
+    static ref INPUT_BLOCKER_TX: Mutex<std::sync::Weak<std_mpsc::Sender<MessageInput>>> = Default::default();
+}
+
 
 #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -246,7 +251,7 @@ pub struct Connection {
     #[allow(dead_code)]
     enable_file_transfer: bool,
     audio_sender: Option<MediaSender>,
-    tx_input: std_mpsc::Sender<MessageInput>,
+    tx_input: Arc<std_mpsc::Sender<MessageInput>>,
     video_ack_required: bool,
     lr: LoginRequest,
     peer_argb: u32,
@@ -492,6 +497,9 @@ impl Connection {
         let (tx, mut rx) = mpsc::unbounded_channel::<(Instant, Arc<Message>)>();
         let (tx_video, mut rx_video) = mpsc::unbounded_channel::<(Instant, Arc<Message>)>();
         let (tx_input, _rx_input) = std_mpsc::channel();
+        let tx_input = Arc::new(tx_input);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let input_sender = Arc::downgrade(&tx_input);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let (tx_cm_stream_ready, _rx_cm_stream_ready) = mpsc::channel(1);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -631,7 +639,7 @@ impl Connection {
         conn.stream.set_send_timeout(SEND_TIMEOUT_VIDEO);
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        std::thread::spawn(move || Self::handle_input(_rx_input, tx_cloned));
+        std::thread::spawn(move || Self::handle_input(_rx_input, input_sender, tx_cloned));
         let mut second_timer = crate::rustdesk_interval(time::interval(Duration::from_secs(1)));
         let mut terminal_timer = crate::rustdesk_interval(time::interval(Duration::from_millis(30)));
 
@@ -1190,7 +1198,11 @@ impl Connection {
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    fn handle_input(receiver: std_mpsc::Receiver<MessageInput>, tx: Sender) {
+    fn handle_input(
+        receiver: std_mpsc::Receiver<MessageInput>,
+        _input_sender: std::sync::Weak<std_mpsc::Sender<MessageInput>>,
+        tx: Sender,
+    ) {
         let mut block_input_mode = false;
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
@@ -1203,16 +1215,24 @@ impl Connection {
             match receiver.recv_timeout(std::time::Duration::from_millis(500)) {
                 Ok(v) => match v {
                     MessageInput::Mouse(mouse_input) => {
+                        let simulate = mouse_input.simulate;
+                        if simulate {
+                            crate::local_activity::remote_input();
+                        }
                         handle_mouse(
                             &mouse_input.msg,
                             mouse_input.conn_id,
                             mouse_input.username,
                             mouse_input.argb,
-                            mouse_input.simulate,
+                            simulate,
                             mouse_input.show_cursor,
                         );
+                        if simulate {
+                            crate::local_activity::remote_input();
+                        }
                     }
                     MessageInput::Key((mut msg, press)) => {
+                        crate::local_activity::remote_input();
                         // Set the press state to false, use `down` only in `handle_key()`.
                         msg.press = false;
                         if press {
@@ -1223,14 +1243,20 @@ impl Connection {
                             msg.down = false;
                             handle_key(&msg);
                         }
+                        crate::local_activity::remote_input();
                     }
                     MessageInput::Pointer((msg, id)) => {
+                        crate::local_activity::remote_input();
                         handle_pointer(&msg, id);
                     }
                     MessageInput::BlockOn => {
                         let (ok, msg) = crate::platform::block_input(true);
                         if ok {
                             block_input_mode = true;
+                            #[cfg(target_os = "windows")]
+                            {
+                                *INPUT_BLOCKER_TX.lock().unwrap() = _input_sender.clone();
+                            }
                         } else {
                             Self::send_block_input_error(
                                 &tx,
@@ -1243,6 +1269,10 @@ impl Connection {
                         let (ok, msg) = crate::platform::block_input(false);
                         if ok {
                             block_input_mode = false;
+                            #[cfg(target_os = "windows")]
+                            {
+                                *INPUT_BLOCKER_TX.lock().unwrap() = Default::default();
+                            }
                         } else {
                             Self::send_block_input_error(
                                 &tx,
@@ -1691,7 +1721,7 @@ impl Connection {
         PLUGIN_BLOCK_INPUT_TXS
             .lock()
             .unwrap()
-            .insert(self.lr.my_id.clone(), self.tx_input.clone());
+            .insert(self.lr.my_id.clone(), (*self.tx_input).clone());
 
         pi.username = username;
         pi.sas_enabled = sas_enabled;
@@ -1903,8 +1933,8 @@ impl Connection {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 let _h = try_start_record_cursor_pos();
                 self.auto_disconnect_timer = Self::get_auto_disconenct_timer();
-                s.try_add_primay_video_service();
-                s.add_connection(self.inner.clone(), &noperms);
+                s.try_add_monitor_video_service(self.display_idx);
+                s.add_connection(self.inner.clone(), &noperms, self.display_idx);
             }
         }
     }
@@ -2111,6 +2141,7 @@ impl Connection {
     fn fs_changes_blocked(&mut self) -> bool {
         *self.fs_prelogin.get_or_insert_with(crate::platform::is_prelogin)
             && !is_headless_server()
+            && !Connection::permission(keys::OPTION_ENABLE_TERMINAL)
     }
 
     #[inline]
@@ -2154,6 +2185,12 @@ impl Connection {
         s.send((Instant::now(), Arc::new(msg_out))).ok();
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn send_input(&self, msg: MessageInput) {
+        let blocker = INPUT_BLOCKER_TX.lock().unwrap().upgrade();
+        blocker.as_ref().unwrap_or(&self.tx_input).send(msg).ok();
+    }
+
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_mouse(
@@ -2165,24 +2202,20 @@ impl Connection {
         simulate: bool,
         show_cursor: bool,
     ) {
-        self.tx_input
-            .send(MessageInput::Mouse(InputMouse {
-                msg,
-                conn_id,
-                username,
-                argb,
-                simulate,
-                show_cursor,
-            }))
-            .ok();
+        self.send_input(MessageInput::Mouse(InputMouse {
+            msg,
+            conn_id,
+            username,
+            argb,
+            simulate,
+            show_cursor,
+        }));
     }
 
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_pointer(&self, msg: PointerDeviceEvent, conn_id: i32) {
-        self.tx_input
-            .send(MessageInput::Pointer((msg, conn_id)))
-            .ok();
+        self.send_input(MessageInput::Pointer((msg, conn_id)));
     }
 
     #[inline]
@@ -2190,7 +2223,7 @@ impl Connection {
     fn input_key(&self, msg: KeyEvent, press: bool) {
         // to-do: if is the legacy mode, and the key is function key "LockScreen".
         // Switch to the primary display.
-        self.tx_input.send(MessageInput::Key((msg, press))).ok();
+        self.send_input(MessageInput::Key((msg, press)));
     }
 
     fn count_temporary_password_attempt(&self, success: bool) {
@@ -4064,13 +4097,11 @@ impl Connection {
         let old_service_name =
             video_service::get_service_name(self.video_source(), self.display_idx);
         let mut lock = server.write().unwrap();
-        if display_idx != *display_service::PRIMARY_DISPLAY_IDX {
-            if !lock.contains(&new_service_name) {
-                lock.add_service(Box::new(video_service::new(
-                    self.video_source(),
-                    display_idx,
-                )));
-            }
+        if !lock.contains(&new_service_name) {
+            lock.add_service(Box::new(video_service::new(
+                self.video_source(),
+                display_idx,
+            )));
         }
         // For versions greater than 1.2.4, a `CaptureDisplays` message will be sent immediately.
         // Unnecessary capturers will be removed then.
@@ -4874,6 +4905,8 @@ impl Connection {
             && self.keyboard
             && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())
         {
+            #[cfg(target_os = "macos")]
+            privacy_mode::macos::turn_off_before_lock(self.inner.id());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lock_screen().await;
         }
@@ -5495,9 +5528,11 @@ async fn start_ipc(
 fn try_activate_screen() {
     #[cfg(windows)]
     std::thread::spawn(|| {
+        crate::local_activity::remote_input();
         mouse_move_relative(-6, -6);
         std::thread::sleep(std::time::Duration::from_millis(30));
         mouse_move_relative(6, 6);
+        crate::local_activity::remote_input();
     });
 }
 

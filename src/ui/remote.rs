@@ -174,6 +174,10 @@ pub fn start_stdin_command_reader() {
     });
 }
 
+pub(super) fn multi_layout_active() -> bool {
+    MULTI_LAYOUT.lock().unwrap().is_some()
+}
+
 /// * element
 /// * close_state  for file path when close
 #[derive(Clone, Default)]
@@ -521,6 +525,14 @@ impl InvokeUiSession for RemoteUiHandler {
         crate::kvm::set_remote_displays(&pi.displays);
         super::mcp_session::set_displays(&pi.displays);
         super::mcp_session::set_current_display(pi.current_display);
+        if let Some(d) = pi.displays.get(pi.current_display.max(0) as usize) {
+            super::mcp_session::set_resolution(
+                pi.current_display,
+                (d.width, d.height),
+                &d.original_resolution,
+                &pi.resolutions.resolutions,
+            );
+        }
         let mut pi_value = Value::map();
         pi_value.set_item("username", pi.username.clone());
         pi_value.set_item("hostname", pi.hostname.clone());
@@ -624,6 +636,12 @@ impl InvokeUiSession for RemoteUiHandler {
     }
 
     fn switch_display(&self, display: &SwitchDisplay) {
+        super::mcp_session::set_resolution(
+            display.display,
+            (display.width, display.height),
+            &display.original_resolution,
+            &display.resolutions.resolutions,
+        );
         self.call("switchDisplay", &make_args!(display.display));
     }
 
@@ -912,6 +930,8 @@ impl wireui::EventHandler for RemoteSession {
         fn save_custom_image_quality(i32);
         fn get_custom_fps();
         fn set_custom_fps(i32);
+        fn get_remote_resolution();
+        fn set_remote_resolution(String);
         fn refresh_video(i32);
         fn record_screen(bool);
         fn is_screenshot_supported();
@@ -970,6 +990,7 @@ impl wireui::EventHandler for RemoteSession {
         fn get_printer_names();
         fn get_default_printer();
         fn get_pending_printer_request();
+        fn take_print_result();
         fn save_printer_selection(String, bool);
         fn on_printer_selected(i32, String, String);
         fn check_mcp_dismiss();
@@ -1157,6 +1178,36 @@ impl RemoteSession {
         if let Some(v) = VIDEO.lock().unwrap().as_mut() {
             v.stop_streaming().ok();
             v.start_streaming((bw as i32, bh as i32), COLOR_SPACE::Rgb32, None).ok();
+        }
+    }
+
+    fn get_remote_resolution(&self) -> Value {
+        let r = super::mcp_session::resolution();
+        let mut v = Value::map();
+        if super::mcp_session::resolution_unavailable(&self.session).is_some() || !r.can_change() {
+            return v;
+        }
+        let label = |(w, h): (i32, i32)| format!("{w}x{h}");
+        let mut list = Value::array(0);
+        for size in r.supported.iter() {
+            list.push(label(*size));
+        }
+        v.set_item("current", label(r.current));
+        v.set_item("original", if r.original.0 > 0 { label(r.original) } else { String::new() });
+        v.set_item("list", list);
+        v
+    }
+
+    fn set_remote_resolution(&self, value: String) -> String {
+        let Some((w, h)) = value
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))
+        else {
+            return format!("{value} is not a resolution");
+        };
+        match super::mcp_session::request_resolution(&self.session, w, h) {
+            Ok(_) => String::new(),
+            Err(e) => e,
         }
     }
 
@@ -1767,6 +1818,15 @@ impl RemoteSession {
         }
     }
 
+    fn take_print_result(&self) -> Value {
+        let mut v = Value::array(0);
+        if let Some((kind, detail)) = crate::ui_session_interface::take_print_result() {
+            v.push(Value::from(kind));
+            v.push(Value::from(detail));
+        }
+        v
+    }
+
     fn get_pending_printer_request(&self) -> Value {
         let mut v = Value::array(0);
         if let Some((id, path)) = PENDING_PRINTER_REQUESTS.lock().unwrap().pop() {
@@ -1806,12 +1866,7 @@ impl RemoteSession {
             if let Some(data) = take_print_job(id) {
                 log::info!("Found print job data: {} bytes, sending to printer...", data.len());
                 let printer = if printer_name.is_empty() { None } else { Some(printer_name) };
-                std::thread::spawn(move || {
-                    match crate::platform::send_raw_data_to_printer(printer, data) {
-                        Ok(()) => log::info!("Print job completed successfully"),
-                        Err(e) => log::error!("Print job error: {}", e),
-                    }
-                });
+                crate::ui_session_interface::print_in_background(printer, data);
             } else {
                 log::error!("No pending print data found for job id {}", id);
             }

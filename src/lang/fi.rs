@@ -792,7 +792,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("WOL", ""),
         ("Your ID", ""),
         ("Partner ID", ""),
-        ("Set a permanent password to allow access to this device at any time, even when no one is present.", ""),
+        ("Keep the current password to allow access to this device at any time, even when no one is present.", "Säilytä nykyinen salasana, jotta tähän laitteeseen pääsee milloin tahansa, vaikka paikalla ei olisi ketään."),
         ("View camera", "Näytä kamera"),
         ("16-character invite code", "16 merkin kutsukoodi"),
         ("Add File", "Lisää tiedosto"),
@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Another HopToDesk device on the same network must be online to relay the wake signal.", "Toisen HopToDesk-laitteen samassa verkossa on oltava online välittääkseen herätyssignaalin."),
         ("Appearance", "Ulkoasu"),
         ("Are you sure you want to switch sides", "Haluatko varmasti vaihtaa puolta"),
+        ("The other person will be able to control this computer.", "Toinen henkilö voi ohjata tätä tietokonetta."),
         ("Are you sure you want to show your screen", "Haluatko varmasti näyttää näyttösi"),
         ("Attachment", "Liite"),
         ("Attachments", "Liitteet"),
@@ -866,6 +867,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remote Access", "Etäkäyttö"),
         ("Remote Print", "Etätulostus"),
         ("Remote Print Job", "Etätulostustyö"),
+        ("The print job was saved as a PDF file:", "Tulostustyö tallennettiin PDF-tiedostona:"),
+        ("The print job could not be printed:", "Tulostustyötä ei voitu tulostaa:"),
         ("Remote Printing", "Etätulostus"),
         ("Remote Restart", "Etäuudelleenkäynnistys"),
         ("Requirements:", "Vaatimukset:"),
@@ -888,7 +891,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Switch Display", "Vaihda näyttö"),
         ("Switch sides", "Vaihda puolta"),
         ("The network adapter must have WoL enabled in OS settings.", "Verkkosovittimella on oltava WoL käytössä käyttöjärjestelmän asetuksissa."),
-        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the address book in any HopToDesk client, or from the dashboard if enrolled.", "Herätyssignaalin lähettää toinen online-tilassa oleva HopToDesk-laite samassa lähiverkossa. Voit laukaista sen minkä tahansa HopToDesk-asiakkaan osoitekirjasta tai hallintapaneelista, jos laite on rekisteröity."),
+        ("The wake signal is sent by another online HopToDesk device on the same local network. You can trigger it from the Discovered tab in any HopToDesk client, or from the dashboard if enrolled.", "Herätyssignaalin lähettää toinen online-tilassa oleva HopToDesk-laite samassa lähiverkossa. Voit laukaista sen minkä tahansa HopToDesk-asiakkaan Löydetty-välilehdeltä tai hallintapaneelista, jos laite on rekisteröity."),
         ("This device is linked to a dashboard.", "Tämä laite on yhdistetty hallintapaneeliin."),
         ("This device must be connected via Ethernet (not WiFi).", "Tämä laite on yhdistettävä Ethernetin kautta (ei WiFi)."),
         ("Ticket submitted but attachment upload failed:", ""),
@@ -1102,6 +1105,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No connected device. Start a remote session, then try again.", "Ei yhdistettyä laitetta. Aloita etäistunto ja yritä uudelleen."),
         ("The remote device wants to send you {}.", "Etälaite haluaa lähettää sinulle kohteen {}."),
         ("The connected app does not support this. Update it.", "Yhdistetty sovellus ei tue tätä. Päivitä se."),
+        ("Local Mouse Priority", "Paikallisen hiiren etusija"),
+        ("This ID belongs to this computer. To reach it, connect from another device.", "Tämä tunnus kuuluu tälle tietokoneelle. Ota siihen yhteys toiselta laitteelta."),
     ].iter().cloned().collect();
 }
 

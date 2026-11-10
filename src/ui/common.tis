@@ -558,6 +558,7 @@ function focusPopupItem(idx) {
     if (idx < 0) idx = items.length - 1;
     if (idx >= items.length) idx = 0;
     items[idx].state.focus = true;
+    items[idx].scrollToView();
 }
 
 function showPopupMenu(anchor, menu) {
@@ -568,20 +569,26 @@ function showPopupMenu(anchor, menu) {
     _popupAnchor = anchor;
 
     var (ax, ay, aw, ah) = anchor.box(#rectw, #border, #view);
+    for (var el = anchor.parent; el; el = el.parent) {
+        ax -= el.scroll(#left);
+        ay -= el.scroll(#top);
+    }
+
+    var vw = $(html).box(#width, #border);
+    var vh = $(html).box(#height, #border);
 
     menu.attributes.addClass("osx-popup-active");
-    menu.style.set { visibility: "hidden" };
+    menu.style.set { max-height: ((vh - 8) / scaleFactor) + "px" };
 
     var mw = menu.box(#width, #border);
     var mh = menu.box(#height, #border);
-    var vw = $(body).box(#width, #border);
-    var vh = $(body).box(#height, #border);
 
     var left = ax;
     var top = ay + ah + 2;
     if (left + mw > vw) left = vw - mw - 4;
     if (left < 0) left = 0;
     if (top + mh > vh) top = ay - mh - 2;
+    if (top < 0) top = vh - mh - 4;
     if (top < 0) top = 0;
 
     $(body).$append(<div .osx-popup-backdrop />);
@@ -594,7 +601,6 @@ function showPopupMenu(anchor, menu) {
     }
 
     menu.style.set {
-        visibility: "visible",
         left: (left / scaleFactor) + "px",
         top: (top / scaleFactor) + "px",
     };
@@ -612,9 +618,9 @@ function closePopupMenu() {
             for (var el in _activePopup.$$(li)) el.attributes["tabindex"] = undefined;
             _activePopup.attributes.removeClass("osx-popup-active");
             _activePopup.style.set {
-                visibility: undefined,
                 left: undefined,
                 top: undefined,
+                max-height: undefined,
             };
         } catch(e) {}
         _activePopup = null;

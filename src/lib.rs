@@ -67,6 +67,8 @@ mod whiteboard;
 
 pub mod dashboard;
 pub mod desk;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod hardware;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub mod invite_file;
 #[cfg(target_os = "android")]
@@ -84,6 +86,12 @@ pub mod privacy_mode;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod mcp_server;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod local_activity;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod custom_update;
 
 #[cfg(windows)]
 pub mod ocr_winrt;

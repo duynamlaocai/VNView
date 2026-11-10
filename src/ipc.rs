@@ -48,6 +48,14 @@ use crate::{common::is_server, privacy_mode, rendezvous_mediator::RendezvousMedi
 #[path = "ipc/auth.rs"]
 mod ipc_auth;
 
+#[cfg(windows)]
+#[path = "ipc/windows.rs"]
+mod ipc_windows;
+
+#[cfg(windows)]
+#[path = "ipc/signed_build.rs"]
+mod ipc_signed_build;
+
 #[cfg(all(target_os = "linux", feature = "drm"))]
 #[path = "ipc/drm.rs"]
 mod ipc_drm;
@@ -380,6 +388,8 @@ pub enum Data {
     PrivacyBacklight { blank: bool, block_input: bool },
     #[cfg(target_os = "linux")]
     RestartService { name: String, output: Option<String>, error: Option<String> },
+    #[cfg(target_os = "linux")]
+    InstallUpdate { request: String, output: Option<String>, error: Option<String> },
     #[cfg(all(target_os = "linux", feature = "drm"))]
     DrmHello { wake: bool },
     #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -414,7 +424,33 @@ pub enum Data {
 #[cfg(not(target_os = "ios"))]
 #[tokio::main(flavor = "current_thread")]
 pub async fn start(postfix: &str) -> ResultType<()> {
-    let mut incoming = new_listener(postfix).await?;
+    #[cfg(windows)]
+    let secure = if postfix.is_empty() {
+        Some(new_secure_main_listener().await?)
+    } else {
+        None
+    };
+    let incoming = new_listener(postfix).await?;
+    #[cfg(windows)]
+    if let Some(secure) = secure {
+        tokio::spawn(start_with_listener("", secure));
+    }
+    start_with_listener(postfix, incoming).await;
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) async fn new_secure_main_listener() -> ResultType<Incoming> {
+    let path = ipc_windows::secure_main_path(&Config::ipc_path(""));
+    let mut endpoint = Endpoint::new(path.clone());
+    endpoint.set_security_attributes(ipc_windows::secure_main_security_attributes()?);
+    let incoming = endpoint.incoming()?;
+    log::info!("Started secure main ipc server at path: {}", path);
+    Ok(incoming)
+}
+
+#[cfg(not(target_os = "ios"))]
+pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
     loop {
         if let Some(result) = incoming.next().await {
             match result {
@@ -496,9 +532,23 @@ pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
     #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
     check_pid(postfix).await;
     let mut endpoint = Endpoint::new(path.clone());
-    match SecurityAttributes::allow_everyone_create() {
+    #[cfg(windows)]
+    let attributes = if ipc_windows::has_private_listener(postfix) {
+        ipc_windows::listener_security_attributes()
+    } else {
+        SecurityAttributes::allow_everyone_create()
+    };
+    #[cfg(not(windows))]
+    let attributes = SecurityAttributes::allow_everyone_create();
+    match attributes {
         Ok(attr) => endpoint.set_security_attributes(attr),
-        Err(err) => log::error!("Failed to set ipc{} security: {}", postfix, err),
+        Err(err) => {
+            log::error!("Failed to set ipc{} security: {}", postfix, err);
+            #[cfg(windows)]
+            if ipc_windows::has_private_listener(postfix) {
+                return Err(err.into());
+            }
+        }
     };
     match endpoint.incoming() {
         Ok(incoming) => {
@@ -925,6 +975,20 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
             };
             allow_err!(stream.send(&Data::RestartService { name, output, error }).await);
         }
+        #[cfg(target_os = "linux")]
+        Data::InstallUpdate { request, .. } => {
+            let (output, error) = if !reboot_request_allowed(stream.peer_uid()) {
+                (None, Some("Not allowed".to_string()))
+            } else {
+                let parsed = serde_json::from_str::<serde_json::Value>(&request).unwrap_or_default();
+                match tokio::task::spawn_blocking(move || crate::custom_update::linux::install_as_root(&parsed)).await {
+                    Ok(Ok(output)) => (Some(output), None),
+                    Ok(Err(error)) => (None, Some(error)),
+                    Err(_) => (None, Some("Update request failed".to_string())),
+                }
+            };
+            allow_err!(stream.send(&Data::InstallUpdate { request: String::new(), output, error }).await);
+        }
         #[cfg(windows)]
         Data::SyncConfig(Some(_)) => {
             log::warn!("IPC: refused a full config replace");
@@ -1114,6 +1178,11 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
 #[cfg(not(target_os = "ios"))]
 pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
     let path = Config::ipc_path(postfix);
+    #[cfg(windows)]
+    if ipc_windows::is_protected(postfix) {
+        let client = timeout(ms_timeout, ipc_windows::connect(&path, postfix)).await??;
+        return Ok(ConnectionTmpl::new(client));
+    }
     let client = timeout(ms_timeout, Endpoint::connect(&path)).await??;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

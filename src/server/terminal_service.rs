@@ -55,6 +55,19 @@ pub fn generate_service_id() -> String {
     format!("ts_{}", uuid::Uuid::new_v4())
 }
 
+#[cfg(target_os = "windows")]
+fn utf8_shell_args(shell: &str) -> Vec<&'static str> {
+    if shell.to_ascii_lowercase().ends_with("cmd.exe") {
+        vec!["/K", "chcp 65001>nul"]
+    } else {
+        vec![
+            "-NoExit",
+            "-Command",
+            "chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::InputEncoding = [System.Text.Encoding]::UTF8",
+        ]
+    }
+}
+
 fn get_default_shell() -> String {
     #[cfg(target_os = "windows")]
     {
@@ -794,6 +807,7 @@ impl TerminalServiceProxy {
 
             log::info!("Spawning piped shell process for terminal {}", open.terminal_id);
             let mut child_proc = std::process::Command::new(&shell)
+                .args(utf8_shell_args(&shell))
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())

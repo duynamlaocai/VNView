@@ -86,8 +86,8 @@ pub fn paint_document_overlaid(
         }
         let d = deferred.remove(idx);
         paint_node(
-            &mut scene, doc, styles, layout, d.key, scale, &ctx, d.offset_x, d.offset_y,
-            &mut deferred, &mut seq, None,
+            &mut scene, doc, styles, layout, d.key, scale, &ctx, 0.0, 0.0, &mut deferred, &mut seq,
+            None,
         );
     }
     scene
@@ -133,8 +133,6 @@ struct Deferred {
     z: i32,
     seq: usize,
     key: NodeKey,
-    offset_x: f32,
-    offset_y: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -806,8 +804,6 @@ fn paint_node(
                     z,
                     seq: *seq,
                     key: child,
-                    offset_x: child_offset_x,
-                    offset_y: child_offset,
                 });
                 continue;
             }
