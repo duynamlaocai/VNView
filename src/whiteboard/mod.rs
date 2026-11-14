@@ -47,6 +47,38 @@ pub struct Shape {
     pub points: Vec<f32>,
     #[serde(default)]
     pub id: u64,
+    #[serde(default)]
+    pub ttl_ms: u32,
+    #[serde(skip)]
+    pub born: Option<std::time::Instant>,
+}
+
+pub(crate) const MAX_SHAPES_PER_PEER: usize = 500;
+pub(crate) const MAX_SHAPE_POINT_VALUES: usize = 8192;
+pub(crate) const MAX_TTL_MS: u32 = 10_000;
+const FADE_MS: f32 = 400.0;
+
+impl Shape {
+    pub(crate) fn opacity(&self) -> Option<f32> {
+        if self.ttl_ms == 0 {
+            return Some(1.0);
+        }
+        let age = self.born.map_or(0.0, |b| b.elapsed().as_secs_f32() * 1000.0);
+        let left = self.ttl_ms as f32 - age;
+        (left > 0.0).then(|| (left / FADE_MS).min(1.0))
+    }
+
+    pub(crate) fn stroke_width(&self) -> f32 {
+        if self.width > 0.0 {
+            self.width
+        } else {
+            3.0
+        }
+    }
+
+    pub(crate) fn arrow_head(&self) -> f32 {
+        8.0 + 3.0 * self.stroke_width()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

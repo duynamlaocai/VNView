@@ -27,7 +27,8 @@ pub struct Engine {
     pub now_ms: f64,
     pub scale: f32,
     pub base_dirs: Vec<PathBuf>,
-    pub instance_roots: Vec<NodeKey>,
+    pub instance_roots: HashMap<usize, NodeKey>,
+    pub next_mount: usize,
     pub platform: String,
     pub next_css_order: u32,
     pub events: Vec<EventBinding>,
@@ -118,7 +119,8 @@ impl Engine {
             now_ms: 0.0,
             scale: 1.0,
             base_dirs: Vec::new(),
-            instance_roots: Vec::new(),
+            instance_roots: HashMap::new(),
+            next_mount: 0,
             platform: platform.to_string(),
             next_css_order: 0,
             events: Vec::new(),
@@ -576,18 +578,26 @@ impl NativeObj for StyleNative {
             }
         }
         if let Some(node) = engine.doc.arena.get_mut(self.key) {
-            super::dom::bump_layout_epoch();
             // Assigning undefined/null clears the inline property (Sciter:
             // style.set { left: undefined } removes the override).
             if matches!(value, SV::Undefined | SV::Null) {
-                node.inline_style.retain(|(p, _)| *p != prop);
+                if node.inline_style.iter().any(|(p, _)| *p == prop) {
+                    node.inline_style.retain(|(p, _)| *p != prop);
+                    super::dom::bump_layout_epoch();
+                }
                 return true;
             }
             let val = to_display(&value);
-            if let Some(slot) = node.inline_style.iter_mut().find(|(p, _)| *p == prop) {
-                slot.1 = val;
-            } else {
-                node.inline_style.push((prop, val));
+            match node.inline_style.iter_mut().find(|(p, _)| *p == prop) {
+                Some(slot) if slot.1 == val => {}
+                Some(slot) => {
+                    slot.1 = val;
+                    super::dom::bump_layout_epoch();
+                }
+                None => {
+                    node.inline_style.push((prop, val));
+                    super::dom::bump_layout_epoch();
+                }
             }
         }
         true
@@ -1515,6 +1525,9 @@ impl NativeObj for ElementNative {
                 let url = to_display(argv.first().unwrap_or(&SV::Undefined));
                 if let Some((w, h, rgba)) = argv.get(1).and_then(sv_as_image) {
                     super::paint::bind_image(&url, w, h, rgba);
+                    if let Ok(mut e) = self.engine.try_borrow_mut() {
+                        e.repaint_requested = true;
+                    }
                 }
                 Some(Ok(SV::Undefined))
             }
@@ -1692,8 +1705,10 @@ pub fn build_vnode(
                     let idx = if let SV::Object(o) = &inst {
                         let idx = {
                             let mut e = engine.borrow_mut();
-                            e.instance_roots.push(parent);
-                            e.instance_roots.len() - 1
+                            let idx = e.next_mount;
+                            e.next_mount += 1;
+                            e.instance_roots.insert(idx, parent);
+                            idx
                         };
                         o.props
                             .borrow_mut()
@@ -1726,7 +1741,7 @@ pub fn build_vnode(
                             .into_iter()
                             .find(|k| e.doc.arena.get(*k).map_or(false, |c| !c.is_text()));
                         if let Some(root) = root {
-                            e.instance_roots[idx] = root;
+                            e.instance_roots.insert(idx, root);
                         }
                     }
                     // Fire the component's attached() lifecycle now that its subtree
@@ -2567,7 +2582,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                 };
                 let root = {
                     let e = e_update.borrow();
-                    e.instance_roots.get(idx).copied()
+                    e.instance_roots.get(&idx).copied()
                 };
                 let Some(root) = root else { return Ok(this.clone()) };
                 // Replace the component's OWN root element in place (same
@@ -2634,7 +2649,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                             .into_iter()
                             .find(|k| e.doc.arena.get(*k).map_or(false, |c| !c.is_text()))
                         {
-                            e.instance_roots[idx] = r;
+                            e.instance_roots.insert(idx, r);
                             restore_subtree_state(&mut e, r, &saved_state);
                             if let Some((path, val, tag)) = &saved_focus {
                                 // Prefer the same positional path; if the rebuild
@@ -2655,7 +2670,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                         }
                     }
                 }
-                if let Some(nr) = e_update.borrow().instance_roots.get(idx).copied() {
+                if let Some(nr) = e_update.borrow().instance_roots.get(&idx).copied() {
                     restore_expandos(&e_update, nr, &saved_expandos);
                 }
                 Ok(this.clone())
@@ -2673,7 +2688,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                 let found = {
                     let e = e_select.borrow();
                     e.instance_roots
-                        .get(idx)
+                        .get(&idx)
                         .copied()
                         .and_then(|root| e.doc.select_first(sel.trim(), root))
                 };
@@ -2695,7 +2710,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                 let found = {
                     let e = e_dollar.borrow();
                     e.instance_roots
-                        .get(idx)
+                        .get(&idx)
                         .copied()
                         .and_then(|root| e.doc.select_first(sel.trim(), root))
                 };
@@ -2718,7 +2733,7 @@ fn install_reactor(interp: &mut Interp, engine: &EngineRef) {
                     let found: Vec<NodeKey> = {
                         let e = e_all.borrow();
                         e.instance_roots
-                            .get(idx)
+                            .get(&idx)
                             .copied()
                             .map(|root| e.doc.select_all(sel.trim(), root))
                             .unwrap_or_default()
@@ -3942,8 +3957,8 @@ pub fn cursor_at(engine: &EngineRef, hit: Option<NodeKey>, x: f32) -> winit::win
 /// `comp.text` etc. read/write the root DOM element while `comp.update()` stays
 /// a component method. Resolve the root element object for a component instance
 /// (an object carrying `__mount`), or None for a plain object.
-pub fn component_root_element(instance: &SV) -> Option<SV> {
-    let idx = match instance {
+fn mount_index(instance: &SV) -> Option<usize> {
+    match instance {
         SV::Object(o) => o
             .props
             .borrow()
@@ -3952,11 +3967,27 @@ pub fn component_root_element(instance: &SV) -> Option<SV> {
             .and_then(|(_, v)| match v {
                 SV::Int(i) => Some(*i as usize),
                 _ => None,
-            })?,
-        _ => return None,
-    };
+            }),
+        _ => None,
+    }
+}
+
+pub fn prune_unmounted(engine: &EngineRef) {
+    let mut guard = engine.borrow_mut();
+    let e = &mut *guard;
+    let arena = &e.doc.arena;
+    e.instance_roots.retain(|_, root| arena.contains_key(*root));
+    let roots = &e.instance_roots;
+    e.events
+        .retain(|b| mount_index(&b.scope).map_or(true, |idx| roots.contains_key(&idx)));
+    e.element_objects.retain(|k, _| arena.contains_key(*k));
+    e.element_handlers.retain(|(k, _, _, _)| arena.contains_key(*k));
+}
+
+pub fn component_root_element(instance: &SV) -> Option<SV> {
+    let idx = mount_index(instance)?;
     let engine = CURRENT_ENGINE.with(|c| c.borrow().clone())?;
-    let root = engine.borrow().instance_roots.get(idx).copied()?;
+    let root = engine.borrow().instance_roots.get(&idx).copied()?;
     if !engine.borrow().doc.arena.contains_key(root) {
         return None;
     }
@@ -4218,7 +4249,7 @@ pub fn dispatch_dom_event_with(
                 SV::Object(_) => match interp.member_get(&scope, "__mount") {
                     Ok(SV::Int(idx)) => {
                         let e = engine.borrow();
-                        match e.instance_roots.get(idx as usize).copied() {
+                        match e.instance_roots.get(&(idx as usize)).copied() {
                             Some(root) if e.doc.arena.get(root).is_some() => Some(Some(root)),
                             _ => None,
                         }
@@ -6554,6 +6585,7 @@ pub fn pump_timers(interp: &mut Interp, engine: &EngineRef, until_ms: f64) -> SR
         // window's ChatBox instance (its class emptied -> "no method 'send'").
         let mut extra: Vec<SV> = Vec::new();
         for eng in live_engines(engine) {
+            prune_unmounted(&eng);
             let e = eng.borrow();
             extra.extend(e.timers.iter().map(|(_, f, _)| f.clone()));
             extra.extend(

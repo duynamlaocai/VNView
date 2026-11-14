@@ -717,6 +717,19 @@ async fn start_window_ipc() -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(any(target_os = "macos", windows))]
+const SERVICE_START_WAIT_TRIES: usize = 20;
+
+#[cfg(target_os = "macos")]
+fn service_hosts_server() -> bool {
+    crate::platform::macos::is_installed_daemon(false)
+}
+
+#[cfg(windows)]
+fn service_hosts_server() -> bool {
+    crate::platform::is_self_service_running()
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
@@ -775,7 +788,23 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         scrap::hwcodec::start_check_process();
         crate::RendezvousMediator::start_all().await;
     } else {
-        match crate::ipc::connect(1000, "").await {
+        let conn = crate::ipc::connect(1000, "").await;
+        #[cfg(any(target_os = "macos", windows))]
+        let conn = {
+            let mut conn = conn;
+            if conn.is_err() && !no_server && service_hosts_server() {
+                log::info!("Waiting for the service");
+                for _ in 0..SERVICE_START_WAIT_TRIES {
+                    hbb_common::sleep(0.5).await;
+                    conn = crate::ipc::connect(1000, "").await;
+                    if conn.is_ok() {
+                        break;
+                    }
+                }
+            }
+            conn
+        };
+        match conn {
             Ok(mut conn) => {
                 crate::ipc::pull_config(&mut conn).await;
                 #[cfg(feature = "nativecodec")]
@@ -922,7 +951,7 @@ async fn sync_and_watch_config_dir() {
 pub async fn stop_main_window_process() {
     // this may also kill another --server process,
     // but --server usually can be auto restarted by --service, so it is ok
-    if let Ok(mut conn) = crate::ipc::connect(1000, "").await {
+    if let Ok(mut conn) = crate::ipc::connect_for_close(1000, "").await {
         conn.send(&crate::ipc::Data::Close).await.ok();
     }
     #[cfg(windows)]

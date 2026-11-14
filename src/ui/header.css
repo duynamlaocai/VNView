@@ -109,6 +109,21 @@ button:disabled {
   opacity: 0.3;
 }
 
+.drop-history {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.drop-row {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(128,128,128,0.25);
+}
+
+.drop-when {
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+
 .screenshot-toast {
   position: fixed;
   top: 44px;

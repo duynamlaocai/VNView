@@ -5,10 +5,17 @@ use hbb_common::{bail, log, ResultType};
 use objc::{class, msg_send, runtime::Object, sel, sel_impl};
 use piet::{
     kurbo::{BezPath, Point},
-    FontFamily, RenderContext, Text, TextLayout, TextLayoutBuilder,
+    FontFamily, LineCap, LineJoin, RenderContext, StrokeStyle, Text, TextLayout,
+    TextLayoutBuilder,
 };
 use piet_coregraphics::{CoreGraphicsContext, CoreGraphicsTextLayout};
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 use tao::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{Event, StartCause, WindowEvent},
@@ -82,7 +89,7 @@ fn create_windows(event_loop: &EventLoop<(String, CustomEvent)>) -> ResultType<V
         };
 
         let window_builder = WindowBuilder::new()
-            .with_title("RustDesk whiteboard")
+            .with_title(&format!("{} whiteboard", crate::get_app_name()))
             .with_transparent(true)
             .with_decorations(false)
             .with_position(monitor.position())
@@ -109,6 +116,19 @@ fn create_windows(event_loop: &EventLoop<(String, CustomEvent)>) -> ResultType<V
     Ok(windows)
 }
 
+fn set_needs_display(window: &Window) {
+    if let Ok(handle) = window.window_handle() {
+        if let RawWindowHandle::AppKit(appkit_handle) = handle.as_raw() {
+            unsafe {
+                let ns_view = appkit_handle.ns_view.as_ptr() as *mut Object;
+                if !ns_view.is_null() {
+                    let _: () = msg_send![ns_view, setNeedsDisplay: true];
+                }
+            }
+        }
+    }
+}
+
 fn draw_cursors(
     windows: &Vec<WindowState>,
     window_id: WindowId,
@@ -123,9 +143,8 @@ fn draw_cursors(
         }
 
         if let Ok(handle) = window.window.window_handle() {
-            if let RawWindowHandle::AppKit(appkit_handle) = handle.as_raw() {
+            if let RawWindowHandle::AppKit(_) = handle.as_raw() {
                 unsafe {
-                    let ns_view = appkit_handle.ns_view.as_ptr() as *mut Object;
                     let current_context: *mut Object =
                         msg_send![class!(NSGraphicsContext), currentContext];
                     if !current_context.is_null() {
@@ -156,14 +175,20 @@ fn draw_cursors(
                                 if *wid != window.window.id() {
                                     continue;
                                 }
-                                let rgba = super::argb_to_rgba(shape.argb);
-                                let color =
-                                    piet::Color::rgba8(rgba.0, rgba.1, rgba.2, rgba.3);
-                                let sw = if shape.width > 0.0 {
-                                    shape.width as f64
-                                } else {
-                                    3.0
+                                let Some(opacity) = shape.opacity() else {
+                                    continue;
                                 };
+                                let rgba = super::argb_to_rgba(shape.argb);
+                                let color = piet::Color::rgba8(
+                                    rgba.0,
+                                    rgba.1,
+                                    rgba.2,
+                                    (rgba.3 as f32 * opacity) as u8,
+                                );
+                                let sw = shape.stroke_width() as f64;
+                                let round = StrokeStyle::new()
+                                    .line_cap(LineCap::Round)
+                                    .line_join(LineJoin::Round);
                                 let (x1, y1, x2, y2) = (
                                     shape.x1 as f64,
                                     shape.y1 as f64,
@@ -177,7 +202,7 @@ fn draw_cursors(
                                         pb.line_to((x2, y2));
                                         if shape.kind == 2 {
                                             let angle = (y2 - y1).atan2(x2 - x1);
-                                            let head = 14.0f64;
+                                            let head = shape.arrow_head() as f64;
                                             for da in [0.5236f64, -0.5236f64] {
                                                 pb.move_to((x2, y2));
                                                 pb.line_to((
@@ -186,7 +211,7 @@ fn draw_cursors(
                                                 ));
                                             }
                                         }
-                                        context.stroke(pb, &color, sw);
+                                        context.stroke_styled(pb, &color, sw, &round);
                                     }
                                     3 => {
                                         context.stroke(
@@ -216,7 +241,7 @@ fn draw_cursors(
                                         for p in it {
                                             pb.line_to((p[0] as f64, p[1] as f64));
                                         }
-                                        context.stroke(pb, &color, sw);
+                                        context.stroke_styled(pb, &color, sw, &round);
                                     }
                                     _ => {}
                                 }
@@ -280,7 +305,6 @@ fn draw_cursors(
                             log::warn!("CGContext is null");
                         }
                     }
-                    let _: () = msg_send![ns_view, setNeedsDisplay:true];
                 }
             }
         }
@@ -307,8 +331,9 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut map_cursor_text: HashMap<(String, u32), CoreGraphicsTextLayout> = HashMap::new();
     let mut shapes: HashMap<String, Vec<(WindowId, super::Shape)>> = HashMap::new();
 
+    let mut dirty = true;
+
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Poll;
 
         match event {
             Event::NewEvents(StartCause::Init) => {
@@ -325,6 +350,9 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 _ => {}
             },
             Event::RedrawRequested(window_id) => {
+                for v in shapes.values_mut() {
+                    v.retain(|(_, s)| s.opacity().is_some());
+                }
                 draw_cursors(
                     &windows,
                     window_id,
@@ -335,11 +363,26 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 );
             }
             Event::MainEventsCleared => {
-                for window in windows.iter() {
-                    window.window.request_redraw();
+                if *control_flow == ControlFlow::Exit {
+                    return;
                 }
+                let animating = window_ripples.values().any(|r| !r.is_empty())
+                    || shapes.values().flatten().any(|(_, s)| s.ttl_ms > 0);
+                if dirty || animating {
+                    dirty = false;
+                    for window in windows.iter() {
+                        set_needs_display(&window.window);
+                    }
+                }
+                *control_flow = if animating {
+                    ControlFlow::WaitUntil(Instant::now() + FRAME_INTERVAL)
+                } else {
+                    ControlFlow::Wait
+                };
             }
-            Event::UserEvent((k, evt)) => match evt {
+            Event::UserEvent((k, evt)) => {
+                dirty = true;
+                match evt {
                 CustomEvent::Cursor(cursor) => {
                     for window in windows.iter() {
                         let (l, t, r, b) = (
@@ -424,6 +467,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         let ox = window.display_origin.0 as f32;
                         let oy = window.display_origin.1 as f32;
                         let mut translated = super::Shape {
+                            born: Some(Instant::now()),
                             x1: shape.x1 - ox,
                             y1: shape.y1 - oy,
                             x2: shape.x2 - ox,
@@ -433,10 +477,11 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         for (i, p) in translated.points.iter_mut().enumerate() {
                             *p -= if i % 2 == 0 { ox } else { oy };
                         }
-                        shapes
-                            .entry(k.clone())
-                            .or_default()
-                            .push((window.window.id(), translated));
+                        let v = shapes.entry(k.clone()).or_default();
+                        if v.len() >= super::MAX_SHAPES_PER_PEER {
+                            v.remove(0);
+                        }
+                        v.push((window.window.id(), translated));
                     }
                     for window in windows.iter() {
                         window.window.request_redraw();
@@ -444,12 +489,12 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 }
                 CustomEvent::Undo => {
                     if let Some(v) = shapes.get_mut(&k) {
-                        if let Some((_, last)) = v.last() {
-                            let id = last.id;
+                        if let Some(i) = v.iter().rposition(|(_, s)| s.ttl_ms == 0) {
+                            let id = v[i].1.id;
                             if id != 0 {
                                 v.retain(|(_, s)| s.id != id);
                             } else {
-                                v.pop();
+                                v.remove(i);
                             }
                         }
                     }
@@ -467,7 +512,8 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;
                 }
-            },
+                }
+            }
             _ => (),
         }
     });

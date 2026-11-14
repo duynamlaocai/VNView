@@ -1,17 +1,24 @@
 use super::Shape;
 use hbb_common::{bail, ResultType};
 use std::collections::HashMap;
-use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Point, Rect, Stroke, Transform};
+use tiny_skia::{
+    FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Point, Rect, Stroke, Transform,
+};
 use ttf_parser::Face;
 
 pub(super) fn draw_shapes(pixmap: &mut PixmapMut, shapes: &HashMap<String, Vec<Shape>>) {
     for shape in shapes.values().flatten() {
+        let Some(opacity) = shape.opacity() else {
+            continue;
+        };
         let rgba = super::argb_to_rgba(shape.argb);
         let mut paint = Paint::default();
-        paint.set_color_rgba8(rgba.2, rgba.1, rgba.0, rgba.3);
+        paint.set_color_rgba8(rgba.2, rgba.1, rgba.0, (rgba.3 as f32 * opacity) as u8);
         paint.anti_alias = true;
         let mut stroke = Stroke::default();
-        stroke.width = if shape.width > 0.0 { shape.width } else { 3.0 };
+        stroke.width = shape.stroke_width();
+        stroke.line_cap = LineCap::Round;
+        stroke.line_join = LineJoin::Round;
         let mut pb = PathBuilder::new();
         match shape.kind {
             1 | 2 => {
@@ -19,7 +26,7 @@ pub(super) fn draw_shapes(pixmap: &mut PixmapMut, shapes: &HashMap<String, Vec<S
                 pb.line_to(shape.x2, shape.y2);
                 if shape.kind == 2 {
                     let angle = (shape.y2 - shape.y1).atan2(shape.x2 - shape.x1);
-                    let head = 14.0f32;
+                    let head = shape.arrow_head();
                     for da in [0.5236f32, -0.5236f32] {
                         pb.move_to(shape.x2, shape.y2);
                         pb.line_to(
@@ -58,6 +65,33 @@ pub(super) fn draw_shapes(pixmap: &mut PixmapMut, shapes: &HashMap<String, Vec<S
         }
     }
 }
+
+pub(super) fn store_shape(v: &mut Vec<Shape>, mut shape: Shape) {
+    shape.born = Some(std::time::Instant::now());
+    match (shape.id != 0)
+        .then(|| v.iter_mut().find(|s| s.id == shape.id))
+        .flatten()
+    {
+        Some(existing) => *existing = shape,
+        None => {
+            if v.len() >= super::MAX_SHAPES_PER_PEER {
+                v.remove(0);
+            }
+            v.push(shape);
+        }
+    }
+}
+
+pub(super) fn drop_expired(shapes: &mut HashMap<String, Vec<Shape>>) {
+    for v in shapes.values_mut() {
+        v.retain(|s| s.opacity().is_some());
+    }
+}
+
+pub(super) fn has_fading(shapes: &HashMap<String, Vec<Shape>>) -> bool {
+    shapes.values().flatten().any(|s| s.ttl_ms > 0)
+}
+
 // A helper struct to bridge `ttf-parser` and `tiny-skia`.
 struct PathBuilderWrapper<'a> {
     path_builder: &'a mut PathBuilder,
@@ -234,4 +268,10 @@ pub(super) fn create_font_face() -> ResultType<Face<'static>> {
     });
     let face = Face::parse(font_data, face_index)?;
     Ok(face)
+}
+
+pub(super) fn undo_shape(v: &mut Vec<super::Shape>) {
+    if let Some(i) = v.iter().rposition(|s| s.ttl_ms == 0) {
+        v.remove(i);
+    }
 }

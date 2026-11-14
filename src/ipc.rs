@@ -3,9 +3,7 @@ use crate::privacy_mode::PrivacyModeState;
 use crate::ui_interface::{get_local_option, set_local_option};
 use bytes::Bytes;
 #[cfg(not(target_os = "ios"))]
-use parity_tokio_ipc::{
-    Connection as Conn, ConnectionClient as ConnClient, Endpoint, Incoming, SecurityAttributes,
-};
+use parity_tokio_ipc::{Connection as Conn, ConnectionClient as ConnClient, Endpoint, Incoming};
 use serde_derive::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(not(target_os = "ios"))]
@@ -328,6 +326,7 @@ pub enum Data {
     ShowMyScreenRequest(String),
     SwitchSidesReturn(String),
     SwitchSidesAuth(String),
+    SupportLogBundle(Option<String>),
     SwitchSidesBack,
     UrlLink(String),
     VoiceCallIncoming,
@@ -385,7 +384,12 @@ pub enum Data {
     #[cfg(target_os = "linux")]
     Reboot { done: bool, error: Option<String> },
     #[cfg(target_os = "linux")]
-    PrivacyBacklight { blank: bool, block_input: bool },
+    PrivacyBacklight {
+        blank: bool,
+        block_input: bool,
+        #[serde(default)]
+        input_only: bool,
+    },
     #[cfg(target_os = "linux")]
     RestartService { name: String, output: Option<String>, error: Option<String> },
     #[cfg(target_os = "linux")]
@@ -435,8 +439,78 @@ pub async fn start(postfix: &str) -> ResultType<()> {
     if let Some(secure) = secure {
         tokio::spawn(start_with_listener("", secure));
     }
+    #[cfg(target_os = "macos")]
+    if postfix.is_empty() && is_server() && !crate::platform::is_root() {
+        serve_keeping_ipc_path(postfix, incoming).await;
+        return Ok(());
+    }
     start_with_listener(postfix, incoming).await;
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+const IPC_PATH_CHECK_SECS: f32 = 5.;
+
+#[cfg(target_os = "macos")]
+const FOREIGN_IPC_PATH_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(target_os = "macos")]
+async fn serve_keeping_ipc_path(postfix: &str, mut incoming: Incoming) {
+    let path = Config::ipc_path(postfix);
+    let mut foreign: Option<((u64, u64), std::time::Instant)> = None;
+    loop {
+        let own = socket_file_id(&path);
+        let serving = start_with_listener(postfix, incoming);
+        tokio::pin!(serving);
+        incoming = loop {
+            tokio::select! {
+                _ = &mut serving => return,
+                _ = hbb_common::sleep(IPC_PATH_CHECK_SECS) => {}
+            }
+            let current = socket_file_id(&path);
+            if current.is_some() && current == own {
+                continue;
+            }
+            if let (Some(id), Some((seen, at))) = (current, foreign) {
+                if id == seen && at.elapsed() < FOREIGN_IPC_PATH_RECHECK {
+                    continue;
+                }
+            }
+            match rebind_dead_ipc_path(postfix).await {
+                Some(fresh) => {
+                    log::warn!(
+                        "ipc{} path {} no longer led to this server, listening on it again",
+                        postfix,
+                        path
+                    );
+                    break fresh;
+                }
+                None => foreign = current.map(|id| (id, std::time::Instant::now())),
+            }
+        };
+        foreign = None;
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn socket_file_id(path: &str) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|meta| (meta.dev(), meta.ino()))
+}
+
+#[cfg(target_os = "macos")]
+async fn rebind_dead_ipc_path(postfix: &str) -> Option<Incoming> {
+    let _path_lock = lock_ipc_path(postfix).await;
+    let path = Config::ipc_path(postfix);
+    if matches!(timeout(1000, Endpoint::connect(&path)).await, Ok(Ok(_))) {
+        return None;
+    }
+    std::fs::remove_file(&path).ok();
+    let incoming = bind_ipc_path(postfix).ok()?;
+    write_pid(postfix);
+    Some(incoming)
 }
 
 #[cfg(windows)]
@@ -490,7 +564,7 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
                                     log::trace!("ipc '{}' connection closed: {}", postfix, err);
                                     #[cfg(target_os = "linux")]
                                     if owns_backlight_blank
-                                        && crate::privacy_mode::linux_backlight::is_blanked()
+                                        && crate::privacy_mode::linux_backlight::is_active()
                                     {
                                         log::info!(
                                             "privacy: restoring the backlight because the ipc '{}' peer that requested the blank went away",
@@ -510,7 +584,7 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
                                     #[cfg(target_os = "linux")]
                                     if is_blank_request {
                                         owns_backlight_blank =
-                                            crate::privacy_mode::linux_backlight::is_blanked();
+                                            crate::privacy_mode::linux_backlight::is_active();
                                     }
                                 }
                                 _ => {}
@@ -528,37 +602,59 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
 
 #[cfg(not(target_os = "ios"))]
 pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
-    let path = Config::ipc_path(postfix);
     #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
-    check_pid(postfix).await;
-    let mut endpoint = Endpoint::new(path.clone());
-    #[cfg(windows)]
-    let attributes = if ipc_windows::has_private_listener(postfix) {
-        ipc_windows::listener_security_attributes()
-    } else {
-        SecurityAttributes::allow_everyone_create()
-    };
+    let _path_lock = lock_ipc_path(postfix).await;
+    #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
+    free_ipc_path(postfix).await;
+    let incoming = bind_ipc_path(postfix)?;
+    #[cfg(target_os = "android")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            &Config::ipc_path(postfix),
+            std::fs::Permissions::from_mode(0o0777),
+        )
+        .ok();
+    }
     #[cfg(not(windows))]
-    let attributes = SecurityAttributes::allow_everyone_create();
-    match attributes {
-        Ok(attr) => endpoint.set_security_attributes(attr),
-        Err(err) => {
-            log::error!("Failed to set ipc{} security: {}", postfix, err);
-            #[cfg(windows)]
-            if ipc_windows::has_private_listener(postfix) {
-                return Err(err.into());
+    write_pid(postfix);
+    Ok(incoming)
+}
+
+#[cfg(not(target_os = "ios"))]
+fn bind_ipc_path(postfix: &str) -> ResultType<Incoming> {
+    let path = Config::ipc_path(postfix);
+    #[cfg(not(any(windows, target_os = "android")))]
+    let bound = hbb_common::ipc_dir::bind_socket(&path, 0o777, |staged| {
+        Endpoint::new(staged.to_owned()).incoming()
+    });
+    #[cfg(any(windows, target_os = "android"))]
+    let bound = {
+        use parity_tokio_ipc::SecurityAttributes;
+        let mut endpoint = Endpoint::new(path.clone());
+        #[cfg(windows)]
+        let attributes = if ipc_windows::has_private_listener(postfix) {
+            ipc_windows::listener_security_attributes()
+        } else {
+            SecurityAttributes::allow_everyone_create()
+        };
+        #[cfg(not(windows))]
+        let attributes = SecurityAttributes::allow_everyone_create();
+        match attributes {
+            Ok(attr) => endpoint.set_security_attributes(attr),
+            Err(err) => {
+                log::error!("Failed to set ipc{} security: {}", postfix, err);
+                #[cfg(windows)]
+                if ipc_windows::has_private_listener(postfix) {
+                    return Err(err.into());
+                }
             }
-        }
+        };
+        endpoint.incoming()
     };
-    match endpoint.incoming() {
+    match bound {
         Ok(incoming) => {
             log::info!("Started ipc{} server at path: {}", postfix, &path);
-            #[cfg(not(windows))]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0777)).ok();
-                write_pid(postfix);
-            }
             Ok(incoming)
         }
         Err(err) => {
@@ -938,9 +1034,13 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
             allow_err!(stream.send(&Data::Reboot { done: true, error }).await);
         }
         #[cfg(target_os = "linux")]
-        Data::PrivacyBacklight { blank, block_input } => {
+        Data::PrivacyBacklight {
+            blank,
+            block_input,
+            input_only,
+        } => {
             let ok = if blank {
-                match crate::privacy_mode::linux_backlight::blank(block_input) {
+                match crate::privacy_mode::linux_backlight::blank(block_input, !input_only) {
                     Ok(()) => true,
                     Err(err) => {
                         log::warn!("privacy backlight request failed: {}", err);
@@ -957,6 +1057,7 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                     .send(&Data::PrivacyBacklight {
                         blank: ok,
                         block_input,
+                        input_only,
                     })
                     .await
             );
@@ -1048,6 +1149,14 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                 .map(|uuid| uuid.to_string())
                 .unwrap_or_default();
             allow_err!(stream.send(&Data::SwitchSidesReturn(uuid)).await);
+        }
+        #[cfg(windows)]
+        Data::SupportLogBundle(None) if crate::is_server() => {
+            let bundle = hbb_common::tokio::task::spawn_blocking(crate::support_logs::service_bundle_for_ipc)
+                .await
+                .ok()
+                .flatten();
+            allow_err!(stream.send(&Data::SupportLogBundle(bundle)).await);
         }
         Data::SwitchSidesAuth(peer_id) => {
             let granted = crate::server::outgoing_switch_allowed(&peer_id);
@@ -1196,6 +1305,17 @@ pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmp
 }
 
 #[cfg(not(target_os = "ios"))]
+pub async fn connect_for_close(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
+    #[cfg(windows)]
+    if ipc_windows::is_protected(postfix) {
+        let path = Config::ipc_path(postfix);
+        let client = timeout(ms_timeout, ipc_windows::connect_for_close(&path, postfix)).await??;
+        return Ok(ConnectionTmpl::new(client));
+    }
+    connect(ms_timeout, postfix).await
+}
+
+#[cfg(not(target_os = "ios"))]
 pub async fn pull_config(conn: &mut ConnectionTmpl<ConnClient>) {
     if conn.send(&Data::SyncConfig(None)).await.is_err() {
         return;
@@ -1297,31 +1417,41 @@ fn get_pid_file(postfix: &str) -> String {
 }
 
 #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
-async fn check_pid(postfix: &str) {
-    let pid_file = get_pid_file(postfix);
-    if let Ok(mut file) = File::open(&pid_file) {
-        let mut content = String::new();
-        file.read_to_string(&mut content).ok();
-        let pid = content.parse::<usize>().unwrap_or(0);
-        if pid > 0 {
-            use hbb_common::sysinfo::System;
-            let mut sys = System::new();
-            sys.refresh_processes();
-            if let Some(p) = sys.process(pid.into()) {
-                if let Some(current) = sys.process((std::process::id() as usize).into()) {
-                    if current.name() == p.name() {
-                        // double check with connect
-                        if connect(1000, postfix).await.is_ok() {
-                            return;
-                        }
-                    }
-                }
-            }
+const IPC_PATH_LOCK_TRIES: usize = 50;
+
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
+async fn lock_ipc_path(postfix: &str) -> Option<File> {
+    use hbb_common::libc;
+    use std::os::unix::{fs::OpenOptionsExt, io::AsRawFd};
+    let path = format!("{}.lock", Config::ipc_path(postfix));
+    let open = |write: bool| {
+        std::fs::OpenOptions::new()
+            .read(!write)
+            .write(write)
+            .create(write)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)
+    };
+    let file = open(true).or_else(|_| open(false)).ok();
+    let Some(file) = file.filter(|f| f.metadata().map_or(false, |m| m.is_file())) else {
+        log::warn!("{} is not a usable lock file, going on without it", path);
+        return None;
+    };
+    for _ in 0..IPC_PATH_LOCK_TRIES {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(file);
         }
+        hbb_common::sleep(0.1).await;
     }
-    // if not remove old ipc file, the new ipc creation will fail
-    // if we remove a ipc file, but the old ipc process is still running,
-    // new connection to the ipc will connect to new ipc, old connection to old ipc still keep alive
+    log::warn!("ipc{} path lock is still held elsewhere, going on without it", postfix);
+    None
+}
+
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
+async fn free_ipc_path(postfix: &str) {
+    if connect(1000, postfix).await.is_ok() {
+        return;
+    }
     std::fs::remove_file(&Config::ipc_path(postfix)).ok();
 }
 
@@ -1329,13 +1459,26 @@ async fn check_pid(postfix: &str) {
 #[inline]
 #[cfg(not(windows))]
 fn write_pid(postfix: &str) {
+    use std::os::unix::fs::PermissionsExt;
     let path = get_pid_file(postfix);
-    if let Ok(mut file) = File::create(&path) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0777)).ok();
-        file.write_all(&std::process::id().to_string().into_bytes())
+    let staged = format!("{}.{}", path, std::process::id());
+    std::fs::remove_file(&staged).ok();
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+    {
+        file.set_permissions(std::fs::Permissions::from_mode(0o0777))
             .ok();
+        if file
+            .write_all(std::process::id().to_string().as_bytes())
+            .is_ok()
+            && std::fs::rename(&staged, &path).is_ok()
+        {
+            return;
+        }
     }
+    std::fs::remove_file(&staged).ok();
 }
 
 #[cfg(not(target_os = "ios"))]

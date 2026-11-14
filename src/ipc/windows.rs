@@ -140,6 +140,15 @@ pub(super) async fn connect(path: &str, postfix: &str) -> ResultType<ConnectionC
     Ok(client)
 }
 
+pub(super) async fn connect_for_close(path: &str, postfix: &str) -> io::Result<ConnectionClient> {
+    if postfix != CM_POSTFIX {
+        if let Ok(client) = open_pipe_waiting(&secure_main_path(path)).await {
+            return Ok(client);
+        }
+    }
+    open_pipe_waiting(path).await
+}
+
 fn log_rejection(path: &str, error: &hbb_common::anyhow::Error) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());

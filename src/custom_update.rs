@@ -119,8 +119,17 @@ pub fn check_request(request: &Value, owner: &str, current_build: u64) -> Result
     Ok(UpdatePlan { new, rollback })
 }
 
-pub fn update_script(new_path: &std::path::Path, rollback_path: &std::path::Path, new_build: u64, old_build: u64) -> String {
-    format!(
+pub fn update_script(
+    new_path: &std::path::Path,
+    rollback_path: &std::path::Path,
+    new_build: u64,
+    old_build: u64,
+    app: &str,
+) -> Result<String, String> {
+    if app.is_empty() || !app.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+        return Err(format!("The app name '{}' cannot name a Linux service", app));
+    }
+    Ok(format!(
         r#"#!/bin/sh
 set -u
 NEW='{new}'
@@ -132,16 +141,16 @@ install_pkg() {{
   }}
 }}
 running() {{
-  systemctl is-active --quiet hoptodesk && /usr/bin/hoptodesk --version >/dev/null 2>&1
+  systemctl is-active --quiet {app} && /usr/bin/{app} --version >/dev/null 2>&1
 }}
 healthy() {{
   i=0
   while [ "$i" -lt 18 ]; do
     sleep 5
     if running; then
-      pid=$(systemctl show -p MainPID --value hoptodesk)
+      pid=$(systemctl show -p MainPID --value {app})
       sleep 30
-      if [ "$pid" != "0" ] && running && [ "$(systemctl show -p MainPID --value hoptodesk)" = "$pid" ]; then
+      if [ "$pid" != "0" ] && running && [ "$(systemctl show -p MainPID --value {app})" = "$pid" ]; then
         return 0
       fi
     fi
@@ -157,7 +166,7 @@ if install_pkg "$NEW" && healthy; then
 fi
 log "build {new_build} failed, rolling back to build {old_build}"
 install_pkg "$OLD"
-systemctl restart hoptodesk
+systemctl restart {app}
 log "rolled back to build {old_build}"
 rm -f "$NEW"
 exit 1
@@ -166,7 +175,8 @@ exit 1
         old = rollback_path.display(),
         new_build = new_build,
         old_build = old_build,
-    )
+        app = app,
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -207,10 +217,14 @@ pub mod linux {
         prepare_dir()?;
         let new_path = download_checked(&plan.new, "new.deb")?;
         let rollback_path = download_checked(&plan.rollback, "rollback.deb")?;
-        let script = write_private(
-            "update.sh",
-            super::update_script(&new_path, &rollback_path, plan.new.build_id, plan.rollback.build_id).as_bytes(),
+        let script = super::update_script(
+            &new_path,
+            &rollback_path,
+            plan.new.build_id,
+            plan.rollback.build_id,
+            &crate::get_app_name_lower(),
         )?;
+        let script = write_private("update.sh", script.as_bytes())?;
         let status = Command::new("systemd-run")
             .arg(format!("--unit={}", UPDATE_UNIT))
             .args(["--collect", "--quiet", "/bin/sh"])
@@ -340,13 +354,28 @@ mod tests {
             std::path::Path::new("/var/cache/hoptodesk/update/rollback.deb"),
             11,
             10,
-        );
+            "remotedesk",
+        )
+        .unwrap();
         let path = std::env::temp_dir().join(format!("hoptodesk-update-test-{}.sh", std::process::id()));
         std::fs::write(&path, &script).unwrap();
         let status = std::process::Command::new("sh").arg("-n").arg(&path).status().unwrap();
         std::fs::remove_file(&path).ok();
         assert!(status.success());
         assert!(script.contains("installing build 11") && script.contains("rolling back to build 10"));
+        assert!(script.contains("systemctl is-active --quiet remotedesk && /usr/bin/remotedesk --version"));
+        assert!(script.contains("systemctl restart remotedesk"));
+        assert!(!script.contains("--value hoptodesk") && !script.contains("restart hoptodesk"));
+    }
+
+    #[test]
+    fn update_script_refuses_unsafe_app_names() {
+        let new = std::path::Path::new("/var/cache/hoptodesk/update/new.deb");
+        let old = std::path::Path::new("/var/cache/hoptodesk/update/rollback.deb");
+        assert!(update_script(new, old, 11, 10, "").is_err());
+        assert!(update_script(new, old, 11, 10, "remote desk").is_err());
+        assert!(update_script(new, old, 11, 10, "x;reboot").is_err());
+        assert!(update_script(new, old, 11, 10, "hoptodesk").is_ok());
     }
 
     #[test]

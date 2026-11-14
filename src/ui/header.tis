@@ -357,6 +357,7 @@ class Header: Reactor.Component {
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
                 {keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
                 <li #note>{translate('Note')}</li>
+                <li #connection-history>{translate('Connection History')}</li>
                 <li #refresh>{translate('Refresh')}</li>
             </menu>;
         return menu;
@@ -610,6 +611,10 @@ class Header: Reactor.Component {
         handler.refresh_video(0);
     }
 
+    event click $(#connection-history) {
+        showConnectionHistory();
+    }
+
     event click $(#block-input) {
         toggleBlockInput();
     }
@@ -809,7 +814,8 @@ header.update = function() {
 function checkMcpCommands() {
     try {
         if (handler.check_mcp_dismiss()) {
-            closeMsgbox();
+            if (pending_windows_sessions && pending_windows_sessions.length) chooseWindowsSession("" + pending_windows_sessions[0].sid);
+            else closeMsgbox();
         }
         if (handler.take_focus_request()) {
             view.windowActivate = true;
@@ -918,6 +924,7 @@ function gatherAndWriteMcpState() {
                 privacy_mode: privacyon,
                 dialog_open: dialogVisible,
                 dialog_type: dialogType,
+                windows_sessions: windowsSessionChoices(),
                 popup_open: popupOpen,
                 view_style: viewStyle,
                 image_quality: imageQuality,
@@ -964,6 +971,7 @@ function clickToolbarButton(btnId) {
     if (colonIdx > 0) {
         var menuId = btnId.substr(0, colonIdx);
         var itemId = btnId.substr(colonIdx + 1);
+        if (menuId == "windows-session") { chooseWindowsSession(itemId); return; }
         clickSubmenuItem(menuId, itemId);
         return;
     }
@@ -1002,6 +1010,7 @@ function clickSubmenuItem(menuId, itemId) {
         else if (itemId == "lock-screen") { handler.lock_screen(); }
         else if (itemId == "block-input") { toggleBlockInput(); }
         else if (itemId == "refresh") { handler.refresh_video(0); }
+        else if (itemId == "connection-history") { showConnectionHistory(); }
         // unknown action items are silently ignored (validated by MCP server)
     }
     else if (menuId == "display") {
@@ -1042,7 +1051,9 @@ function clickSubmenuItem(menuId, itemId) {
 }
 
 function annotateMenuAction(itemId) {
-    if (itemId == "draw-clear") { handler.clear_annotations(); return; }
+    if (itemId == "draw-clear") { drawClear(); return; }
+    if (itemId == "draw-highlighter") { setDrawTool(DRAW_TOOL_HIGHLIGHTER); return; }
+    if (itemId == "draw-laser") { setDrawTool(DRAW_TOOL_LASER); return; }
     if (itemId == "draw-exit") { exitDrawMode(); return; }
     if (itemId == "draw-undo") { drawUndo(); return; }
     if (itemId == "draw-pen") { setDrawTool(5); return; }
@@ -1054,7 +1065,9 @@ function annotateMenuAction(itemId) {
 
 handler.updatePi = function(v) {
     pi = v;
+    forgetWindowsSessions();
     recording = handler.is_recording();
+    drawResumeAfterReconnect();
     header.update();
     if (kvm_link) {
         startKvmLink();
@@ -1113,15 +1126,50 @@ handler.updateDisplays = function(v) {
     }
 }
 
+var pending_windows_sessions = null;
+var windows_session_dialog_shown = false;
+
 handler.setMultipleWindowsSession = function(sessions) {
-    // It will be covered by other message box if the timer is not used, 
+    pending_windows_sessions = sessions;
+    windows_session_dialog_shown = false;
+    // It will be covered by other message box if the timer is not used,
     self.timer(1000ms, function() {
+        if (pending_windows_sessions !== sessions) return;
+        windows_session_dialog_shown = true;
         msgbox("multiple-sessions-nocancel", translate("Multiple Windows sessions found"), <MultipleSessionComponent sessions={sessions} />, "", function(res) {
             if (res && res.sid) {
+                forgetWindowsSessions();
                 handler.set_selected_windows_session_id("" + res.sid);
             }
         }, 230);
     });
+}
+
+function forgetWindowsSessions() {
+    pending_windows_sessions = null;
+    windows_session_dialog_shown = false;
+}
+
+function chooseWindowsSession(sid) {
+    if (!pending_windows_sessions) return;
+    for (var i = 0; i < pending_windows_sessions.length; i++) {
+        if (("" + pending_windows_sessions[i].sid) == sid) {
+            if (windows_session_dialog_shown) closeMsgbox();
+            forgetWindowsSessions();
+            handler.set_selected_windows_session_id(sid);
+            return;
+        }
+    }
+}
+
+function windowsSessionChoices() {
+    var choices = [];
+    if (!pending_windows_sessions) return choices;
+    for (var i = 0; i < pending_windows_sessions.length; i++) {
+        var s = pending_windows_sessions[i];
+        choices.push({ button_id: "windows-session:" + s.sid, name: s.name });
+    }
+    return choices;
 }
 
 handler.setCurrentDisplay = function(v) {
@@ -1146,16 +1194,45 @@ handler.screenshot = function(msg) {
             btn.style.set { color: undefined };
         });
     }
+    showSessionToast(translate("Screenshot saved to clipboard"), 1800ms);
+}
+
+function showSessionToast(text, duration) {
     var body = $(body);
-    if (body) {
-        var existing = $(div.screenshot-toast);
-        if (existing) try { existing.detach(); } catch(e) {}
-        body.$append(<div .screenshot-toast>{translate("Screenshot saved to clipboard")}</div>);
-        self.timer(1800ms, function() {
-            var t = $(div.screenshot-toast);
-            if (t) try { t.detach(); } catch(e) {}
+    if (!body) return;
+    var existing = $(div.screenshot-toast);
+    if (existing) try { existing.detach(); } catch(e) {}
+    body.$append(<div .screenshot-toast>{text}</div>);
+    self.timer(duration, function() {
+        var t = $(div.screenshot-toast);
+        if (t) try { t.detach(); } catch(e) {}
+    });
+}
+
+handler.onReconnected = function(template, seconds) {
+    showSessionToast(translate(template).replace("{}", "" + seconds), 6000ms);
+}
+
+function dropCauseText(side) {
+    if (side == "this_computer") return translate("This computer lost its internet connection.");
+    if (side == "remote_computer") return translate("The remote computer was offline.");
+    return translate("The connection was interrupted.");
+}
+
+function showConnectionHistory() {
+    var rows = [];
+    try { rows = JSON.parse(handler.connection_history(7)) || []; } catch (e) { rows = []; }
+    var body;
+    if (rows.length == 0) {
+        body = <div .form><div>{translate("No dropped connections in the last 7 days.")}</div></div>;
+    } else {
+        var items = rows.map(function(r) {
+            var result = r.restored ? translate("Reconnected after {} s.").replace("{}", "" + r.seconds) : translate("Not reconnected");
+            return <div .drop-row><div .drop-when>{r.when + "  " + result}</div><div>{dropCauseText(r.side)}</div></div>;
         });
+        body = <div .form .drop-history>{items}</div>;
     }
+    msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Connection History"), body, "", function() {}, 320);
 }
 
 function updatePrivacyMode() {

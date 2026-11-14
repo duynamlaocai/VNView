@@ -238,7 +238,7 @@ class MsgboxComponent: Reactor.Component {
                 <div style="text-align: right;">
                     <span style="display:inline-block; max-width: 250px; font-size:12px;" #error />
                     <progress #progress style={"color:" + color + "; display: " + (show_progress ? "inline-block" : "none")} />
-                    {hasLink ? <button .button #jumplink>{translate('Upgrade')}</button> : ""}
+                    {hasLink ? <button .button #jumplink>{translate(this.type.indexOf("dashboard") >= 0 ? 'Dashboard' : 'Upgrade')}</button> : ""}
                     {hasCancel || this.hasRetry ? <button .button #cancel .outline>{translate(this.hasRetry ? "OK" : "Cancel")}</button> : ""}
                     {this.hasSkip() ? <button .button #skip .outline title={translate('Skip')}>{translate('Skip')}</button> : ""}
                     {hasOk || this.hasRetry ? <button .button #submit>{translate(this.hasRetry ? "Retry" : (this.type == "select-printer" ? "Print" : "OK"))}</button> : ""}

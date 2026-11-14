@@ -679,6 +679,10 @@ impl UI {
 		hbb_common::config::is_incoming_only()
 	}
 
+	fn is_outgoing_only(&self) -> bool {
+		hbb_common::config::is_outgoing_only()
+	}
+
 	fn is_option_fixed(&self, key: String) -> bool {
 		use hbb_common::config::{OVERWRITE_DISPLAY_SETTINGS, OVERWRITE_LOCAL_SETTINGS, OVERWRITE_SETTINGS};
 		OVERWRITE_SETTINGS.read().unwrap().contains_key(&key)
@@ -757,6 +761,11 @@ impl UI {
     
     fn get_socks(&self) -> Value {
         Value::from_iter(get_socks())
+    }
+
+    fn direct_connections_blocker(&self) -> String {
+        let has_proxy = get_socks().first().map_or(false, |proxy| !proxy.is_empty());
+        crate::direct_probe::blocker(has_proxy, false).to_owned()
     }
 
     fn set_socks(&self, proxy: String, username: String, password: String, proxy_type: String) {
@@ -845,6 +854,14 @@ impl UI {
 
     fn check_mouse_time(&self) {
         check_mouse_time()
+    }
+
+    fn get_click_time(&self) -> f64 {
+        get_click_time()
+    }
+
+    fn check_click_time(&self) {
+        check_click_time()
     }
 
     fn get_connect_status(&mut self) -> Value {
@@ -1162,6 +1179,29 @@ impl UI {
         recordings_directory()
     }
 
+    fn send_logs(&self) {
+        crate::support_logs::start_send();
+    }
+
+    fn save_logs(&self) {
+        crate::support_logs::save_to_desktop();
+    }
+
+    fn logs_status(&self) -> String {
+        crate::support_logs::status()
+    }
+
+    fn reset_logs(&self) {
+        crate::support_logs::reset();
+    }
+
+    fn show_in_folder(&self, path: String) {
+        let path = std::path::PathBuf::from(path);
+        if let Some(dir) = path.parent() {
+            self.open_url(dir.to_string_lossy().to_string());
+        }
+    }
+
     fn open_recordings_directory(&self) {
         let dir = recordings_directory();
         std::fs::create_dir_all(&dir).ok();
@@ -1388,6 +1428,8 @@ impl wireui::EventHandler for UI {
         fn get_connect_status();
         fn get_mouse_time();
         fn check_mouse_time();
+        fn get_click_time();
+        fn check_click_time();
         fn get_recent_sessions();
         fn get_peer(String);
         fn get_fav();
@@ -1404,6 +1446,7 @@ impl wireui::EventHandler for UI {
         fn is_release();
         fn set_socks(String, String, String, String);
         fn get_socks();
+        fn direct_connections_blocker();
         fn is_share_rdp();
         fn set_share_rdp(bool);
         fn is_installed_lower_version();
@@ -1441,6 +1484,11 @@ impl wireui::EventHandler for UI {
         fn get_software_store_path();
         fn get_software_ext();
         fn open_url(String);
+        fn send_logs();
+        fn save_logs();
+        fn logs_status();
+        fn reset_logs();
+        fn show_in_folder(String);
 		fn run_temp_update();
         fn get_async_job_status();
         fn post_request(String, String, String);
@@ -1466,6 +1514,7 @@ impl wireui::EventHandler for UI {
         fn requires_update();
         fn running_qs();
         fn is_incoming_only();
+        fn is_outgoing_only();
         fn is_option_fixed(String);
         fn is_close_protected();
         fn verify_uninstall_code(String);

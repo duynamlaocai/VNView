@@ -127,6 +127,7 @@ pub const LOGIN_MSG_2FA_WRONG: &str = "Wrong 2FA Code";
 pub const REQUIRE_2FA: &'static str = "2FA Required";
 pub const LOGIN_MSG_NO_PASSWORD_ACCESS: &str = "No Password Access";
 pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
+pub const LOGIN_MSG_OUTGOING_ONLY: &str = "This device does not accept incoming connections";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
 pub const PEER_UNREACHABLE: &str = "Unable to connect to the remote partner.";
 pub const RESTART_FAILED_TIP: &str = "The remote device could not be restarted. Make sure the HopToDesk service is running on that computer.";
@@ -541,6 +542,7 @@ async fn _connect_both(
 
     async fn get_peer_info(peer: &str) -> ResultType<(Peer, WsSender)> {
         log::info!("Start get_peer_info");
+        crate::drop_history::note_lookup(peer, None);
 		let rendezvous_server = match crate::get_rendezvous_server(1_000).await {
             Some(server) => server,
             None => bail!("Failed to retrieve signal server address"),
@@ -556,8 +558,16 @@ async fn _connect_both(
         );
         let mut conn_attempt = 0usize;
         let (my_addr, _, websocket_client) =
-            crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id, conn_attempt)
-                .await?;
+            match crate::rendezvous_ws::create_websocket_with_peer_id(&rendezvous_server, &my_peer_id, conn_attempt)
+                .await
+            {
+                Ok(created) => created,
+                Err(err) => {
+                    crate::drop_history::note_lookup(peer, Some(crate::drop_history::Lookup::SignalUnreachable));
+                    return Err(err);
+                }
+            };
+        let mut signal_lost_midway = false;
         let (mut sender, mut receiver) = websocket_client.split();
         let start = std::time::Instant::now();
 
@@ -591,6 +601,7 @@ async fn _connect_both(
                     }
                     Err(e) => {
                         log::warn!("#{} failed to reconnect: {}, retrying...", _i, e);
+                        signal_lost_midway = true;
                         continue;
                     }
                 }
@@ -717,6 +728,14 @@ async fn _connect_both(
             "{} ms used for listening, id_pk size: {}",
             time_used,
             id_pk.len()
+        );
+        crate::drop_history::note_lookup(
+            peer,
+            match (id_pk.is_empty(), signal_lost_midway) {
+                (false, _) => Some(crate::drop_history::Lookup::PeerFound),
+                (true, false) => Some(crate::drop_history::Lookup::PeerSilent),
+                (true, true) => None,
+            },
         );
         Ok((
             Peer {
@@ -2541,6 +2560,9 @@ impl LoginConfigHandler {
             msg.disable_clipboard = BoolOption::Yes.into();
         }
         msg.supported_decoding = MessageField::some(self.get_supported_decoding());
+        if self.conn_type.eq(&ConnType::DEFAULT_CONN) && cfg!(not(feature = "flutter")) {
+            msg.support_windows_specific_session = BoolOption::Yes.into();
+        }
         Some(msg)
     }
 
@@ -2653,6 +2675,10 @@ impl LoginConfigHandler {
         } else {
             false
         }
+    }
+
+    pub fn is_annotation_fade_supported(&self) -> bool {
+        self.features.as_ref().map_or(false, |f| f.annotation_fade)
     }
 
     pub fn is_safe_mode_restart_supported(&self) -> bool {
@@ -3654,6 +3680,12 @@ pub fn handle_login_error(
     err: &str,
     interface: &impl Interface,
 ) -> bool {
+    #[cfg(not(target_os = "ios"))]
+    if err == LOGIN_MSG_ACCESS_LOCKED && crate::dashboard::team_only_build() {
+        let id = lc.read().unwrap().id.clone();
+        interface.msgbox("error-dashboard", "Login Error", err, &crate::dashboard::quick_connect_url(&id));
+        return false;
+    }
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
         interface.msgbox("input-password", "Password Required", "", "");

@@ -1359,14 +1359,16 @@ pub(super) fn get_capturer_info(
         .get(wire_idx)
         .map(|di| (di.x, di.y))
         .unwrap_or((d.x, d.y));
+    let privacy_mode_id = crate::privacy_mode::get_privacy_mode_conn_id()
+        .unwrap_or(crate::privacy_mode::INVALID_PRIVACY_MODE_CONN_ID);
     Ok(super::video_service::CapturerInfo {
         origin,
         width: d.width as usize,
         height: d.height as usize,
         ndisplay,
         current: display_idx,
-        privacy_mode_id: 0,
-        _capturer_privacy_mode_id: 0,
+        privacy_mode_id,
+        _capturer_privacy_mode_id: privacy_mode_id,
         capturer: Box::new(capturer),
     })
 }

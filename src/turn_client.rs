@@ -138,6 +138,23 @@ async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
     None
 }
 
+pub async fn stun_addrs() -> Vec<String> {
+    own_network_addrs(get_turn_servers().await.unwrap_or_default())
+}
+
+fn own_network_addrs(servers: Vec<TurnConfig>) -> Vec<String> {
+    let owned: Vec<String> = servers
+        .iter()
+        .filter(|config| is_owned(config))
+        .map(|config| config.addr.clone())
+        .collect();
+    if owned.is_empty() {
+        servers.into_iter().map(|config| config.addr).collect()
+    } else {
+        owned
+    }
+}
+
 pub fn relay_443_only() -> bool {
     Config::get_option("relay-443-only") == "Y"
 }
@@ -146,12 +163,15 @@ fn is_port_443(config: &TurnConfig) -> bool {
     config.addr.rsplit(':').next() == Some("443")
 }
 
+fn is_owned(config: &TurnConfig) -> bool {
+    config
+        .addr
+        .rsplit_once(':')
+        .map_or(false, |(host, _)| host.ends_with(".hoptodesk.com"))
+}
+
 fn is_owned_443(config: &TurnConfig) -> bool {
-    is_port_443(config)
-        && config
-            .addr
-            .rsplit_once(':')
-            .map_or(false, |(host, _)| host.ends_with(".hoptodesk.com"))
+    is_port_443(config) && is_owned(config)
 }
 
 async fn resolve_relay_ips(servers: &[TurnConfig]) -> Vec<SocketAddr> {
@@ -484,17 +504,21 @@ impl TurnClient {
         let local_addr = stream.local_addr()?;
         // Resolve the TURN server address to fix peer_addr when proxied
         // (into_inner() makes peer_addr point to the SOCKS proxy, not the target)
-        let turn_server_addr: SocketAddr = config.addr.parse().or_else(|_| {
-            use std::net::ToSocketAddrs;
-            config.addr.to_socket_addrs()
-                .map(|mut addrs| addrs.next().unwrap())
-        })?;
+        let proxied_turn_server_addr: Option<SocketAddr> = if Config::get_socks().is_some() {
+            Some(config.addr.parse().or_else(|_| {
+                use std::net::ToSocketAddrs;
+                config.addr.to_socket_addrs()
+                    .map(|mut addrs| addrs.next().unwrap())
+            })?)
+        } else {
+            None
+        };
         let mut tcp_turn = if let Some(tls) = config.tls_config.as_ref() {
             TcpTurn::new_tls(tls.client_config.clone(), stream, tls.domain.clone()).await?
         } else {
             TcpTurn::from(stream)
         };
-        if Config::get_socks().is_some() {
+        if let Some(turn_server_addr) = proxied_turn_server_addr {
             tcp_turn.set_peer_addr(turn_server_addr);
         }
         let socks5_proxy = Config::get_socks().map(|conf| {
@@ -682,3 +706,4 @@ pub async fn release_relay(relay: Arc<impl Conn>) {
 pub fn host_plain_ms() -> u64 {
     HOST_PLAIN_MS
 }
+

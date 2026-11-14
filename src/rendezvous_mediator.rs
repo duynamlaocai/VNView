@@ -204,14 +204,17 @@ impl RendezvousMediator {
         if !Config::get_option("stop-service").is_empty() {
             crate::test_rendezvous_server();
         }
+        let outgoing_only = hbb_common::config::is_outgoing_only();
         let server_cloned = server.clone();
-        tokio::spawn(async move {
-            direct_server(server_cloned).await;
-        });
+        if !outgoing_only {
+            tokio::spawn(async move {
+                direct_server(server_cloned).await;
+            });
+        }
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        let start_lan_listening = true;
+        let start_lan_listening = !outgoing_only;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        let start_lan_listening = crate::platform::is_installed();
+        let start_lan_listening = !outgoing_only && crate::platform::is_installed();
         #[cfg(not(target_os = "ios"))]
         if start_lan_listening {
             std::thread::spawn(move || {

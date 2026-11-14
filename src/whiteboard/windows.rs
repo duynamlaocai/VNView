@@ -5,7 +5,12 @@ use super::{
 };
 use hbb_common::{anyhow::anyhow, log, ResultType};
 use softbuffer::{Context, Surface};
-use std::{collections::HashMap, num::NonZeroU32, sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    num::NonZeroU32,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{Event, WindowEvent},
@@ -14,6 +19,8 @@ use tao::{
     window::WindowBuilder,
 };
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Stroke, Transform};
+
+const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 pub(super) fn create_event_loop() -> ResultType<()> {
     let face = match create_font_face() {
@@ -26,7 +33,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
 
     let event_loop = EventLoopBuilder::<(String, CustomEvent)>::with_user_event().build();
     let mut window_builder = WindowBuilder::new()
-        .with_title("RustDesk whiteboard")
+        .with_title(&format!("{} whiteboard", crate::get_app_name()))
         .with_transparent(true)
         .with_always_on_top(true)
         .with_skip_taskbar(true)
@@ -75,9 +82,9 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut last_cursors: HashMap<String, Cursor> = HashMap::new();
     let mut shapes: HashMap<String, Vec<super::Shape>> = HashMap::new();
     let mut resized = final_size.is_none();
+    let mut dirty = true;
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Poll;
 
         match event {
             Event::WindowEvent { event, .. } => match event {
@@ -92,6 +99,8 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         window.set_inner_size(size);
                     }
                     resized = true;
+                    dirty = true;
+                    *control_flow = ControlFlow::Poll;
                     return;
                 }
 
@@ -127,6 +136,7 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 pixmap.fill(Color::TRANSPARENT);
 
                 Ripple::retain_active(&mut ripples);
+                super::win_linux::drop_expired(&mut shapes);
                 for ripple in &ripples {
                     let (radius, alpha) = ripple.get_radius_alpha();
 
@@ -211,9 +221,23 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 }
             }
             Event::MainEventsCleared => {
-                window.request_redraw();
+                if *control_flow == ControlFlow::Exit {
+                    return;
+                }
+                let animating = !ripples.is_empty() || super::win_linux::has_fading(&shapes);
+                if dirty || animating {
+                    dirty = false;
+                    window.request_redraw();
+                }
+                *control_flow = if animating {
+                    ControlFlow::WaitUntil(Instant::now() + FRAME_INTERVAL)
+                } else {
+                    ControlFlow::Wait
+                };
             }
-            Event::UserEvent((k, evt)) => match evt {
+            Event::UserEvent((k, evt)) => {
+                dirty = true;
+                match evt {
                 CustomEvent::Cursor(mut cursor) => {
                     cursor.x -= origin.0;
                     cursor.y -= origin.1;
@@ -234,17 +258,12 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     for (i, p) in shape.points.iter_mut().enumerate() {
                         *p -= if i % 2 == 0 { origin.0 } else { origin.1 };
                     }
-                    let v = shapes.entry(k).or_default();
-                    match (shape.id != 0)
-                        .then(|| v.iter_mut().find(|s| s.id == shape.id))
-                        .flatten()
-                    {
-                        Some(existing) => *existing = shape,
-                        None => v.push(shape),
-                    }
+                    super::win_linux::store_shape(shapes.entry(k).or_default(), shape);
                 }
                 CustomEvent::Undo => {
-                    shapes.get_mut(&k).map(|v| v.pop());
+                    if let Some(v) = shapes.get_mut(&k) {
+                        super::win_linux::undo_shape(v);
+                    }
                 }
                 CustomEvent::Clear => {
                     shapes.remove(&k);
@@ -253,7 +272,8 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;
                 }
-            },
+                }
+            }
             _ => (),
         }
     });

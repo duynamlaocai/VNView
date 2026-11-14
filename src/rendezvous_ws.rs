@@ -252,13 +252,17 @@ pub(crate) async fn create_websocket_(
     let allow_invalid_certs = !Config::get_option("custom-rendezvous-server").is_empty();
     #[cfg(feature = "fips")]
     let allow_invalid_certs = false;
-    let tls_opts = Some(NativeTls(
-        native_tls::TlsConnector::builder()
-            .danger_accept_invalid_certs(allow_invalid_certs)
-            .danger_accept_invalid_hostnames(allow_invalid_certs)
-            .use_sni(Config::get_option("allow-sni") == "Y")
-            .build()?,
-    ));
+    let tls_opts = if scheme == "ws" {
+        None
+    } else {
+        Some(NativeTls(
+            native_tls::TlsConnector::builder()
+                .danger_accept_invalid_certs(allow_invalid_certs)
+                .danger_accept_invalid_hostnames(allow_invalid_certs)
+                .use_sni(Config::get_option("allow-sni") == "Y")
+                .build()?,
+        ))
+    };
 	log::info!("Connecting to signal server: {}://{}", scheme, host);
     // Use the established TCP connection (direct or proxied) for the WebSocket handshake
     let (websocket, _) = tokio_tungstenite::client_async_tls_with_config(

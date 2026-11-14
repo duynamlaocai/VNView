@@ -27,7 +27,11 @@ use tokio_socks::{tcp::Socks5Stream, IntoTargetAddr, ToProxyAddrs};
 use tokio_util::codec::Framed;
 
 pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {}
-pub struct DynTcpStream(Box<dyn TcpStreamTrait + Send + Sync>);
+pub struct DynTcpStream(
+    Box<dyn TcpStreamTrait + Send + Sync>,
+    Option<Box<dyn AsyncRead + Send + Sync + Unpin>>,
+    Option<Box<dyn AsyncWrite + Send + Sync + Unpin>>,
+);
 
 #[cfg(not(feature = "fips"))]
 #[derive(Clone)]
@@ -137,7 +141,7 @@ impl FramedStream {
                     stream.set_nodelay(true).ok();
                     let addr = stream.local_addr()?;
                     return Ok(Self(
-                        Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
+                        Framed::new(DynTcpStream(Box::new(stream), None, None), BytesCodec::new()),
                         addr,
                         None,
                         0,
@@ -190,7 +194,7 @@ impl FramedStream {
             };
             let addr = stream.local_addr()?;
             return Ok(Self(
-                Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
+                Framed::new(DynTcpStream(Box::new(stream), None, None), BytesCodec::new()),
                 addr,
                 None,
                 0,
@@ -210,12 +214,24 @@ impl FramedStream {
         stream.set_nodelay(true).ok();
         let addr = stream.local_addr()?;
         Ok(Self(
-            Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
+            Framed::new(DynTcpStream(Box::new(stream), None, None), BytesCodec::new()),
             addr,
             None,
             0,
             None,
         ))
+    }
+
+    pub fn move_reads_to(&mut self, reader: impl AsyncRead + Send + Sync + Unpin + 'static) {
+        self.0.get_mut().1 = Some(Box::new(reader));
+    }
+
+    pub fn move_writes_to(&mut self, writer: impl AsyncWrite + Send + Sync + Unpin + 'static) {
+        self.0.get_mut().2 = Some(Box::new(writer));
+    }
+
+    pub fn reads_moved(&self) -> bool {
+        self.0.get_ref().1.is_some()
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -228,7 +244,7 @@ impl FramedStream {
 
     pub fn from(stream: impl TcpStreamTrait + Send + Sync + 'static, addr: SocketAddr) -> Self {
         Self(
-            Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
+            Framed::new(DynTcpStream(Box::new(stream), None, None), BytesCodec::new()),
             addr,
             None,
             0,
@@ -438,7 +454,10 @@ impl AsyncRead for DynTcpStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        AsyncRead::poll_read(Pin::new(&mut self.0), cx, buf)
+        match self.1.as_mut() {
+            Some(moved) => AsyncRead::poll_read(Pin::new(moved), cx, buf),
+            None => AsyncRead::poll_read(Pin::new(&mut self.0), cx, buf),
+        }
     }
 }
 
@@ -448,15 +467,24 @@ impl AsyncWrite for DynTcpStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        AsyncWrite::poll_write(Pin::new(&mut self.0), cx, buf)
+        match self.2.as_mut() {
+            Some(moved) => AsyncWrite::poll_write(Pin::new(moved), cx, buf),
+            None => AsyncWrite::poll_write(Pin::new(&mut self.0), cx, buf),
+        }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        AsyncWrite::poll_flush(Pin::new(&mut self.0), cx)
+        match self.2.as_mut() {
+            Some(moved) => AsyncWrite::poll_flush(Pin::new(moved), cx),
+            None => AsyncWrite::poll_flush(Pin::new(&mut self.0), cx),
+        }
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        AsyncWrite::poll_shutdown(Pin::new(&mut self.0), cx)
+        match self.2.as_mut() {
+            Some(moved) => AsyncWrite::poll_shutdown(Pin::new(moved), cx),
+            None => AsyncWrite::poll_shutdown(Pin::new(&mut self.0), cx),
+        }
     }
 }
 

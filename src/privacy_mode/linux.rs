@@ -4,11 +4,13 @@ use hbb_common::tokio;
 use hbb_common::{bail, ResultType};
 use std::process::{Child, Command, Stdio};
 #[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicI32, Ordering};
+#[cfg(target_os = "linux")]
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 
 pub const PRIVACY_MODE_IMPL: &str = "privacy_mode_impl_linux";
 
-const VIRTUAL_GPU_DRIVERS: &[&str] = &[
+pub(super) const VIRTUAL_GPU_DRIVERS: &[&str] = &[
     "vboxvideo",
     "vmwgfx",
     "virtio_gpu",
@@ -29,13 +31,42 @@ pub fn is_supported() -> bool {
     let supported;
     #[cfg(target_os = "linux")]
     {
-        supported = !super::linux_backlight::backlight_devices().is_empty();
+        supported = super::linux_blackout::is_available()
+            || !super::linux_backlight::backlight_devices().is_empty();
     }
     #[cfg(not(target_os = "linux"))]
     {
         supported = false;
     }
     supported
+}
+
+#[cfg(target_os = "linux")]
+static LOST_BY: AtomicI32 = AtomicI32::new(super::INVALID_PRIVACY_MODE_CONN_ID);
+
+#[cfg(target_os = "linux")]
+static LOSING: AtomicI32 = AtomicI32::new(super::INVALID_PRIVACY_MODE_CONN_ID);
+
+#[cfg(target_os = "linux")]
+fn lose(conn_id: i32) {
+    LOSING.store(conn_id, Ordering::SeqCst);
+    LOST_BY.store(conn_id, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let _ = super::turn_off_privacy(conn_id, Some(PrivacyModeState::OffUnknown));
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub fn take_lost(conn_id: i32) -> bool {
+    conn_id != super::INVALID_PRIVACY_MODE_CONN_ID
+        && LOST_BY
+            .compare_exchange(
+                conn_id,
+                super::INVALID_PRIVACY_MODE_CONN_ID,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_ok()
 }
 
 #[cfg(target_os = "linux")]
@@ -46,7 +77,12 @@ struct BacklightSession {
 
 #[cfg(target_os = "linux")]
 #[tokio::main(flavor = "current_thread")]
-async fn run_backlight_session(ready_tx: Sender<bool>, stop_rx: Receiver<()>) {
+async fn run_backlight_session(
+    ready_tx: Sender<bool>,
+    stop_rx: Receiver<()>,
+    input_only: bool,
+    conn_id: i32,
+) {
     let mut stream = match crate::ipc::connect(1000, crate::POSTFIX_SERVICE).await {
         Ok(stream) => stream,
         Err(_) => {
@@ -58,6 +94,7 @@ async fn run_backlight_session(ready_tx: Sender<bool>, stop_rx: Receiver<()>) {
         .send(&crate::ipc::Data::PrivacyBacklight {
             blank: true,
             block_input: true,
+            input_only,
         })
         .await
         .is_err()
@@ -73,23 +110,35 @@ async fn run_backlight_session(ready_tx: Sender<bool>, stop_rx: Receiver<()>) {
     if !on {
         return;
     }
+    let mut lost = false;
     while let Err(RecvTimeoutError::Timeout) =
         stop_rx.recv_timeout(std::time::Duration::from_millis(300))
-    {}
+    {
+        if !input_only && !lost && super::linux_backlight::outside_screen_connected() {
+            hbb_common::log::warn!(
+                "privacy: ending privacy mode, an outside screen was connected"
+            );
+            lost = true;
+            lose(conn_id);
+        }
+    }
     let _ = stream
         .send(&crate::ipc::Data::PrivacyBacklight {
             blank: false,
             block_input: false,
+            input_only: false,
         })
         .await;
     let _ = stream.next_timeout(1_000).await;
 }
 
 #[cfg(target_os = "linux")]
-fn start_backlight_session() -> ResultType<BacklightSession> {
+fn start_backlight_session(input_only: bool, conn_id: i32) -> ResultType<BacklightSession> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || run_backlight_session(ready_tx, stop_rx));
+    let thread = std::thread::spawn(move || {
+        run_backlight_session(ready_tx, stop_rx, input_only, conn_id)
+    });
     match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
         Ok(true) => Ok(BacklightSession { stop_tx, thread }),
         _ => {
@@ -114,6 +163,7 @@ async fn request_backlight_off() -> ResultType<()> {
         .send(&crate::ipc::Data::PrivacyBacklight {
             blank: false,
             block_input: false,
+            input_only: false,
         })
         .await?;
     let _ = stream.next_timeout(1_000).await;
@@ -251,6 +301,8 @@ pub struct PrivacyModeImpl {
     watchdog: Option<Child>,
     #[cfg(target_os = "linux")]
     backlight_session: Option<BacklightSession>,
+    #[cfg(target_os = "linux")]
+    blackout: Option<super::linux_blackout::Session>,
 }
 
 impl PrivacyModeImpl {
@@ -263,16 +315,23 @@ impl PrivacyModeImpl {
             watchdog: None,
             #[cfg(target_os = "linux")]
             backlight_session: None,
+            #[cfg(target_os = "linux")]
+            blackout: None,
         }
     }
 
     fn restore(&mut self) {
         if !crate::platform::is_x11() {
             #[cfg(target_os = "linux")]
-            match self.backlight_session.take() {
-                Some(session) => stop_backlight_session(session),
-                None => {
-                    let _ = request_backlight_off();
+            {
+                if let Some(blackout) = self.blackout.take() {
+                    super::linux_blackout::stop(blackout);
+                }
+                match self.backlight_session.take() {
+                    Some(session) => stop_backlight_session(session),
+                    None => {
+                        let _ = request_backlight_off();
+                    }
                 }
             }
             return;
@@ -315,7 +374,26 @@ impl PrivacyMode for PrivacyModeImpl {
         if !crate::platform::is_x11() {
             #[cfg(target_os = "linux")]
             {
-                self.backlight_session = Some(start_backlight_session()?);
+                let blackout = super::linux_blackout::can_darken_every_screen();
+                if !blackout
+                    && (super::linux_backlight::backlight_devices().is_empty()
+                        || super::linux_backlight::outside_screen_connected())
+                {
+                    bail!("Failed to turn on privacy mode");
+                }
+                LOSING.store(super::INVALID_PRIVACY_MODE_CONN_ID, Ordering::SeqCst);
+                LOST_BY.store(super::INVALID_PRIVACY_MODE_CONN_ID, Ordering::SeqCst);
+                let input_block = start_backlight_session(blackout, conn_id)?;
+                if blackout {
+                    match super::linux_blackout::start(move || lose(conn_id)) {
+                        Ok(session) => self.blackout = Some(session),
+                        Err(err) => {
+                            stop_backlight_session(input_block);
+                            return Err(err);
+                        }
+                    }
+                }
+                self.backlight_session = Some(input_block);
                 self.conn_id = conn_id;
                 return Ok(true);
             }
@@ -358,9 +436,17 @@ impl PrivacyMode for PrivacyModeImpl {
     fn turn_off_privacy(
         &mut self,
         conn_id: i32,
-        _state: Option<PrivacyModeState>,
+        state: Option<PrivacyModeState>,
     ) -> ResultType<()> {
         self.check_off_conn_id(conn_id)?;
+        #[cfg(target_os = "linux")]
+        if matches!(state, Some(PrivacyModeState::OffUnknown))
+            && LOSING.load(Ordering::SeqCst) != conn_id
+        {
+            return Ok(());
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = state;
         self.restore();
         self.conn_id = 0;
         Ok(())

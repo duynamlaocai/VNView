@@ -920,19 +920,34 @@ fn paint_draw_cmds(
             ((c >> 24) & 0xFF) as u8,
         )
     };
-    for cmd in cmds {
+    let round = |w: f32| {
+        vello::kurbo::Stroke::new(w as f64 * s)
+            .with_caps(vello::kurbo::Cap::Round)
+            .with_join(vello::kurbo::Join::Round)
+    };
+    let mut joined_until = 0usize;
+    for (i, cmd) in cmds.iter().enumerate() {
         match *cmd {
             DrawCmd::Line { x1, y1, x2, y2, color, width } => {
+                if i < joined_until {
+                    continue;
+                }
                 let mut p = vello::kurbo::BezPath::new();
                 p.move_to((ox + x1 as f64 * s, oy + y1 as f64 * s));
                 p.line_to((ox + x2 as f64 * s, oy + y2 as f64 * s));
-                scene.stroke(
-                    &vello::kurbo::Stroke::new(width as f64 * s),
-                    Affine::IDENTITY,
-                    unpack(color),
-                    None,
-                    &p,
-                );
+                let (mut ex, mut ey) = (x2, y2);
+                joined_until = i + 1;
+                while let Some(DrawCmd::Line { x1, y1, x2, y2, color: c, width: w }) =
+                    cmds.get(joined_until).copied()
+                {
+                    if c != color || w != width || x1 != ex || y1 != ey {
+                        break;
+                    }
+                    p.line_to((ox + x2 as f64 * s, oy + y2 as f64 * s));
+                    (ex, ey) = (x2, y2);
+                    joined_until += 1;
+                }
+                scene.stroke(&round(width), Affine::IDENTITY, unpack(color), None, &p);
             }
             DrawCmd::Rect { l, t, r, b, color, width } => {
                 let rect = Rect::new(

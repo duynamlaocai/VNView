@@ -211,6 +211,13 @@ pub fn core_main() -> Option<Vec<String>> {
         println!("{}", crate::VERSION);
         return None;
     }
+    #[cfg(target_os = "linux")]
+    if args.len() == 2 && args[0] == crate::privacy_mode::linux_blackout::WATCH_ARG {
+        if let Ok(owner) = args[1].parse() {
+            crate::privacy_mode::linux_blackout::watch(owner);
+        }
+        return None;
+    }
     if cfg!(any(target_os = "linux", target_os = "freebsd"))
         && args.first().map_or(false, |arg| arg.contains("://"))
     {
@@ -225,6 +232,8 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    #[cfg(windows)]
+    crate::low_memory::watch(&Config::log_path().join(&log_name));
     #[cfg(feature = "fips")]
     crate::fips::require_approved_mode();
     #[cfg(windows)]
@@ -667,6 +676,8 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             #[cfg(windows)]
             crate::platform::finish_safe_mode_restart();
+            #[cfg(windows)]
+            crate::platform::restart_service_after_crash();
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {
@@ -688,6 +699,10 @@ pub fn core_main() -> Option<Vec<String>> {
                     .parse()
                     .unwrap_or(9333);
                 std::thread::spawn(move || crate::mcp_server::run_ws_local(port));
+            }
+            #[cfg(target_os = "linux")]
+            if !crate::platform::is_x11() {
+                std::thread::spawn(crate::privacy_mode::linux_blackout::undo_leftover_at_start);
             }
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             {

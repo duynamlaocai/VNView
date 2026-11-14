@@ -13,6 +13,7 @@ use crate::config::{Config, Config2};
 
 const CACHE_MAX_AGE: Duration = Duration::from_secs(39600);
 const FORCED_CALL_INTERVAL: Duration = Duration::from_secs(60);
+const FAILED_CALL_RETRY: Duration = Duration::from_secs(10);
 
 const API_URI: &'static str = "https://api.hoptodesk.com/                                                                                                                                                                              ";
 
@@ -39,16 +40,21 @@ pub fn make_http_client() -> reqwest::Client {
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
+async fn fetch_api_json(api_uri: &str) -> Result<serde_json::Value, ApiError> {
+    let body = make_http_client().get(api_uri).send().await?.text().await?;
+    Ok(serde_json::from_str(&body)?)
+}
+
 pub async fn call_public_api() -> Result<serde_json::Value, ApiError> {
     crate::proxy::resolve_configured_proxy().await;
-    let body = make_http_client().get(API_URI.trim()).send().await?.text().await?;
-    Ok(serde_json::from_str(&body)?)
+    fetch_api_json(API_URI.trim()).await
 }
 
 #[derive(Default)]
 struct OnceAPI {
     response: Arc<Mutex<Option<serde_json::Value>>>,
     last_calls: Arc<Mutex<HashMap<String, Instant>>>,
+    failed_calls: Arc<Mutex<HashMap<String, Instant>>>,
     refresh_started: AtomicBool,
     force_refresh: AtomicBool,
     from_local: AtomicBool,
@@ -178,10 +184,7 @@ impl OnceAPI {
 
     async fn fetch_no_ratelimit(&self, api_uri: &str) -> Result<serde_json::Value, ApiError> {
         info!("Loading API (forced refresh) {}", api_uri);
-        let response = make_http_client().get(api_uri).send().await?;
-        let body = response.text().await?;
-        let json: serde_json::Value = serde_json::from_str(&body)?;
-        Ok(json)
+        fetch_api_json(api_uri).await
     }
 
     async fn try_api_call(&self, api_uri: &str, force: bool) -> Result<serde_json::Value, ApiError> {
@@ -194,17 +197,29 @@ impl OnceAPI {
 				return Err(ApiError("Rate limited - API called too recently".to_string()));
             }
         }
+        if let Some(&failed_at) = self.failed_calls.lock().await.get(api_uri) {
+            if now.duration_since(failed_at) < FAILED_CALL_RETRY {
+                return Err(ApiError("Rate limited - API call failed too recently".to_string()));
+            }
+        }
 
         last_calls.insert(api_uri.to_string(), now);
         drop(last_calls);
 
         info!("Loading API {}", api_uri);
         crate::proxy::resolve_configured_proxy().await;
-		let response = make_http_client().get(api_uri).send().await?;
-        let body = response.text().await?;
-        let json: serde_json::Value = serde_json::from_str(&body)?;
-		//info!("API Response {}", &body);
-        Ok(json)
+        let result = fetch_api_json(api_uri).await;
+        if result.is_ok() {
+            self.failed_calls.lock().await.remove(api_uri);
+        } else {
+            let mut last_calls = self.last_calls.lock().await;
+            if last_calls.get(api_uri) == Some(&now) {
+                last_calls.remove(api_uri);
+            }
+            drop(last_calls);
+            self.failed_calls.lock().await.insert(api_uri.to_string(), Instant::now());
+        }
+        result
     }
 
     async fn load_from_persistent_cache(&self) -> Result<serde_json::Value, ApiError> {

@@ -76,6 +76,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _keepScreenOn = KeepScreenOn.duringControlled; // relay on floating window
   var _enableAbr = false;
   var _denyLANDiscovery = false;
+  var _allowDirectConnections = false;
   var _onlyWhiteList = false;
   var _enableDirectIPAccess = false;
   var _enableRecordSession = false;
@@ -101,6 +102,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         kOptionEnableAbr, bind.mainGetOptionSync(key: kOptionEnableAbr));
     _denyLANDiscovery = !option2bool(kOptionEnableLanDiscovery,
         bind.mainGetOptionSync(key: kOptionEnableLanDiscovery));
+    _allowDirectConnections = option2bool(kOptionAllowDirectConnections,
+        bind.mainGetOptionSync(key: kOptionAllowDirectConnections));
     _onlyWhiteList = whitelistNotEmpty();
     _enableDirectIPAccess = option2bool(
         kOptionDirectServer, bind.mainGetOptionSync(key: kOptionDirectServer));
@@ -851,6 +854,24 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                       setState(() {});
                     }
                   }
+                },
+              ),
+              SettingsTile.switchTile(
+                title: Text(translate('Allow Direct Connections')),
+                description: Text(translate(
+                    "Connects the two devices straight to each other when both sides have this on. Each side can see the other's IP address. If a direct connection is not possible, the relay is used.")),
+                initialValue: _allowDirectConnections,
+                enabled: !isOptionFixed(kOptionAllowDirectConnections),
+                onToggle: (v) async {
+                  await bind.mainSetOption(
+                      key: kOptionAllowDirectConnections, value: v ? 'Y' : '');
+                  final newValue = option2bool(
+                      kOptionAllowDirectConnections,
+                      await bind.mainGetOption(
+                          key: kOptionAllowDirectConnections));
+                  setState(() {
+                    _allowDirectConnections = newValue;
+                  });
                 },
               ),
             ],

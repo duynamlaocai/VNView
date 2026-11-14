@@ -828,14 +828,19 @@ impl Config {
         }
         #[cfg(not(windows))]
         {
-            use std::os::unix::fs::PermissionsExt;
             #[cfg(target_os = "android")]
             let mut path: PathBuf =
                 format!("{}/{}", *APP_DIR.read().unwrap(), *APP_NAME.read().unwrap()).into();
             #[cfg(not(target_os = "android"))]
             let mut path: PathBuf = format!("/tmp/{}", *APP_NAME.read().unwrap()).into();
-            fs::create_dir(&path).ok();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o0777)).ok();
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::create_dir(&path).ok();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o0777)).ok();
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            crate::ipc_dir::prepare(&path);
             path.push(format!("ipc{postfix}"));
             path.to_str().unwrap_or("").to_owned()
         }

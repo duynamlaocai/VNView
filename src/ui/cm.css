@@ -303,7 +303,7 @@ span.status.ended {
 div.guest {
     margin-top: 6px;
     font-size: 0.9em;
-    color: #C2410C;
+    color: #DC2626;
 }
 
 div.tag {
@@ -424,8 +424,8 @@ div.note > span {
 }
 
 div.note.warn {
-    background: #FFF3EA;
-    color: #C2410C;
+    background: #FEF2F2;
+    color: #DC2626;
     box-shadow: none;
 }
 
@@ -444,7 +444,7 @@ div.link-dashboard-banner {
 }
 
 div.link-dashboard-banner.warn {
-    background: #FFF3EA;
+    background: #FEF2F2;
 }
 
 div.link-dashboard-banner > div.banner-title {
@@ -452,7 +452,20 @@ div.link-dashboard-banner > div.banner-title {
 }
 
 div.link-dashboard-banner.warn > div.banner-title {
-    color: #C2410C;
+    color: #DC2626;
+}
+
+html.darktheme div.note.warn,
+html.darktheme div.note.danger,
+html.darktheme div.link-dashboard-banner.warn {
+    background: #450A0A;
+}
+
+html.darktheme div.guest,
+html.darktheme div.note.warn,
+html.darktheme div.note.danger,
+html.darktheme div.link-dashboard-banner.warn > div.banner-title {
+    color: #F87171;
 }
 
 div.link-dashboard-banner > div.banner-sub {

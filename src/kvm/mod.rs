@@ -228,6 +228,11 @@ fn reset_keys() {
     AWAY_KEYS.lock().unwrap().clear();
 }
 
+#[cfg(target_os = "windows")]
+pub fn is_on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
 pub fn peer_alive() {
     if ON.load(Ordering::Relaxed) {
         LAST_PEER_MS.store(now_ms(), Ordering::Relaxed);

@@ -55,6 +55,28 @@ impl AsyncWrite for MaybeTlsStream {
     }
 }
 
+const STUN_HEADER_SIZE: usize = 20;
+const CHANNEL_DATA_HEADER_SIZE: usize = 4;
+
+async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R, buf: &mut [u8]) -> io::Result<usize> {
+    let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_owned());
+    if buf.len() < STUN_HEADER_SIZE {
+        return Err(invalid("read buffer too small"));
+    }
+    reader.read_exact(&mut buf[..CHANNEL_DATA_HEADER_SIZE]).await?;
+    let length = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+    let total = match buf[0] >> 6 {
+        0 => STUN_HEADER_SIZE + length,
+        1 => CHANNEL_DATA_HEADER_SIZE + (length + 3) / 4 * 4,
+        _ => return Err(invalid("not a STUN message or ChannelData frame")),
+    };
+    if total > buf.len() {
+        return Err(invalid("frame larger than the read buffer"));
+    }
+    reader.read_exact(&mut buf[CHANNEL_DATA_HEADER_SIZE..total]).await?;
+    Ok(total)
+}
+
 #[derive(Debug)]
 pub struct TcpTurn {
     reader: RwLock<Option<ReadHalf<MaybeTlsStream>>>,
@@ -109,7 +131,7 @@ impl Conn for TcpTurn {
     }
 
     async fn recv(&self, buf: &mut [u8]) -> util::Result<usize> {
-        Ok(self.reader.write().await.as_mut().unwrap().read(buf).await?)
+        Ok(read_frame(self.reader.write().await.as_mut().unwrap(), buf).await?)
     }
 
     async fn recv_from(&self, buf: &mut [u8]) -> util::Result<(usize, SocketAddr)> {

@@ -797,7 +797,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "get_ui_state",
-                    "description": "Get rich structured UI state for HopToDesk. Returns per-connection: toolbar buttons, connection quality (speed/fps/delay/codec), display info (resolution, current monitor), permissions (keyboard/clipboard/audio/file), dialog/popup state, video dimensions, view settings, recording/privacy mode. No screenshot needed — use this to assess UI health programmatically.",
+                    "description": "Get rich structured UI state for HopToDesk. Returns per-connection: toolbar buttons, connection quality (speed/fps/delay/codec), display info (resolution, current monitor), permissions (keyboard/clipboard/audio/file), dialog/popup state, Windows sessions waiting for a choice (windows_sessions), video dimensions, view settings, recording/privacy mode. No screenshot needed — use this to assess UI health programmatically.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -826,7 +826,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "click_toolbar_button",
-                    "description": "Click a toolbar button or submenu item on a remote connection window. Supports top-level buttons and submenu items using 'menu:item' format. Use get_ui_state to see available buttons and submenu items.",
+                    "description": "Click a toolbar button or submenu item on a remote connection window. Supports top-level buttons and submenu items using 'menu:item' format. Use get_ui_state to see available buttons and submenu items. When get_ui_state lists windows_sessions, the remote PC has several Windows sessions: pick one with its button_id, for example 'windows-session:3'.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -836,7 +836,7 @@ fn handle_tools_list() -> Value {
                             },
                             "button_id": {
                                 "type": "string",
-                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:view-only', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate'"
+                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:view-only', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate', 'windows-session:<sid>'"
                             }
                         },
                         "required": ["peer_id", "button_id"]
@@ -1025,12 +1025,13 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "shutdown_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service"],
-                                "description": "The operation to execute"
+                                "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "shutdown_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service", "get_connection_history", "send_logs"],
+                                "description": "The operation to execute. get_connection_history lists recent dropped sessions with time, which side lost its connection and how long it took to come back. send_logs sends this device's recent logs, with names, keys, emails and the last part of each IP address removed, to HopToDesk support and returns a code for the support ticket."
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
                             "limit": { "type": "integer", "description": "For list_processes: max number of processes" },
                             "lines": { "type": "integer", "description": "For get_service_logs: number of log lines (max 200)" },
+                            "days": { "type": "integer", "description": "For get_connection_history: how many days back, 1 to 31 (default 7)" },
                             "host": { "type": "string", "description": "For ping_test: hostname or IP to ping" },
                             "count": { "type": "integer", "description": "For ping_test: number of pings (max 10). For get_event_logs: number of events (max 200)" },
                             "log": { "type": "string", "enum": ["System", "Application"], "description": "For get_event_logs: which log to read" },
@@ -1626,8 +1627,21 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
         return Err(format!("Display {} not found (have {})", display_idx, displays.len()));
     }
     let display = displays.into_iter().nth(display_idx).unwrap();
-    let w = display.width();
-    let h = display.height();
+    let screen_w = display.width();
+    let screen_h = display.height();
+    if screen_w == 0 || screen_h == 0 {
+        return Err("No display available".to_string());
+    }
+    let (left, top, w, h) = match parse_crop_region(args) {
+        Some((cx, cy, cw, ch)) => {
+            let cx = (cx.max(0) as usize).min(screen_w - 1);
+            let cy = (cy.max(0) as usize).min(screen_h - 1);
+            let cw = (cw.max(1) as usize).min(screen_w - cx);
+            let ch = (ch.max(1) as usize).min(screen_h - cy);
+            (cx, cy, cw, ch)
+        }
+        None => (0, 0, screen_w, screen_h),
+    };
 
     let mut capturer = Capturer::new(display).map_err(|e| format!("Failed to create capturer: {}", e))?;
 
@@ -1643,14 +1657,14 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
                 let bgra = pixbuf.data();
                 let stride = pixbuf.stride()[0];
                 let mut rgba = Vec::with_capacity(w * h * 4);
-                for y in 0..h {
-                    for x in 0..w {
+                for y in top..top + h {
+                    for x in left..left + w {
                         let i = stride * y + 4 * x;
                         if i + 3 < bgra.len() {
                             rgba.push(bgra[i + 2]);
                             rgba.push(bgra[i + 1]);
                             rgba.push(bgra[i]);
-                            rgba.push(bgra[i + 3]);
+                            rgba.push(255);
                         }
                     }
                 }
@@ -1826,7 +1840,7 @@ fn capture_rgba_scrap(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, 
                             rgba.push(bgra[i + 2]);
                             rgba.push(bgra[i + 1]);
                             rgba.push(bgra[i]);
-                            rgba.push(bgra[i + 3]);
+                            rgba.push(255);
                         }
                     }
                 }
@@ -2497,13 +2511,13 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
                          "screenshot", "switch-sides", "privacy-mode", "annotate"];
     let valid_action_items = ["request-elevation", "os-password", "tunnel", "ctrl-alt-del",
                               "restart_remote_device", "lock-screen", "block-input",
-                              "take-screenshot", "refresh"];
+                              "take-screenshot", "refresh", "connection-history"];
     let valid_display_items = ["original", "shrink", "stretch", "adaptive", "best", "balanced",
                                "low", "custom", "view-only", "show-remote-cursor", "disable-audio",
                                "disable-clipboard", "lock-after-session-end", "privacy-mode",
                                "show-quality-monitor"];
     let valid_keyboard_items = ["auto", "map", "translate"];
-    let valid_annotate_items = ["draw-pen", "draw-line", "draw-arrow", "draw-rect",
+    let valid_annotate_items = ["draw-pen", "draw-highlighter", "draw-laser", "draw-line", "draw-arrow", "draw-rect",
                                 "draw-ellipse", "draw-undo", "draw-clear", "draw-exit"];
 
     let is_valid = if let Some(colon) = button_id.find(':') {
@@ -2514,6 +2528,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
             "display" => valid_display_items.contains(&item),
             "keyboard" => valid_keyboard_items.contains(&item),
             "annotate" => valid_annotate_items.contains(&item),
+            "windows-session" => !item.is_empty() && item.bytes().all(|b| b.is_ascii_digit()),
             _ => false,
         }
     } else {
@@ -2968,7 +2983,8 @@ fn add_submenu_info(item: &mut Value, id: &str) {
                 {"id": "lock-screen", "label": "Lock Screen"},
                 {"id": "block-input", "label": "Block user input (Windows and Mac remote)"},
                 {"id": "take-screenshot", "label": "Take screenshot (saves to file, shows dialog)"},
-                {"id": "refresh", "label": "Refresh video"}
+                {"id": "refresh", "label": "Refresh video"},
+                {"id": "connection-history", "label": "Connection History (dropped connections in the last 7 days)"}
             ]);
             item["tip"] = json!("Use click_toolbar_button with button_id 'menu:item' format, e.g. 'action:ctrl-alt-del'");
         }
@@ -3000,6 +3016,8 @@ fn add_submenu_info(item: &mut Value, id: &str) {
         "annotate" => {
             item["submenu"] = json!([
                 {"id": "draw-pen", "label": "Pen (freehand)"},
+                {"id": "draw-highlighter", "label": "Highlighter (see-through)"},
+                {"id": "draw-laser", "label": "Laser pointer (fades after 2 seconds)"},
                 {"id": "draw-line", "label": "Line"},
                 {"id": "draw-arrow", "label": "Arrow"},
                 {"id": "draw-rect", "label": "Rectangle"},
@@ -3147,6 +3165,8 @@ fn tool_exec_operation(args: &Value) -> Result<Value, String> {
         "list_services" => exec_list_services(),
         "get_event_logs" => exec_get_event_logs(args),
         "restart_service" => exec_restart_service(args),
+        "get_connection_history" => exec_get_connection_history(args),
+        "send_logs" => exec_send_logs(),
         "update_client" => exec_update_client(args),
         "run_script" => exec_run_script(args),
         _ => Err(format!("Unknown operation: {}", operation)),
@@ -3398,8 +3418,16 @@ fn exec_network_info() -> Result<String, String> {
     { run_command("ifconfig", &[], 10) }
 }
 
+fn exec_arg<'a>(args: &'a Value, key: &str) -> &'a Value {
+    if args[key].is_null() {
+        &args["parameters"][key]
+    } else {
+        &args[key]
+    }
+}
+
 fn exec_get_service_logs(args: &Value) -> Result<String, String> {
-    let lines = args["lines"].as_u64().unwrap_or(50).min(200) as usize;
+    let lines = exec_arg(args, "lines").as_u64().unwrap_or(50).min(200) as usize;
     let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
     let mut dirs = vec![hbb_common::config::Config::log_path()];
     #[cfg(windows)]
@@ -3446,6 +3474,29 @@ fn exec_get_service_logs(args: &Value) -> Result<String, String> {
     let all: Vec<&str> = content.lines().collect();
     let start = all.len().saturating_sub(lines);
     Ok(format!("{}\n\n{}", path.display(), all[start..].join("\n")))
+}
+
+fn exec_get_connection_history(args: &Value) -> Result<String, String> {
+    let days = exec_arg(args, "days").as_i64().unwrap_or(7).clamp(1, 31);
+    let mut drops: Vec<crate::drop_history::Record> = crate::support_logs::roots(true)
+        .iter()
+        .flat_map(|(_, dir)| crate::drop_history::read_file(&dir.join(crate::drop_history::FILE_NAME), days))
+        .collect();
+    drops.sort_by_key(|r| std::cmp::Reverse(r.at));
+    drops.truncate(200);
+    serde_json::to_string(&json!({
+        "days": days,
+        "drops": drops,
+        "fields": "at = unix time; direction = outgoing (this device was the viewer) or incoming (this device was the remote computer); side = this_computer, remote_computer or unknown; seconds = how long until the session came back; restored = whether it came back",
+    }))
+    .map_err(|e| e.to_string())
+}
+
+fn exec_send_logs() -> Result<String, String> {
+    let code = std::thread::spawn(|| crate::support_logs::send_now(true).map_err(|e| e.to_string()))
+        .join()
+        .map_err(|_| "Sending logs failed".to_string())??;
+    Ok(json!({ "code": code, "next_step": "Give this code to HopToDesk support with the time the problem happened." }).to_string())
 }
 
 fn exec_ping_test(args: &Value) -> Result<String, String> {
@@ -3508,7 +3559,7 @@ fn exec_installed_software() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     { run_command("sh", &["-c", "ls /Applications/ && echo '---' && brew list --versions 2>/dev/null || true"], 15) }
     #[cfg(target_os = "linux")]
-    { run_command("sh", &["-c", "dpkg -l 2>/dev/null | head -100 || rpm -qa 2>/dev/null | head -100 || echo 'Package manager not found'"], 15) }
+    { run_command("sh", &["-c", "if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\\n'; elif command -v rpm >/dev/null 2>&1; then rpm -qa; else echo 'Package manager not found'; fi"], 15) }
     #[cfg(target_os = "freebsd")]
     { run_command("sh", &["-c", "pkg info 2>/dev/null | head -100 || echo 'Package manager not found'"], 15) }
 }
@@ -3775,7 +3826,10 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
         if crate::platform::is_root() {
             return crate::custom_update::linux::install_as_root(args);
         }
-        install_update_through_root_service(args.to_string())
+        let request = args.to_string();
+        std::thread::spawn(move || install_update_through_root_service(request))
+            .join()
+            .map_err(|_| "Service request failed".to_string())?
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -3852,9 +3906,10 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
 }
 
 pub fn runs_in_background(payload: &Value) -> bool {
+    let operation = &payload["params"]["arguments"]["operation"];
     payload["method"] == "tools/call"
         && payload["params"]["name"] == "exec_operation"
-        && payload["params"]["arguments"]["operation"] == "run_script"
+        && (operation == "run_script" || (cfg!(target_os = "linux") && operation == "update_client"))
 }
 
 fn script_interpreter(shell: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {

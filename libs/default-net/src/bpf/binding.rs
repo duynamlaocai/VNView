@@ -65,6 +65,7 @@ pub struct ifreq {
     target_os = "macos",
     target_os = "ios"
 ))]
+#[repr(C)]
 pub struct sockaddr_dl {
     pub sdl_len: libc::c_uchar,
     pub sdl_family: libc::c_uchar,

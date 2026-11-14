@@ -51,6 +51,11 @@ mod clipboard;
 pub mod core_main;
 mod lang;
 #[cfg(windows)]
+mod low_memory;
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: low_memory::PatientAllocator = low_memory::PatientAllocator;
+#[cfg(windows)]
 mod send_file;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod port_forward;
@@ -75,9 +80,15 @@ pub mod invite_file;
 pub mod mcp_android;
 mod rendezvous_messages;
 mod turn_client;
+mod direct_probe;
+mod direct_rate;
+mod port_map;
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;
+pub mod drop_history;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod support_logs;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub mod clipboard_file;

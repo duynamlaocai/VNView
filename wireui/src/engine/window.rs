@@ -1142,11 +1142,61 @@ struct GpuCore {
 
 // CPU presentation (no usable GPU adapter, or WIREUI_FORCE_CPU=1): the
 // display list is rasterized with tiny-skia and blitted via softbuffer.
+#[cfg(not(target_os = "windows"))]
 struct CpuCtx {
     _context: softbuffer::Context<Arc<Window>>,
     surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
     width: u32,
     height: u32,
+}
+
+#[cfg(target_os = "windows")]
+struct CpuCtx {
+    window: Arc<Window>,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(target_os = "windows")]
+fn blit_to_window(window: &Window, mut frame: tiny_skia::Pixmap) {
+    use winapi::um::wingdi::{SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
+    use winapi::um::winuser::{GetDC, ReleaseDC};
+    let hwnd = native_window_handle(window) as winapi::shared::windef::HWND;
+    if hwnd.is_null() {
+        return;
+    }
+    let (w, h) = (frame.width(), frame.height());
+    for px in frame.data_mut().chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    unsafe {
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = w as i32;
+        info.bmiHeader.biHeight = -(h as i32);
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let dc = GetDC(hwnd);
+        if dc.is_null() {
+            return;
+        }
+        SetDIBitsToDevice(
+            dc,
+            0,
+            0,
+            w,
+            h,
+            0,
+            0,
+            0,
+            h,
+            frame.data().as_ptr() as *const _,
+            &info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(hwnd, dc);
+    }
 }
 
 enum GpuBackend {
@@ -1310,6 +1360,10 @@ fn os_workarea_physical() -> Option<(f64, f64, f64, f64)> {
 #[cfg(not(target_os = "windows"))]
 fn os_workarea_physical() -> Option<(f64, f64, f64, f64)> {
     None
+}
+
+fn paint_is_unseen(window: &Window) -> bool {
+    cfg!(any(target_os = "windows", target_os = "macos")) && window.is_minimized() == Some(true)
 }
 
 fn window_instance() -> wgpu::Instance {
@@ -1522,6 +1576,19 @@ impl Gpu {
         })
     }
 
+    #[cfg(target_os = "windows")]
+    fn new_cpu(window: Arc<Window>) -> Result<Gpu, String> {
+        let size = window.inner_size();
+        Ok(Gpu {
+            backend: GpuBackend::Cpu(CpuCtx {
+                window,
+                width: size.width.max(1),
+                height: size.height.max(1),
+            }),
+        })
+    }
+
+    #[cfg(not(target_os = "windows"))]
     fn new_cpu(window: Arc<Window>) -> Result<Gpu, String> {
         let size = window.inner_size();
         let context = softbuffer::Context::new(window.clone())
@@ -1675,6 +1742,7 @@ impl Gpu {
             GpuBackend::Cpu(c) => {
                 c.width = w;
                 c.height = h;
+                #[cfg(not(target_os = "windows"))]
                 let _ = c.surface.resize(
                     std::num::NonZeroU32::new(w).unwrap(),
                     std::num::NonZeroU32::new(h).unwrap(),
@@ -1837,6 +1905,10 @@ impl Gpu {
                     None => return,
                 };
                 let pm = super::cpu_raster::rasterize(list, c.width, c.height);
+                #[cfg(target_os = "windows")]
+                blit_to_window(&c.window, pm);
+                #[cfg(not(target_os = "windows"))]
+                {
                 if c.surface
                     .resize(
                         std::num::NonZeroU32::new(c.width.max(1)).unwrap(),
@@ -1859,6 +1931,7 @@ impl Gpu {
                         | px.blue() as u32;
                 }
                 let _ = buf.present();
+                }
             }
         }
     }
@@ -2749,7 +2822,8 @@ static GPU_FAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 fn note_gpu_error(e: wgpu::Error) {
     let text = e.to_string();
-    if text.contains("lost") || text.contains("Creation of a resource failed") {
+    let out_of_memory = matches!(e, wgpu::Error::OutOfMemory { .. });
+    if out_of_memory || text.contains("lost") || text.contains("Creation of a resource failed") {
         GPU_FAULT.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     eprintln!("wgpu error (non-fatal): {:?}", e);
@@ -2787,6 +2861,7 @@ fn relaunch_with_cpu_backend() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
+    log::warn!("Drawing with the graphics card failed, starting again with CPU drawing");
     std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env("WIREUI_FORCE_CPU", "1")
@@ -3153,6 +3228,8 @@ pub fn run_window_source(
     let mut last_edit_click: Option<(Instant, NodeKey, u8, (f32, f32))> = None;
     let mut last_window_state: i64 = 1;
     let mut pending_statechange: u8 = 0;
+    let mut paint_skipped = false;
+    let mut last_paint_start = Instant::now();
     let mut ime_on = false;
     let mut ime_area: Option<(f64, f64, f64, f64)> = None;
     let mut ime_pw = false;
@@ -5025,17 +5102,23 @@ pub fn run_window_source(
                                 host::drain_events(&mut interp, &engine);
                             }
                         }
-                        host::record_fg_overlays(&mut interp, &engine);
-                        repaint_main(
-                            &mut gpu.borrow_mut(),
-                            &engine,
-                            &mut text_system.borrow_mut(),
-                            &mut last_rects.borrow_mut(),
-                            &mut layout_cache.borrow_mut(),
-                            scale,
-                        );
-                        if let Some(r) = host::caret_device_rect() {
-                            main_caret_rect = Some(r);
+                        if paint_is_unseen(&window) {
+                            paint_skipped = true;
+                        } else {
+                            paint_skipped = false;
+                            last_paint_start = Instant::now();
+                            host::record_fg_overlays(&mut interp, &engine);
+                            repaint_main(
+                                &mut gpu.borrow_mut(),
+                                &engine,
+                                &mut text_system.borrow_mut(),
+                                &mut last_rects.borrow_mut(),
+                                &mut layout_cache.borrow_mut(),
+                                scale,
+                            );
+                            if let Some(r) = host::caret_device_rect() {
+                                main_caret_rect = Some(r);
+                            }
                         }
                         if pending_statechange > 0 {
                             let is = window.inner_size();
@@ -5178,6 +5261,11 @@ pub fn run_window_source(
                         1
                     };
                     host::set_current_window_state(st);
+                    let unseen = paint_is_unseen(&window);
+                    if paint_skipped && !unseen {
+                        paint_skipped = false;
+                        window.request_redraw();
+                    }
                     raise::when_mapped(&window);
                     if let Some(cw) = child.as_ref() {
                         raise::when_mapped(&cw.window);
@@ -5314,11 +5402,12 @@ pub fn run_window_source(
                         window.request_redraw();
                     }
                     // Show a tooltip once the cursor has rested on a title element.
-                    let mut tip_pending = false;
+                    let mut tip_wait_ms: Option<f64> = None;
                     if let Some((el, since)) = hover_title {
                         let shown = engine.borrow().tooltip.is_some();
                         if !shown {
-                            if since.elapsed().as_millis() >= 600 {
+                            let rested = since.elapsed().as_millis();
+                            if rested >= 600 {
                                 let title = {
                                     let e = engine.borrow();
                                     e.doc.arena.get(el).and_then(|n| n.attr("title")).map(|s| s.to_string())
@@ -5328,16 +5417,19 @@ pub fn run_window_source(
                                     window.request_redraw();
                                 }
                             } else {
-                                tip_pending = true;
+                                tip_wait_ms = Some((600 - rested) as f64);
                             }
                         }
                     }
-                    if progress || scrolling {
+                    if (progress || scrolling) && !unseen {
                         // Progress sweeps and scroll easing need ~60fps.
-                        window.request_redraw();
-                        elwt.set_control_flow(ControlFlow::WaitUntil(
-                            Instant::now() + std::time::Duration::from_millis(16),
-                        ));
+                        let frame = std::time::Duration::from_millis(16);
+                        if last_paint_start.elapsed() >= frame {
+                            window.request_redraw();
+                            elwt.set_control_flow(ControlFlow::WaitUntil(Instant::now() + frame));
+                        } else {
+                            elwt.set_control_flow(ControlFlow::WaitUntil(last_paint_start + frame));
+                        }
                     } else {
                         // Idle pacing: wake at the earliest of the tooltip rest
                         // tick, the caret's next 530ms blink boundary, or the next
@@ -5345,9 +5437,8 @@ pub fn run_window_source(
                         // actually flips; a 120ms poll of the 530ms square wave
                         // pinned a core on the CPU raster backend.
                         let mut wake_ms = f64::INFINITY;
-                        if tip_pending {
-                            window.request_redraw();
-                            wake_ms = wake_ms.min(120.0);
+                        if let Some(wait) = tip_wait_ms {
+                            wake_ms = wake_ms.min(wait.max(1.0));
                         }
                         if caret {
                             let solid_now = last_input.elapsed().as_secs() >= 5;

@@ -60,13 +60,10 @@ pub(crate) async fn connect_drm(ms_timeout: u64) -> ResultType<DrmConn> {
 }
 
 fn new_drm_listener() -> ResultType<tokio::net::UnixListener> {
-    use std::os::unix::fs::PermissionsExt;
     let path = drm_ipc_path();
     std::fs::remove_file(&path).ok();
-    let listener = tokio::net::UnixListener::bind(&path)?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).map_err(|err| {
-        std::fs::remove_file(&path).ok();
-        err
+    let listener = hbb_common::ipc_dir::bind_socket(&path, 0o666, |staged| {
+        tokio::net::UnixListener::bind(staged)
     })?;
     log::info!("Started drm ipc server at path: {}", &path);
     Ok(listener)

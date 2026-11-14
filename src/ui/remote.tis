@@ -34,6 +34,12 @@ var draw_last_px = 0;
 var draw_last_py = 0;
 var draw_stream_sent = false;
 var draw_v2 = false;
+var draw_has_marks = false;
+const DRAW_TOOL_PEN = 5;
+const DRAW_TOOL_HIGHLIGHTER = 6;
+const DRAW_TOOL_LASER = 7;
+const DRAW_LASER_TTL_MS = 2000;
+const DRAW_HIGHLIGHTER_ALPHA = 102;
 const DRAW_COLORS = [
     ["FF3B30", 255, 59, 48],
     ["FF9500", 255, 149, 0],
@@ -428,6 +434,10 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
                     drawUndo();
                     return true;
                 }
+                if (!evt.ctrlKey && !evt.commandKey && !evt.altKey) {
+                    var key_tool = drawToolForKey(evt.keyCode);
+                    if (key_tool && !draw_dragging) setDrawTool(key_tool);
+                }
             }
             return true;
         }
@@ -533,10 +543,72 @@ function toLocalY(ry) {
     return (ry - display_origin_y) * display_scale;
 }
 
+function annotationFade() {
+    return handler.is_annotation_fade_supported();
+}
+
+function drawToolIsPath(tool) {
+    return tool >= DRAW_TOOL_PEN;
+}
+
+function drawToolAllowed(tool) {
+    if (tool == DRAW_TOOL_LASER) return annotationFade();
+    if (drawToolIsPath(tool)) return annotationV2();
+    return true;
+}
+
+function drawToolForKey(code) {
+    var tool = 0;
+    if (code == 0x50) tool = DRAW_TOOL_PEN;
+    else if (code == 0x48) tool = DRAW_TOOL_HIGHLIGHTER;
+    else if (code == 0x4B) tool = DRAW_TOOL_LASER;
+    else if (code == 0x4C) tool = 1;
+    else if (code == 0x41) tool = 2;
+    else if (code == 0x52) tool = 3;
+    else if (code == 0x4F) tool = 4;
+    return tool && drawToolAllowed(tool) ? tool : 0;
+}
+
+function drawWidthScale() {
+    if (handler.peer_platform() == "Mac OS") return 1;
+    var k = (display_height / 1080.0 + 0.5).toInteger();
+    return k < 1 ? 1 : k;
+}
+
+function drawStrokeWidth() {
+    var w = DRAW_WIDTHS[draw_width_idx] * drawWidthScale();
+    return draw_tool == DRAW_TOOL_HIGHLIGHTER ? w * 4 : w;
+}
+
+function drawSnap(mx, my, snap) {
+    if (!snap || drawToolIsPath(draw_tool)) return [mx, my];
+    var dx = mx - draw_sx;
+    var dy = my - draw_sy;
+    if (draw_tool == 3 || draw_tool == 4) {
+        var side = Math.abs(dx) > Math.abs(dy) ? Math.abs(dx) : Math.abs(dy);
+        return [draw_sx + (dx < 0 ? -side : side), draw_sy + (dy < 0 ? -side : side)];
+    }
+    var step = 0.7853981634;
+    var angle = Math.floor(Math.atan2(dy, dx) / step + 0.5) * step;
+    var len = Math.sqrt(dx * dx + dy * dy);
+    return [(draw_sx + len * Math.cos(angle)).toInteger(), (draw_sy + len * Math.sin(angle)).toInteger()];
+}
+
+function drawClear() {
+    handler.clear_annotations();
+    draw_has_marks = false;
+    if (!draw_mode) handler.set_annotation_mode(false);
+}
+
+function drawResumeAfterReconnect() {
+    draw_has_marks = false;
+    if (draw_mode) handler.set_annotation_mode(true);
+}
+
 function enterDrawMode() {
     if (draw_mode) return;
     draw_v2 = annotationV2();
-    if (!draw_v2 && draw_tool == 5) draw_tool = 2;
+    if (!drawToolAllowed(draw_tool)) draw_tool = draw_v2 ? DRAW_TOOL_PEN : 2;
     draw_mode = true;
     handler.set_annotation_mode(true);
     draw_overlay.style.set { display: "block" };
@@ -551,7 +623,8 @@ function exitDrawMode() {
     draw_dragging = false;
     draw_points = [];
     draw_overlay.capture(false);
-    handler.set_annotation_mode(false);
+    if (draw_has_marks && annotationFade()) handler.set_annotation_key_pause(false);
+    else handler.set_annotation_mode(false);
     draw_overlay.style.set { display: "none" };
     $(#draw-palette).style.set { display: "none" };
     draw_overlay.refresh();
@@ -559,7 +632,7 @@ function exitDrawMode() {
 }
 
 function setDrawTool(tool) {
-    if (tool == 5 && !annotationV2()) tool = 2;
+    if (!drawToolAllowed(tool)) tool = annotationV2() ? DRAW_TOOL_PEN : 2;
     draw_tool = tool;
     if (!draw_mode) {
         enterDrawMode();
@@ -586,13 +659,15 @@ function drawUndo() {
 
 function sendCurrentShape() {
     var m = {
-        kind: draw_tool,
-        argb: "FF" + DRAW_COLORS[draw_color_idx][0],
-        width: DRAW_WIDTHS[draw_width_idx],
+        kind: drawToolIsPath(draw_tool) ? DRAW_TOOL_PEN : draw_tool,
+        argb: (draw_tool == DRAW_TOOL_HIGHLIGHTER ? "66" : "FF") + DRAW_COLORS[draw_color_idx][0],
+        width: drawStrokeWidth(),
         id: draw_shape_id,
+        ttl: draw_tool == DRAW_TOOL_LASER ? DRAW_LASER_TTL_MS : 0,
         points: []
     };
-    if (draw_tool == 5) {
+    if (draw_tool != DRAW_TOOL_LASER) draw_has_marks = true;
+    if (drawToolIsPath(draw_tool)) {
         if (draw_points.length < 4) return false;
         m.points = draw_points;
         m.x1 = draw_points[0];
@@ -613,10 +688,11 @@ function sendCurrentShape() {
 function drawOverlayPaint(gfx) {
     if (!draw_dragging) return true;
     var c = DRAW_COLORS[draw_color_idx];
-    gfx.strokeColor(color(c[1], c[2], c[3]));
-    var sw = DRAW_WIDTHS[draw_width_idx] * display_scale;
+    var alpha = draw_tool == DRAW_TOOL_HIGHLIGHTER ? DRAW_HIGHLIGHTER_ALPHA : 255;
+    gfx.strokeColor(c[1] + c[2] * 256 + c[3] * 65536 + alpha * 16777216);
+    var sw = drawStrokeWidth() * display_scale;
     gfx.strokeWidth(sw < 1.0 ? 1.0 : sw);
-    if (draw_tool == 5) {
+    if (drawToolIsPath(draw_tool)) {
         var n = draw_points.length / 2;
         for (var j = 1; j < n; ++j) {
             gfx.line(toLocalX(draw_points[2 * j - 2]), toLocalY(draw_points[2 * j - 1]),
@@ -632,7 +708,7 @@ function drawOverlayPaint(gfx) {
         gfx.line(draw_sx, draw_sy, draw_cx, draw_cy);
         if (draw_tool == 2) {
             var angle = Math.atan2(draw_cy - draw_sy, draw_cx - draw_sx);
-            var head = 14.0;
+            var head = (8.0 + 3.0 * drawStrokeWidth()) * display_scale;
             gfx.line(draw_cx, draw_cy, draw_cx - head * Math.cos(angle + 0.5236),
                 draw_cy - head * Math.sin(angle + 0.5236));
             gfx.line(draw_cx, draw_cy, draw_cx - head * Math.cos(angle - 0.5236),
@@ -658,16 +734,17 @@ function drawOverlayMouse(evt, mx, my) {
             draw_last_px = mx;
             draw_last_py = my;
             draw_last_send = getTime();
-            draw_points = draw_tool == 5 ? [toRemoteX(mx), toRemoteY(my)] : [];
+            draw_points = drawToolIsPath(draw_tool) ? [toRemoteX(mx), toRemoteY(my)] : [];
             draw_overlay.capture(#strict);
             draw_overlay.refresh();
             return true;
         case Event.MOUSE_MOVE:
             checkFullscreenToolbarReveal(my);
             if (!draw_dragging) return true;
-            draw_cx = mx;
-            draw_cy = my;
-            if (draw_tool == 5) {
+            var moved = drawSnap(mx, my, evt.shiftKey);
+            draw_cx = moved[0];
+            draw_cy = moved[1];
+            if (drawToolIsPath(draw_tool)) {
                 var dx = mx - draw_last_px;
                 var dy = my - draw_last_py;
                 if (dx * dx + dy * dy >= 4) {
@@ -694,9 +771,10 @@ function drawOverlayMouse(evt, mx, my) {
             if (!draw_dragging) return true;
             draw_dragging = false;
             draw_overlay.capture(false);
-            draw_cx = mx;
-            draw_cy = my;
-            if (draw_tool == 5 && (mx != draw_last_px || my != draw_last_py)) {
+            var released = drawSnap(mx, my, evt.shiftKey);
+            draw_cx = released[0];
+            draw_cy = released[1];
+            if (drawToolIsPath(draw_tool) && (mx != draw_last_px || my != draw_last_py)) {
                 draw_points.push(toRemoteX(mx));
                 draw_points.push(toRemoteY(my));
             }
@@ -1272,6 +1350,8 @@ var svg_pal_line = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 var svg_pal_arrow = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="11 5 19 5 19 13"/></svg>;
 var svg_pal_rect = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>;
 var svg_pal_ellipse = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>;
+var svg_pal_highlighter = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>;
+var svg_pal_laser = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/><line x1="3" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21" y2="12"/><line x1="5.6" y1="5.6" x2="7" y2="7"/><line x1="17" y1="17" x2="18.4" y2="18.4"/><line x1="5.6" y1="18.4" x2="7" y2="17"/><line x1="17" y1="7" x2="18.4" y2="5.6"/></svg>;
 var svg_pal_undo = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 7 3 13 9 13"/><path d="M3 13a9 9 0 1 0 3-7.7"/></svg>;
 var svg_pal_clear = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
 
@@ -1300,11 +1380,13 @@ class DrawPalette: Reactor.Component
             });
         }
         return <div .palette-box>
-            {v2 ? <button #tool-pen title={translate('Pen')} class={draw_tool == 5 ? "selected" : ""}>{svg_pal_pen}</button> : ""}
-            <button #tool-line title={translate('Line')} class={draw_tool == 1 ? "selected" : ""}>{svg_pal_line}</button>
-            <button #tool-arrow title={translate('Arrow')} class={draw_tool == 2 ? "selected" : ""}>{svg_pal_arrow}</button>
-            <button #tool-rect title={translate('Rectangle')} class={draw_tool == 3 ? "selected" : ""}>{svg_pal_rect}</button>
-            <button #tool-ellipse title={translate('Ellipse')} class={draw_tool == 4 ? "selected" : ""}>{svg_pal_ellipse}</button>
+            {v2 ? <button #tool-pen title={translate('Pen') + " (P)"} class={draw_tool == 5 ? "selected" : ""}>{svg_pal_pen}</button> : ""}
+            {v2 ? <button #tool-highlighter title={translate('Highlighter') + " (H)"} class={draw_tool == DRAW_TOOL_HIGHLIGHTER ? "selected" : ""}>{svg_pal_highlighter}</button> : ""}
+            {annotationFade() ? <button #tool-laser title={translate('Laser pointer') + " (K)"} class={draw_tool == DRAW_TOOL_LASER ? "selected" : ""}>{svg_pal_laser}</button> : ""}
+            <button #tool-line title={translate('Line') + " (L)"} class={draw_tool == 1 ? "selected" : ""}>{svg_pal_line}</button>
+            <button #tool-arrow title={translate('Arrow') + " (A)"} class={draw_tool == 2 ? "selected" : ""}>{svg_pal_arrow}</button>
+            <button #tool-rect title={translate('Rectangle') + " (R)"} class={draw_tool == 3 ? "selected" : ""}>{svg_pal_rect}</button>
+            <button #tool-ellipse title={translate('Ellipse') + " (O)"} class={draw_tool == 4 ? "selected" : ""}>{svg_pal_ellipse}</button>
             <span .palette-sep />
             {swatches}
             <span .palette-sep />
@@ -1317,6 +1399,8 @@ class DrawPalette: Reactor.Component
     }
 
     event click $(button#tool-pen) { setDrawTool(5); }
+    event click $(button#tool-highlighter) { setDrawTool(DRAW_TOOL_HIGHLIGHTER); }
+    event click $(button#tool-laser) { setDrawTool(DRAW_TOOL_LASER); }
     event click $(button#tool-line) { setDrawTool(1); }
     event click $(button#tool-arrow) { setDrawTool(2); }
     event click $(button#tool-rect) { setDrawTool(3); }
@@ -1324,7 +1408,7 @@ class DrawPalette: Reactor.Component
     event click $(div.color-swatch) (_, me) { setDrawColor(me.attributes["cidx"].toInteger()); }
     event click $(button.width-btn) (_, me) { setDrawWidth(me.attributes["widx"].toInteger()); }
     event click $(button#draw-undo) { drawUndo(); }
-    event click $(button#draw-clear) { handler.clear_annotations(); }
+    event click $(button#draw-clear) { drawClear(); }
     event click $(button#draw-exit) { exitDrawMode(); }
 }
 

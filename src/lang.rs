@@ -123,6 +123,8 @@ pub fn translate_locale(name: String, locale: &str) -> String {
             lang = "he".to_owned();
         } else if lang == "in" {
             lang = "id".to_owned();
+        } else if lang == "no" || lang == "nn" {
+            lang = "nb".to_owned();
         }
     }
     let lang = lang.to_lowercase();

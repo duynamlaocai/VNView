@@ -38,6 +38,8 @@ pub mod macos;
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod linux_backlight;
+#[cfg(target_os = "linux")]
+pub mod linux_blackout;
 
 #[cfg(windows)]
 mod win_virtual_display;

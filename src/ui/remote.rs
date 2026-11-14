@@ -618,6 +618,10 @@ impl InvokeUiSession for RemoteUiHandler {
         );
     }
 
+    fn on_reconnected(&self, template: &str, seconds: u64) {
+        self.call("onReconnected", &make_args!(template, seconds.min(i32::MAX as u64) as i32));
+    }
+
     fn printer_request(&self, id: i32, path: String) {
         PENDING_PRINTER_REQUESTS.lock().unwrap().push((id, path));
     }
@@ -933,6 +937,7 @@ impl wireui::EventHandler for RemoteSession {
         fn get_remote_resolution();
         fn set_remote_resolution(String);
         fn refresh_video(i32);
+        fn connection_history(i32);
         fn record_screen(bool);
         fn is_screenshot_supported();
 		fn is_switchsides_supported();
@@ -942,6 +947,8 @@ impl wireui::EventHandler for RemoteSession {
         fn send_annotation2(Value);
         fn send_annotation_undo();
         fn set_annotation_mode(bool);
+        fn set_annotation_key_pause(bool);
+        fn is_annotation_fade_supported();
         fn set_dialog_key_pause(bool);
         fn clear_annotations();
         fn handle_screenshot(String);
@@ -1781,6 +1788,7 @@ impl RemoteSession {
             gi("width"),
             gi("id") as u64,
             points,
+            gi("ttl").max(0) as u32,
         );
     }
 

@@ -18,6 +18,7 @@ pub fn rasterize(list: &DisplayList, width: u32, height: u32) -> Pixmap {
     let h = height.clamp(1, 16384);
     let mut pm = Pixmap::new(w, h).expect("pixmap");
     pm.fill(tiny_skia::Color::WHITE);
+    SHADOW_CACHE.with(|c| c.borrow_mut().frame += 1);
     let mut st = Raster {
         w,
         h,
@@ -398,33 +399,94 @@ impl Raster {
         let x1 = (dev.x1 + pad).ceil().min(2.0 * self.w as f64) as i32;
         let y1 = (dev.y1 + pad).ceil().min(2.0 * self.h as f64) as i32;
         let (tw, th) = ((x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32);
-        let mut tmp = match Pixmap::new(tw, th) {
+        let local = ts_transform(Affine::translate((-(x0 as f64), -(y0 as f64))) * t);
+        let key = ShadowKey {
+            size: (tw, th),
+            transform: [local.sx, local.kx, local.ky, local.sy, local.tx, local.ty]
+                .map(f32::to_bits),
+            shape: [rect.x0, rect.y0, rect.x1, rect.y1, radius, sigma].map(f64::to_bits),
+            color: [color.r, color.g, color.b, color.a],
+        };
+        let cached = SHADOW_CACHE.with(|c| c.borrow_mut().get(&key));
+        let blurred = match cached {
             Some(p) => p,
-            None => return,
+            None => {
+                let mut tmp = match Pixmap::new(tw, th) {
+                    Some(p) => p,
+                    None => return,
+                };
+                let path = match super::paint_backend::shape_to_path(&shape) {
+                    Some(p) => p,
+                    None => return,
+                };
+                let paint = Paint {
+                    shader: Shader::SolidColor(ts_color(color)),
+                    anti_alias: true,
+                    ..Default::default()
+                };
+                tmp.as_mut()
+                    .fill_path(&path, &paint, FillRule::Winding, local, None);
+                box_blur_3(tmp.data_mut(), tw as usize, th as usize, sigma);
+                let tmp = std::rc::Rc::new(tmp);
+                SHADOW_CACHE.with(|c| c.borrow_mut().put(key, tmp.clone()));
+                tmp
+            }
         };
-        let path = match super::paint_backend::shape_to_path(&shape) {
-            Some(p) => p,
-            None => return,
-        };
-        let paint = Paint {
-            shader: Shader::SolidColor(ts_color(color)),
-            anti_alias: true,
-            ..Default::default()
-        };
-        let local = Affine::translate((-(x0 as f64), -(y0 as f64))) * t;
-        tmp.as_mut()
-            .fill_path(&path, &paint, FillRule::Winding, ts_transform(local), None);
-        box_blur_3(tmp.data_mut(), tw as usize, th as usize, sigma);
         let (mut target, ox, oy) = split(&mut self.frames, root);
         target.draw_pixmap(
             x0 - ox,
             y0 - oy,
-            tmp.as_ref(),
+            (*blurred).as_ref(),
             &PixmapPaint::default(),
             Transform::identity(),
             None,
         );
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ShadowKey {
+    size: (u32, u32),
+    transform: [u32; 6],
+    shape: [u64; 6],
+    color: [u8; 4],
+}
+
+const SHADOW_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Default)]
+struct ShadowCache {
+    frame: u64,
+    bytes: usize,
+    entries: HashMap<ShadowKey, (std::rc::Rc<Pixmap>, u64)>,
+}
+
+impl ShadowCache {
+    fn get(&mut self, key: &ShadowKey) -> Option<std::rc::Rc<Pixmap>> {
+        let frame = self.frame;
+        self.entries.get_mut(key).map(|entry| {
+            entry.1 = frame;
+            entry.0.clone()
+        })
+    }
+
+    fn put(&mut self, key: ShadowKey, pixmap: std::rc::Rc<Pixmap>) {
+        let size = pixmap.data().len();
+        if self.bytes + size > SHADOW_CACHE_BYTES {
+            let frame = self.frame;
+            self.entries.retain(|_, entry| entry.1 == frame);
+            self.bytes = self.entries.values().map(|entry| entry.0.data().len()).sum();
+        }
+        if self.bytes + size <= SHADOW_CACHE_BYTES {
+            self.bytes += size;
+            self.entries.insert(key, (pixmap, self.frame));
+        }
+    }
+}
+
+thread_local! {
+    static SHADOW_CACHE: std::cell::RefCell<ShadowCache> =
+        std::cell::RefCell::new(ShadowCache::default());
 }
 
 // -------- glyphs (skrifa outlines -> cached alpha masks) --------

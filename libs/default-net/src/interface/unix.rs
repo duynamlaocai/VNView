@@ -174,6 +174,14 @@ fn sockaddr_to_network_addr(sa: *const libc::sockaddr) -> (Option<MacAddr>, Opti
         } else if (*sa).sa_family as libc::c_int == bpf::AF_LINK {
             let sdl: *const bpf::sockaddr_dl = mem::transmute(sa);
             let nlen = (*sdl).sdl_nlen as usize;
+            let data_offset = std::ptr::addr_of!((*sdl).sdl_data) as usize - sdl as usize;
+            let data_capacity = mem::size_of::<bpf::sockaddr_dl>() - data_offset;
+            let mac_fits = (*sdl).sdl_alen >= 6
+                && nlen + 6 <= data_capacity
+                && data_offset + nlen + 6 <= (*sdl).sdl_len as usize;
+            if !mac_fits {
+                return (None, None);
+            }
             let mac = MacAddr(
                 (*sdl).sdl_data[nlen] as u8,
                 (*sdl).sdl_data[nlen + 1] as u8,

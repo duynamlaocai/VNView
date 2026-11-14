@@ -261,18 +261,27 @@ impl Document {
             None => return,
         };
         for child in children {
-            self.remove_subtree(child);
+            self.drop_subtree(child);
         }
     }
 
     pub fn remove_subtree(&mut self, key: NodeKey) {
+        if let Some(parent) = self.arena.get(key).and_then(|n| n.parent) {
+            if let Some(p) = self.arena.get_mut(parent) {
+                p.children.retain(|k| *k != key);
+            }
+        }
+        self.drop_subtree(key);
+    }
+
+    fn drop_subtree(&mut self, key: NodeKey) {
         bump_layout_epoch();
         let children = match self.arena.get(key) {
             Some(n) => n.children.clone(),
             None => return,
         };
         for child in children {
-            self.remove_subtree(child);
+            self.drop_subtree(child);
         }
         self.arena.remove(key);
     }

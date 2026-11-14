@@ -111,6 +111,12 @@ pub struct Remote<T: InvokeUiSession> {
     last_record_state: bool,
     sent_close_reason: bool,
     changed_peer_pk: Option<Vec<u8>>,
+    direct_probe: Option<crate::direct_probe::Viewer>,
+    direct_reads: Option<crate::direct_probe::Reads>,
+    direct_activity: Option<crate::direct_probe::Activity>,
+    lowest_relay_delay: u32,
+    moved_to_direct: bool,
+    connection_labels: (String, String),
 }
 
 #[derive(Default)]
@@ -162,6 +168,12 @@ impl<T: InvokeUiSession> Remote<T> {
             last_record_state: false,
             sent_close_reason: false,
             changed_peer_pk: None,
+            direct_probe: None,
+            direct_reads: None,
+            direct_activity: None,
+            lowest_relay_delay: 0,
+            moved_to_direct: false,
+            connection_labels: Default::default(),
         }
     }
 
@@ -196,6 +208,7 @@ impl<T: InvokeUiSession> Remote<T> {
         };
         
         let mut last_recv_time = Instant::now();
+        let mut last_status_tick = Instant::now();
         let mut received = false;
 
         self.handler.update_direct(None);
@@ -224,6 +237,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     .lock()
                     .unwrap()
                     .set_connected();
+                self.connection_labels = (security_numbers.clone(), avatar_image.clone());
                 self.handler.set_connection_type(peer.is_secured(), direct, security_numbers, avatar_image); // flutter -> connection_ready
                 self.handler.update_direct(Some(direct));
                 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
@@ -277,6 +291,17 @@ impl<T: InvokeUiSession> Remote<T> {
                         break;
                     }
                     tokio::select! {
+                        stream = crate::direct_probe::next_viewer_stream(&mut self.direct_probe) => {
+                            if let Some(viewer) = self.direct_probe.as_mut() {
+                                viewer.link = None;
+                            }
+                            let (reads, writes) = crate::direct_probe::split(stream, crate::direct_probe::VIEWER_LINK_STALL);
+                            if peer.send(&crate::direct_probe::step_message(crate::direct_probe::STEP_SWITCH)).await.is_err() {
+                                break;
+                            }
+                            peer.move_writes_to(writes);
+                            self.direct_reads = Some(reads);
+                        }
                         res = peer.next() => {
                             if let Some(res) = res {
                                 match res {
@@ -316,7 +341,10 @@ impl<T: InvokeUiSession> Remote<T> {
                            self.handle_local_clipboard_msg(&mut peer, _msg).await;
                         }
                         _ = self.timer.tick() => {
-                            if last_recv_time.elapsed() >= SEC30 {
+                            if self.moved_to_direct && last_status_tick.elapsed() >= crate::direct_probe::STALLED_LOOP {
+                                last_recv_time = Instant::now();
+                            }
+                            if last_recv_time.elapsed() >= SEC30 && crate::direct_probe::idle(&self.direct_activity) >= SEC30 {
                                 self.handler.msgbox("error", "Connection Error", "Timeout", "");
                                 break;
                             }
@@ -331,6 +359,23 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         _ = status_timer.tick() => {
+                            if last_status_tick.elapsed() >= crate::direct_probe::STALLED_LOOP {
+                                last_recv_time = Instant::now();
+                            }
+                            last_status_tick = Instant::now();
+                            if self.direct_activity.as_ref().is_some_and(|activity| activity.link_ended()) {
+                                log::info!("[direct] move (viewer): the direct link ended, reconnecting");
+                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                break;
+                            }
+                            if self.moved_to_direct
+                                && last_recv_time.elapsed() >= crate::direct_probe::SILENCE_LIMIT
+                                && crate::direct_probe::idle(&self.direct_activity) >= crate::direct_probe::SILENCE_LIMIT
+                            {
+                                log::info!("[direct] move (viewer): the direct link went silent, reconnecting");
+                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                break;
+                            }
                             self.relay_finished_recordings(&mut peer).await;
                             let elapsed = fps_instant.elapsed().as_millis();
                             if elapsed < 1000 {
@@ -392,6 +437,9 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
+                if self.moved_to_direct {
+                    crate::direct_probe::moved_session_ended(&self.handler.id);
+                }
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
@@ -1429,6 +1477,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(login_response::Union::PeerInfo(pi)) => {
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
+                        let host_allows_direct = pi.features.direct_connections;
                         self.set_peer_info(&pi);
                         self.handler.lc.write().unwrap().changed_peer_pk = self.changed_peer_pk.take();
                         if self.handler.is_view_camera() {
@@ -1438,6 +1487,14 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         self.handler.handle_peer_info(pi);
+                        let relayed = self.handler.lc.read().unwrap().direct == Some(false);
+                        if host_allows_direct && relayed && peer.is_secured() && self.direct_probe.is_none() {
+                            self.direct_probe = Some(crate::direct_probe::start_viewer(
+                                self.handler.id.clone(),
+                                self.sender.clone(),
+                                self.lowest_relay_delay,
+                            ));
+                        }
                         #[cfg(all(target_os = "windows", not(feature = "flutter")))]
                         self.check_clipboard_file_context();
                         if self.handler.is_default() {
@@ -1844,6 +1901,26 @@ impl<T: InvokeUiSession> Remote<T> {
                 Some(misc::Union::AudioFormat(f)) => {
                     self.audio_sender.send(MediaData::AudioFormat(f)).ok();
                 }
+                Some(misc::Union::DirectAnswer(answer)) => {
+                    if let Some(probe) = &self.direct_probe {
+                        probe.on_answer(answer);
+                    }
+                }
+                Some(misc::Union::DirectStep(step)) => {
+                    if step == crate::direct_probe::STEP_SWITCH {
+                        if let Some(reads) = self.direct_reads.take() {
+                            self.direct_activity = Some(reads.activity());
+                            peer.move_reads_to(reads);
+                            self.moved_to_direct = true;
+                            self.handler.update_direct(Some(true));
+                            let (security_numbers, avatar_image) = self.connection_labels.clone();
+                            self.handler.set_connection_type(peer.is_secured(), true, security_numbers, avatar_image);
+                            log::info!("[direct] move (viewer): the session now runs on the direct link");
+                        }
+                    } else if let Some(link) = self.direct_probe.as_ref().and_then(|probe| probe.link.as_ref()) {
+                        link.on_step(step);
+                    }
+                }
                 Some(misc::Union::FileOffer(offer)) => {
                     let mut misc = Misc::new();
                     misc.set_file_offer_received(true);
@@ -2079,6 +2156,14 @@ impl<T: InvokeUiSession> Remote<T> {
                     _ => {}
                 },
                 Some(message::Union::TestDelay(t)) => {
+                    if !t.from_client && t.last_delay > 0 && !self.moved_to_direct {
+                        if self.lowest_relay_delay == 0 || t.last_delay < self.lowest_relay_delay {
+                            self.lowest_relay_delay = t.last_delay;
+                        }
+                        if let Some(probe) = self.direct_probe.as_ref() {
+                            probe.on_relay_delay(t.last_delay);
+                        }
+                    }
                     self.handler.handle_test_delay(t, peer).await;
                 }
                 Some(message::Union::AudioFrame(frame)) => {

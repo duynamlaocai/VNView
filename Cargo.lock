@@ -938,6 +938,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79296716171880943b8470b5f8d03aa55eb2e645a4874bdbb28adb49162e012c"
 
 [[package]]
+name = "byte_string"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11aade7a05aa8c3a351cedc44c3fc45806430543382fcc4743a9b757a2a0b4ed"
+
+[[package]]
 name = "bytemuck"
 version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3865,7 +3871,7 @@ dependencies = [
 
 [[package]]
 name = "hoptodesk"
-version = "1.46.82"
+version = "1.46.85"
 dependencies = [
  "android-wakelock",
  "android_logger",
@@ -3894,9 +3900,11 @@ dependencies = [
  "dbus-crossroads",
  "default-net",
  "dispatch",
+ "drm",
  "enigo",
  "errno",
  "evdev",
+ "flate2",
  "flutter_rust_bridge",
  "fon",
  "fontdb",
@@ -3959,6 +3967,7 @@ dependencies = [
  "tiny-skia",
  "tokio-rustls 0.24.1",
  "tokio-tungstenite",
+ "tokio_kcp",
  "totp-rs",
  "tray-icon",
  "ttf-parser",
@@ -4441,6 +4450,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kcp"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e387a924f42063d380be14857714a2f0c177e44dbeab8895244e5370d8a8e68"
+dependencies = [
+ "bytes",
+ "log",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4609,7 +4629,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e310b3a6b5907f99202fcdb4960ff45b93735d7c7d96b760fcff8db2dc0e103d"
 dependencies = [
  "cfg-if 1.0.0",
- "windows-targets 0.48.5",
+ "windows-targets 0.52.6",
 ]
 
 [[package]]
@@ -8775,6 +8795,22 @@ dependencies = [
  "hashbrown 0.15.4",
  "pin-project-lite",
  "slab",
+ "tokio",
+]
+
+[[package]]
+name = "tokio_kcp"
+version = "0.9.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e29e2ec62565bc70b02413615745fede2eb72e0e29843f60e7206c1f633659cb"
+dependencies = [
+ "byte_string",
+ "bytes",
+ "futures-util",
+ "kcp",
+ "log",
+ "rand 0.8.6",
+ "spin",
  "tokio",
 ]
 

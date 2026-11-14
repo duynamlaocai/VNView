@@ -595,14 +595,16 @@ pub(super) fn get_capturer_for_display(
                     }
                 }
             }
+            let privacy_mode_id = crate::privacy_mode::get_privacy_mode_conn_id()
+                .unwrap_or(crate::privacy_mode::INVALID_PRIVACY_MODE_CONN_ID);
             Ok(super::video_service::CapturerInfo {
                 origin: rect.0,
                 width: rect.1,
                 height: rect.2,
                 ndisplay: cap_display_info.num,
                 current: cap_display_info.current,
-                privacy_mode_id: 0,
-                _capturer_privacy_mode_id: 0,
+                privacy_mode_id,
+                _capturer_privacy_mode_id: privacy_mode_id,
                 capturer: Box::new(cap_display_info.capturer.clone()),
             })
         }

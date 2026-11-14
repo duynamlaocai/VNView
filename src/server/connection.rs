@@ -49,13 +49,13 @@ use scrap::camera;
 use serde_derive::Serialize;
 use serde_json::{json, value::Value};
 use sha2::{Digest, Sha256};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(target_os = "ios"))]
 use std::sync::atomic::Ordering;
 use std::{
     num::NonZeroI64,
     path::PathBuf,
     sync::{
-        atomic::AtomicI64,
+        atomic::{AtomicBool, AtomicI64, AtomicU8},
         mpsc as std_mpsc,
     },
 };
@@ -220,6 +220,9 @@ pub struct Connection {
     authorized: bool,
     easy_access_verified: Option<String>,
     easy_access_purpose: String,
+    easy_access_checked_at: Instant,
+    easy_access_checking: Arc<AtomicBool>,
+    easy_access_refusals: Arc<AtomicU8>,
     relayed: bool,
     desk_peer: Option<(String, Instant)>,
     insecure_accepted: bool,
@@ -265,6 +268,9 @@ pub struct Connection {
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
     pending_link_invite_code: Option<String>,
+    direct_link: Option<crate::direct_probe::Link>,
+    direct_backlog: Option<crate::direct_probe::Backlog>,
+    direct_activity: Option<crate::direct_probe::Activity>,
     pending_link_request_at: Option<std::time::Instant>,
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
@@ -344,9 +350,22 @@ const H1: Duration = Duration::from_secs(3600);
 const MILLI1: Duration = Duration::from_millis(1);
 const SEND_TIMEOUT_VIDEO: u64 = 12_000;
 const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
+
+fn direct_link_has_room(backlog: &Option<crate::direct_probe::Backlog>) -> bool {
+    backlog.as_ref().map_or(true, |backlog| backlog.has_room())
+}
+
+async fn direct_link_room(backlog: &Option<crate::direct_probe::Backlog>) {
+    match backlog {
+        Some(backlog) => backlog.room().await,
+        None => std::future::pending().await,
+    }
+}
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const MAX_FS_WRITE_BACKLOG: usize = 32 * 1024 * 1024;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
+const EASY_ACCESS_RECHECK: Duration = Duration::from_secs(120);
+const EASY_ACCESS_CONFIRM: Duration = Duration::from_secs(15);
 const SWITCH_SIDES_VALID_DURATION: Duration = Duration::from_secs(60);
 const SWITCH_RETURN_VALID_DURATION: Duration = Duration::from_secs(8 * 3600);
 
@@ -537,6 +556,9 @@ impl Connection {
             authorized: false,
             easy_access_verified: None,
             easy_access_purpose: String::new(),
+            easy_access_checked_at: Instant::now(),
+            easy_access_checking: Default::default(),
+            easy_access_refusals: Default::default(),
             relayed,
             desk_peer: None,
             insecure_accepted: false,
@@ -580,6 +602,9 @@ impl Connection {
             voice_call_request_timestamp: None,
             voice_calling: false,
             pending_link_invite_code: None,
+            direct_link: None,
+            direct_backlog: None,
+            direct_activity: None,
             pending_link_request_at: None,
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
@@ -978,7 +1003,8 @@ impl Connection {
                         conn.file_timer = crate::rustdesk_interval(time::interval_at(Instant::now() + SEC30, SEC30));
                     }
                 }
-                Some((instant, value)) = rx_video.recv() => {
+                _ = direct_link_room(&conn.direct_backlog), if !direct_link_has_room(&conn.direct_backlog) => {}
+                Some((instant, value)) = rx_video.recv(), if direct_link_has_room(&conn.direct_backlog) => {
                     if !conn.video_ack_required {
                         video_service::notify_video_frame_fetched(id, Some(instant.into()));
                     }
@@ -1047,8 +1073,21 @@ impl Connection {
                     }
                 },
                 _ = second_timer.tick() => {
+                    #[cfg(target_os = "linux")]
+                    if privacy_mode::linux::take_lost(conn.inner.id()) {
+                        let msg_out = crate::common::make_privacy_mode_msg(
+                            back_notification::PrivacyModeState::PrvOffUnknown,
+                            privacy_mode::linux::PRIVACY_MODE_IMPL.to_owned(),
+                        );
+                        let _ = conn.send(msg_out).await;
+                    }
                     #[cfg(windows)]
                     conn.portable_check();
+                    if conn.easy_access_revoked() {
+                        conn.send_close_reason_no_retry(crate::client::LOGIN_MSG_ACCESS_LOCKED).await;
+                        conn.on_close("Easy Access no longer allowed", false).await;
+                        break;
+                    }
                     if conn.desk_peer.as_ref().map_or(false, |(peer, _)| !crate::desk::accepts(peer)) {
                         conn.send_close_reason_no_retry("The desk link ended.").await;
                         conn.on_close("desk link no longer allowed", false).await;
@@ -1115,7 +1154,7 @@ impl Connection {
                     }
                 }
                 _ = test_delay_timer.tick() => {
-                    if last_recv_time.elapsed() >= SEC30 {
+                    if last_recv_time.elapsed() >= SEC30 && crate::direct_probe::idle(&conn.direct_activity) >= SEC30 {
                         conn.on_close("Timeout", true).await;
                         break;
                     }
@@ -1369,6 +1408,9 @@ impl Connection {
                                         if last_recv_time.elapsed() >= H1 {
                                             bail!("Timeout");
                                         }
+                                        if self.easy_access_revoked() {
+                                            bail!("Easy Access no longer allowed");
+                                        }
                                     }
                 /*
                                     Ok(conns) = hbbs_rx.recv() => {
@@ -1418,6 +1460,11 @@ impl Connection {
         
     async fn on_open(&mut self, addr: SocketAddr) -> bool {
         log::debug!("#{} Connection opened from {}.", self.inner.id, addr);
+        if hbb_common::config::is_outgoing_only() {
+            log::info!("Outgoing only app: refusing the incoming connection from {}", addr.ip());
+            self.send_login_error(crate::client::LOGIN_MSG_OUTGOING_ONLY).await;
+            return false;
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if crate::is_server() && Config::get_option("allow-only-conn-window-open") == "Y" {
             if !crate::check_process("", !crate::platform::is_root()) {
@@ -1729,11 +1776,13 @@ impl Connection {
             privacy_mode: privacy_mode::is_privacy_mode_available_now(),
             remote_printing: Self::is_remote_printing_supported(),
             annotation: cfg!(not(any(target_os = "android", target_os = "ios"))),
+            annotation_fade: cfg!(not(any(target_os = "android", target_os = "ios"))),
             voice_call: true,
             switch_sides_disabled: !Connection::permission("enable-switch-sides"),
             safe_mode_restart: Self::is_safe_mode_restart_supported(),
             os_login: cfg!(any(target_os = "windows", target_os = "macos")),
             kvm_disabled: crate::desk::switched_off(&Config::get_options()),
+            direct_connections: self.stream.is_secured() && crate::direct_probe::host_allowed(),
             ..Default::default()
         })
         .into();
@@ -1952,7 +2001,8 @@ impl Connection {
                 && raii::AuthedConnID::non_port_forward_conn_count() == 1
                 && sessions.len() > 1
                 && sessions.iter().any(|e| e.sid == current_sid)
-                && get_version_number(&self.lr.version) > get_version_number("1.44.2")
+                && self.lr.option.support_windows_specific_session.enum_value()
+                    == Ok(BoolOption::Yes)
             {
                 pi.windows_sessions = Some(WindowsSessions {
                     sessions,
@@ -2335,7 +2385,8 @@ impl Connection {
     fn account_access_locked() -> bool {
         #[cfg(not(target_os = "ios"))]
         {
-            Config::get_option("account-access-only") == "Y" && crate::dashboard::is_linked()
+            (Config::get_option("account-access-only") == "Y" && crate::dashboard::is_linked())
+                || crate::dashboard::team_only_build()
         }
         #[cfg(target_os = "ios")]
         {
@@ -2350,7 +2401,7 @@ impl Connection {
         }
         if self.lr.tokenex.len() != 32
             || Config::get_option("enable-easy-access") != "Y"
-            || !crate::dashboard::is_linked()
+            || !(crate::dashboard::is_linked() || crate::dashboard::team_only_build())
         {
             return false;
         }
@@ -2374,6 +2425,46 @@ impl Connection {
 
     #[cfg(target_os = "ios")]
     async fn easy_access_token_ok(&mut self) -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn easy_access_revoked(&mut self) -> bool {
+        let Some(token) = self.easy_access_verified.clone() else {
+            return false;
+        };
+        if !self.authorized {
+            return false;
+        }
+        let refusals = self.easy_access_refusals.load(Ordering::Acquire);
+        if refusals >= 2 {
+            log::info!("Easy Access no longer allowed, ending the session");
+            return true;
+        }
+        let wait = if refusals > 0 { EASY_ACCESS_CONFIRM } else { EASY_ACCESS_RECHECK };
+        if self.easy_access_checked_at.elapsed() < wait
+            || self.easy_access_checking.swap(true, Ordering::AcqRel)
+        {
+            return false;
+        }
+        self.easy_access_checked_at = Instant::now();
+        let refusals = self.easy_access_refusals.clone();
+        let checking = self.easy_access_checking.clone();
+        tokio::spawn(async move {
+            match crate::dashboard::check_easy_access(&token).await {
+                Some(false) => {
+                    refusals.fetch_add(1, Ordering::AcqRel);
+                }
+                Some(true) => refusals.store(0, Ordering::Release),
+                None => {}
+            }
+            checking.store(false, Ordering::Release);
+        });
+        false
+    }
+
+    #[cfg(target_os = "ios")]
+    fn easy_access_revoked(&mut self) -> bool {
         false
     }
 
@@ -2790,6 +2881,9 @@ impl Connection {
                 !verified
             };
             let policy_skip = !locked_out && self.approval_skipped_by_policy().await;
+            let ticket_only = !locked_out
+                && Self::account_access_locked()
+                && self.easy_access_verified.as_deref() == Some(self.lr.tokenex.as_str());
             if !hbb_common::is_ip_str(&lr.username)
                 && !hbb_common::is_domain_port_str(&lr.username)
                 && lr.username != Config::get_id()
@@ -2847,7 +2941,7 @@ impl Connection {
                 } else {
                     self.send_login_error(err_msg).await;
                 }
-            } else if lr.password.is_empty() {
+            } else if lr.password.is_empty() && !ticket_only {
                 if err_msg.is_empty() {
                     self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
                 } else {
@@ -3726,6 +3820,34 @@ impl Connection {
                     }
                     Some(misc::Union::FileOfferReceived(_)) => {
                         self.send_to_cm(ipc::Data::FileOfferReceived);
+                    }
+                    Some(misc::Union::DirectOffer(offer)) => {
+                        if self.direct_link.is_none() && self.stream.is_secured() {
+                            let mut inner = self.inner.clone();
+                            self.direct_link = Some(crate::direct_probe::answer_offer(offer, move |msg| inner.send(msg.into())));
+                        }
+                    }
+                    Some(misc::Union::DirectStep(step)) => {
+                        if step != crate::direct_probe::STEP_SWITCH {
+                            if let Some(link) = &self.direct_link {
+                                link.on_step(step);
+                            }
+                        } else if !self.stream.reads_moved() {
+                            let stream = hbb_common::timeout(2_000, crate::direct_probe::next_stream(&mut self.direct_link)).await;
+                            let Ok(stream) = stream else {
+                                log::warn!("[direct] move (host): the viewer moved but no direct link is ready, closing");
+                                return false;
+                            };
+                            let (reads, writes) = crate::direct_probe::split(stream, crate::direct_probe::HOST_LINK_STALL);
+                            self.direct_backlog = Some(writes.backlog());
+                            self.direct_activity = Some(reads.activity());
+                            self.stream.move_reads_to(reads);
+                            if self.stream.send(&crate::direct_probe::step_message(crate::direct_probe::STEP_SWITCH)).await.is_err() {
+                                return false;
+                            }
+                            self.stream.move_writes_to(writes);
+                            log::info!("[direct] move (host): the session now runs on the direct link");
+                        }
                     }
                     Some(misc::Union::ChatMessage(c)) => {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
@@ -4690,6 +4812,8 @@ impl Connection {
                 #[cfg(target_os = "macos")]
                 let points: Vec<f32> = s
                     .points
+                    .get(..s.points.len().min(whiteboard::MAX_SHAPE_POINT_VALUES))
+                    .unwrap_or_default()
                     .chunks_exact(2)
                     .flat_map(|p| {
                         let (px, py) = self.retina.map_point(p[0], p[1], self.display_idx);
@@ -4697,7 +4821,12 @@ impl Connection {
                     })
                     .collect();
                 #[cfg(not(target_os = "macos"))]
-                let points: Vec<f32> = s.points.iter().map(|v| *v as f32).collect();
+                let points: Vec<f32> = s
+                    .points
+                    .iter()
+                    .take(whiteboard::MAX_SHAPE_POINT_VALUES)
+                    .map(|v| *v as f32)
+                    .collect();
                 whiteboard::update_whiteboard(
                     key,
                     whiteboard::CustomEvent::Shape(whiteboard::Shape {
@@ -4710,6 +4839,8 @@ impl Connection {
                         width: s.width as f32,
                         points,
                         id: s.shape_id,
+                        ttl_ms: s.ttl_ms.min(whiteboard::MAX_TTL_MS),
+                        born: None,
                     }),
                 );
             }
@@ -4900,6 +5031,14 @@ impl Connection {
         // But it's not necessary now and we have to consider two audio services(client, server).
         crate::audio_service::set_voice_call_input_device(None, true);
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
+        if self.authorized {
+            let end = crate::drop_history::incoming_end_reason(reason);
+            #[cfg(not(target_os = "ios"))]
+            crate::dashboard::set_session_end_reason(end.map_or("", |e| e.0));
+            if end.map_or(false, |e| e.1) {
+                crate::drop_history::record_incoming_drop(&self.lr.my_id, reason);
+            }
+        }
         if lock
             && self.lock_after_session_end
             && self.keyboard

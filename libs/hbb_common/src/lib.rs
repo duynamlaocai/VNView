@@ -32,6 +32,8 @@ pub use anyhow::{self, bail};
 pub use futures_util;
 pub mod config;
 pub mod fs;
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
+pub mod ipc_dir;
 pub mod mem;
 pub use lazy_static;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -77,6 +77,9 @@ lazy_static::lazy_static! {
     static ref OPTIONS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(Config::get_options()));
     pub static ref SENDER : Mutex<mpsc::UnboundedSender<ipc::Data>> = Mutex::new(check_connect_status(true));
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+static REMOTE_CLICK_TIME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 const INIT_ASYNC_JOB_STATUS: &str = " ";
 
@@ -624,6 +627,19 @@ pub fn check_mouse_time() {
         let sender = SENDER.lock().unwrap();
         allow_err!(sender.send(ipc::Data::MouseMoveTime(0)));
     }
+}
+
+#[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn get_click_time() -> f64 {
+    REMOTE_CLICK_TIME.load(std::sync::atomic::Ordering::SeqCst) as f64
+}
+
+#[inline]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn check_click_time() {
+    let sender = SENDER.lock().unwrap();
+    allow_err!(sender.send(ipc::Data::ClickTime(0)));
 }
 
 #[inline]
@@ -1201,6 +1217,10 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             Ok(Some(ipc::Data::MouseMoveTime(v))) => {
                                 mouse_time = v;
                                 UI_STATUS.lock().unwrap().mouse_time = v;
+                            }
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            Ok(Some(ipc::Data::ClickTime(v))) => {
+                                REMOTE_CLICK_TIME.store(v, std::sync::atomic::Ordering::SeqCst);
                             }
                             Ok(Some(ipc::Data::Options(Some(v)))) => {
                                 *OPTIONS.lock().unwrap() = v;

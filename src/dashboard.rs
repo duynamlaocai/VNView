@@ -526,6 +526,8 @@ pub fn policy_option_key(enable_prefix_option: &str) -> String {
 pub const POLICY_FORCED_RECORDING: &str = "policy-force-record-incoming";
 pub const POLICY_SESSION_TIMEOUT: &str = "policy-session-timeout";
 pub const POLICY_REQUIRE_APPROVAL: &str = "policy-require-approval";
+pub const POLICY_DIRECT_CONNECTIONS: &str = "policy-direct-connections";
+const OPTION_DIRECT_CONNECTIONS: &str = "allow-direct-connections";
 pub const POLICY_SKIP_FILE_TRANSFER_APPROVAL: &str = "policy-skip-file-transfer-approval";
 pub const POLICY_SKIP_TERMINAL_APPROVAL: &str = "policy-skip-terminal-approval";
 pub const POLICY_RECORDING_RETENTION: &str = "policy-recording-retention-days";
@@ -596,6 +598,7 @@ pub fn is_option_forced(key: &str) -> bool {
         "allow-auto-record-incoming" => Config::get_option(POLICY_FORCED_RECORDING) == "Y",
         "recording-retention-days" => !Config::get_option(POLICY_RECORDING_RETENTION).is_empty(),
         "approve-mode" => Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y",
+        OPTION_DIRECT_CONNECTIONS => Config::get_option(POLICY_DIRECT_CONNECTIONS) == "Y",
         "allow-auto-disconnect" | "auto-disconnect-timeout" => {
             !Config::get_option(POLICY_SESSION_TIMEOUT).is_empty()
         }
@@ -655,6 +658,14 @@ fn apply_device_policy(data: &serde_json::Value) {
     } else if was_requiring_approval {
         restore_user_option("approve-mode");
     }
+    let was_direct = Config::get_option(POLICY_DIRECT_CONNECTIONS) == "Y";
+    let direct = data["direct_connections"].as_bool() == Some(true);
+    set_policy_option(POLICY_DIRECT_CONNECTIONS, if direct { "Y" } else { "" });
+    if direct {
+        force_user_option(OPTION_DIRECT_CONNECTIONS, "Y", was_direct);
+    } else if was_direct {
+        restore_user_option(OPTION_DIRECT_CONNECTIONS);
+    }
     for (field, option) in [
         ("skip_approval_file_transfer", POLICY_SKIP_FILE_TRANSFER_APPROVAL),
         ("skip_approval_terminal", POLICY_SKIP_TERMINAL_APPROVAL),
@@ -710,14 +721,63 @@ fn restore_user_option(option: &str) {
     Config::set_option(saved_key, String::new());
 }
 
-pub async fn verify_easy_access(token: &str) -> Option<(String, String)> {
+pub fn quick_connect_url(id: &str) -> String {
+    let base = format!("{}/pro", dashboard_origin());
+    reqwest::Url::parse_with_params(&base, &[("connect", id.replace(' ', ""))])
+        .map(|url| url.to_string())
+        .unwrap_or(base)
+}
+
+pub fn team_only_build() -> bool {
+    Config::get_option("team-only") == "Y"
+}
+
+fn ticket_account() -> String {
+    if team_only_build() {
+        hbb_common::config::custom_owner()
+    } else {
+        get_dashboard_user_id()
+    }
+}
+
+fn ticket_request(token: &str, device_id: &str) -> serde_json::Value {
+    let mut body = serde_json::json!({ "token": token, "device_id": device_id });
+    let build_id = hbb_common::config::custom_build_id();
+    if !build_id.is_empty() {
+        body["build_id"] = serde_json::json!(build_id);
+    }
+    body
+}
+
+pub async fn check_easy_access(token: &str) -> Option<bool> {
     let device_id = Config::get_id();
     if device_id.is_empty() {
         return None;
     }
+    let url = format!("{}?action=checkEasyAccess", dashboard_api_base());
+    let resp = crate::common::make_http_client()
+        .post(&url)
+        .json(&ticket_request(token, &device_id))
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let value: serde_json::Value = resp.json().await.ok()?;
+    value["ok"].as_bool()
+}
+
+pub async fn verify_easy_access(token: &str) -> Option<(String, String)> {
+    let device_id = Config::get_id();
+    let account = ticket_account();
+    if device_id.is_empty() || account.is_empty() {
+        return None;
+    }
     let client = crate::common::make_http_client();
     let url = format!("{}?action=verifyEasyAccess", dashboard_api_base());
-    let body = serde_json::json!({ "token": token, "device_id": device_id });
+    let body = ticket_request(token, &device_id);
     let resp = match client
         .post(&url)
         .json(&body)
@@ -741,7 +801,7 @@ pub async fn verify_easy_access(token: &str) -> Option<(String, String)> {
     if value["ok"].as_bool() != Some(true) {
         return None;
     }
-    if value["dashboard_user_id"].as_str() != Some(get_dashboard_user_id().as_str()) {
+    if value["dashboard_user_id"].as_str() != Some(account.as_str()) {
         log::warn!("verifyEasyAccess: token was issued by another account");
         return None;
     }
@@ -2233,17 +2293,18 @@ fn finish_sensor_pass(pass: u64, temps: [Option<f32>; 3]) {
     if reads.pass == pass {
         reads.temps = temps;
         reads.running_since = None;
+        #[cfg(windows)]
+        let _ = std::fs::remove_file(unfinished_sensor_marker());
     }
 }
 
 fn run_sensor_pass(pass: u64) {
     #[cfg(windows)]
-    let crash_marker = match open_sensor_crash_marker() {
-        Ok(marker) => marker,
-        Err(()) => return finish_sensor_pass(pass, [None; 3]),
-    };
+    if !load_unfinished_sensor_reads() {
+        return finish_sensor_pass(pass, [None; 3]);
+    }
     let mut temps = [None; 3];
-    for (index, (_, read)) in SENSORS.iter().enumerate() {
+    for (index, (_name, read)) in SENSORS.iter().enumerate() {
         {
             let mut reads = SENSOR_READS.lock().unwrap();
             if reads.pass != pass {
@@ -2254,33 +2315,65 @@ fn run_sensor_pass(pass: u64) {
             }
             reads.reading = index;
         }
+        #[cfg(windows)]
+        if !mark_sensor_read(_name) {
+            break;
+        }
         read(&mut temps);
-    }
-    #[cfg(windows)]
-    if let Some(marker) = crash_marker {
-        let _ = std::fs::remove_file(marker);
     }
     finish_sensor_pass(pass, temps);
 }
 
 #[cfg(windows)]
-fn open_sensor_crash_marker() -> Result<Option<std::path::PathBuf>, ()> {
+fn unfinished_sensor_marker() -> std::path::PathBuf {
+    Config::path("TemperatureReadUnfinished")
+}
+
+#[cfg(windows)]
+fn mark_sensor_read(name: &str) -> bool {
+    use std::io::Write;
+    std::fs::File::create(unfinished_sensor_marker())
+        .and_then(|mut file| {
+            file.write_all(name.as_bytes())?;
+            file.sync_all()
+        })
+        .is_ok()
+}
+
+#[cfg(windows)]
+fn sensors_off_list() -> std::path::PathBuf {
+    Config::path("TemperatureReadsOff")
+}
+
+#[cfg(windows)]
+fn load_unfinished_sensor_reads() -> bool {
     let mut reads = SENSOR_READS.lock().unwrap();
     if reads.crash_marker_checked {
-        return Ok(None);
+        return true;
+    }
+    let marker = unfinished_sensor_marker();
+    let off_list = sensors_off_list();
+    let mut off = std::fs::read_to_string(&off_list).unwrap_or_default();
+    if marker.exists() {
+        let name = std::fs::read_to_string(&marker).unwrap_or_default().trim().to_string();
+        let name = if SENSORS.iter().any(|(sensor, _)| *sensor == name) { name } else { "all".to_string() };
+        log::warn!("Temperature reads from the {name} stay off: a read did not finish before the app stopped");
+        off.push_str(&name);
+        off.push('\n');
+        if std::fs::write(&off_list, &off).is_err() || std::fs::remove_file(&marker).is_err() {
+            reads.stopped = [true; SENSORS.len()];
+            return false;
+        }
+    }
+    for name in off.lines() {
+        for (index, (sensor, _)) in SENSORS.iter().enumerate() {
+            if name == "all" || name == *sensor {
+                reads.stopped[index] = true;
+            }
+        }
     }
     reads.crash_marker_checked = true;
-    let marker = Config::path("TemperatureReadUnfinished");
-    if marker.exists() {
-        log::warn!("Temperature reads stay off: an earlier sensor read did not finish");
-        reads.stopped = [true; SENSORS.len()];
-        return Err(());
-    }
-    if std::fs::File::create(&marker).and_then(|f| f.sync_all()).is_err() {
-        reads.crash_marker_checked = false;
-        return Err(());
-    }
-    Ok(Some(marker))
+    true
 }
 
 #[cfg(not(windows))]
@@ -2415,9 +2508,10 @@ fn windows_drive_temp() -> Option<f32> {
                 continue;
             };
             let bus = drive_bus_type(handle);
+            let plain_adapter = adapter_is_plain(handle);
             let celsius = if bus == BusTypeNvme {
-                drive_sensor_temp(handle).or_else(|| nvme_health_temp(handle))
-            } else if bus == BusTypeSata || bus == BusTypeAta {
+                nvme_health_temp(handle).or_else(|| plain_adapter.then(|| drive_sensor_temp(handle)).flatten())
+            } else if (bus == BusTypeSata || bus == BusTypeAta) && plain_adapter {
                 drive_sensor_temp(handle)
             } else {
                 None
@@ -2471,6 +2565,24 @@ unsafe fn drive_bus_type(
         Some(_) => reply.descriptor.BusType,
         None => BusTypeUnknown,
     }
+}
+
+#[cfg(windows)]
+unsafe fn adapter_is_plain(handle: windows::Win32::Foundation::HANDLE) -> bool {
+    use windows::Win32::Storage::FileSystem::{BusTypeAta, BusTypeNvme, BusTypeSata};
+    use windows::Win32::System::Ioctl::*;
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageAdapterProperty,
+        QueryType: PropertyStandardQuery,
+        ..Default::default()
+    };
+    let mut reply: STORAGE_ADAPTER_DESCRIPTOR = std::mem::zeroed();
+    let Some(returned) = storage_query(handle, &query, &mut reply) else {
+        return false;
+    };
+    let bus_type_end = std::ptr::addr_of!(reply.BusType) as usize - std::ptr::addr_of!(reply) as usize + 1;
+    returned >= bus_type_end
+        && [BusTypeNvme, BusTypeSata, BusTypeAta].iter().any(|bus| bus.0 == reply.BusType as i32)
 }
 
 #[cfg(windows)]
@@ -2845,6 +2957,12 @@ where
     if current_in_session && !pname.is_empty() {
         payload["peer_name"] = serde_json::json!(pname);
     }
+    if !current_in_session {
+        let reason = std::mem::take(&mut *SESSION_END_REASON.lock().unwrap());
+        if !reason.is_empty() {
+            payload["reason"] = serde_json::json!(reason);
+        }
+    }
     let event = if current_in_session {
         "remote_session_start"
     } else {
@@ -3163,8 +3281,15 @@ fn get_timezone() -> String {
     format!("UTC{}", offset)
 }
 
+static SESSION_END_REASON: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_session_end_reason(reason: &str) {
+    *SESSION_END_REASON.lock().unwrap() = reason.to_owned();
+}
+
 pub fn set_in_session(active: bool, session_type: &str, remote_ip: &str, issue: &str, peer_name: &str) {
     if active {
+        SESSION_END_REASON.lock().unwrap().clear();
         *SESSION_META.lock().unwrap() = (
             session_type.to_string(),
             remote_ip.to_string(),
@@ -3403,6 +3528,63 @@ pub fn upload_attachment(ticket_id: i64, file_path: &str) -> ResultType<()> {
     }
     log::info!("Attachment uploaded successfully: {}", file_name);
     Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn upload_support_logs(zip: Vec<u8>) -> ResultType<String> {
+    let platform = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "other"
+    };
+    let key = hbb_common::tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map(|rt| rt.block_on(device_key(follows_service())))
+        .unwrap_or_else(|_| get_device_key());
+    upload_support_logs_to(
+        &format!("{}?action=uploadSupportLogs", dashboard_api_base()),
+        Config::get_id(),
+        key,
+        platform,
+        zip,
+    )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn upload_support_logs_to(
+    url: &str,
+    device_id: String,
+    device_key: String,
+    platform: &'static str,
+    zip: Vec<u8>,
+) -> ResultType<String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(300))
+        .build()?;
+    let part = reqwest::blocking::multipart::Part::bytes(zip)
+        .file_name("logs.zip")
+        .mime_str("application/zip")?;
+    let form = reqwest::blocking::multipart::Form::new()
+        .text("device_id", device_id)
+        .text("device_key", device_key)
+        .text("app_version", crate::VERSION.to_owned())
+        .text("platform", platform)
+        .part("file", part);
+    let resp = client.post(url).multipart(form).send()?;
+    let status = resp.status();
+    let body: serde_json::Value = resp.json().unwrap_or_default();
+    match body["code"].as_str() {
+        Some(code) if status.is_success() && body["success"].as_bool() == Some(true) => Ok(code.to_owned()),
+        _ => hbb_common::bail!(
+            "{}",
+            body["error_code"].as_str().map(str::to_owned).unwrap_or_else(|| format!("HTTP {}", status))
+        ),
+    }
 }
 
 pub fn get_ticket_reply_counter() -> u64 {

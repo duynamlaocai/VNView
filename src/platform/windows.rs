@@ -817,7 +817,7 @@ pub async fn send_close(postfix: &str) -> ResultType<()> {
 }
 
 async fn send_close_async(postfix: &str) -> ResultType<()> {
-	ipc::connect(1000, postfix)
+	ipc::connect_for_close(1000, postfix)
         .await?
         .send(&ipc::Data::Close)
         .await?;
@@ -1554,19 +1554,21 @@ fn clear_install_dir(path: &str) {
     }
 }
 
-fn prepare_install_dir(path: &str) -> ResultType<()> {
+fn prepare_install_dir(path: &str) -> ResultType<Option<PathBuf>> {
     let dir = Path::new(path);
     if inside_program_files(dir) {
         clear_install_dir(path);
         fs::create_dir_all(dir)?;
-        return Ok(());
+        return Ok(None);
     }
     let acl = dir_protection::AdminOnlyAcl::new()?;
     let owned = owns_install_dir(path);
+    let mut moved_installer = None;
     if owned && dir.is_dir() {
         if let Err(e) = acl.apply_to(dir) {
             install_log(&format!("could not lock {:?} before clearing it: {}", path, e));
         }
+        moved_installer = move_running_installer_out_of(dir);
     }
     clear_install_dir(path);
     let missing: Vec<&Path> = dir
@@ -1590,7 +1592,34 @@ fn prepare_install_dir(path: &str) -> ResultType<()> {
             );
         }
     }
-    Ok(())
+    Ok(moved_installer)
+}
+
+fn move_running_installer_out_of(dir: &Path) -> Option<PathBuf> {
+    let (Ok(installer), Ok(dir)) = (
+        std::env::current_exe().and_then(fs::canonicalize),
+        fs::canonicalize(dir),
+    ) else {
+        return None;
+    };
+    if installer.parent() != Some(dir.as_path()) {
+        return None;
+    }
+    let aside = std::env::temp_dir().join(format!(
+        "{}-installer-{}.exe",
+        crate::get_app_name(),
+        std::process::id()
+    ));
+    match fs::rename(&installer, &aside) {
+        Ok(()) => {
+            install_log(&format!("moved the running installer out of the install folder to {:?}", aside));
+            Some(aside)
+        }
+        Err(e) => {
+            install_log(&format!("could not move the running installer to {:?}: {}", aside, e));
+            None
+        }
+    }
 }
 
 fn cleanup_stale_installs(new_path: &str) {
@@ -1726,6 +1755,13 @@ fn run_sc(args: &[&str]) {
 fn apply_service_protection(name: &str) {
     run_sc(&["failure", name, "reset=", "0", "actions=", "restart/5000"]);
     run_sc(&["sdset", name, TAMPER_PROTECT_SDDL]);
+}
+
+pub fn restart_service_after_crash() {
+    if hbb_common::config::is_tamper_protected() {
+        return;
+    }
+    run_sc(&["failure", &crate::get_app_name(), "reset=", "0", "actions=", "restart/60000"]);
 }
 
 fn reset_service_protection(name: &str) {
@@ -1978,10 +2014,13 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     let _ = fs::remove_file(tmp_path.join("privacyhelper.exe"));
     let _ = fs::remove_file(tmp_path.join(&broker_exe));
     crate::send_file::stop_menu_host();
-    if let Err(e) = prepare_install_dir(&path) {
-        install_log(&format!("cannot prepare install dir {:?}: {}", path, e));
-        return Err(e);
-    }
+    let src_exe = match prepare_install_dir(&path) {
+        Ok(moved_installer) => moved_installer.unwrap_or(src_exe),
+        Err(e) => {
+            install_log(&format!("cannot prepare install dir {:?}: {}", path, e));
+            return Err(e);
+        }
+    };
 
     let dst_exe = PathBuf::from(&exe);
     copy_if_exists(&src_exe, &dst_exe);
@@ -3921,8 +3960,7 @@ fn run_after_run_cmds(silent: bool) {
     if !silent {
         log::debug!("Spawn new window");
         allow_err!(std::process::Command::new("cmd")
-            .arg("/c")
-            .arg("timeout /t 2 & start hoptodesk://")
+            .raw_arg(format!("/c timeout /t 2 & start \"\" \"{exe}\""))
             .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
             .spawn());
     }

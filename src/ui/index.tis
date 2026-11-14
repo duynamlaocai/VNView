@@ -8,7 +8,7 @@ view.windowMinSize = (340, 280);
 view.windowMaxSize = (scaleIt(3840), scaleIt(2400));
 
 function setQS() {
-	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+	var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
 	if (isquicksupport) {
 		var pixelsPerInch = self.toPixels(1in);
 		if (pixelsPerInch >= 120) {
@@ -37,6 +37,7 @@ var key_confirmed = tmp[1];
 var system_error = "";
 var showingupdate = "";
 var settingsPanelOpen = false;
+var directBase = "";
 var passwordSettingsOpen = false;
 var dashboard_linked = handler.get_option("dashboard_user_id") != "";
 
@@ -71,7 +72,7 @@ class ConnectStatus: Reactor.Component {
             <div .connect-status #statusfooter>
                 <span class={"connect-status-icon connect-status" + (service_stopped ? 0 : connect_status)} />
                 {this.getConnectStatusStr()}
-                {service_stopped ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
+                {service_stopped && !handler.is_outgoing_only() ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
             </div>;
     }
 
@@ -329,6 +330,7 @@ class MyIdMenu: Reactor.Component {
 			<div .about-links> \
 				<div .link .custom-event url='https://www.hoptodesk.com'>Website</div> \
 				<div .link .custom-event url='https://www.hoptodesk.com/privacy'>Privacy Statement</div> \
+				" + (handler.is_custom_build() ? "" : "<div .link .custom-event url='send-logs'>" + translate("Send Logs") + "</div>") + " \
 			</div> \
 			<div .about-links> \
 				<div .link .custom-event url='https://www.gnu.org/licenses/agpl-3.0.en.html'><span style='text-decoration: none'>This software is licensed under&nbsp;</span>AGPL 3.0</div> \
@@ -338,13 +340,14 @@ class MyIdMenu: Reactor.Component {
 			</div> \
 			", "", function(el) {
                 if (el && el.attributes) {
-                    handler.open_url(el.attributes['url']);
+                    if (el.attributes['url'] == "send-logs") showSendLogs();
+                    else handler.open_url(el.attributes['url']);
                 };
             }, 340, 500, false, "size: *;");
     }
 	
     function showUpdatePopup() {
-			var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+			var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
 			if (isquicksupport) {
 				return;
 			}
@@ -548,10 +551,12 @@ class App: Reactor.Component
 
     function render() {
         var is_can_screen_recording = handler.is_can_screen_recording(false);
-		var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+		var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
 		var local_ip = handler.get_local_ip();
 		var prefer_ip = handler.get_option("show-local-ip") == "Y";
 		var show_ip = prefer_ip && local_ip != "";
+		var is_outgoing_only = handler.is_outgoing_only();
+		var settings_gear = <svg #settings-gear tabindex="0" title={translate('Settings')} viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>;
 
         return
             <div .app>
@@ -570,8 +575,8 @@ class App: Reactor.Component
                     </div>
                     <div .main-content>
                         <div .cards-row>
-                            <div .card-device>
-                                <div .card-header>{translate('This Device')}<div style="width:*;" /><svg #settings-gear tabindex="0" title={translate('Settings')} viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg></div>
+                            <div .card-device style={is_outgoing_only ? "display:none" : ""}>
+                                <div .card-header>{translate('This Device')}<div style="width:*;" />{is_outgoing_only ? "" : settings_gear}</div>
                                 <div .card-body>
                                     <div .id-section>
                                         <div .id-label .clickable #id-mode-toggle tabindex="0" title={show_ip ? translate('Switch to ID') : (prefer_ip ? translate('No local IP available - showing ID') : translate('Switch to local IP'))}>
@@ -594,7 +599,7 @@ class App: Reactor.Component
                                 </div>
                             </div>
                             <div .card-remote style={isquicksupport ? "display:none" : ""}>
-                                <div .card-header>{translate('Remote Control')}</div>
+                                <div .card-header>{translate('Remote Control')}{is_outgoing_only ? <div style="width:*;" /> : ""}{is_outgoing_only ? settings_gear : ""}</div>
                                 <div .card-body>
                                     <div .id-label>{translate('Partner ID')}</div>
                                     <ID @{this.remote_id} />
@@ -639,7 +644,7 @@ class App: Reactor.Component
         var tempPw = password_cache[0] || handler.temporary_password() || "";
         var pwLength = handler.get_option('temporary-password-length') || '6';
         var pw = handler.permanent_password();
-        var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+        var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
         var pwMode = handler.get_option('verification-method');
         if (pwMode != 'use-permanent-password' && pwMode != 'use-temporary-password') pwMode = 'use-both';
         var hideOtp = handler.get_option('hide-password') == 'Y';
@@ -771,6 +776,10 @@ class App: Reactor.Component
         }
         function toggleClass(enabled) { return enabled ? "toggle-on" : "toggle-off"; }
         function settingRowClass(key) { return handler.is_option_fixed(key) ? "setting-row setting-locked" : "setting-row"; }
+        var directBlocker = directBase != "" ? directBase : (isEnabled("relay-443-only") ? "firewall" : "");
+        var directOn = directBlocker == "" && handler.get_option("allow-direct-connections") == "Y";
+        var directState = directBlocker == "proxy" ? translate("Off while a proxy is set") : directBlocker == "firewall" ? translate("Off while Firewall Mode is on") : directOn ? translate("On") : translate("Off");
+        var directRowClass = directBlocker != "" ? "setting-row setting-locked" : settingRowClass("allow-direct-connections");
         var darkOn = handler.get_option("allow-darktheme") == "Y";
         var microphoneAccess = is_osx ? handler.get_microphone_access() : "allowed";
         var macMissing = is_osx ? macRequiredMissing(macPermissions()) : 0;
@@ -781,7 +790,7 @@ class App: Reactor.Component
         var curLangName = "English";
         for (var lang in langs) { if (lang[0] == curLang) { curLangName = lang[1]; break; } }
         if (curLang == "default") curLangName = "Default";
-        var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();
+        var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
 
         return <div style="position:absolute;left:0;top:0;size:*;z-index:99;">
             <div #settings-backdrop style="size:*;background:rgba(0,0,0,0.3);" />
@@ -818,6 +827,7 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div class={settingRowClass("direct-server")} tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
+                        {directBlocker == "fips" ? "" : <div class={directRowClass} tabindex="0" id="toggle-allow-direct-connections" title={translate("Allow Direct Connections") + " - " + directState}><span .setting-name>{translate("Allow Direct Connections")}</span><div class={"toggle-switch " + toggleClass(directOn)}><div .toggle-knob /></div></div>}
                         <div class={settingRowClass("allow-sni")} tabindex="0" id="toggle-allow-sni" title={translate("Send Server Name") + " - " + (handler.get_option("allow-sni") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Send Server Name")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-sni") == "Y")}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("enable-lan-discovery") + " setting-action"} tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
                     </div>
@@ -859,6 +869,7 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-identity-key" title={translate("Identity Key") + " - " + (handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Identity Key")}</span><span .setting-value>{handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off")}</span></div>
                     </div>
                     <div .setting-row .setting-action tabindex="0" id="action-check-updates" title={translate("Check for Updates")}><span .setting-name>{translate("Check for Updates")}</span><span .setting-arrow>&#x203A;</span></div>
+                    {!handler.is_custom_build() ? <div .setting-row .setting-action tabindex="0" id="action-send-logs" title={translate("Send Logs")}><span .setting-name>{translate("Send Logs")}</span><span .setting-arrow>&#x203A;</span></div> : ""}
                     <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()}><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
                 </div>
             </div>
@@ -1470,7 +1481,7 @@ function self.closing() {
 
 function self.ready() {
     var r = handler.get_size();
-	var isquicksupport = handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only();	
+	var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());	
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
 		if (r[2] >= sw && r[3] >= sh) {
@@ -1533,6 +1544,7 @@ function showSettings() {
 
 function showSettingsPanel() {
     settingsPanelOpen = !settingsPanelOpen;
+    if (settingsPanelOpen) directBase = handler.direct_connections_blocker();
     app.update();
     if (settingsPanelOpen) {
         var close = $(#settings-panel .settings-close);
@@ -1555,10 +1567,28 @@ function confirmUnattendedWayland() {
         }, 180);
 }
 
-function handleSettingsToggle(id) {
+function handleSettingsToggle(id, localInputConfirmed = false) {
     var optionId = id.replace("toggle-", "");
     var protectedSettings = ["enable-keyboard", "enable-clipboard", "enable-file-transfer", "enable-remote-restart"];
-    if (protectedSettings.indexOf(optionId) >= 0 && isRemoteControlled()) return;
+    var protectedNames = ["Keyboard/Mouse", "Clipboard", "File Transfer", "Remote Restart"];
+    var protectedIndex = protectedSettings.indexOf(optionId);
+    if (protectedIndex >= 0 && !localInputConfirmed && handler.get_option("allow-remote-config-modification") != "Y") {
+        var inputTime = getTime();
+        handler.check_mouse_time();
+        handler.check_click_time();
+        self.timer(200ms, function() {
+            var remoteMove = handler.get_mouse_time();
+            var remoteClick = handler.get_click_time();
+            var lastRemoteInput = remoteMove > remoteClick ? remoteMove : remoteClick;
+            if (inputTime - lastRemoteInput < 1000) {
+                closeSettingsPanel();
+                msgbox("custom-nocancel-dismissible", translate(protectedNames[protectedIndex]), translate("This setting can't be changed remotely. Someone at this computer can change it."));
+            } else {
+                handleSettingsToggle(id, true);
+            }
+        });
+        return;
+    }
     if (optionId == "stop-service") {
         handler.set_option("stop-service", service_stopped ? "" : "Y");
     } else if (optionId == "start-on-boot") {
@@ -1638,6 +1668,8 @@ function handleSettingsAction(id) {
         showGuestAccessDialog();
     } else if (actionId == "about") {
         myIdMenu.showAbout();
+    } else if (actionId == "send-logs") {
+        showSendLogs();
     } else if (actionId == "language") {
         showLanguagePicker();
     } else if (actionId == "enable-lan-discovery") {
@@ -2247,12 +2279,6 @@ function checkConnectStatus() {
     });
 }
 
-function isRemoteControlled() {
-    if (handler.get_option('allow-remote-config-modification') == 'Y') return false;
-    var d = getTime() - handler.get_mouse_time();
-    return d < 120;
-}
-
 checkConnectStatus();
 
 function set_local_user_info(user) {
@@ -2264,3 +2290,63 @@ function set_local_user_info(user) {
 }
 
 
+
+function showSendLogs() {
+    msgbox("custom", translate("Send Logs"), <div .form>
+        <div>{translate("This sends the app logs from the last 7 days to HopToDesk support. You get a code to add to your support message.")}</div>
+        <div style="margin-top: 10px;">{translate("User names, computer names, passwords, keys, email addresses and the last part of each IP address are removed before sending.")}</div>
+    </div>, "", function(res=null) {
+        if (!res) return;
+        handler.send_logs();
+        self.timer(50ms, waitForLogs);
+    }, 230);
+}
+
+function waitForLogs() {
+    msgbox("custom-nocancel-nook-hasclose", translate("Send Logs"), translate("Sending logs..."), "", function() {});
+    function check() {
+        var job = {};
+        try { job = JSON.parse(handler.logs_status()); } catch (e) {}
+        if (job.state == "working") return true;
+        handler.reset_logs();
+        if (job.state == "sent") showLogCode(job.code);
+        else if (job.state == "saved") showSavedLogs(job.path);
+        else showLogsFailed(job.error);
+        return false;
+    }
+    self.timer(500ms, check);
+}
+
+function showLogCode(code) {
+    msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Send Logs"), <div .form>
+        <div>{translate("Your log code")}</div>
+        <div style="font-size: 1.6em; font-weight: bold; margin: 8px 0;">{code}</div>
+        <div>{translate("Add this code to your support message.")}</div>
+        <div style="margin-top: 10px;"><span .link .custom-event url="copy">{translate("Copy")}</span></div>
+    </div>, "", function(el) {
+        if (el && el.attributes && el.attributes['url'] == "copy" && handler.copy_text(code)) el.text = translate("Copied");
+    }, 230);
+}
+
+function showLogsFailed(error) {
+    var busy = error == "rate_limited" || error == "busy";
+    msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Send Logs"), <div .form>
+        {busy ? <div style="margin-bottom: 8px;">{translate("Too many logs were sent from here recently. Try again later.")}</div> : ""}
+        <div>{translate("The logs could not be sent. You can save them to your Desktop and attach the file to your support message.")}</div>
+        <div style="margin-top: 10px;"><span .link .custom-event url="save">{translate("Save to Desktop")}</span></div>
+    </div>, "", function(el) {
+        if (el && el.attributes && el.attributes['url'] == "save") {
+            handler.save_logs();
+            waitForLogs();
+        }
+    }, 210);
+}
+
+function showSavedLogs(path) {
+    msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Send Logs"), <div .form>
+        <div>{translate("Saved to {}").replace("{}", path)}</div>
+        <div style="margin-top: 10px;"><span .link .custom-event url="open">{translate("Show in folder")}</span></div>
+    </div>, "", function(el) {
+        if (el && el.attributes && el.attributes['url'] == "open") handler.show_in_folder(path);
+    }, 210);
+}

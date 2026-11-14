@@ -669,7 +669,7 @@ fn get_ext(name: &str) -> &str {
 fn is_compressed_file(name: &str) -> bool {
     let compressed_exts = ["xz", "gz", "zip", "7z", "rar", "bz2", "tgz", "png", "jpg"];
     let ext = get_ext(name);
-    compressed_exts.contains(&ext)
+    compressed_exts.iter().any(|x| ext.eq_ignore_ascii_case(x))
 }
 
 fn validate_file_name_no_traversal(name: &str) -> ResultType<()> {

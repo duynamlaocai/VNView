@@ -196,41 +196,45 @@ impl RelayConnObserver for ClientInternal {
     }
 }
 
+async fn resolve_server_addr(
+    vnet: &Option<Arc<Net>>,
+    use_ipv4: bool,
+    address: &str,
+) -> Result<SocketAddr> {
+    match vnet {
+        Some(net) => Ok(net.resolve_addr(use_ipv4, address).await?),
+        None => Ok(util::conn::lookup_host(use_ipv4, address).await?),
+    }
+}
+
 impl ClientInternal {
     // new returns a new Client instance. listeningAddress is the address and port to listen on, default "0.0.0.0:0"
     async fn new(config: ClientConfig) -> Result<Self> {
-        let net = if let Some(vnet) = config.vnet {
+        if let Some(vnet) = &config.vnet {
             if vnet.is_virtual() {
                 log::warn!("vnet is enabled");
             }
-            vnet
-        } else {
-            Arc::new(Net::new(None))
-        };
+        }
 
         let stun_serv_addr = if config.stun_serv_addr.is_empty() {
             String::new()
         } else {
-            //log::debug!("resolving {}", config.stun_serv_addr);
             let local_addr = config.conn.local_addr()?;
-            let stun_serv = net
-                .resolve_addr(local_addr.is_ipv4(), &config.stun_serv_addr)
-                .await?;
-            //log::debug!("stunServ: {}", stun_serv);
-            stun_serv.to_string()
+            resolve_server_addr(&config.vnet, local_addr.is_ipv4(), &config.stun_serv_addr)
+                .await?
+                .to_string()
         };
 
         let turn_serv_name = config.turn_serv_addr.clone();
         let turn_serv_addr = if config.turn_serv_addr.is_empty() {
             String::new()
+        } else if config.turn_serv_addr == config.stun_serv_addr {
+            stun_serv_addr.clone()
         } else {
-            //log::debug!("resolving {}", config.turn_serv_addr);
             let local_addr = config.conn.local_addr()?;
-            let turn_serv = net
-                .resolve_addr(local_addr.is_ipv4(), &config.turn_serv_addr)
-                .await?;
-            //log::debug!("turnServ: {}", turn_serv);
-            turn_serv.to_string()
+            resolve_server_addr(&config.vnet, local_addr.is_ipv4(), &config.turn_serv_addr)
+                .await?
+                .to_string()
         };
 
         Ok(ClientInternal {

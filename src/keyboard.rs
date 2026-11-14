@@ -377,6 +377,30 @@ fn taken_by_another_program(position_code: u32, is_press: bool) -> bool {
     false
 }
 
+#[cfg(target_os = "windows")]
+fn session_window_captures_keys() -> bool {
+    SESSION_WANTS_KEYS.load(Ordering::Relaxed)
+        && (POINTER_OVER_OURS.load(Ordering::Relaxed)
+            || FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed) <= 5)
+}
+
+#[cfg(target_os = "windows")]
+fn release_keys_held_after_capture_ended() {
+    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    if crate::kvm::is_on() {
+        return;
+    }
+    if client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
+        || client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)
+    {
+        return;
+    }
+    if session_window_captures_keys() || TO_RELEASE.lock().unwrap().is_empty() {
+        return;
+    }
+    release_remote_keys(&get_keyboard_mode());
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_grab_loop() {
     std::env::set_var("KEYBOARD_ONLY", "y");
@@ -396,6 +420,7 @@ pub fn start_grab_loop() {
             crate::platform::windows::is_pointer_over_our_window() && !another_instance_in_front,
             Ordering::Relaxed,
         );
+        release_keys_held_after_capture_ended();
     });
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     std::thread::spawn(move || {
@@ -427,9 +452,7 @@ pub fn start_grab_loop() {
             // landing in a gap leak to the local machine. Keep capturing for a
             // short grace period after the foreground was last ours.
             #[cfg(target_os = "windows")]
-            let want_keys = SESSION_WANTS_KEYS.load(Ordering::Relaxed)
-                && (POINTER_OVER_OURS.load(Ordering::Relaxed)
-                    || FOREGROUND_OURS_POLLS_AGO.load(Ordering::Relaxed) <= 5);
+            let want_keys = session_window_captures_keys();
             #[cfg(not(target_os = "windows"))]
             let want_keys = KEYBOARD_HOOKED.load(Ordering::Relaxed);
             #[cfg(not(any(feature = "flutter", feature = "cli")))]

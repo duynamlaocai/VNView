@@ -111,6 +111,7 @@ pub struct Session<T: InvokeUiSession> {
     // Used to auto start file transfer after reconnection.
     pub reconnect_count: Arc<AtomicUsize>,
     pub request_add_to_dashboard_busy: Arc<AtomicBool>,
+    pub drop_watch: Arc<Mutex<Option<crate::drop_history::Watch>>>,
 }
 
 #[derive(Clone)]
@@ -482,6 +483,7 @@ impl<T: InvokeUiSession> Session<T> {
         width: i32,
         shape_id: u64,
         points: Vec<i32>,
+        ttl_ms: u32,
     ) {
         let mut annotation = Annotation::new();
         annotation.set_shape(DrawShape {
@@ -494,6 +496,7 @@ impl<T: InvokeUiSession> Session<T> {
             width,
             points,
             shape_id,
+            ttl_ms,
             ..Default::default()
         });
         self.send_annotation_msg(annotation);
@@ -505,15 +508,19 @@ impl<T: InvokeUiSession> Session<T> {
         self.send_annotation_msg(annotation);
     }
 
-    pub fn set_annotation_mode(&self, active: bool) {
+    pub fn set_annotation_key_pause(&self, _active: bool) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
-            if active {
+            if _active {
                 crate::keyboard::release_remote_keys(&self.get_keyboard_mode());
             }
             crate::keyboard::client::ANNOTATION_KEY_PAUSE
-                .store(active, std::sync::atomic::Ordering::SeqCst);
+                .store(_active, std::sync::atomic::Ordering::SeqCst);
         }
+    }
+
+    pub fn set_annotation_mode(&self, active: bool) {
+        self.set_annotation_key_pause(active);
         let mut annotation = Annotation::new();
         annotation.set_active(active);
         self.send_annotation_msg(annotation);
@@ -539,6 +546,10 @@ impl<T: InvokeUiSession> Session<T> {
     pub fn is_annotation_supported(&self) -> bool {
         let lc = self.lc.read().unwrap();
         lc.is_annotation_v2_supported() || crate::common::is_support_annotation_num(lc.version)
+    }
+
+    pub fn is_annotation_fade_supported(&self) -> bool {
+        self.lc.read().unwrap().is_annotation_fade_supported()
     }
 
     pub fn is_annotation_v2_supported(&self) -> bool {
@@ -622,7 +633,9 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn is_switchsides_supported(&self) -> bool {
         let lc = self.lc.read().unwrap();
-        crate::common::is_support_switchsides_num(lc.version) && !lc.is_switch_sides_disabled_by_peer()
+        !hbb_common::config::is_outgoing_only()
+            && crate::common::is_support_switchsides_num(lc.version)
+            && !lc.is_switch_sides_disabled_by_peer()
     }	
 
     pub fn take_screenshot(&self, display: i32, sid: String) {
@@ -1588,7 +1601,26 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn close(&self) {
         self.connection_round_state.lock().unwrap().set_closed();
+        if let Some(watch) = self.drop_watch.lock().unwrap().take() {
+            watch.finish(&self.id, false);
+        }
         self.send(Data::Close);
+    }
+
+    pub fn connection_history(&self, days: i32) -> String {
+        use chrono::TimeZone;
+        let rows: Vec<serde_json::Value> = crate::drop_history::read(days as i64, Some(&self.id))
+            .into_iter()
+            .map(|r| {
+                let when = chrono::Local
+                    .timestamp_opt(r.at, 0)
+                    .single()
+                    .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_default();
+                serde_json::json!({ "when": when, "side": r.side, "seconds": r.seconds, "restored": r.restored })
+            })
+            .collect();
+        serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_owned())
     }
 
     fn try_auto_start_job_str(is_reconnected: bool, job_str: &str) -> Option<String> {
@@ -1738,6 +1770,9 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn switch_sides(&self) {
+        if hbb_common::config::is_outgoing_only() {
+            return;
+        }
         self.request_switch(crate::ipc::Data::SwitchSidesRequest(self.get_id()))
             .await;
     }
@@ -1745,6 +1780,9 @@ impl<T: InvokeUiSession> Session<T> {
     #[cfg(not(any(target_os = "ios")))]
     #[tokio::main(flavor = "current_thread")]
     pub async fn show_my_screen(&self) {
+        if hbb_common::config::is_outgoing_only() {
+            return;
+        }
         self.request_switch(crate::ipc::Data::ShowMyScreenRequest(self.get_id()))
             .await;
     }
@@ -1938,6 +1976,7 @@ impl<T: InvokeUiSession> Session<T> {
 }
 
 pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
+    fn on_reconnected(&self, _template: &str, _seconds: u64) {}
     fn set_cursor_data(&self, cd: CursorData);
     fn set_cursor_id(&self, id: String);
     fn set_cursor_position(&self, cp: CursorPosition);
@@ -2109,10 +2148,35 @@ impl<T: InvokeUiSession> Interface for Session<T> {
                     cloned.reconnect();
                 }
             });
-            // Reuse the existing "connecting" msgtype — spinner, no OK, Cancel ok.
-            self.ui_handler
-                .msgbox("connecting", "Reconnecting", "Reconnecting...", "", false);
+            let side = {
+                let mut watch = self.drop_watch.lock().unwrap();
+                let looked_up = if reconnect_count > 0 {
+                    crate::drop_history::lookup_side(&self.id)
+                } else {
+                    None
+                };
+                match watch.as_mut() {
+                    Some(w) => {
+                        w.learn(crate::drop_history::side_from_text(text));
+                        w.learn(looked_up);
+                    }
+                    None => *watch = Some(crate::drop_history::Watch::new(text)),
+                }
+                watch.as_ref().and_then(|w| w.side)
+            };
+            self.ui_handler.msgbox(
+                "connecting",
+                "Reconnecting",
+                crate::drop_history::Side::reconnecting_text(side),
+                "",
+                false,
+            );
             return;
+        }
+        if msgtype.contains("error") {
+            if let Some(watch) = self.drop_watch.lock().unwrap().take() {
+                watch.finish(&self.id, false);
+            }
         }
         self.ui_handler.msgbox(msgtype, title, text, link, retry);
     }
@@ -2128,6 +2192,14 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     fn handle_peer_info(&self, mut pi: PeerInfo) {
         log::debug!("handle_peer_info :{:?}", pi);
         self.reconnect_count.store(0, Ordering::SeqCst);
+        if let Some(watch) = self.drop_watch.lock().unwrap().take() {
+            let side = watch.side;
+            let record = watch.finish(&self.id, true);
+            self.ui_handler.on_reconnected(
+                crate::drop_history::Side::reconnected_text(side),
+                record.seconds.max(1),
+            );
+        }
         self.connection_round_state.lock().unwrap().ever_logged_in = true;
         // Track whether this is the initial PeerInfo (first handle_peer_info
         // call) so we only show the "Connected, waiting for image…" dialog
@@ -2220,7 +2292,15 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             if selected == Some(pi.windows_sessions.current_sid) {
                 self.send_selected_session_id(pi.windows_sessions.current_sid.to_string());
             } else {
-                self.set_multiple_windows_session(pi.windows_sessions.sessions.clone());
+                let mut sessions = pi.windows_sessions.sessions.clone();
+                if let Some(i) = sessions
+                    .iter()
+                    .position(|s| s.sid == pi.windows_sessions.current_sid)
+                {
+                    let running = sessions.remove(i);
+                    sessions.insert(0, running);
+                }
+                self.set_multiple_windows_session(sessions);
             }
         }
     }

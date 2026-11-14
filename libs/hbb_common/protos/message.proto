@@ -117,6 +117,8 @@ message Features {
   bool safe_mode_restart = 7;
   bool os_login = 8;
   bool kvm_disabled = 9;
+  bool annotation_fade = 10;
+  bool direct_connections = 11;
 }
 
 message CodecAbility {
@@ -726,7 +728,7 @@ message OptionMessage {
   BoolOption disable_keyboard = 12;
 // Position 13 is used for Resolution. Remove later.
 // Resolution custom_resolution = 13;
-// BoolOption support_windows_specific_session = 14;
+  BoolOption support_windows_specific_session = 14;
   // starting from 15 please, do not use removed fields
   BoolOption follow_remote_cursor = 15;
   BoolOption follow_remote_window = 16;
@@ -868,6 +870,7 @@ message DrawShape {
   int32 width = 7;
   repeated int32 points = 8;
   uint64 shape_id = 9;
+  uint32 ttl_ms = 10;
 }
 
 message Annotation {
@@ -943,7 +946,21 @@ message Misc {
     bool restart_remote_device_safe_mode = 46;
     FileOffer file_offer = 47;
     bool file_offer_received = 48;
+    DirectOffer direct_offer = 49;
+    DirectAnswer direct_answer = 50;
+    uint32 direct_step = 51;
   }
+}
+
+message DirectOffer {
+  uint32 version = 1;
+  bytes key = 2;
+  repeated string candidates = 3;
+}
+
+message DirectAnswer {
+  uint32 version = 1;
+  repeated string candidates = 2;
 }
 
 message LinkDashboardRequest {

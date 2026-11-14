@@ -21,7 +21,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     platform::x11::{WindowAttributesExtX11, WindowType},
     window::{Window, WindowId, WindowLevel},
 };
@@ -215,6 +215,8 @@ pub fn run() {
     }
 }
 
+const FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+
 struct WindowState {
     window: Arc<Window>,
     // NOTE: This surface must be dropped before the `Window`.
@@ -234,6 +236,7 @@ struct WhiteboardApplication {
     context: Option<Context<DisplayHandle<'static>>>,
     face: Option<Face<'static>>,
     close_requested: bool,
+    last_frame: Instant,
 }
 
 impl WhiteboardApplication {
@@ -262,6 +265,7 @@ impl WhiteboardApplication {
             context,
             face,
             close_requested: false,
+            last_frame: Instant::now(),
         })
     }
 }
@@ -297,20 +301,15 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
                             state.origin.1
                         };
                     }
-                    let v = state.shapes.entry(k).or_default();
-                    match (shape.id != 0)
-                        .then(|| v.iter_mut().find(|s| s.id == shape.id))
-                        .flatten()
-                    {
-                        Some(existing) => *existing = shape,
-                        None => v.push(shape),
-                    }
+                    super::win_linux::store_shape(state.shapes.entry(k).or_default(), shape);
                     state.window.request_redraw();
                 }
             }
             CustomEvent::Undo => {
                 if let Some(state) = self.windows.first_mut() {
-                    state.shapes.get_mut(&k).map(|v| v.pop());
+                    if let Some(v) = state.shapes.get_mut(&k) {
+                        super::win_linux::undo_shape(v);
+                    }
                     state.window.request_redraw();
                 }
             }
@@ -338,7 +337,7 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
         };
 
         let window_attributes = Window::default_attributes()
-            .with_title("RustDesk whiteboard")
+            .with_title(&format!("{} whiteboard", crate::get_app_name()))
             .with_inner_size(PhysicalSize::new(w, h))
             .with_position(PhysicalPosition::new(x, y))
             .with_decorations(false)
@@ -481,8 +480,23 @@ impl ApplicationHandler<(String, CustomEvent)> for WhiteboardApplication {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if !self.close_requested {
-            for state in self.windows.iter().filter(|s| !s.ripples.is_empty()) {
-                state.window.request_redraw();
+            let animating = self.windows.iter().any(|s| {
+                !s.ripples.is_empty() || super::win_linux::has_fading(&s.shapes)
+            });
+            if !animating {
+                event_loop.set_control_flow(ControlFlow::Wait);
+            } else if self.last_frame.elapsed() >= FRAME_INTERVAL {
+                self.last_frame = Instant::now();
+                for state in self.windows.iter() {
+                    state.window.request_redraw();
+                }
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    self.last_frame + FRAME_INTERVAL,
+                ));
+            } else {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    self.last_frame + FRAME_INTERVAL,
+                ));
             }
         } else {
             event_loop.exit();
@@ -526,6 +540,7 @@ impl WindowState {
         pixmap.fill(Color::TRANSPARENT);
 
         Ripple::retain_active(&mut self.ripples);
+        super::win_linux::drop_expired(&mut self.shapes);
         for ripple in &self.ripples {
             let (radius, alpha) = ripple.get_radius_alpha();
 
