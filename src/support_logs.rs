@@ -403,3 +403,88 @@ pub fn reset() {
     job.path.clear();
     job.error.clear();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrub_removes_names_secrets_and_address_ends() {
+        let line = r#"handle_peer_info :PeerInfo { username: "demo", hostname: "DESKTOP-EXAMPLE", platform: "Windows" } from 203.0.113.45:21116 and [2001:db8:85a3::8a2e:370:7334]:443 device_key=abc123 user@example.com at 12:34:56 127.0.0.1"#;
+        let out = scrub(line);
+        assert!(!out.contains("demo\""));
+        assert!(!out.contains("DESKTOP-EXAMPLE"));
+        assert!(out.contains("platform: \"Windows\""));
+        assert!(out.contains("203.0.113.x:21116"));
+        assert!(!out.contains("203.0.113.45"));
+        assert!(out.contains("2001:db8:85a3::x"));
+        assert!(!out.contains("7334"));
+        assert!(!out.contains("abc123"));
+        assert!(!out.contains("user@example.com"));
+        assert!(out.contains("12:34:56"));
+        assert!(out.contains("127.0.0.1"));
+        assert_eq!(scrub("envs of user demo: [(\"KEY\", \"v\")]\n"), "(line removed)\n");
+        assert!(scrub("version 1.46.85 build 10.0.19045.1").contains("1.46.85"));
+        let paths = scrub("config C:\\Users\\demo\\AppData\\Roaming and /Users/example/Library and /home/demo/.local; start --server with user demo\n");
+        assert!(!paths.contains("demo") && !paths.contains("example"), "{}", paths);
+        assert!(paths.contains("C:\\Users\\(user)\\AppData") && paths.contains("/home/(user)/.local"));
+        let sessions = scrub(r#"sessions: [WindowsSession { sid: 1, name: "RDP: demo (running)", special_fields: x }]"#);
+        assert!(!sessions.contains("demo") && sessions.contains("sid: 1, name: (removed)"), "{}", sessions);
+    }
+
+    #[test]
+    fn upload_sends_a_content_length_and_reads_the_code() {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut headers = Vec::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                headers.push(line.trim().to_lowercase());
+            }
+            let length: usize = headers
+                .iter()
+                .find_map(|h| h.strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                .unwrap_or(0);
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = r#"{"success":true,"code":"K7Q2-9DWM"}"#;
+            let mut stream = stream;
+            write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", reply.len(), reply).unwrap();
+            (headers, body)
+        });
+        let packed = zip(&[("a.log".to_owned(), b"hello".to_vec())]).unwrap();
+        let code = crate::dashboard::upload_support_logs_to(
+            &format!("http://127.0.0.1:{}/api?action=uploadSupportLogs", port),
+            "100000001".to_owned(),
+            String::new(),
+            "mac",
+            packed.clone(),
+        )
+        .unwrap();
+        let (headers, body) = server.join().unwrap();
+        assert_eq!(code, "K7Q2-9DWM");
+        assert!(headers.iter().any(|h| h.starts_with("content-length:")));
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("name=\"device_id\"") && text.contains("100000001"));
+        assert!(body.windows(packed.len()).any(|w| w == packed.as_slice()));
+    }
+
+    #[test]
+    fn zip_round_trips_and_has_an_end_record() {
+        let entries = vec![("a.log".to_owned(), b"hello".to_vec()), ("b/c.log".to_owned(), vec![b'x'; 5000])];
+        let packed = zip(&entries).unwrap();
+        assert_eq!(&packed[..4], &[0x50, 0x4b, 0x03, 0x04]);
+        let end = packed.len() - 22;
+        assert_eq!(&packed[end..end + 4], &[0x50, 0x4b, 0x05, 0x06]);
+        assert_eq!(u16::from_le_bytes([packed[end + 10], packed[end + 11]]), 2);
+        assert_eq!(unzip(&packed), entries);
+    }
+}

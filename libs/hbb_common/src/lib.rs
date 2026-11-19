@@ -13,10 +13,7 @@ pub use protos::message as message_proto;
 pub use protos::rendezvous as rendezvous_proto;
 use crate::message_proto::ChatMessage;
 use std::{
-    fs::File,
-    io::{self, BufRead},
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},
-    path::Path,
     time::{self, SystemTime, UNIX_EPOCH},
 };
 pub use tokio;
@@ -50,7 +47,7 @@ pub use directories_next;
 pub use libc;
 pub mod keyboard;
 pub use base64;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
 pub use dlopen;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use machine_uid;
@@ -58,7 +55,6 @@ pub use serde_derive;
 pub use serde_json;
 pub use sysinfo;
 pub use thiserror;
-pub use toml;
 pub use uuid;
 pub use whoami;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -265,43 +261,6 @@ pub fn get_version_from_url(url: &str) -> String {
         }
     }
     "".to_owned()
-}
-
-pub fn gen_version() {
-    println!("cargo:rerun-if-changed=Cargo.toml");
-    use std::io::prelude::*;
-    let mut file = File::create("./src/version.rs").unwrap();
-    for line in read_lines("Cargo.toml").unwrap().flatten() {
-        let ab: Vec<&str> = line.split('=').map(|x| x.trim()).collect();
-        if ab.len() == 2 && ab[0] == "version" {
-            file.write_all(format!("pub const VERSION: &str = {};\n", ab[1]).as_bytes())
-                .ok();
-            break;
-        }
-    }
-    file.write_all(b"include!(concat!(env!(\"OUT_DIR\"), \"/build_date.rs\"));\n")
-        .ok();
-    file.sync_all().ok();
-
-    let build_date = format!("{}", chrono::Local::now().format("%Y-%m-%d %H:%M"));
-    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set by cargo");
-    let build_date_path = Path::new(&out_dir).join("build_date.rs");
-    let mut bd_file = File::create(&build_date_path).unwrap();
-    bd_file
-        .write_all(
-            format!("#[allow(dead_code)]\npub const BUILD_DATE: &str = \"{build_date}\";\n")
-                .as_bytes(),
-        )
-        .ok();
-    bd_file.sync_all().ok();
-}
-
-fn read_lines<P>(filename: P) -> io::Result<io::Lines<io::BufReader<File>>>
-where
-    P: AsRef<Path>,
-{
-    let file = File::open(filename)?;
-    Ok(io::BufReader::new(file).lines())
 }
 
 pub fn is_valid_custom_id(id: &str) -> bool {

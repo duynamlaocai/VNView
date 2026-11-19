@@ -793,9 +793,31 @@ impl UI {
         {
             !crate::platform::is_x11()
         }
-        #[cfg(not(all(target_os = "linux", feature = "drm")))]
+        #[cfg(all(target_os = "linux", not(feature = "drm")))]
+        {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static OFFERED: AtomicBool = AtomicBool::new(false);
+            if crate::platform::is_x11() {
+                return false;
+            }
+            if !OFFERED.load(Ordering::Relaxed)
+                && scrap::wayland::screencopy::compositor_offers_screencopy()
+            {
+                OFFERED.store(true, Ordering::Relaxed);
+            }
+            OFFERED.load(Ordering::Relaxed)
+        }
+        #[cfg(not(target_os = "linux"))]
         {
             false
+        }
+    }
+
+    fn unattended_wayland_tip(&self) -> String {
+        if cfg!(feature = "drm") {
+            "drm_unattended_tip".to_owned()
+        } else {
+            "wlr_unattended_tip".to_owned()
         }
     }
 
@@ -1440,6 +1462,7 @@ impl wireui::EventHandler for UI {
         fn is_installed();
         fn is_remote_printing_available();
         fn is_drm_capture_supported();
+        fn unattended_wayland_tip();
         fn is_start_on_boot();
         fn set_start_on_boot(bool);
         fn is_root();

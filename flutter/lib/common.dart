@@ -60,6 +60,8 @@ final isWebOnMacOs = isWebOnMacOS_;
 var isMobile = isAndroid || isIOS;
 var version = '';
 int androidVersion = 0;
+bool isAndroidTv = false;
+int appBuildId = 0;
 
 bool _linuxWindowResizable = true;
 
@@ -319,7 +321,8 @@ class MyTheme {
 
     return (isDesktop || isWebDesktop)
         ? EdgeInsets.fromLTRB(p, 0, p, (p - 4))
-        : EdgeInsets.fromLTRB(p, 0, (p - mobileTextButtonPaddingLR), (p / 2));
+        : EdgeInsets.fromLTRB(
+            p, 0, isAndroidTv ? p : (p - mobileTextButtonPaddingLR), (p / 2));
   }
 
   static EdgeInsets dialogButtonPadding = (isDesktop || isWebDesktop)
@@ -1028,7 +1031,7 @@ void showToast(String text, {Duration timeout = const Duration(seconds: 3)}) {
 // - Remove argument "contentPadding", no need for it, all should look the same.
 // - Remove "required" for argument "content". See simple confirm dialog "delete peer", only title and actions are used. No need to "content: SizedBox.shrink()".
 // - Make dead code alive, transform arguments "onSubmit" and "onCancel" into correspondenting buttons "ConfirmOkButton", "CancelButton".
-class CustomAlertDialog extends StatelessWidget {
+class CustomAlertDialog extends StatefulWidget {
   const CustomAlertDialog(
       {Key? key,
       this.title,
@@ -1038,7 +1041,8 @@ class CustomAlertDialog extends StatelessWidget {
       this.contentPadding,
       this.contentBoxConstraints = const BoxConstraints(maxWidth: 500),
       this.onSubmit,
-      this.onCancel})
+      this.onCancel,
+      this.focusFirstAction = false})
       : super(key: key);
 
   final Widget? title;
@@ -1049,54 +1053,138 @@ class CustomAlertDialog extends StatelessWidget {
   final BoxConstraints contentBoxConstraints;
   final Function()? onSubmit;
   final Function()? onCancel;
+  final bool focusFirstAction;
+
+  @override
+  State<CustomAlertDialog> createState() => _CustomAlertDialogState();
+}
+
+class _CustomAlertDialogState extends State<CustomAlertDialog> {
+  final FocusScopeNode _scopeNode = FocusScopeNode();
+  final FocusNode _defaultActionNode =
+      FocusNode(canRequestFocus: false, skipTraversal: true);
+  bool _tabTapped = false;
+  bool _defaultActionChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (isAndroidTv) {
+      BackButtonInterceptor.add(_onBack, ifNotYetIntercepted: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (isAndroidTv) {
+      BackButtonInterceptor.remove(_onBack);
+    }
+    _defaultActionNode.dispose();
+    _scopeNode.dispose();
+    super.dispose();
+  }
+
+  bool _onBack(bool stopDefaultButtonEvent, RouteInfo routeInfo) {
+    final onCancel = widget.onCancel;
+    if (onCancel == null) return false;
+    onCancel();
+    return true;
+  }
+
+  void _requestFocus() {
+    if (!mounted) return;
+    if (!_scopeNode.hasFocus) _scopeNode.requestFocus();
+    if (!isAndroidTv || _defaultActionChecked) return;
+    _defaultActionChecked = true;
+    Future.microtask(() {
+      if (!mounted || !_scopeNode.hasPrimaryFocus) return;
+      _defaultActionNode.traversalDescendants.firstOrNull?.requestFocus();
+    });
+  }
+
+  bool _keySubmits(bool isSelect) {
+    final focused = FocusManager.instance.primaryFocus;
+    final focusedContext = focused?.context;
+    if (!isAndroid ||
+        focused == null ||
+        focused == _scopeNode ||
+        focusedContext == null) {
+      return true;
+    }
+    if (focusedContext.findAncestorStateOfType<EditableTextState>() != null) {
+      return !isSelect;
+    }
+    final action = Actions.maybeFind<ActivateIntent>(focusedContext);
+    return action == null || !action.isEnabled(const ActivateIntent());
+  }
+
+  KeyEventResult _onKey(FocusNode node, RawKeyEvent key) {
+    final logicalKey = key.logicalKey;
+    if (logicalKey == LogicalKeyboardKey.escape) {
+      if (key is RawKeyDownEvent) {
+        widget.onCancel?.call();
+      }
+      return KeyEventResult.handled;
+    }
+    final isSelect = logicalKey == LogicalKeyboardKey.select ||
+        logicalKey == LogicalKeyboardKey.gameButtonA;
+    final isEnter = logicalKey == LogicalKeyboardKey.enter ||
+        logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!_tabTapped &&
+        widget.onSubmit != null &&
+        (isEnter || isSelect) &&
+        _keySubmits(isSelect)) {
+      if (key is RawKeyDownEvent) widget.onSubmit?.call();
+      return KeyEventResult.handled;
+    }
+    if (logicalKey == LogicalKeyboardKey.tab) {
+      if (key is RawKeyDownEvent) {
+        _scopeNode.nextFocus();
+        _tabTapped = true;
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  List<Widget>? _buildActions() {
+    final actions = widget.actions;
+    if (!isAndroidTv || actions == null || actions.isEmpty) return actions;
+    final defaultIndex = widget.focusFirstAction ? 0 : actions.length - 1;
+    return [
+      for (var i = 0; i < actions.length; i++)
+        i == defaultIndex
+            ? Focus(
+                focusNode: _defaultActionNode,
+                canRequestFocus: false,
+                skipTraversal: true,
+                includeSemantics: false,
+                child: actions[i],
+              )
+            : actions[i],
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    // request focus
-    FocusScopeNode scopeNode = FocusScopeNode();
-    Future.delayed(Duration.zero, () {
-      if (!scopeNode.hasFocus) scopeNode.requestFocus();
-    });
-    bool tabTapped = false;
+    Future.delayed(Duration.zero, _requestFocus);
     if (isAndroid) gFFI.invokeMethod("enable_soft_keyboard", true);
 
     return FocusScope(
-      node: scopeNode,
+      node: _scopeNode,
       autofocus: true,
-      onKey: (node, key) {
-        if (key.logicalKey == LogicalKeyboardKey.escape) {
-          if (key is RawKeyDownEvent) {
-            onCancel?.call();
-          }
-          return KeyEventResult.handled; // avoid TextField exception on escape
-        } else if (!tabTapped &&
-            onSubmit != null &&
-            (key.logicalKey == LogicalKeyboardKey.enter ||
-                key.logicalKey == LogicalKeyboardKey.numpadEnter ||
-                key.logicalKey == LogicalKeyboardKey.select ||
-                key.logicalKey == LogicalKeyboardKey.gameButtonA)) {
-          if (key is RawKeyDownEvent) onSubmit?.call();
-          return KeyEventResult.handled;
-        } else if (key.logicalKey == LogicalKeyboardKey.tab) {
-          if (key is RawKeyDownEvent) {
-            scopeNode.nextFocus();
-            tabTapped = true;
-          }
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+      onKey: _onKey,
       child: AlertDialog(
           scrollable: true,
-          title: title,
+          title: widget.title,
           content: ConstrainedBox(
-            constraints: contentBoxConstraints,
-            child: content,
+            constraints: widget.contentBoxConstraints,
+            child: widget.content,
           ),
-          actions: actions,
-          titlePadding: titlePadding ?? MyTheme.dialogTitlePadding(),
+          actions: _buildActions(),
+          titlePadding: widget.titlePadding ?? MyTheme.dialogTitlePadding(),
           contentPadding:
-              MyTheme.dialogContentPadding(actions: actions is List),
+              MyTheme.dialogContentPadding(actions: widget.actions is List),
           actionsPadding: MyTheme.dialogActionsPadding(),
           buttonPadding: MyTheme.dialogButtonPadding),
     );
@@ -1452,8 +1540,15 @@ class AndroidPermissionManager {
   }
 
   // startActivity goto Android Setting's page to request permission manually by user
-  static void startAction(String action) {
-    gFFI.invokeMethod(AndroidChannel.kStartAction, action);
+  static Future<bool> startAction(String action) {
+    return gFFI.invokeMethod(AndroidChannel.kStartAction, action);
+  }
+
+  static Future<bool> canOpenAllFilesAccessSettings() {
+    if (isDesktop || isWeb) {
+      return Future.value(true);
+    }
+    return gFFI.invokeMethod("can_open_all_files_access_settings");
   }
 
   /// We use XXPermissions to request permissions,

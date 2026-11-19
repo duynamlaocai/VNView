@@ -3041,6 +3041,18 @@ pub fn set_key_mods(m: (bool, bool, bool, bool)) {
     SELECT_KEY_MODS.with(|c| c.set(m));
 }
 
+thread_local! {
+    static KEY_SCANCODE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+pub fn set_key_scancode(scancode: u32) {
+    KEY_SCANCODE.with(|c| c.set(scancode));
+}
+
+pub fn key_scancode() -> u32 {
+    KEY_SCANCODE.with(|c| c.get())
+}
+
 const TYPE_AHEAD_MS: f64 = 1000.0;
 
 struct TypeAhead {

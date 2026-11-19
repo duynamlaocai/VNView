@@ -534,7 +534,16 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
                 unsafe {
                     let img = XFixesGetCursorImage(*d);
                     if !img.is_null() {
-                        res = Some((*img).cursor_serial as u64);
+                        let count = (*img).width as usize * (*img).height as usize;
+                        if count != 0
+                            && !(*img).pixels.is_null()
+                            && cursor_image_has_visible_pixels(std::slice::from_raw_parts(
+                                (*img).pixels,
+                                count,
+                            ))
+                        {
+                            res = Some((*img).cursor_serial as u64);
+                        }
                         XFree(img as _);
                     }
                 }
@@ -542,6 +551,10 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
         }
     });
     Ok(res)
+}
+
+fn cursor_image_has_visible_pixels(pixels: &[c_long]) -> bool {
+    pixels.iter().any(|&p| ((p >> 24) & 0xff) != 0)
 }
 
 pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {

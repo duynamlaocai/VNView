@@ -345,6 +345,8 @@ const kMobileDelaySoftKeyboardFocus = Duration(milliseconds: 30);
 
 /// Android constants
 const bool kPlayBuild = bool.fromEnvironment('PLAY_BUILD', defaultValue: false);
+const bool kSiteUpdates =
+    bool.fromEnvironment('SITE_UPDATES', defaultValue: false);
 const kActionApplicationDetailsSettings =
     "android.settings.APPLICATION_DETAILS_SETTINGS";
 const kActionAccessibilitySettings = "android.settings.ACCESSIBILITY_SETTINGS";
@@ -361,6 +363,7 @@ class AndroidChannel {
   static final kStartAction = "start_action";
   static final kGetStartOnBootOpt = "get_start_on_boot_opt";
   static final kSetStartOnBootOpt = "set_start_on_boot_opt";
+  static final kGetStartOnBootManaged = "get_start_on_boot_managed";
   static final kSyncAppDirConfigPath = "sync_app_dir";
 }
 

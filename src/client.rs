@@ -136,6 +136,8 @@ pub const LOGIN_SCREEN_WAYLAND_SWITCH_OFF: &str = "The remote computer is at a W
 #[cfg(target_os = "linux")]
 pub const WAYLAND_SELECT_SCREEN_SWITCH_OFF: &str = "Someone at the remote computer must select the screen to share. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
 #[cfg(target_os = "linux")]
+pub const WAYLAND_SELECT_SCREEN_DIRECT_SWITCH_OFF: &str = "Someone at the remote computer must select the screen to share. To connect with no prompt, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
+#[cfg(target_os = "linux")]
 pub const SCRAP_UBUNTU_HIGHER_REQUIRED: &str = "Wayland requires Ubuntu 21.04 or higher version.";
 #[cfg(target_os = "linux")]
 pub const SCRAP_OTHER_VERSION_OR_X11_REQUIRED: &str =
@@ -4252,6 +4254,7 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str) -> bool {
 pub fn is_transient_disconnect(text: &str) -> bool {
     let text_lower = text.to_lowercase();
     text.contains("10054")
+        || text.contains("10053")
         || text.contains("104")
         || text_lower.contains("reset")
         || text_lower.contains("timeout")
@@ -4305,3 +4308,33 @@ fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8
 }
 
 
+
+#[cfg(test)]
+mod reconnect_text_tests {
+    use super::{check_if_retry, is_transient_disconnect};
+
+    const LOCAL_ABORT_AFTER_SLEEP: &str =
+        "An established connection was aborted by the software in your host machine. (os error 10053)";
+
+    #[test]
+    fn local_abort_reconnects_like_a_reset() {
+        assert!(check_if_retry("error", "Connection Error", LOCAL_ABORT_AFTER_SLEEP));
+        assert!(is_transient_disconnect(LOCAL_ABORT_AFTER_SLEEP));
+        assert!(is_transient_disconnect(
+            "An existing connection was forcibly closed by the remote host. (os error 10054)"
+        ));
+    }
+
+    #[test]
+    fn host_ended_sessions_stay_ended() {
+        for text in [
+            "Closed manually by the peer",
+            "The remote partner has closed the session.",
+            "The invite was declined.",
+            "The desk link ended.",
+            "Connection failed due to inactivity",
+        ] {
+            assert!(!is_transient_disconnect(text), "{text}");
+        }
+    }
+}

@@ -284,6 +284,12 @@ pub(super) fn unattended_switch_off() -> bool {
     false
 }
 
+fn direct_capture_switch_off() -> bool {
+    crate::input_service::wayland_use_uinput()
+        && !scrap::wayland::screencopy::unattended_switch_on()
+        && scrap::wayland::screencopy::compositor_offers_screencopy()
+}
+
 pub(super) fn is_inited() -> Option<Message> {
     if is_x11() {
         None
@@ -293,12 +299,17 @@ pub(super) fn is_inited() -> Option<Message> {
             return None;
         }
         if !matches!(CAP_DISPLAY_INFO.try_read(), Ok(map) if !map.is_empty()) {
+            if scrap::wayland::screencopy::usable() {
+                return None;
+            }
             let mut msg_out = Message::new();
             let res = MessageBox {
                 msgtype: "nook-nocancel-hasclose".to_owned(),
                 title: "Wayland".to_owned(),
                 text: if unattended_switch_off() {
                     crate::client::WAYLAND_SELECT_SCREEN_SWITCH_OFF
+                } else if direct_capture_switch_off() {
+                    crate::client::WAYLAND_SELECT_SCREEN_DIRECT_SWITCH_OFF
                 } else {
                     "Please Select the screen to be shared(Operate on the peer side)."
                 }

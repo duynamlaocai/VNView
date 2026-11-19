@@ -1248,6 +1248,12 @@ pub fn fill_displays(
     if !is_server_running() {
         return Ok(());
     }
+    if !shared_displays
+        .iter()
+        .any(|d| matches!(d, crate::Display::WAYLAND(_)))
+    {
+        return Ok(());
+    }
 
     let mut rdp_connection = RDP_SESSION_INFO.lock().unwrap();
     let rdp_info = match rdp_connection.as_mut() {
@@ -1708,8 +1714,12 @@ fn sort_streams(
             }
         }
     }
-    sorted_streams.append(streams);
-    sorted_shared_displays.append(shared_displays);
+    for (s, d) in streams.drain(..).zip(shared_displays.drain(..)) {
+        if !displays.displays.iter().any(|wd| (wd.x, wd.y) == s.position) {
+            sorted_streams.push(s);
+            sorted_shared_displays.push(d);
+        }
+    }
     *streams = sorted_streams;
     *shared_displays = sorted_shared_displays;
 }

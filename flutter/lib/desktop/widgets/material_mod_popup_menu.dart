@@ -5,6 +5,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/widgets/menu_button.dart';
 
@@ -387,14 +388,41 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
         //       widget.mouseCursor, popupMenuTheme.mouseCursor),
         //   child: item,
         // ),
-        child: TextButton(
-          onPressed: widget.enabled ? handleTap : null,
-          child: item,
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onKeyEvent: _activateInnerControl,
+          child: TextButton(
+            onPressed: widget.enabled ? handleTap : null,
+            child: item,
+          ),
         ),
       ),
     );
   }
+
+  KeyEventResult _activateInnerControl(FocusNode node, KeyEvent event) {
+    if (!_menuActivationKeys.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    final innerContext = FocusManager
+        .instance.primaryFocus?.traversalDescendants.firstOrNull?.context;
+    if (innerContext == null) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      Actions.maybeInvoke(innerContext, const ActivateIntent());
+    }
+    return KeyEventResult.handled;
+  }
 }
+
+final _menuActivationKeys = {
+  LogicalKeyboardKey.select,
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.space,
+  LogicalKeyboardKey.gameButtonA,
+};
 
 /// An item with a checkmark in a material design popup menu.
 ///

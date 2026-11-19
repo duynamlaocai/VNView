@@ -726,7 +726,7 @@ class App: Reactor.Component
         }
         handler.set_permanent_password(p0);
         if (p0.length == 0 && handler.get_option('verification-method') == 'use-permanent-password') {
-            handler.set_option('verification-method', '');
+            setVerificationMethod('');
         }
         passwordSettingsOpen = false;
         app.update();
@@ -739,7 +739,7 @@ class App: Reactor.Component
         this.setPwMode('use-permanent-password');
     }
     function setPwMode(mode) {
-        handler.set_option('verification-method', mode);
+        setVerificationMethod(mode);
         app.update();
         passwordArea.update();
     }
@@ -778,7 +778,7 @@ class App: Reactor.Component
         function settingRowClass(key) { return handler.is_option_fixed(key) ? "setting-row setting-locked" : "setting-row"; }
         var directBlocker = directBase != "" ? directBase : (isEnabled("relay-443-only") ? "firewall" : "");
         var directOn = directBlocker == "" && handler.get_option("allow-direct-connections") == "Y";
-        var directState = directBlocker == "proxy" ? translate("Off while a proxy is set") : directBlocker == "firewall" ? translate("Off while Firewall Mode is on") : directOn ? translate("On") : translate("Off");
+        var directState = directBlocker == "proxy" ? translate("Off while a proxy is set") : directBlocker == "firewall" ? translate("Off while Network Compatibility is on") : directOn ? translate("On") : translate("Off");
         var directRowClass = directBlocker != "" ? "setting-row setting-locked" : settingRowClass("allow-direct-connections");
         var darkOn = handler.get_option("allow-darktheme") == "Y";
         var microphoneAccess = is_osx ? handler.get_microphone_access() : "allowed";
@@ -826,7 +826,7 @@ class App: Reactor.Component
                         {is_win && handler.is_installed() && handler.get_option("dashboard_user_id") != "" ? "" : <div .setting-row .setting-action tabindex="0" id="action-custom-api-url" title={translate("Choose Network")}><span .setting-name>{translate("Choose Network")}</span><span .setting-arrow>&#x203A;</span></div>}
                         <div .setting-row .setting-action tabindex="0" id="action-socks5-server" title={translate("Proxy Settings")}><span .setting-name>{translate("Proxy Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                         <div class={settingRowClass("direct-server")} tabindex="0" id="toggle-direct-server" title={translate("Direct IP Access") + " - " + (isEnabled("direct-server") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Direct IP Access")}</span><div class={"toggle-switch " + toggleClass(isEnabled("direct-server"))}><div .toggle-knob /></div></div>
-                        <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Firewall Mode") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off"))}><span .setting-name>{translate("Firewall Mode")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
+                        <div class={settingRowClass("relay-443-only")} tabindex="0" id="toggle-relay-443-only" title={translate("Network Compatibility") + " - " + (isEnabled("relay-443-only") ? translate("On") : translate("Off")) + ". " + translate("For networks that block connections.")}><span .setting-name>{translate("Network Compatibility")}</span><div class={"toggle-switch " + toggleClass(isEnabled("relay-443-only"))}><div .toggle-knob /></div></div>
                         {directBlocker == "fips" ? "" : <div class={directRowClass} tabindex="0" id="toggle-allow-direct-connections" title={translate("Allow Direct Connections") + " - " + directState}><span .setting-name>{translate("Allow Direct Connections")}</span><div class={"toggle-switch " + toggleClass(directOn)}><div .toggle-knob /></div></div>}
                         <div class={settingRowClass("allow-sni")} tabindex="0" id="toggle-allow-sni" title={translate("Send Server Name") + " - " + (handler.get_option("allow-sni") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Send Server Name")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("allow-sni") == "Y")}><div .toggle-knob /></div></div>
                         <div class={settingRowClass("enable-lan-discovery") + " setting-action"} tabindex="0" id="action-enable-lan-discovery" title={translate("LAN Discovery") + " - " + (isEnabled("enable-lan-discovery") ? translate("On") : translate("Off"))}><span .setting-name>{translate("LAN Discovery")}</span><div class={"toggle-switch " + toggleClass(isEnabled("enable-lan-discovery"))}><div .toggle-knob /></div></div>
@@ -837,6 +837,7 @@ class App: Reactor.Component
                         {is_linux && handler.is_installed() ? <div .setting-row tabindex="0" id="toggle-start-on-boot" title={translate("Start on Boot") + " - " + (handler.is_start_on_boot() ? translate("On") : translate("Off"))}><span .setting-name>{translate("Start on Boot")}</span><div class={"toggle-switch " + toggleClass(handler.is_start_on_boot())}><div .toggle-knob /></div></div> : ""}
                         <div .setting-row .setting-action tabindex="0" id="action-tfa" title={translate("Two-Factor Authentication") + " - " + (tfaOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Two-Factor Authentication")}</span><span .setting-value>{tfaOn ? "On" : "Off"}</span></div>
                         <div .setting-row .setting-action tabindex="0" id="action-guest-access" title={translate("Guest Access") + " - " + (handler.guest_password() != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Guest Access")}</span><span .setting-value>{handler.guest_password() != "" ? translate("On") : translate("Off")}</span></div>
+                        {is_win || is_osx ? <div class={silentConnectionsLocked() ? "setting-row setting-locked" : "setting-row"} tabindex="0" id="toggle-silent-connections" title={translate("Silent Connections") + " - " + (silentConnectionsOn() ? translate("On") : translate("Off"))}><span .setting-name>{translate("Silent Connections")}</span><div class={"toggle-switch " + toggleClass(silentConnectionsOn())}><div .toggle-knob /></div></div> : ""}
                         {handler.is_drm_capture_supported() ? <div class={settingRowClass("enable-drm-capture")} tabindex="0" id="toggle-enable-drm-capture" title={translate("Unattended Wayland Access") + " - " + (handler.get_option("enable-drm-capture") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Unattended Wayland Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-drm-capture") == "Y")}><div .toggle-knob /></div></div> : ""}
                         {handler.get_option("dashboard_user_id") != ""
                             ? <div class={settingRowClass("enable-easy-access")} tabindex="0" id="toggle-enable-easy-access" title={translate("Easy Access") + " - " + (handler.get_option("enable-easy-access") == "Y" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Easy Access")}</span><div class={"toggle-switch " + toggleClass(handler.get_option("enable-easy-access") == "Y")}><div .toggle-knob /></div></div>
@@ -1559,7 +1560,7 @@ function closeSettingsPanel() {
 
 function confirmUnattendedWayland() {
     msgbox("custom-nocancel-nook-hasyes-hasno", translate("Unattended Wayland Access"),
-        "<div .form><div>" + translate("drm_unattended_tip") + "</div></div>", "", function(el) {
+        "<div .form><div>" + translate(handler.unattended_wayland_tip()) + "</div></div>", "", function(el) {
             if (el && el.type === "custom-nocancel-nook-hasyes-hasno") {
                 handler.set_option("enable-drm-capture", "Y");
                 app.update();
@@ -1567,26 +1568,92 @@ function confirmUnattendedWayland() {
         }, 180);
 }
 
+var silentConnectionKeys = ["allow-hide-cm", "approve-mode", "verification-method"];
+
+function silentConnectionsOn() {
+    return handler.get_option("allow-hide-cm") != ""
+        && handler.get_option("approve-mode") == "password"
+        && handler.get_option("verification-method") == "use-permanent-password";
+}
+
+function silentConnectionsLocked() {
+    for (var key in silentConnectionKeys) {
+        if (handler.is_option_fixed(key)) return true;
+    }
+    return false;
+}
+
+function setOptionsAtOnce(changes) {
+    var options = handler.get_options();
+    for (var (key, value) in changes) options[key] = value;
+    handler.set_options(options);
+}
+
+function setVerificationMethod(mode) {
+    var changes = {};
+    changes["verification-method"] = mode;
+    if (mode != "use-permanent-password" && handler.get_option("allow-hide-cm") != "" && !silentConnectionsLocked()) {
+        changes["allow-hide-cm"] = "";
+        changes["approve-mode"] = "";
+    }
+    setOptionsAtOnce(changes);
+}
+
+function setSilentConnections(on) {
+    var changes = {};
+    changes["allow-hide-cm"] = on ? "Y" : "";
+    changes["approve-mode"] = on ? "password" : "";
+    changes["verification-method"] = on ? "use-permanent-password" : "";
+    setOptionsAtOnce(changes);
+}
+
+function askSilentConnections() {
+    if (!handler.permanent_password()) {
+        msgbox("custom", translate("Silent Connections"), "<div .form><div>" + translate("Set a permanent password first. Silent Connections needs it.") + "</div></div>", "", function(res=null) {
+            if (!res) return;
+            passwordSettingsOpen = true;
+            app.update();
+        });
+        return;
+    }
+    msgbox("custom", translate("Silent Connections"), "<div .form><div>" + translate("Nothing pops up on this computer when someone connects. The connection window stays minimized, and the person here can open it at any time.") + "</div><div style='margin-top: 8px;'>" + translate("To connect, use the permanent password. One-time passwords stop working here.") + "</div></div>", "", function(res=null) {
+        if (!res) return;
+        onlyFromThisComputer("Silent Connections", function() {
+            setSilentConnections(true);
+            app.update();
+            passwordArea.update();
+        });
+    }, 240);
+}
+
+function onlyFromThisComputer(settingName, apply) {
+    if (handler.get_option("allow-remote-config-modification") == "Y") {
+        apply();
+        return;
+    }
+    var inputTime = getTime();
+    handler.check_mouse_time();
+    handler.check_click_time();
+    self.timer(200ms, function() {
+        var remoteMove = handler.get_mouse_time();
+        var remoteClick = handler.get_click_time();
+        var lastRemoteInput = remoteMove > remoteClick ? remoteMove : remoteClick;
+        if (inputTime - lastRemoteInput < 1000) {
+            closeSettingsPanel();
+            msgbox("custom-nocancel-dismissible", translate(settingName), translate("This setting can't be changed remotely. Someone at this computer can change it."));
+        } else {
+            apply();
+        }
+    });
+}
+
 function handleSettingsToggle(id, localInputConfirmed = false) {
     var optionId = id.replace("toggle-", "");
-    var protectedSettings = ["enable-keyboard", "enable-clipboard", "enable-file-transfer", "enable-remote-restart"];
-    var protectedNames = ["Keyboard/Mouse", "Clipboard", "File Transfer", "Remote Restart"];
+    var protectedSettings = ["enable-keyboard", "enable-clipboard", "enable-file-transfer", "enable-remote-restart", "silent-connections"];
+    var protectedNames = ["Keyboard/Mouse", "Clipboard", "File Transfer", "Remote Restart", "Silent Connections"];
     var protectedIndex = protectedSettings.indexOf(optionId);
-    if (protectedIndex >= 0 && !localInputConfirmed && handler.get_option("allow-remote-config-modification") != "Y") {
-        var inputTime = getTime();
-        handler.check_mouse_time();
-        handler.check_click_time();
-        self.timer(200ms, function() {
-            var remoteMove = handler.get_mouse_time();
-            var remoteClick = handler.get_click_time();
-            var lastRemoteInput = remoteMove > remoteClick ? remoteMove : remoteClick;
-            if (inputTime - lastRemoteInput < 1000) {
-                closeSettingsPanel();
-                msgbox("custom-nocancel-dismissible", translate(protectedNames[protectedIndex]), translate("This setting can't be changed remotely. Someone at this computer can change it."));
-            } else {
-                handleSettingsToggle(id, true);
-            }
-        });
+    if (protectedIndex >= 0 && !localInputConfirmed) {
+        onlyFromThisComputer(protectedNames[protectedIndex], function() { handleSettingsToggle(id, true); });
         return;
     }
     if (optionId == "stop-service") {
@@ -1623,6 +1690,14 @@ function handleSettingsToggle(id, localInputConfirmed = false) {
         closeSettingsPanel();
         self.timer(100ms, showDashboardLinkDialog);
         return;
+    } else if (optionId == "silent-connections") {
+        if (!silentConnectionsOn()) {
+            closeSettingsPanel();
+            self.timer(100ms, askSilentConnections);
+            return;
+        }
+        setSilentConnections(false);
+        passwordArea.update();
     } else if (optionId == "enable-drm-capture") {
         if (handler.get_option("enable-drm-capture") == "Y") {
             handler.set_option("enable-drm-capture", "");

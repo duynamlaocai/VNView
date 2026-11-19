@@ -16,7 +16,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
     do {
       try AVAudioSession.sharedInstance().setCategory(.ambient)
     } catch {
@@ -35,8 +34,25 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         ios_set_managed_api_url(url)
     }
 
-    let controller = window?.rootViewController as! FlutterViewController
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
 
+  func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
+    self.window = window
+    GeneratedPluginRegistrant.register(with: self)
+    if let controller = window?.rootViewController as? FlutterViewController {
+      setUpBroadcast(controller: controller, window: window)
+    } else {
+      NSLog("[AppDelegate] scene connected without a FlutterViewController")
+    }
+    var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
+    if let launchURL = launchURL {
+      launchOptions[.url] = launchURL
+    }
+    _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func setUpBroadcast(controller: FlutterViewController, window: UIWindow?) {
     // Set up the broadcast picker method channel (Flutter → native)
     let broadcastChannel = FlutterMethodChannel(name: "com.hoptodesk.app/broadcast_picker", binaryMessenger: controller.binaryMessenger)
     broadcastChannel.setMethodCallHandler { (call, result) in
@@ -58,14 +74,12 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     BroadcastManager.shared.flutterChannel = broadcastChannel
 
     // Set up the hidden broadcast picker for programmatic triggering
-    BroadcastPickerHelper.shared.setup()
+    BroadcastPickerHelper.shared.setup(in: window)
 
     // Register RPSystemBroadcastPickerView as a Flutter platform view (legacy, kept for compat)
     let factory = BroadcastPickerViewFactory(messenger: controller.binaryMessenger)
-    registrar(forPlugin: "BroadcastPickerView")!
+    registrar(forPlugin: "BroadcastPickerView")?
         .register(factory, withId: "broadcast_picker_view")
-
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   public func dummyMethodToEnforceBundling() {

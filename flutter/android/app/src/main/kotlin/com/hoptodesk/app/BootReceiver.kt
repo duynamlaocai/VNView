@@ -1,14 +1,10 @@
 package com.hoptodesk.app
 
-import android.Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-import android.Manifest.permission.SYSTEM_ALERT_WINDOW
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import android.widget.Toast
-import com.hjq.permissions.XXPermissions
 import io.flutter.embedding.android.FlutterActivity
 
 const val DEBUG_BOOT_COMPLETED = "com.hoptodesk.app.DEBUG_BOOT_COMPLETED"
@@ -19,11 +15,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.d(logTag, "onReceive ${intent.action}")
 
-        if (Intent.ACTION_BOOT_COMPLETED == intent.action || DEBUG_BOOT_COMPLETED == intent.action) {
-            // check SharedPreferences config
+        if (Intent.ACTION_BOOT_COMPLETED == intent.action ||
+            Intent.ACTION_MY_PACKAGE_REPLACED == intent.action ||
+            DEBUG_BOOT_COMPLETED == intent.action
+        ) {
             val prefs = context.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
-            val startOnBoot = prefs.getBoolean(KEY_START_ON_BOOT_OPT, false)
-            val dashboardLinked = prefs.getBoolean(KEY_DASHBOARD_LINKED, false)
+            val startOnBoot = startOnBootEnabled(context)
+            val dashboardLinked = prefs.getBoolean(KEY_DASHBOARD_LINKED, false) ||
+                managedEnrollmentToken(context) != null
             if (!startOnBoot && !dashboardLinked) {
                 Log.d(logTag, "neither start-on-boot nor dashboard-linked")
                 return
@@ -41,22 +40,7 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             if (startOnBoot) {
-                // check pre-permission
-                if (!XXPermissions.isGranted(context, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, SYSTEM_ALERT_WINDOW)){
-                    Log.d(logTag, "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS or SYSTEM_ALERT_WINDOW is not granted")
-                    return
-                }
-
-                val it = Intent(context, MainService::class.java).apply {
-                    action = ACT_INIT_MEDIA_PROJECTION_AND_SERVICE
-                    putExtra(EXT_INIT_FROM_BOOT, true)
-                }
-                Toast.makeText(context, "${context.getString(R.string.app_name)} is Open", Toast.LENGTH_LONG).show()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(it)
-                } else {
-                    context.startService(it)
-                }
+                startScreenSharingInBackground(context)
             }
         }
     }

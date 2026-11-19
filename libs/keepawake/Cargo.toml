@@ -36,6 +36,3 @@ zbus = "3.12"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.9"
 
-[build-dependencies]
-shadow-rs = "0.38"
-winres = "0.1.12"

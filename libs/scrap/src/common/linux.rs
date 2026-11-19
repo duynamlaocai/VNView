@@ -11,6 +11,7 @@ use std::{io, time::Duration};
 pub enum Capturer {
     X11(x11::Capturer),
     WAYLAND(wayland::Capturer),
+    SCREENCOPY(wayland::DirectCapturer),
 }
 
 impl Capturer {
@@ -18,6 +19,7 @@ impl Capturer {
         Ok(match display {
             Display::X11(d) => Capturer::X11(x11::Capturer::new(d)?),
             Display::WAYLAND(d) => Capturer::WAYLAND(wayland::Capturer::new(d)?),
+            Display::SCREENCOPY(d) => Capturer::SCREENCOPY(wayland::DirectCapturer::new(d)?),
         })
     }
 
@@ -25,6 +27,7 @@ impl Capturer {
         match self {
             Capturer::X11(d) => d.width(),
             Capturer::WAYLAND(d) => d.width(),
+            Capturer::SCREENCOPY(d) => d.width(),
         }
     }
 
@@ -32,6 +35,7 @@ impl Capturer {
         match self {
             Capturer::X11(d) => d.height(),
             Capturer::WAYLAND(d) => d.height(),
+            Capturer::SCREENCOPY(d) => d.height(),
         }
     }
 }
@@ -41,6 +45,7 @@ impl TraitCapturer for Capturer {
         match self {
             Capturer::X11(d) => d.frame(timeout),
             Capturer::WAYLAND(d) => d.frame(timeout),
+            Capturer::SCREENCOPY(d) => d.frame(timeout),
         }
     }
 }
@@ -48,12 +53,15 @@ impl TraitCapturer for Capturer {
 pub enum Display {
     X11(x11::Display),
     WAYLAND(wayland::Display),
+    SCREENCOPY(wayland::DirectDisplay),
 }
 
 impl Display {
     pub fn primary() -> io::Result<Display> {
         Ok(if super::is_x11() {
             Display::X11(x11::Display::primary()?)
+        } else if wayland::direct_capture_usable() {
+            Display::SCREENCOPY(wayland::DirectDisplay::primary()?)
         } else {
             Display::WAYLAND(wayland::Display::primary()?)
         })
@@ -65,6 +73,11 @@ impl Display {
             x11::Display::all()?
                 .drain(..)
                 .map(|x| Display::X11(x))
+                .collect()
+        } else if wayland::direct_capture_usable() {
+            wayland::DirectDisplay::all()?
+                .drain(..)
+                .map(|x| Display::SCREENCOPY(x))
                 .collect()
         } else {
             wayland::Display::all()?
@@ -78,6 +91,7 @@ impl Display {
         match self {
             Display::X11(d) => d.width(),
             Display::WAYLAND(d) => d.width(),
+            Display::SCREENCOPY(d) => d.width(),
         }
     }
 
@@ -85,6 +99,7 @@ impl Display {
         match self {
             Display::X11(d) => d.height(),
             Display::WAYLAND(d) => d.height(),
+            Display::SCREENCOPY(d) => d.height(),
         }
     }
 
@@ -92,6 +107,7 @@ impl Display {
         match self {
             Display::X11(_d) => 1.0,
             Display::WAYLAND(d) => d.scale(),
+            Display::SCREENCOPY(d) => d.scale(),
         }
     }
 
@@ -99,6 +115,7 @@ impl Display {
         match self {
             Display::X11(d) => d.width(),
             Display::WAYLAND(d) => d.logical_width(),
+            Display::SCREENCOPY(d) => d.logical_width(),
         }
     }
 
@@ -106,6 +123,7 @@ impl Display {
         match self {
             Display::X11(d) => d.height(),
             Display::WAYLAND(d) => d.logical_height(),
+            Display::SCREENCOPY(d) => d.logical_height(),
         }
     }
 
@@ -113,6 +131,7 @@ impl Display {
         match self {
             Display::X11(d) => d.origin(),
             Display::WAYLAND(d) => d.origin(),
+            Display::SCREENCOPY(d) => d.origin(),
         }
     }
 
@@ -120,6 +139,7 @@ impl Display {
         match self {
             Display::X11(d) => d.is_online(),
             Display::WAYLAND(d) => d.is_online(),
+            Display::SCREENCOPY(d) => d.is_online(),
         }
     }
 
@@ -127,6 +147,7 @@ impl Display {
         match self {
             Display::X11(d) => d.is_primary(),
             Display::WAYLAND(d) => d.is_primary(),
+            Display::SCREENCOPY(d) => d.is_primary(),
         }
     }
 
@@ -134,6 +155,7 @@ impl Display {
         match self {
             Display::X11(d) => d.name(),
             Display::WAYLAND(d) => d.name(),
+            Display::SCREENCOPY(d) => d.name(),
         }
     }
 }

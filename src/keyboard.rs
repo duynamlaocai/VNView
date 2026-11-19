@@ -119,8 +119,6 @@ pub mod client {
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 if crate::platform::linux::is_x11() {
                     x11_grab::want_keys();
-                } else {
-                    rdev::enable_grab();
                 }
             }
             GrabState::Wait => {
@@ -142,9 +140,6 @@ pub mod client {
 
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
                 KEYBOARD_HOOKED.swap(false, Ordering::SeqCst);
-
-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                rdev::disable_grab();
             }
             GrabState::Exit => {
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -403,6 +398,10 @@ fn release_keys_held_after_capture_ended() {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_grab_loop() {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if !crate::platform::linux::is_x11() {
+        return;
+    }
     std::env::set_var("KEYBOARD_ONLY", "y");
     #[cfg(target_os = "windows")]
     std::thread::spawn(move || loop {

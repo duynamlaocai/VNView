@@ -713,34 +713,47 @@ pub fn handle_mouse(
     mut simulate: bool,
     show_cursor: bool,
 ) {
+    let mut waits_for_click = false;
+    let mut taken = false;
     #[cfg(windows)]
-    if simulate && super::local_mouse::blocks(evt) {
-        simulate = false;
+    if simulate {
+        use super::local_mouse::LocalMouse;
+        match super::local_mouse::check(evt) {
+            LocalMouse::Pass => {}
+            LocalMouse::Drop => simulate = false,
+            LocalMouse::Wait => {
+                simulate = false;
+                waits_for_click = true;
+            }
+            LocalMouse::Take => taken = true,
+        }
     }
     if simulate {
         match claim_mouse(evt, conn) {
             MouseClaim::Denied => {
                 simulate = false;
-                if evt.mask & 0x7 == MOUSE_TYPE_MOVE {
-                    DENIED_MOUSE_MOVES
-                        .lock()
-                        .unwrap()
-                        .insert(conn, (evt.x, evt.y));
-                }
+                waits_for_click = true;
             }
-            MouseClaim::Taken => {
-                let denied_move = DENIED_MOUSE_MOVES.lock().unwrap().remove(&conn);
-                if let Some((x, y)) = denied_move {
-                    let move_to_pointer = MouseEvent {
-                        mask: MOUSE_TYPE_MOVE,
-                        x,
-                        y,
-                        ..Default::default()
-                    };
-                    dispatch_mouse(&move_to_pointer, conn, username.clone(), argb, true, false);
-                }
-            }
+            MouseClaim::Taken => taken = true,
             MouseClaim::Held => {}
+        }
+    }
+    if waits_for_click && evt.mask & 0x7 == MOUSE_TYPE_MOVE {
+        DENIED_MOUSE_MOVES
+            .lock()
+            .unwrap()
+            .insert(conn, (evt.x, evt.y));
+    }
+    if taken {
+        let denied_move = DENIED_MOUSE_MOVES.lock().unwrap().remove(&conn);
+        if let Some((x, y)) = denied_move {
+            let move_to_pointer = MouseEvent {
+                mask: MOUSE_TYPE_MOVE,
+                x,
+                y,
+                ..Default::default()
+            };
+            dispatch_mouse(&move_to_pointer, conn, username.clone(), argb, true, false);
         }
     }
     dispatch_mouse(evt, conn, username, argb, simulate, show_cursor);

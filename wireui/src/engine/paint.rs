@@ -1317,18 +1317,19 @@ pub fn paint_tooltip(
     // "system-ui" resolves to nothing and the tooltip shapes to zero width --
     // leaving only its tiny dark background box (the "black dot" near the cursor).
     let fam = ["opensans-semb".to_string(), "system-ui".to_string()];
+    let max_text_width = (viewport.0 - 28.0).max(40.0);
     let layout = ts.build_layout(
         text,
         12.0,
         400,
         &fam,
         [0.96, 0.97, 0.98, 1.0],
-        None,
+        Some(max_text_width),
         parley::layout::Alignment::Start,
         1.0,
         None,
         0.0,
-        true,
+        false,
     );
     let tw = layout.width() as f64 * s;
     let th = layout.height() as f64 * s;

@@ -19,6 +19,7 @@ import '../../common/widgets/login.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../widgets/app_update.dart';
 import '../widgets/dialog.dart';
 import 'home_page.dart';
 
@@ -71,6 +72,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
       false; //androidVersion >= 26; // remove because not work on every device
   var _ignoreBatteryOpt = false;
   var _enableStartOnBoot = false;
+  var _startOnBootManaged = false;
   var _dashboardLinking = false;
   var _floatingWindowDisabled = false;
   var _keepScreenOn = KeepScreenOn.duringControlled; // relay on floating window
@@ -115,7 +117,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         bind.mainGetOptionSync(key: kOptionAllowAutoRecordIncoming));
     _autoRecordOutgoingSession = option2bool(kOptionAllowAutoRecordOutgoing,
         bind.mainGetLocalOption(key: kOptionAllowAutoRecordOutgoing));
-    _localIP = bind.mainGetOptionSync(key: 'local-ip-addr');
+    _localIP = bind.mainGetLanIp();
     _directAccessPort = bind.mainGetOptionSync(key: kOptionDirectAccessPort);
     _allowAutoDisconnect = option2bool(kOptionAllowAutoDisconnect,
         bind.mainGetOptionSync(key: kOptionAllowAutoDisconnect));
@@ -164,6 +166,14 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         if (enableStartOnBoot != _enableStartOnBoot) {
           update = true;
           _enableStartOnBoot = enableStartOnBoot;
+        }
+
+        final startOnBootManaged =
+            await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootManaged) ==
+                true;
+        if (startOnBootManaged != _startOnBootManaged) {
+          update = true;
+          _startOnBootManaged = startOnBootManaged;
         }
 
         var floatingWindowDisabled =
@@ -324,6 +334,55 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               }));
             })
     ];
+    final directIpAccessTile = SettingsTile.switchTile(
+        title: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(translate("Direct IP Access")),
+                    Offstage(
+                        offstage: !_enableDirectIPAccess,
+                        child: Text(
+                          '${translate("Local Address")}: $_localIP${_directAccessPort.isEmpty ? "" : ":$_directAccessPort"}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        )),
+                  ])),
+              Visibility(
+                  visible: _enableDirectIPAccess,
+                  child: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.edit,
+                        size: 20,
+                      ),
+                      onPressed: isOptionFixed(kOptionDirectAccessPort)
+                          ? null
+                          : () async {
+                              final port = await changeDirectAccessPort(
+                                  _localIP, _directAccessPort);
+                              setState(() {
+                                _directAccessPort = port;
+                              });
+                            }))
+            ]),
+        initialValue: _enableDirectIPAccess,
+        onToggle: isOptionFixed(kOptionDirectServer)
+            ? null
+            : (_) async {
+                _enableDirectIPAccess = !_enableDirectIPAccess;
+                String value =
+                    bool2option(kOptionDirectServer, _enableDirectIPAccess);
+                await bind.mainSetOption(
+                    key: kOptionDirectServer, value: value);
+                setState(() {
+                  if (_enableDirectIPAccess) _localIP = bind.mainGetLanIp();
+                });
+              },
+    );
     final List<AbstractSettingsTile> shareScreenTiles = [
       SettingsTile.switchTile(
         title: Text(translate('Deny LAN Discovery')),
@@ -401,53 +460,6 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                    Text(translate("Direct IP Access")),
-                    Offstage(
-                        offstage: !_enableDirectIPAccess,
-                        child: Text(
-                          '${translate("Local Address")}: $_localIP${_directAccessPort.isEmpty ? "" : ":$_directAccessPort"}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        )),
-                  ])),
-              Offstage(
-                  offstage: !_enableDirectIPAccess,
-                  child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Icons.edit,
-                        size: 20,
-                      ),
-                      onPressed: isOptionFixed(kOptionDirectAccessPort)
-                          ? null
-                          : () async {
-                              final port = await changeDirectAccessPort(
-                                  _localIP, _directAccessPort);
-                              setState(() {
-                                _directAccessPort = port;
-                              });
-                            }))
-            ]),
-        initialValue: _enableDirectIPAccess,
-        onToggle: isOptionFixed(kOptionDirectServer)
-            ? null
-            : (_) async {
-                _enableDirectIPAccess = !_enableDirectIPAccess;
-                String value =
-                    bool2option(kOptionDirectServer, _enableDirectIPAccess);
-                await bind.mainSetOption(
-                    key: kOptionDirectServer, value: value);
-                setState(() {});
-              },
-      ),
-      SettingsTile.switchTile(
-        title: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
                     Text(translate("auto_disconnect_option_tip")),
                     Offstage(
                         offstage: !_allowAutoDisconnect,
@@ -456,8 +468,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                           style: Theme.of(context).textTheme.bodySmall,
                         )),
                   ])),
-              Offstage(
-                  offstage: !_allowAutoDisconnect,
+              Visibility(
+                  visible: _allowAutoDisconnect,
                   child: IconButton(
                       padding: EdgeInsets.zero,
                       icon: Icon(
@@ -527,6 +539,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     }
     enhancementsTiles.add(SettingsTile.switchTile(
         initialValue: _enableStartOnBoot,
+        enabled: !(_startOnBootManaged && _enableStartOnBoot),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text("${translate('Start on Boot')}"),
           Text(
@@ -612,6 +625,10 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     final disabledSettings = bind.isDisableSettings();
     final hideSecuritySettings =
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) == 'Y';
+    final showDirectIpAccess = isAndroid &&
+        !disabledSettings &&
+        !outgoingOnly &&
+        !hideSecuritySettings;
     final settings = SettingsList(
       sections: [
         if (isBrandedBuild) customClientSection,
@@ -809,10 +826,16 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                                     ),
                                   ],
                                 )),
+                            if (showDirectIpAccess)
+                              Text(
+                                translate(
+                                    "For a local network connection, use Direct IP Access."),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                           ])),
-                      Offstage(
-                          offstage: _useHopToDeskNetwork ||
-                              _localNetworkHost.isNotEmpty,
+                      Visibility(
+                          visible: !_useHopToDeskNetwork &&
+                              _localNetworkHost.isEmpty,
                           child: IconButton(
                               padding: EdgeInsets.zero,
                               icon: Icon(
@@ -856,10 +879,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   }
                 },
               ),
+              if (showDirectIpAccess) directIpAccessTile,
               SettingsTile.switchTile(
                 title: Text(translate('Allow Direct Connections')),
-                description: Text(translate(
-                    "Connects the two devices straight to each other when both sides have this on. Each side can see the other's IP address. If a direct connection is not possible, the relay is used.")),
                 initialValue: _allowDirectConnections,
                 enabled: !isOptionFixed(kOptionAllowDirectConnections),
                 onToggle: (v) async {
@@ -893,7 +915,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                     await launchUrl(Uri.parse(url));
                   }
                 },
-                title: Text(translate("Version: ") + version),
+                title: Text(translate("Version: ") +
+                    version +
+                    (appBuildId > 0 ? ' ($appBuildId)' : '')),
                 value: isIOS ? null : Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Text('hoptodesk.com',
@@ -902,6 +926,11 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                       )),
                 ),
                 leading: Icon(Icons.info)),
+            if (canCheckForAppUpdates)
+              SettingsTile(
+                  onPressed: (context) => checkForAppUpdates(),
+                  title: Text(translate('Check for updates')),
+                  leading: Icon(Icons.system_update)),
 /*            
 			SettingsTile(
                 title: Text(translate("Build Date")),
@@ -1289,11 +1318,7 @@ SettingsTile _getPopupDialogRadioEntry({
               .map((e) => getRadio(Text(translate(e.label)), e.value,
                   groupValue.value, onChanged))
               .toList(),
-          Offstage(
-            offstage:
-                !(tail != null && showTail != null && showTail.value == true),
-            child: tail,
-          ),
+          if (tail != null && showTail?.value == true) tail,
         ]),
       ));
     }, backDismiss: true, clickMaskDismiss: true);
@@ -1432,10 +1457,7 @@ void showDashboardLink(
               dialogButton("Close", onPressed: close, isOutline: true),
               if (!unlinkLocked)
                 dialogButton("Unlink", onPressed: () async {
-                  await bind.mainSetOption(key: "dashboard_user_id", value: "");
-                  await bind.mainSetOption(key: "dashboard_device_id", value: "");
-                  await bind.mainSetOption(key: "dashboard_account_name", value: "");
-                  await bind.mainSetOption(key: "invite_code", value: "");
+                  await bind.mainUnlinkDashboard();
                   if (isAndroid) gFFI.invokeMethod("stop_dashboard_service");
                   close();
                   refresh();
@@ -1508,6 +1530,11 @@ Future<String?> changeCustomApiUrl(String currentUrl) async {
               ),
             ],
           ),
+          const SizedBox(height: 8.0),
+          Text(
+              translate(
+                  "For a local network connection, you do not need a custom network. Turn on Direct IP Access on the device you want to reach, then type its IP address in place of the ID."),
+              style: Theme.of(context).textTheme.bodySmall),
           if (isValidating) ...[
             const SizedBox(height: 8.0),
             const LinearProgressIndicator(),

@@ -1118,8 +1118,30 @@ function openMonitorWindows() {
     }
 }
 
+function primaryDisplayIndex() {
+    if (!pi.displays) return 0;
+    for (var i = 0; i < pi.displays.length; i++) {
+        var d = pi.displays[i];
+        if (d.x == 0 && d.y == 0 && d.width > 0 && d.height > 0) return i;
+    }
+    return 0;
+}
+
+function followDisplayCountChange(before) {
+    var count = pi.displays ? pi.displays.length : 0;
+    if (count == 0 || kvm_on) return;
+    if (multi_display_mode) {
+        if (count < 2) enterSingleDisplay(primaryDisplayIndex());
+        else if (count != before) enterAllDisplays();
+    } else if (pi.current_display >= count) {
+        enterSingleDisplay(primaryDisplayIndex());
+    }
+}
+
 handler.updateDisplays = function(v) {
+    var before = pi.displays ? pi.displays.length : 0;
     pi.displays = v;
+    followDisplayCountChange(before);
     header.update();
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;

@@ -523,6 +523,20 @@ impl Config2 {
         Some(config)
     }
 
+    pub fn remove_options_in_dir(dir: &std::path::Path, keys: &[&str]) -> bool {
+        let path = dir.join(format!("{}2.toml", *APP_NAME.read().unwrap()));
+        if !path.is_file() {
+            return false;
+        }
+        let mut config = load_path::<Config2>(path.clone());
+        let before = config.options.len();
+        config.options.retain(|k, _| !keys.contains(&k.as_str()));
+        if config.options.len() == before {
+            return false;
+        }
+        store_path(path, config).is_ok()
+    }
+
     pub fn file() -> PathBuf {
         Config::file_("2")
     }
@@ -697,6 +711,28 @@ impl Config {
             config.temporary_password = temporary_password;
         }
         Some(config)
+    }
+
+    pub fn forget_identity_in_dir(dir: &std::path::Path) -> bool {
+        let path = dir.join(format!("{}.toml", *APP_NAME.read().unwrap()));
+        if !path.is_file() {
+            return false;
+        }
+        let mut config = load_path::<Config>(path.clone());
+        if config == Config::default() {
+            return false;
+        }
+        config.id.clear();
+        config.enc_id.clear();
+        config.salt.clear();
+        config.key_pair = Default::default();
+        #[cfg(feature = "fips")]
+        {
+            config.key_pair_fips = false;
+        }
+        config.key_confirmed = false;
+        config.keys_confirmed.clear();
+        store_path(path, config).is_ok()
     }
 
     fn store(&self) {

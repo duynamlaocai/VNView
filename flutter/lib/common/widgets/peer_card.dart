@@ -4,6 +4,7 @@ import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
+import 'package:flutter_hbb/common/widgets/tv_remote.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:get/get.dart';
@@ -46,6 +47,7 @@ class _PeerCard extends StatefulWidget {
 class _PeerCardState extends State<_PeerCard>
     with AutomaticKeepAliveClientMixin {
   var _menuPos = RelativeRect.fill;
+  var _menuPosFromPointer = false;
   final double _cardRadius = 16;
   final double _tileRadius = 5;
   final double _borderWidth = 2;
@@ -65,25 +67,33 @@ class _PeerCardState extends State<_PeerCard>
     final PeerTabModel peerTabModel = Provider.of(context);
     return Card(
         margin: EdgeInsets.symmetric(horizontal: 2),
-        child: GestureDetector(
-          onTap: () {
-            if (peerTabModel.multiSelectionMode) {
-              peerTabModel.select(peer);
-            } else {
-              if (!isWebDesktop) {
-                connectInPeerTab(context, peer, widget.tab);
+        child: Actions(
+          actions: {
+            TvMenuIntent: CallbackAction<TvMenuIntent>(
+                onInvoke: (_) => _showPeerMenu(peer.id)),
+          },
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            autofocus: TvAutofocus.of(context),
+            onTap: () {
+              if (peerTabModel.multiSelectionMode) {
+                peerTabModel.select(peer);
+              } else {
+                if (!isWebDesktop) {
+                  connectInPeerTab(context, peer, widget.tab);
+                }
               }
-            }
-          },
-          onDoubleTap: isWebDesktop
-              ? () => connectInPeerTab(context, peer, widget.tab)
-              : null,
-          onLongPress: () {
-            peerTabModel.select(peer);
-          },
-          child: Container(
-              padding: EdgeInsets.only(left: 12, top: 8, bottom: 8),
-              child: _buildPeerTile(context, peer, null)),
+            },
+            onDoubleTap: isWebDesktop
+                ? () => connectInPeerTab(context, peer, widget.tab)
+                : null,
+            onLongPress: () {
+              peerTabModel.select(peer);
+            },
+            child: Container(
+                padding: EdgeInsets.only(left: 12, top: 8, bottom: 8),
+                child: _buildPeerTile(context, peer, null)),
+          ),
         ));
   }
 
@@ -370,12 +380,14 @@ class _PeerCardState extends State<_PeerCard>
       );
     } else {
       return InkWell(
+          canRequestFocus: !isAndroidTv,
           child: const Padding(
               padding: EdgeInsets.all(12), child: Icon(Icons.more_vert)),
           onTapDown: (e) {
             final x = e.globalPosition.dx;
             final y = e.globalPosition.dy;
             _menuPos = RelativeRect.fromLTRB(x, y, x, y);
+            _menuPosFromPointer = true;
           },
           onTap: () {
             _showPeerMenu(peer.id);
@@ -414,6 +426,7 @@ class _PeerCardState extends State<_PeerCard>
         final x = e.position.dx;
         final y = e.position.dy;
         _menuPos = RelativeRect.fromLTRB(x, y, x, y);
+        _menuPosFromPointer = true;
       },
       onPointerUp: (_) => _showPeerMenu(peer.id),
       child: build_more(context));
@@ -427,6 +440,16 @@ class _PeerCardState extends State<_PeerCard>
   /// Show the peer menu and handle user's choice.
   /// User might remove the peer or send a file to the peer.
   void _showPeerMenu(String id) async {
+    if (!_menuPosFromPointer) {
+      final box = context.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        final anchor = box.localToGlobal(
+            Offset(box.size.width, box.size.height / 2));
+        _menuPos =
+            RelativeRect.fromLTRB(anchor.dx, anchor.dy, anchor.dx, anchor.dy);
+      }
+    }
+    _menuPosFromPointer = false;
     await mod_menu.showMenu(
       context: context,
       position: _menuPos,

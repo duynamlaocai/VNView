@@ -267,6 +267,12 @@ impl CmConnectionManager {
         crate::ui_interface::get_option(key)
     }
 
+    fn is_permission_denied(&self, name: String) -> bool {
+        crate::server::permission_option(&name).map_or(false, |option| {
+            crate::dashboard::policy_blocks(|key| crate::ui_interface::get_option(key), option)
+        })
+    }
+
     fn is_permission_locked(&self, name: String) -> bool {
         crate::server::permission_locked(&name)
     }
@@ -347,6 +353,7 @@ impl wireui::EventHandler for CmConnectionManager {
         fn get_option(String);
         fn is_cm_hidden();
         fn is_permission_locked(String);
+        fn is_permission_denied(String);
         fn accept_invite(i32);
         fn decline_invite(i32);
         fn answer_link_dashboard(i32, bool);

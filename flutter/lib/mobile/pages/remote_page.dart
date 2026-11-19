@@ -16,6 +16,7 @@ import '../../common.dart';
 import '../../common/widgets/overlay.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/remote_input.dart';
+import '../../common/widgets/tv_remote.dart';
 import '../../models/input_model.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
@@ -67,6 +68,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   late final StreamSubscription<bool> keyboardSubscription;
   final FocusNode _mobileFocusNode = FocusNode();
   final FocusNode _physicalFocusNode = FocusNode();
+  final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
 
   InputModel get inputModel => gFFI.inputModel;
@@ -133,6 +135,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     await gFFI.invokeMethod("enable_soft_keyboard", true);
     _mobileFocusNode.dispose();
     _physicalFocusNode.dispose();
+    _tvToolbarScope.dispose();
     await gFFI.close();
     _timer?.cancel();
     _iosPhysicalKeyboardRefocusTimer?.cancel();
@@ -331,6 +334,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
+        tvAllowKeyboard();
         _mobileFocusNode.requestFocus();
       });
     });
@@ -353,7 +357,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         clientClose(sessionId, gFFI.dialogManager);
         return false;
       },
-      child: Scaffold(
+      child: Actions(
+        actions: {
+          TvMenuIntent: CallbackAction<TvMenuIntent>(
+              onInvoke: (_) => _toggleTvToolbar()),
+        },
+        child: Scaffold(
           // workaround for https://github.com/rustdesk/rustdesk/issues/3131
           floatingActionButtonLocation: keyboardIsVisible
               ? FABLocation(FloatingActionButtonLocation.endFloat, 0, -35)
@@ -434,7 +443,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ],
             )),
           )),
+      ),
     );
+  }
+
+  void _toggleTvToolbar() {
+    if (_tvToolbarScope.hasFocus) {
+      _physicalFocusNode.requestFocus();
+      return;
+    }
+    if (!_showBar) {
+      setState(() => _showBar = true);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _tvToolbarScope.traversalDescendants.firstOrNull?.requestFocus();
+    });
   }
 
   Widget getRawPointerAndKeyBody(Widget child) {
@@ -445,17 +469,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // Disable RawKeyFocusScope before the connecting is established.
       // The "Delete" key on the soft keyboard may be grabbed when inputting the password dialog.
       child: gFFI.ffiModel.pi.isSet.isTrue
-          ? RawKeyFocusScope(
-              focusNode: _physicalFocusNode,
-              inputModel: inputModel,
-              child: child)
+          ? TvNoFocusRing(
+              child: RawKeyFocusScope(
+                  focusNode: _physicalFocusNode,
+                  inputModel: inputModel,
+                  child: child))
           : child,
     );
   }
 
   Widget getBottomAppBar() {
     final ffiModel = Provider.of<FfiModel>(context);
-    return BottomAppBar(
+    final bar = BottomAppBar(
       elevation: 10,
       color: MyTheme.accent,
       child: Row(
@@ -550,6 +575,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         ],
       ),
     );
+    return FocusScope(node: _tvToolbarScope, child: bar);
   }
 
   bool get showCursorPaint =>

@@ -74,6 +74,7 @@ pub mod dashboard;
 pub mod desk;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod hardware;
+mod ip_config;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub mod invite_file;
 #[cfg(target_os = "android")]

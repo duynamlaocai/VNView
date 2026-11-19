@@ -7,6 +7,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
+import 'package:flutter_hbb/common/widgets/tv_remote.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -166,7 +167,8 @@ void runMobileApp() async {
   if (isIOS) iosChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
   if (isAndroid &&
-      bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty) {
+      (bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty ||
+          bind.mainGetCommonSync(key: "has-enrollment-token") == "true")) {
     gFFI.invokeMethod("start_dashboard_service");
   }
   draggablePositions.load();
@@ -518,7 +520,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                       data: MediaQuery.of(context).copyWith(
                         textScaler: TextScaler.linear(1.0),
                       ),
-                      child: child ?? Container(),
+                      child: isAndroidTv
+                          ? TvRemoteScope(child: child ?? Container())
+                          : child ?? Container(),
                     ),
                   )
               : (context, child) {

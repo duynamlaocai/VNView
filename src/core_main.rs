@@ -545,7 +545,11 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "--changeid" {
+			#[cfg(windows)]
+			std::process::exit(crate::platform::windows::give_new_id(&args));
+			#[cfg(not(windows))]
 			let config_path = Config::path("HopToDesk.toml");
+			#[cfg(not(windows))]
 			if let Ok(_metadata) = fs::metadata(&config_path) {
 				let content = std::fs::read_to_string(&config_path).unwrap_or_else(|err| {
 					log::error!(

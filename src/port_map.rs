@@ -472,4 +472,153 @@ async fn upnp_map(control: &Control, client: Ipv4Addr, label: &str, internal: u1
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    const DESCRIPTION: &str = "<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/ctl/L3F</controlURL></service></serviceList><deviceList><device><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:2</serviceType><serviceId>urn:upnp-org:serviceId:WANIPConn1</serviceId><controlURL>/ctl/IPConn</controlURL></service></device></deviceList></device></root>";
+
+    #[test]
+    fn the_wan_service_is_found_in_a_router_description() {
+        assert_eq!(
+            control_of(DESCRIPTION),
+            Some(("urn:schemas-upnp-org:service:WANIPConnection:2".to_owned(), "/ctl/IPConn".to_owned()))
+        );
+        assert_eq!(control_of("<root></root>"), None);
+    }
+
+    #[test]
+    fn a_control_url_keeps_only_its_path() {
+        assert_eq!(control_path("http://192.168.1.1:5000/ctl/IPConn").as_deref(), Some("/ctl/IPConn"));
+        assert_eq!(control_path("ctl/IPConn").as_deref(), Some("/ctl/IPConn"));
+        assert_eq!(control_path("/ctl\r\nHost: x"), None);
+    }
+
+    #[test]
+    fn a_router_answer_must_point_at_the_router_itself() {
+        let reply = "HTTP/1.1 200 OK\r\nST: x\r\nLocation: http://192.168.1.1:5000/rootDesc.xml\r\n\r\n";
+        let router = Ipv4Addr::new(192, 168, 1, 1);
+        assert_eq!(
+            ssdp_location(reply, router),
+            Some((SocketAddrV4::new(router, 5000), "/rootDesc.xml".to_owned()))
+        );
+        assert_eq!(ssdp_location(reply, Ipv4Addr::new(192, 168, 1, 7)), None);
+        let outside = "HTTP/1.1 200 OK\r\nLOCATION: http://203.0.113.5/desc.xml\r\n\r\n";
+        assert_eq!(ssdp_location(outside, Ipv4Addr::new(203, 0, 113, 5)), None);
+        assert_eq!(ssdp_location("NOTIFY * HTTP/1.1\r\nLocation: http://192.168.1.1/\r\n\r\n", router), None);
+    }
+
+    #[test]
+    fn a_location_without_a_port_uses_port_80() {
+        let router = Ipv4Addr::new(10, 0, 0, 1);
+        assert_eq!(parse_location("http://10.0.0.1"), Some((SocketAddrV4::new(router, 80), "/".to_owned())));
+        assert_eq!(parse_location("https://10.0.0.1/x"), None);
+        assert_eq!(parse_location("http://router.example/x"), None);
+    }
+
+    #[test]
+    fn a_nat_pmp_reply_is_checked_for_kind_result_and_length() {
+        let good = [0, 129, 0, 0, 0, 0, 0, 9, 0x13, 0x88, 0x13, 0x89, 0, 0, 2, 88];
+        assert!(nat_pmp_reply(&good, 129, 16).is_some());
+        assert!(nat_pmp_reply(&good, 128, 12).is_none());
+        assert!(nat_pmp_reply(&good[..12], 129, 16).is_none());
+        let refused = [0, 129, 0, 2, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(nat_pmp_reply(&refused, 129, 16).is_none());
+    }
+
+    #[test]
+    fn a_nat_pmp_map_request_carries_ports_and_time() {
+        assert_eq!(nat_pmp_map_request(5000, 5001, 600), [0, 1, 0, 0, 0x13, 0x88, 0x13, 0x89, 0, 0, 2, 88]);
+    }
+
+    #[test]
+    fn only_a_public_address_counts() {
+        assert!(is_public(&Ipv4Addr::new(8, 8, 8, 8)));
+        assert!(!is_public(&Ipv4Addr::new(192, 168, 1, 1)));
+        assert!(!is_public(&Ipv4Addr::new(100, 64, 3, 4)));
+        assert!(!is_public(&Ipv4Addr::new(0, 0, 0, 0)));
+    }
+
+    #[test]
+    fn an_http_reply_is_read_plain_and_chunked() {
+        let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+        assert_eq!(parse_http(plain), Some((200, "ok".to_owned())));
+        let chunked = b"HTTP/1.1 500 Internal\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
+        assert_eq!(parse_http(chunked), Some((500, "abcde".to_owned())));
+        assert_eq!(parse_http(b"garbage"), None);
+        let huge = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\nx";
+        assert_eq!(parse_http(huge), Some((200, String::new())));
+        let short = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc";
+        assert_eq!(parse_http(short), Some((200, String::new())));
+    }
+
+    #[test]
+    fn a_reply_is_complete_at_its_stated_length_or_last_chunk() {
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n"));
+    }
+
+    #[test]
+    fn a_label_keeps_only_safe_characters() {
+        assert_eq!(clean_label("Acme <Remote> & Co"), "Acme Remote  Co");
+        assert_eq!(clean_label("<>"), "Remote Desktop");
+    }
+
+    async fn local_socket() -> (Ipv4Addr, UdpSocket, u16) {
+        let Ok(std::net::IpAddr::V4(local_ip)) = hbb_common::socket_client::get_lan_ipv4() else {
+            panic!("no LAN address");
+        };
+        let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let port = sock.local_addr().unwrap().port();
+        (local_ip, sock, port)
+    }
+
+    async fn wait_for_outside_packet(sock: &UdpSocket) {
+        if let Ok(wait) = std::env::var("PORT_MAP_HOLD_SECS") {
+            let mut buf = [0u8; 64];
+            let got = timeout(Duration::from_secs(wait.parse().unwrap()), sock.recv_from(&mut buf)).await;
+            println!("packet_from_outside={}", matches!(got, Ok(Ok(_))));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_router_opens_and_closes_a_port() {
+        let (local_ip, sock, port) = local_socket().await;
+        let started = Instant::now();
+        let lease = open(local_ip, port, "Port Test".to_owned()).await.expect("the router opened no port");
+        println!("kind={} external_port={} took={}ms", lease.kind(), lease.external.port(), started.elapsed().as_millis());
+        wait_for_outside_packet(&sock).await;
+        let (router, external) = (lease.router.clone(), lease.external.port());
+        drop(lease);
+        sleep(Duration::from_secs(1)).await;
+        if let Router::NatPmp { gateway } = router {
+            let reopened = nat_pmp_map(gateway, port + 1, external).await.expect("no answer");
+            println!("closed_after_drop={}", reopened.port() == external);
+            close(&Router::NatPmp { gateway }, port + 1, reopened.port()).await;
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_router_opens_and_closes_a_port_over_upnp() {
+        let (local_ip, sock, port) = local_socket().await;
+        let started = Instant::now();
+        let control = discover(local_ip).await.expect("no UPnP router answered");
+        let router = Router::Upnp { control, client: local_ip, label: clean_label("Port Test") };
+        let external = map(&router, port, port).await.expect("the router opened no port");
+        println!("kind=upnp external_port={} took={}ms", external.port(), started.elapsed().as_millis());
+        wait_for_outside_packet(&sock).await;
+        assert!(renew(&router, port, external.port()).await, "renew failed");
+        close(&router, port, external.port()).await;
+    }
+
+    #[test]
+    fn an_error_code_is_read_from_a_soap_fault() {
+        let fault = "<s:Fault><detail><UPnPError><errorCode>718</errorCode></UPnPError></detail></s:Fault>";
+        assert_eq!(tag(fault, "errorCode"), Some("718"));
+    }
+}

@@ -773,6 +773,7 @@ class InputService : AccessibilityService() {
     }
 
     private fun notifyInputState() {
+        syncRemoteInputAvailable()
         val inputState = isRemoteInputAvailable.toString()
         mainHandler.post {
             MainActivity.flutterMethodChannel?.invokeMethod(

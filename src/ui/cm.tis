@@ -35,10 +35,20 @@ var cm_shield = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 var cm_chat = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
 var cm_alert = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
 
+function deniedByPolicy(c, name) {
+    return !c[name] && handler.is_permission_denied(name);
+}
+
+function permLocked(c, name) {
+    return handler.is_permission_locked(name) || deniedByPolicy(c, name);
+}
+
 function permChip(c, name, icon, label) {
-    var locked = handler.is_permission_locked(name);
+    var by_policy = deniedByPolicy(c, name);
+    var locked = by_policy || handler.is_permission_locked(name);
     var cls = "perm " + name + (c[name] ? "" : " off") + (locked ? " locked" : "");
-    return <div class={cls} tabindex="0" title={translate(label)}>{locked ? cm_lock : icon}<span>{translate(label)}</span></div>;
+    var tip = translate(label) + (by_policy ? " - " + translate("Set by your organization's policy") : "");
+    return <div class={cls} tabindex="0" title={tip}>{locked ? cm_lock : icon}<span>{translate(label)}</span></div>;
 }
 
 function avatarBox(c, ti_verified) {
@@ -80,6 +90,7 @@ class Body: Reactor.Component
         var shown_name = ti_verified ? ti.display_name : c.name;
         var has_chat = !(c.is_file_transfer || c.port_forward);
         var show_perms = !(c.is_file_transfer || c.port_forward || disconnected);
+        var show_input_perms = !(c.is_view_camera || c.is_terminal);
         var org = ti_verified ? (ti.org_name || "") : "";
         var status = disconnected
             ? <span .status .ended>{translate('Disconnected')}</span>
@@ -144,8 +155,8 @@ class Body: Reactor.Component
                                 <div id="seccodee">{generate_security_number_block(c.security_numbers)}</div>
                             </div> :
                             <div .permissions>
-                                {permChip(c, "keyboard", cm_keyboard, 'Keyboard/Mouse')}
-                                {permChip(c, "clipboard", cm_clipboard, 'Clipboard')}
+                                {show_input_perms ? permChip(c, "keyboard", cm_keyboard, 'Keyboard/Mouse') : ""}
+                                {show_input_perms ? permChip(c, "clipboard", cm_clipboard, 'Clipboard') : ""}
                                 {permChip(c, "audio", cm_audio, 'Audio')}
                                 {permChip(c, "file", cm_file, 'File Transfer')}
                                 {permChip(c, "restart", cm_restart, 'Remote Restart')}
@@ -202,7 +213,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.keyboard) (e) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("keyboard")) return;
+        if (permLocked(connection, "keyboard")) return;
         checkClickTime(function() {
             connection.keyboard = !connection.keyboard;
             body.update();
@@ -212,7 +223,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.clipboard) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("clipboard")) return;
+        if (permLocked(connection, "clipboard")) return;
         checkClickTime(function() {
             connection.clipboard = !connection.clipboard;
             body.update();
@@ -222,7 +233,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.audio) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("audio")) return;
+        if (permLocked(connection, "audio")) return;
         checkClickTime(function() {
             connection.audio = !connection.audio;
             body.update();
@@ -232,7 +243,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.file) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("file")) return;
+        if (permLocked(connection, "file")) return;
         checkClickTime(function() {
             connection.file = !connection.file;
             body.update();
@@ -242,7 +253,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.restart) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("restart")) return;
+        if (permLocked(connection, "restart")) return;
         checkClickTime(function() {
             connection.restart = !connection.restart;
             body.update();
@@ -252,7 +263,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.recording) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("recording")) return;
+        if (permLocked(connection, "recording")) return;
         checkClickTime(function() {
             connection.recording = !connection.recording;
             body.update();
@@ -262,7 +273,7 @@ class Body: Reactor.Component
     
     event click $(div.perm.block_input) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("block_input")) return;
+        if (permLocked(connection, "block_input")) return;
         checkClickTime(function() {
             connection.block_input = !connection.block_input;
             body.update();
@@ -272,7 +283,7 @@ class Body: Reactor.Component
 
     event click $(div.perm.camera) {
         var { cid, connection } = this;
-        if (handler.is_permission_locked("camera")) return;
+        if (permLocked(connection, "camera")) return;
         checkClickTime(function() {
             connection.camera = !connection.camera;
             body.update();
@@ -581,8 +592,20 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
 		if (c.id == id) conn = c;
     });
     if (conn) {
+        var accepted_now = authorized && !conn.authorized;
         conn.authorized = authorized;
+        if (guest_timeout > 0 && !conn.guest_timeout) {
+            conn.guest_timeout = guest_timeout;
+            conn.guest_seconds_left = guest_timeout;
+            conn.guest_auto_accept = guest_auto_accept;
+        }
         update();
+        if (accepted_now) {
+            if (cm_silent) minimize_cm();
+            else minimize_later();
+        } else if (needs_answer_here(conn)) {
+            bring_to_top();
+        }
         return;
     }
     var idx = -1;
@@ -624,17 +647,22 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
     update();
     self.timer(1ms, adjustHeader);
     
-    if (cm_silent || conn.from_switch) {
+    if (conn.from_switch || (cm_silent && !needs_answer_here(conn))) {
         minimize_cm();
     } else {
         bring_to_top();
+        if (authorized) minimize_later();
     }
+}
 
-    if (authorized && !cm_silent) {
-        self.timer(3s, function() {
-            minimize_cm();
-        });
-    }
+function needs_answer_here(c) {
+    return !c.authorized && (c.is_invite || c.guest_timeout > 0);
+}
+
+function minimize_later() {
+    self.timer(3s, function() {
+        minimize_cm();
+    });
 }
 
 handler.updateTechIdentity = function(id, verified, display_name, org_name, png) {

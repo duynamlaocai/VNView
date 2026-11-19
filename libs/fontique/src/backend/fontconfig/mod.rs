@@ -122,6 +122,9 @@ impl SystemFonts {
             } else {
                 return;
             }
+            if !font.path.is_file() {
+                return;
+            }
             let [first_name, other_names @ ..] = font.family.as_slice() else {
                 return;
             };
@@ -151,8 +154,13 @@ impl SystemFonts {
                 coverage: font.coverage.clone(),
             });
         });
-        if raw_families.is_empty() {
-            scan_font_dirs(&mut name_map, &mut source_map, &mut raw_families);
+        if !can_draw_latin(&raw_families) {
+            scan_font_dirs(
+                &config.font_dirs,
+                &mut name_map,
+                &mut source_map,
+                &mut raw_families,
+            );
         }
         // Build the fallback map, dropping non-existent families
         for (lang, class, family) in &config.lang_maps {
@@ -228,23 +236,41 @@ impl SystemFonts {
     }
 }
 
-fn font_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![
+fn can_draw_latin(raw_families: &HashMap<FamilyId, RawFamily>) -> bool {
+    let sample = Script(*b"Latn").sample().unwrap_or_default();
+    let needed = sample.chars().count();
+    raw_families
+        .values()
+        .flat_map(|family| &family.fonts)
+        .any(|font| font.coverage.compute_for_str(sample) == needed)
+}
+
+fn font_dirs(configured: &[PathBuf]) -> Vec<PathBuf> {
+    let mut defaults = vec![
         PathBuf::from("/usr/share/fonts"),
         PathBuf::from("/usr/local/share/fonts"),
     ];
     if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
-        dirs.push(PathBuf::from(data_home).join("fonts"));
+        defaults.push(PathBuf::from(data_home).join("fonts"));
     }
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
-        dirs.push(home.join(".local/share/fonts"));
-        dirs.push(home.join(".fonts"));
+        defaults.push(home.join(".local/share/fonts"));
+        defaults.push(home.join(".fonts"));
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in configured.iter().cloned().chain(defaults) {
+        if dirs.iter().any(|known| dir.starts_with(known)) {
+            continue;
+        }
+        dirs.retain(|known| !known.starts_with(&dir));
+        dirs.push(dir);
     }
     dirs
 }
 
 fn scan_font_dirs(
+    configured_dirs: &[PathBuf],
     name_map: &mut FamilyNameMap,
     source_map: &mut SourcePathMap,
     raw_families: &mut HashMap<FamilyId, RawFamily>,
@@ -256,7 +282,7 @@ fn scan_font_dirs(
     sample_chars.sort_unstable();
     sample_chars.dedup();
     let mut covered: Vec<char> = Vec::new();
-    scan::scan_paths(font_dirs(), 8, |scanned| {
+    scan::scan_paths(font_dirs(configured_dirs), 8, |scanned| {
         let Some(path) = scanned.path else {
             return;
         };
@@ -373,6 +399,7 @@ struct RawFont {
 #[derive(Default)]
 struct Config {
     cache_dirs: Vec<PathBuf>,
+    font_dirs: Vec<PathBuf>,
     generics: [Vec<String>; 13],
     lang_maps: Vec<(String, StyleClass, String)>,
 }
@@ -388,6 +415,10 @@ impl config::ParserSink for Config {
 
     fn cache_path(&mut self, path: &Path) {
         self.cache_dirs.push(path.into());
+    }
+
+    fn font_dir(&mut self, path: &Path) {
+        self.font_dirs.push(path.into());
     }
 
     fn lang_map(&mut self, lang: &str, from_family: Option<&str>, family: &str) {

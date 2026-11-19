@@ -302,7 +302,8 @@ class MainService : Service() {
         val prefs = applicationContext.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
         val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
         FFI.startServer(configPath, "")
-        
+        syncRemoteInputAvailable()
+
         createForegroundNotification()
     }
 
@@ -356,7 +357,9 @@ class MainService : Service() {
                 h /= scale
                 dpi /= scale
             }
-            if (SCREEN_INFO.width != w) {
+            w = w and 1.inv()
+            h = h and 1.inv()
+            if (SCREEN_INFO.width != w || SCREEN_INFO.height != h) {
                 SCREEN_INFO.width = w
                 SCREEN_INFO.height = h
                 SCREEN_INFO.scale = scale

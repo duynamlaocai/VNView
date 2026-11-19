@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.85"
+version = "1.46.88"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -19,9 +19,9 @@ packui = []
 standalone = []
 send-menu = []
 playstore = []
-cli = []
+cli = ["dep:clap"]
 appimage = []
-flutter = ["flutter_rust_bridge"]
+flutter = ["flutter_rust_bridge", "hbb_common/flutter"]
 default = []
 nativecodec = ["scrap/nativecodec"]
 vram = []
@@ -55,7 +55,7 @@ repng = "0.2"
 parity-tokio-ipc = { git = "https://github.com/rustdesk-org/parity-tokio-ipc" }
 magnum-opus = { path = "libs/magnum-opus" }
 uuid = { version = "1.3", features = ["v4"] }
-clap = "4.2"
+clap = { version = "4.2", optional = true }
 rpassword = "7.2"
 num_cpus = "1.15"
 bytes = { version = "1.4", features = ["serde"] }
@@ -118,7 +118,13 @@ winapi = { version = "0.3", features = [
 	"processthreadsapi",
 	"winbase",
 	"winnt",
-	"fileapi"] }
+	"fileapi",
+	"iphlpapi",
+	"iptypes",
+	"nldef",
+	"ws2def",
+	"inaddr",
+	"winerror"] }
 clipboard-win = "5.4.0"
 windows = { version = "0.61.1", features = [
     "ApplicationModel",
@@ -170,9 +176,9 @@ objc = "0.2"
 cocoa = "0.24"
 dispatch = "0.2"
 core-foundation = "0.9"
+system-configuration = "0.5.1"
 core-graphics = "0.22"
 include_dir = "0.7"
-fruitbasket = "0.10"
 piet = "0.6"
 piet-coregraphics = "0.6"
 foreign-types = "0.3"
@@ -270,9 +276,8 @@ winapi = { version = "0.3", features = [ "winnt", "pdh", "synchapi" ] }
 
 [build-dependencies]
 cc = "1.0"
-hbb_common = { path = "libs/hbb_common" }
+chrono = "0.4.41"
 md-5 = "0.10"
-os-version = "0.2"
 
 [dev-dependencies]
 hound = "3.5"

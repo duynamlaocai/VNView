@@ -7,6 +7,7 @@ import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
@@ -199,8 +200,7 @@ class ServerModel with ChangeNotifier {
       });
     }
 
-    // Initial keyboard status is off on mobile
-    if (isMobile) {
+    if (isIOS) {
       bind.mainSetOption(key: kOptionEnableKeyboard, value: 'N');
     }
   }
@@ -334,6 +334,11 @@ class ServerModel with ChangeNotifier {
     }
     if (!_fileOk &&
         !await AndroidPermissionManager.check(kManageExternalStorage)) {
+      if (!await AndroidPermissionManager.canOpenAllFilesAccessSettings()) {
+        final ffi = parent.target;
+        if (ffi != null) await showFileAdbStepsAlert(ffi);
+        return;
+      }
       final res =
           await AndroidPermissionManager.request(kManageExternalStorage);
       if (!res) {
@@ -421,6 +426,7 @@ toggleService() async {
 
 
   Future<void> maybeRequestIgnoreBatteryOptimizations() async {
+    if (isAndroidTv) return;
     const promptedFlag = 'ignore-battery-optimizations-prompted';
     if (bind.mainGetLocalOption(key: promptedFlag) == 'Y') {
       return;
@@ -695,6 +701,7 @@ Future<void> stopService() async {
         ],
         onSubmit: accept,
         onCancel: decline,
+        focusFirstAction: true,
       );
     }, tag: getLinkDashboardDialogTag(client.id));
   }
@@ -745,6 +752,7 @@ Future<void> stopService() async {
         ],
         onSubmit: submit,
         onCancel: cancel,
+        focusFirstAction: true,
       );
     }, tag: getLoginDialogTag(client.id));
   }
@@ -1037,9 +1045,11 @@ showInputDisclosure(FFI ffi) {
 
 showInputWarnAlert(FFI ffi) {
   ffi.dialogManager.show((setState, close, context) {
-    submit() {
-      AndroidPermissionManager.startAction(kActionAccessibilitySettings);
+    submit() async {
+      final opened = await AndroidPermissionManager.startAction(
+          kActionAccessibilitySettings);
       close();
+      if (!opened) await showInputAdbStepsAlert(ffi);
     }
 
     openAppInfo() {
@@ -1069,6 +1079,74 @@ showInputWarnAlert(FFI ffi) {
         dialogButton("Open System Setting", onPressed: submit),
       ],
       onSubmit: submit,
+      onCancel: close,
+    );
+  });
+}
+
+Future<void> showInputAdbStepsAlert(FFI ffi) async {
+  final packageName = (await PackageInfo.fromPlatform()).packageName;
+  final service = '$packageName/com.hoptodesk.app.InputService';
+  final services = await _shellSafeEnabledAccessibilityServices();
+  if (!services.contains(service)) services.add(service);
+  _showAdbStepsAlert(
+    ffi,
+    title: "How to get Android input permission?",
+    tip: "android_input_permission_adb_tip",
+    commands:
+        'adb shell settings put secure enabled_accessibility_services ${services.join(':')}\n'
+        'adb shell settings put secure accessibility_enabled 1',
+  );
+}
+
+Future<List<String>> _shellSafeEnabledAccessibilityServices() async {
+  final shellSafeComponent = RegExp(r'^[A-Za-z0-9._]+/[A-Za-z0-9._]+$');
+  try {
+    final enabled =
+        await platformFFI.invokeMethod('get_enabled_accessibility_services');
+    if (enabled is! String) return [];
+    return enabled
+        .split(':')
+        .map((s) => s.trim())
+        .where(shellSafeComponent.hasMatch)
+        .toList();
+  } catch (_) {
+    return [];
+  }
+}
+
+Future<void> showFileAdbStepsAlert(FFI ffi) async {
+  final packageName = (await PackageInfo.fromPlatform()).packageName;
+  _showAdbStepsAlert(
+    ffi,
+    title: "Transfer File",
+    tip: "android_file_permission_adb_tip",
+    commands:
+        'adb shell appops set --uid $packageName MANAGE_EXTERNAL_STORAGE allow',
+  );
+}
+
+void _showAdbStepsAlert(FFI ffi,
+    {required String title, required String tip, required String commands}) {
+  ffi.dialogManager.show((setState, close, context) {
+    return CustomAlertDialog(
+      title: Text(translate(title)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(translate(tip)),
+          const SizedBox(height: 10),
+          SelectableText(
+            commands,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          Text(translate("android_input_permission_adb_off_tip")),
+        ],
+      ),
+      actions: [dialogButton("OK", onPressed: close)],
+      onSubmit: close,
       onCancel: close,
     );
   });

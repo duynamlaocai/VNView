@@ -545,6 +545,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     let mut h_process = launch_server(session_id, true).await.unwrap_or(NULL);
     let mut incoming = ipc::new_listener(crate::POSTFIX_SERVICE).await?;
     let mut stored_usid = None;
+    let mut viewer_seen_at = None;
     loop {
         let sids: Vec<_> = get_available_sessions(false)
             .iter()
@@ -603,7 +604,10 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
                         continue;
                     }
                     let mut close_sent = false;
-                    if tmp != session_id && stored_usid != Some(session_id) {
+                    if tmp != session_id
+                        && stored_usid != Some(session_id)
+                        && !viewer_connected_recently(&mut viewer_seen_at).await
+                    {
                         log::info!("session changed from {} to {}", session_id, tmp);
                         session_id = tmp;
                         send_close_async("").await.ok();
@@ -645,6 +649,33 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     })?;
 
     Ok(())
+}
+
+const VIEWER_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+const VIEWER_RECONNECT_GRACE: Duration = Duration::from_secs(30);
+
+async fn viewer_connected_recently(seen_at: &mut Option<Instant>) -> bool {
+    if seen_at.map_or(false, |at| at.elapsed() < VIEWER_CHECK_INTERVAL) {
+        return true;
+    }
+    if server_has_connections().await {
+        *seen_at = Some(Instant::now());
+        return true;
+    }
+    seen_at.map_or(false, |at| at.elapsed() < VIEWER_RECONNECT_GRACE)
+}
+
+async fn server_has_connections() -> bool {
+    let Ok(mut conn) = ipc::connect(1000, "").await else {
+        return false;
+    };
+    if conn.send(&ipc::Data::ControlledSessionCount(0)).await.is_err() {
+        return false;
+    }
+    matches!(
+        conn.next_timeout(1000).await,
+        Ok(Some(ipc::Data::ControlledSessionCount(count))) if count > 0
+    )
 }
 
 async fn launch_server(session_id: DWORD, close_first: bool) -> ResultType<HANDLE> {
@@ -1784,10 +1815,16 @@ fn stop_and_delete_service(name: &str) {
         Ok(s) => s,
         Err(_) => return,
     };
+    stop_service_and_wait(&service, 20);
+    let _ = service.delete();
+    std::thread::sleep(Duration::from_millis(500));
+}
+
+fn stop_service_and_wait(service: &windows_service::service::Service, polls: u32) {
     if let Ok(status) = service.query_status() {
         if status.current_state != ServiceState::Stopped {
             let _ = service.stop();
-            for _ in 0..20 {
+            for _ in 0..polls {
                 std::thread::sleep(Duration::from_millis(200));
                 match service.query_status() {
                     Ok(s) if s.current_state == ServiceState::Stopped => break,
@@ -1797,8 +1834,6 @@ fn stop_and_delete_service(name: &str) {
             }
         }
     }
-    let _ = service.delete();
-    std::thread::sleep(Duration::from_millis(500));
 }
 
 fn create_and_start_service(
@@ -1875,11 +1910,15 @@ fn netsh_add_firewall_rule(rule_name: &str, exe: &str, direction: &str) {
 }
 
 fn taskkill_force(image_name: &str, exclude_current_pid: bool) {
+    let keep = if exclude_current_pid { vec![get_current_pid()] } else { Vec::new() };
+    taskkill_except(image_name, &keep);
+}
+
+fn taskkill_except(image_name: &str, keep_pids: &[u32]) {
     let mut cmd = helper_command("taskkill");
     cmd.args(&["/F", "/IM", image_name]);
-    if exclude_current_pid {
-        let filter = format!("PID ne {}", get_current_pid());
-        cmd.args(&["/FI", &filter]);
+    for pid in keep_pids {
+        cmd.args(&["/FI", &format!("PID ne {}", pid)]);
     }
     if let Err(e) = cmd.status() {
         install_log(&format!("taskkill {} failed: {}", image_name, e));
@@ -2625,6 +2664,128 @@ pub fn relaunch_install_elevated(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+const NEW_ID_WAITING_PID_ARG: &str = "--new-id-waiting-pid";
+
+pub fn give_new_id(args: &[String]) -> i32 {
+    let arg_value = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    if config::is_tamper_protected()
+        && !arg_value("--uninstall-code")
+            .map_or(false, |code| crate::dashboard::verify_uninstall_code(&code))
+    {
+        crate::dashboard::queue_tamper_attempt("service_stop");
+        log::error!("New ID refused: tamper protection");
+        return 5;
+    }
+    if !is_elevated(None).unwrap_or(false) {
+        let mut forwarded = args.to_vec();
+        forwarded.push(NEW_ID_WAITING_PID_ARG.to_owned());
+        forwarded.push(get_current_pid().to_string());
+        return relaunch_install_elevated(&forwarded);
+    }
+    let app_name = crate::get_app_name();
+    let installed = is_installed();
+    if installed && config::is_tamper_protected() {
+        reset_service_protection(&app_name);
+    }
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok();
+    let service = manager.as_ref().and_then(|m| {
+        m.open_service(
+            &app_name,
+            ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::START,
+        )
+        .ok()
+    });
+    if installed && service.is_none() {
+        if config::is_tamper_protected() {
+            apply_service_protection(&app_name);
+        }
+        install_log("new ID: cannot open the service, nothing changed");
+        log::error!("New ID: cannot open the service, nothing changed");
+        return 1;
+    }
+    if let Some(service) = &service {
+        stop_service_and_wait(service, 75);
+    }
+    let mut keep = vec![get_current_pid()];
+    keep.extend(arg_value(NEW_ID_WAITING_PID_ARG).and_then(|p| p.parse::<u32>().ok()));
+    taskkill_except(&format!("{}.exe", app_name), &keep);
+    std::thread::sleep(Duration::from_millis(500));
+    if let Some(service) = &service {
+        let stopped = matches!(service.query_status(), Ok(s) if s.current_state == ServiceState::Stopped);
+        if !stopped {
+            if config::is_tamper_protected() {
+                apply_service_protection(&app_name);
+            }
+            install_log("new ID: the service did not stop, nothing changed");
+            log::error!("New ID: the service did not stop, nothing changed");
+            return 1;
+        }
+    }
+
+    let mut cleared = 0;
+    for dir in identity_config_dirs(&app_name) {
+        if Config::forget_identity_in_dir(&dir) {
+            cleared += 1;
+        }
+        config::Config2::remove_options_in_dir(&dir, &crate::dashboard::DEVICE_LINK_OPTIONS);
+        let _ = fs::remove_file(dir.join("Enrolled.key"));
+    }
+    let _ = fs::remove_file(Config::shared_path("Enrolled.toml"));
+    if let Some(token) = arg_value("--enrollment-token") {
+        crate::dashboard::set_prefilled_enrollment_token(&token);
+    }
+    install_log(&format!("new ID: old ID removed from {} config folders", cleared));
+    log::info!("New ID: old ID removed from {} config folders", cleared);
+
+    if let Some(service) = &service {
+        let no_args: &[&OsStr] = &[];
+        let started = service.start(no_args);
+        if config::is_tamper_protected() {
+            apply_service_protection(&app_name);
+        }
+        if let Err(e) = started {
+            install_log(&format!("new ID: service start failed: {}", e));
+            log::error!("New ID: service start failed: {}", e);
+            return 1;
+        }
+        let (_, _, _, exe) = get_install_info();
+        start_tray_after_install(&exe);
+    }
+    0
+}
+
+fn identity_config_dirs(app_name: &str) -> Vec<PathBuf> {
+    let windows_dir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
+    let mut dirs = vec![PathBuf::from(format!(
+        "{}\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{}\\config",
+        windows_dir, app_name
+    ))];
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
+    if let Ok(profiles) = fs::read_dir(format!("{}\\Users", drive)) {
+        for profile in profiles.flatten() {
+            let dir = profile.path().join("AppData\\Roaming").join(app_name).join("config");
+            if dir.is_dir() {
+                dirs.push(dir);
+            }
+        }
+    }
+    let own = Config::path("");
+    let known = |d: &PathBuf| {
+        d.to_string_lossy().trim_end_matches('\\').to_lowercase()
+            == own.to_string_lossy().trim_end_matches('\\').to_lowercase()
+    };
+    if own.is_dir() && !dirs.iter().any(known) {
+        dirs.push(own);
+    }
+    dirs
 }
 
 pub fn sanitize_std_handles() {
@@ -4278,7 +4439,7 @@ pub fn try_set_window_foreground(window: HWND) {
 }
 
 pub mod reg_display_settings {
-    use hbb_common::ResultType;
+    use hbb_common::{bail, ResultType};
     use serde_derive::{Deserialize, Serialize};
     use std::collections::HashMap;
     use winreg::{enums::*, RegValue};
@@ -4341,7 +4502,21 @@ pub mod reg_display_settings {
         None
     }
 
+    fn ensure_connectivity_target(recovery: &RegRecovery) -> ResultType<()> {
+        let prefix = format!("{}\\{}\\", REG_GRAPHICS_DRIVERS_PATH, REG_CONNECTIVITY_PATH);
+        let subkey = recovery.path.strip_prefix(&prefix).unwrap_or_default();
+        if recovery.key != "Recent"
+            || subkey.is_empty()
+            || matches!(subkey, "." | "..")
+            || subkey.chars().any(|c| matches!(c, '\\' | '/' | '\0'))
+        {
+            bail!("Invalid display connectivity recovery target");
+        }
+        Ok(())
+    }
+
     pub fn restore_reg_connectivity(reg_recovery: RegRecovery, force: bool) -> ResultType<()> {
+        ensure_connectivity_target(&reg_recovery)?;
         let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
         let reg_item = hklm.open_subkey_with_flags(&reg_recovery.path, KEY_READ | KEY_WRITE)?;
         if !force {

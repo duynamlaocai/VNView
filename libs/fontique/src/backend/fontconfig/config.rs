@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 pub trait ParserSink {
     fn include_path(&mut self, path: &Path);
     fn cache_path(&mut self, path: &Path);
+    fn font_dir(&mut self, path: &Path);
     fn alias(&mut self, family: &str, prefer: &[&str]);
     fn lang_map(&mut self, lang: &str, from_family: Option<&str>, family: &str);
 }
@@ -65,6 +66,11 @@ pub fn parse_config(path: &Path, sink: &mut impl ParserSink) {
             "cachedir" => {
                 if let Some(path) = resolve_dir(child, path) {
                     sink.cache_path(&path);
+                }
+            }
+            "dir" => {
+                if let Some(path) = resolve_dir(child, path) {
+                    sink.font_dir(&path);
                 }
             }
             "include" => {
@@ -180,6 +186,7 @@ fn resolve_dir(node: Node, config_file_path: impl AsRef<Path>) -> Option<PathBuf
     let (xdg_env, xdg_fallback) = match node.tag_name().name() {
         "include" => ("XDG_CONFIG_HOME", "~/.config"),
         "cachedir" => ("XDG_CACHE_HOME", "~/.cache"),
+        "dir" => ("XDG_DATA_HOME", "~/.local/share"),
         _ => return None,
     };
     let path = match node.attribute("prefix") {

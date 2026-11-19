@@ -19,12 +19,15 @@ use winapi::{
 };
 
 const OPTION: &str = "allow-local-mouse-priority";
+const CLICK_TO_TAKE_OPTION: &str = "local-mouse-click-to-take";
 const PAUSE_MS: i64 = 1000;
 const MOTION_WINDOW_MS: i64 = 250;
 const MOTION_THRESHOLD: i64 = 8;
 const IDLE_WAIT_MS: u32 = 500;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static CLICK_TO_TAKE: AtomicBool = AtomicBool::new(false);
+static LOCAL_OWNS_MOUSE: AtomicBool = AtomicBool::new(false);
 static LISTENER: AtomicU32 = AtomicU32::new(0);
 static LOCAL_MOUSE_AT: AtomicI64 = AtomicI64::new(0);
 
@@ -36,6 +39,14 @@ thread_local! {
     static MOTION: Cell<Motion> = const { Cell::new(Motion::new()) };
 }
 
+#[derive(Debug, PartialEq)]
+pub enum LocalMouse {
+    Pass,
+    Drop,
+    Wait,
+    Take,
+}
+
 #[derive(Default)]
 struct PeerButtons {
     passed: i32,
@@ -43,26 +54,32 @@ struct PeerButtons {
 }
 
 impl PeerButtons {
-    fn blocks(&mut self, evt_type: i32, button: i32, local_active: bool) -> bool {
+    fn decide(&mut self, evt_type: i32, button: i32, local_active: bool, click_to_take: bool) -> LocalMouse {
         let paused = local_active && self.passed == 0;
         match evt_type {
+            MOUSE_TYPE_DOWN if paused && click_to_take => {
+                self.passed |= button;
+                LocalMouse::Take
+            }
             MOUSE_TYPE_DOWN if paused => {
                 self.dropped |= button;
-                true
+                LocalMouse::Drop
             }
             MOUSE_TYPE_DOWN => {
                 self.passed |= button;
-                false
+                LocalMouse::Pass
             }
             MOUSE_TYPE_UP if self.dropped & button != 0 => {
                 self.dropped &= !button;
-                true
+                LocalMouse::Drop
             }
             MOUSE_TYPE_UP => {
                 self.passed &= !button;
-                false
+                LocalMouse::Pass
             }
-            _ => paused,
+            _ if paused && click_to_take => LocalMouse::Wait,
+            _ if paused => LocalMouse::Drop,
+            _ => LocalMouse::Pass,
         }
     }
 }
@@ -102,6 +119,10 @@ pub fn start() {
     if Config::get_option(OPTION) != "Y" || ACTIVE.swap(true, Ordering::SeqCst) {
         return;
     }
+    CLICK_TO_TAKE.store(
+        Config::get_option(CLICK_TO_TAKE_OPTION) == "Y",
+        Ordering::SeqCst,
+    );
     let id = LISTENER.fetch_add(1, Ordering::SeqCst) + 1;
     thread::spawn(move || unsafe { listen(id) });
 }
@@ -110,6 +131,7 @@ pub fn stop() {
     if ACTIVE.swap(false, Ordering::SeqCst) {
         LISTENER.fetch_add(1, Ordering::SeqCst);
         LOCAL_MOUSE_AT.store(0, Ordering::SeqCst);
+        LOCAL_OWNS_MOUSE.store(false, Ordering::SeqCst);
         release_buttons();
     }
 }
@@ -118,19 +140,30 @@ pub fn release_buttons() {
     *BUTTONS.lock().unwrap() = PeerButtons::default();
 }
 
-pub fn blocks(evt: &MouseEvent) -> bool {
+pub fn check(evt: &MouseEvent) -> LocalMouse {
     if !ACTIVE.load(Ordering::SeqCst) {
-        return false;
+        return LocalMouse::Pass;
     }
-    BUTTONS
-        .lock()
-        .unwrap()
-        .blocks(evt.mask & 0x7, evt.mask >> 3, local_user_in_control())
+    let click_to_take = CLICK_TO_TAKE.load(Ordering::SeqCst);
+    let decision = BUTTONS.lock().unwrap().decide(
+        evt.mask & 0x7,
+        evt.mask >> 3,
+        local_user_in_control(click_to_take),
+        click_to_take,
+    );
+    if decision == LocalMouse::Take {
+        LOCAL_OWNS_MOUSE.store(false, Ordering::SeqCst);
+    }
+    decision
 }
 
-fn local_user_in_control() -> bool {
-    let idle = get_time() - LOCAL_MOUSE_AT.load(Ordering::SeqCst);
-    (0..PAUSE_MS).contains(&idle)
+fn local_user_in_control(click_to_take: bool) -> bool {
+    let local_active = if click_to_take {
+        LOCAL_OWNS_MOUSE.load(Ordering::SeqCst)
+    } else {
+        (0..PAUSE_MS).contains(&(get_time() - LOCAL_MOUSE_AT.load(Ordering::SeqCst)))
+    };
+    local_active
         && !crate::platform::windows::is_local_input_blocked()
         && !crate::privacy_mode::is_in_privacy_mode()
 }
@@ -210,6 +243,7 @@ unsafe fn read_raw_input(input: HRAWINPUT) {
     });
     if moved || mouse.usButtonFlags != 0 {
         LOCAL_MOUSE_AT.store(now, Ordering::SeqCst);
+        LOCAL_OWNS_MOUSE.store(true, Ordering::SeqCst);
     }
 }
 
@@ -220,42 +254,74 @@ mod tests {
     const LEFT: i32 = MOUSE_BUTTON_LEFT;
     const RIGHT: i32 = MOUSE_BUTTON_RIGHT;
 
+    use LocalMouse::*;
+
+    fn timed(b: &mut PeerButtons, evt_type: i32, button: i32, local_active: bool) -> LocalMouse {
+        b.decide(evt_type, button, local_active, false)
+    }
+
+    fn click(b: &mut PeerButtons, evt_type: i32, button: i32, local_active: bool) -> LocalMouse {
+        b.decide(evt_type, button, local_active, true)
+    }
+
     #[test]
     fn peer_input_passes_with_no_local_activity() {
-        let mut b = PeerButtons::default();
-        assert!(!b.blocks(MOUSE_TYPE_MOVE, 0, false));
-        assert!(!b.blocks(MOUSE_TYPE_DOWN, LEFT, false));
-        assert!(!b.blocks(MOUSE_TYPE_UP, LEFT, false));
-        assert!(!b.blocks(MOUSE_TYPE_WHEEL, 0, false));
+        for click_to_take in [false, true] {
+            let mut b = PeerButtons::default();
+            assert_eq!(b.decide(MOUSE_TYPE_MOVE, 0, false, click_to_take), Pass);
+            assert_eq!(b.decide(MOUSE_TYPE_DOWN, LEFT, false, click_to_take), Pass);
+            assert_eq!(b.decide(MOUSE_TYPE_UP, LEFT, false, click_to_take), Pass);
+            assert_eq!(b.decide(MOUSE_TYPE_WHEEL, 0, false, click_to_take), Pass);
+        }
     }
 
     #[test]
     fn peer_input_is_dropped_during_local_activity() {
         let mut b = PeerButtons::default();
-        assert!(b.blocks(MOUSE_TYPE_MOVE, 0, true));
-        assert!(b.blocks(MOUSE_TYPE_MOVE_RELATIVE, 0, true));
-        assert!(b.blocks(MOUSE_TYPE_WHEEL, 0, true));
-        assert!(b.blocks(MOUSE_TYPE_TRACKPAD, 0, true));
-        assert!(b.blocks(MOUSE_TYPE_DOWN, LEFT, true));
-        assert!(b.blocks(MOUSE_TYPE_UP, LEFT, true));
+        assert_eq!(timed(&mut b, MOUSE_TYPE_MOVE, 0, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_MOVE_RELATIVE, 0, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_WHEEL, 0, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_TRACKPAD, 0, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_DOWN, LEFT, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_UP, LEFT, true), Drop);
     }
 
     #[test]
     fn a_held_peer_button_finishes_its_drag() {
-        let mut b = PeerButtons::default();
-        assert!(!b.blocks(MOUSE_TYPE_DOWN, LEFT, false));
-        assert!(!b.blocks(MOUSE_TYPE_MOVE, 0, true));
-        assert!(!b.blocks(MOUSE_TYPE_UP, LEFT, true));
-        assert!(b.blocks(MOUSE_TYPE_MOVE, 0, true));
+        for click_to_take in [false, true] {
+            let mut b = PeerButtons::default();
+            assert_eq!(b.decide(MOUSE_TYPE_DOWN, LEFT, false, click_to_take), Pass);
+            assert_eq!(b.decide(MOUSE_TYPE_MOVE, 0, true, click_to_take), Pass);
+            assert_eq!(b.decide(MOUSE_TYPE_UP, LEFT, true, click_to_take), Pass);
+            assert_ne!(b.decide(MOUSE_TYPE_MOVE, 0, true, click_to_take), Pass);
+        }
     }
 
     #[test]
     fn a_dropped_press_never_releases_after_the_pause() {
         let mut b = PeerButtons::default();
-        assert!(b.blocks(MOUSE_TYPE_DOWN, RIGHT, true));
-        assert!(b.blocks(MOUSE_TYPE_UP, RIGHT, false));
-        assert!(!b.blocks(MOUSE_TYPE_DOWN, RIGHT, false));
-        assert!(!b.blocks(MOUSE_TYPE_UP, RIGHT, false));
+        assert_eq!(timed(&mut b, MOUSE_TYPE_DOWN, RIGHT, true), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_UP, RIGHT, false), Drop);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_DOWN, RIGHT, false), Pass);
+        assert_eq!(timed(&mut b, MOUSE_TYPE_UP, RIGHT, false), Pass);
+    }
+
+    #[test]
+    fn with_click_to_take_peer_moves_wait_while_the_local_user_owns_the_mouse() {
+        let mut b = PeerButtons::default();
+        assert_eq!(click(&mut b, MOUSE_TYPE_MOVE, 0, true), Wait);
+        assert_eq!(click(&mut b, MOUSE_TYPE_MOVE_RELATIVE, 0, true), Wait);
+        assert_eq!(click(&mut b, MOUSE_TYPE_WHEEL, 0, true), Wait);
+        assert_eq!(click(&mut b, MOUSE_TYPE_TRACKPAD, 0, true), Wait);
+    }
+
+    #[test]
+    fn with_click_to_take_a_peer_press_takes_the_mouse_and_its_release_passes() {
+        let mut b = PeerButtons::default();
+        assert_eq!(click(&mut b, MOUSE_TYPE_DOWN, LEFT, true), Take);
+        assert_eq!(click(&mut b, MOUSE_TYPE_MOVE, 0, true), Pass);
+        assert_eq!(click(&mut b, MOUSE_TYPE_UP, LEFT, true), Pass);
+        assert_eq!(click(&mut b, MOUSE_TYPE_MOVE, 0, false), Pass);
     }
 
     #[test]

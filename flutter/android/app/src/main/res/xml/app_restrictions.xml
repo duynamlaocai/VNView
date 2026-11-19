@@ -12,4 +12,16 @@
         android:title="@string/managed_custom_api_url_title"
         android:description="@string/managed_custom_api_url_desc"
         android:defaultValue="" />
+    <restriction
+        android:key="start_on_boot"
+        android:restrictionType="bool"
+        android:title="@string/managed_start_on_boot_title"
+        android:description="@string/managed_start_on_boot_desc"
+        android:defaultValue="false" />
+    <restriction
+        android:key="device_name"
+        android:restrictionType="string"
+        android:title="@string/managed_device_name_title"
+        android:description="@string/managed_device_name_desc"
+        android:defaultValue="" />
 </restrictions>

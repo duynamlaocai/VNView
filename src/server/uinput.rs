@@ -1227,8 +1227,8 @@ mod mouce {
             // behavior is the same on other projects that make use of
             // uinput. e.g. `ydotool`. When you try to move your mouse,
             // it will move 2x further pixels
-            self.emit(EV_REL, REL_X as c_int, (x as f32 / 2.).ceil() as c_int)?;
-            self.emit(EV_REL, REL_Y as c_int, (y as f32 / 2.).ceil() as c_int)?;
+            self.emit(EV_REL, REL_X as c_int, half_away_from_zero(x) as c_int)?;
+            self.emit(EV_REL, REL_Y as c_int, half_away_from_zero(y) as c_int)?;
             self.syncronize()
         }
 
@@ -1287,6 +1287,15 @@ mod mouce {
             };
             self.emit(EV_REL, code as c_int, scroll_value)?;
             self.syncronize()
+        }
+    }
+
+    fn half_away_from_zero(v: i32) -> i32 {
+        let half = ((v.unsigned_abs() + 1) / 2) as i32;
+        if v < 0 {
+            -half
+        } else {
+            half
         }
     }
 

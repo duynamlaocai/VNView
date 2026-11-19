@@ -211,6 +211,7 @@ pub struct Connection {
     file_timer: crate::RustDeskInterval,
     file_transfer: Option<(String, bool)>,
     view_camera: bool,
+    camera: bool,
     terminal: bool,
     login_conn_kind: Option<u8>,
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
@@ -469,8 +470,7 @@ fn file_action_changes_files(fa: &FileAction) -> Option<i32> {
 fn dashboard_policy_denies(enable_prefix_option: &str) -> bool {
     #[cfg(not(target_os = "ios"))]
     {
-        crate::dashboard::is_linked()
-            && Config::get_option(&crate::dashboard::policy_option_key(enable_prefix_option)) == "N"
+        crate::dashboard::policy_blocks(Config::get_option, enable_prefix_option)
     }
     #[cfg(target_os = "ios")]
     {
@@ -479,8 +479,8 @@ fn dashboard_policy_denies(enable_prefix_option: &str) -> bool {
     }
 }
 
-pub fn permission_locked(name: &str) -> bool {
-    let key = match name {
+pub fn permission_option(name: &str) -> Option<&'static str> {
+    Some(match name {
         "keyboard" => "enable-keyboard",
         "clipboard" => "enable-clipboard",
         "audio" => "enable-audio",
@@ -489,9 +489,14 @@ pub fn permission_locked(name: &str) -> bool {
         "recording" => "enable-record-session",
         "block_input" => "enable-block-input",
         "camera" => keys::OPTION_ENABLE_CAMERA,
-        _ => return false,
-    };
-    hbb_common::config::OVERWRITE_SETTINGS.read().unwrap().contains_key(key)
+        _ => return None,
+    })
+}
+
+pub fn permission_locked(name: &str) -> bool {
+    permission_option(name).map_or(false, |key| {
+        hbb_common::config::OVERWRITE_SETTINGS.read().unwrap().contains_key(key)
+    })
 }
 
 impl Connection {
@@ -547,6 +552,7 @@ impl Connection {
             file_timer: crate::rustdesk_interval(time::interval(SEC30)),
             file_transfer: None,
             view_camera: false,
+            camera: true,
             terminal: false,
             login_conn_kind: None,
             port_forward_socket: None,
@@ -798,10 +804,16 @@ impl Connection {
                         }
                         ipc::Data::SwitchPermission{name, enabled} if !permission_locked(&name) => {
                             log::info!("Change permission {} -> {}", name, enabled);
+                            if (&name == "keyboard" || &name == "clipboard") && !conn.is_remote() {
+                                continue;
+                            }
+                            if enabled && permission_option(&name).map_or(false, dashboard_policy_denies) {
+                                continue;
+                            }
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
                                 conn.send_permission(Permission::Keyboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -818,7 +830,7 @@ impl Connection {
                             } else if &name == "clipboard" {
                                 conn.clipboard = enabled;
                                 conn.send_permission(Permission::Clipboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -849,7 +861,7 @@ impl Connection {
                                     conn.try_empty_file_clipboard();
                                 }
                                 #[cfg(feature = "unix-file-copy-paste")]
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::FILE_NAME,
                                         conn.inner.clone(),
@@ -866,8 +878,9 @@ impl Connection {
                                 conn.block_input = enabled;
                                 conn.send_permission(Permission::BlockInput, enabled).await;
                             } else if &name == "camera" {
+                                conn.camera = enabled;
                                 conn.send_permission(Permission::Camera, enabled).await;
-                                if conn.view_camera {
+                                if conn.view_camera && conn.authorized {
                                     if let Some(s) = conn.server.upgrade() {
                                         let camera_service_name = video_service::get_service_name(
                                             VideoSource::Camera,
@@ -1041,6 +1054,8 @@ impl Connection {
                             conn.refresh_video_display(None);
                             #[cfg(target_os = "macos")]
                             conn.retina.set_displays(&_pi.displays);
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            conn.leave_missing_displays(&_pi.displays).await;
                         }
                         Some(message::Union::CursorPosition(_pos)) => {
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1941,7 +1956,7 @@ impl Connection {
             let mut s = s.write().unwrap();
 
             s.try_add_primary_camera_service();
-            s.add_camera_connection(self.inner.clone());
+            s.add_camera_connection(self.inner.clone(), self.camera);
         }
     }
 
@@ -3138,6 +3153,11 @@ impl Connection {
                         return true;
                     }
                     #[cfg(target_os = "android")]
+                    if !self.peer_keyboard_enabled() {
+                        self.update_auto_disconnect_timer();
+                        return true;
+                    }
+                    #[cfg(target_os = "android")]
                     if let Err(e) = call_main_service_pointer_input("mouse", me.mask, me.x, me.y) {
                         log::debug!("call_main_service_pointer_input fail:{}", e);
                     }
@@ -3174,6 +3194,11 @@ impl Connection {
                 }
                 Some(message::Union::PointerDeviceEvent(pde)) => {
                     if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
+                        return true;
+                    }
+                    #[cfg(target_os = "android")]
+                    if !self.peer_keyboard_enabled() {
+                        self.update_auto_disconnect_timer();
                         return true;
                     }
                     #[cfg(target_os = "android")]
@@ -3216,6 +3241,9 @@ impl Connection {
                 #[cfg(any(target_os = "android"))]
                 Some(message::Union::KeyEvent(mut me)) => {
                     if self.is_authed_view_camera_conn() || self.file_transfer.is_some() || self.terminal {
+                        return true;
+                    }
+                    if !self.peer_keyboard_enabled() {
                         return true;
                     }
                     let key = match me.mode.enum_value() {
@@ -4176,13 +4204,20 @@ impl Connection {
     }
 
     async fn handle_switch_display(&mut self, s: SwitchDisplay) {
-        let display_idx = s.display as usize;
-        if self.display_idx != display_idx {
+        let requested = s.display as usize;
+        let display_idx = self
+            .existing_monitor_displays(&[requested])
+            .first()
+            .copied()
+            .unwrap_or(requested);
+        let replaced = display_idx != requested;
+        let moves = self.display_idx != display_idx;
+        if moves {
             if let Some(server) = self.server.upgrade() {
                 self.switch_display_to(display_idx, server.clone());
 
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                if s.width != 0 && s.height != 0 {
+                if !replaced && s.width != 0 && s.height != 0 {
                     self.change_resolution(
                         None,
                         &Resolution {
@@ -4193,7 +4228,8 @@ impl Connection {
                     );
                 }
             }
-
+        }
+        if moves || replaced {
             // Send display changed message.
             // 1. For compatibility with old versions ( < 1.2.4 ).
             // 2. Desktop version.
@@ -4234,6 +4270,67 @@ impl Connection {
         self.display_idx = display_idx;
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn existing_monitor_displays(&self, requested: &[usize]) -> Vec<usize> {
+        if self.video_source() != VideoSource::Monitor {
+            return requested.to_vec();
+        }
+        let displays = display_service::get_sync_displays();
+        if displays.is_empty() {
+            return requested.to_vec();
+        }
+        let existing = display_service::existing_displays(requested, displays.len());
+        if existing.is_empty() && !requested.is_empty() {
+            vec![display_service::primary_of(&displays)]
+        } else {
+            existing
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn existing_monitor_displays(&self, requested: &[usize]) -> Vec<usize> {
+        requested.to_vec()
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn leave_missing_displays(&mut self, displays: &[DisplayInfo]) {
+        if displays.is_empty() || self.video_source() != VideoSource::Monitor {
+            return;
+        }
+        let Some(server) = self.server.upgrade() else {
+            return;
+        };
+        let watched = server
+            .read()
+            .unwrap()
+            .subscribed_displays(self.inner.id(), VideoSource::Monitor);
+        if watched.iter().all(|d| *d < displays.len()) {
+            return;
+        }
+        let mut keep = display_service::existing_displays(&watched, displays.len());
+        if keep.is_empty() {
+            keep.push(display_service::primary_of(displays));
+        }
+        log::info!(
+            "#{} displays {:?} are gone ({} left), now capturing {:?}",
+            self.inner.id(),
+            watched,
+            displays.len(),
+            keep
+        );
+        self.capture_displays(&[], &[], &keep).await;
+        if !keep.contains(&self.display_idx) {
+            self.display_idx = keep[0];
+        }
+        if let Some(msg_out) = video_service::make_display_changed_msg(
+            self.display_idx,
+            displays.get(self.display_idx).cloned(),
+            VideoSource::Monitor,
+        ) {
+            let _ = self.send(msg_out).await;
+        }
+    }
+
     #[cfg(windows)]
     async fn handle_elevation_request(&mut self, para: portable_client::StartPara) {
         let mut err;
@@ -4257,6 +4354,8 @@ impl Connection {
     }
 
     async fn capture_displays(&mut self, add: &[usize], sub: &[usize], set: &[usize]) {
+        let add = &self.existing_monitor_displays(add)[..];
+        let set = &self.existing_monitor_displays(set)[..];
         let video_source = self.video_source();
         if let Some(sever) = self.server.upgrade() {
             let mut lock = sever.write().unwrap();

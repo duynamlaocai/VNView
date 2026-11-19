@@ -6,13 +6,13 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
+import '../../common/widgets/tv_remote.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
@@ -43,8 +43,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
   final _idController = IDTextEditingController();
   final RxBool _idEmpty = true.obs;
 
-  /// Update url. If it's not null, means an update is available.
-  var _updateUrl = '';
   List<Peer> peers = [];
 
   bool isPeersLoading = false;
@@ -72,13 +70,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
         }
       }();
     }
-    if (isAndroid) {
-      Timer(const Duration(seconds: 5), () async {
-        _updateUrl = await bind.mainGetSoftwareUpdateUrl();
-        if (_updateUrl.isNotEmpty) setState(() {});
-      });
-    }
-
     _idController.addListener(() {
       _idEmpty.value = _idController.text.isEmpty;
     });
@@ -95,7 +86,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
         slivers: [
           SliverList(
               delegate: SliverChildListDelegate([
-            _buildUpdateUI(),
             _buildRemoteIDTextField(),
           ])),
           SliverFillRemaining(
@@ -112,28 +102,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
   void onConnect() {
     var id = _idController.id;
     connect(context, id);
-  }
-
-  /// UI for software update.
-  /// If [_updateUrl] is not empty, shows a button to update the software.
-  Widget _buildUpdateUI() {
-    return _updateUrl.isEmpty
-        ? const SizedBox(height: 0)
-        : InkWell(
-            onTap: () async {
-              final url = '$_updateUrl.apk';
-              if (await canLaunchUrl(Uri.parse(url))) {
-                await launchUrl(Uri.parse(url));
-              }
-            },
-            child: Container(
-                alignment: AlignmentDirectional.center,
-                width: double.infinity,
-                color: Colors.pinkAccent,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(translate('Download new version'),
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold))));
   }
 
   Future<void> _fetchPeers() async {
@@ -228,13 +196,16 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       // select all to facilitate removing text, just following the behavior of address input of chrome
                       fieldTextEditingController.selection = TextSelection(
                           baseOffset: 0, extentOffset: textLength);
-                      return AutoSizeTextField(
+                      final field = AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,
                         minFontSize: 18,
                         autocorrect: false,
                         enableSuggestions: false,
-                        keyboardType: isIOS ? TextInputType.number : TextInputType.visiblePassword,
+                        keyboardType: isIOS
+                            ? const TextInputType.numberWithOptions(
+                                signed: true)
+                            : TextInputType.visiblePassword,
                         onChanged: (String text) {
                           _idController.id = text;
                         },
@@ -265,6 +236,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           onConnect();
                         },
                       );
+                      return isAndroidTv
+                          ? Shortcuts(
+                              shortcuts: tvTextFieldShortcuts, child: field)
+                          : field;
                     },
                     onSelected: (option) {
                       setState(() {
@@ -329,8 +304,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   ),
                 ),
               ),
-              Obx(() => Offstage(
-                    offstage: _idEmpty.value,
+              Obx(() => Visibility(
+                    visible: !_idEmpty.value,
                     child: IconButton(
                         onPressed: () {
                           setState(() {

@@ -214,9 +214,7 @@ pub extern "system" fn Java_ffi_FFI_setManagedEnrollmentToken(
     let mut env = env;
     if let Ok(token) = env.get_string(&token) {
         let token: String = Into::<String>::into(token).trim().to_string();
-        if !token.is_empty() {
-            *MANAGED_ENROLLMENT_TOKEN.write().unwrap() = Some(token);
-        }
+        *MANAGED_ENROLLMENT_TOKEN.write().unwrap() = Some(token).filter(|t| !t.is_empty());
     }
 }
 

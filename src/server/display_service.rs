@@ -566,6 +566,21 @@ pub async fn update_get_sync_displays_on_login() -> ResultType<(Vec<DisplayInfo>
     Ok((sync_displays, primary_display_idx))
 }
 
+pub(super) fn primary_of(displays: &[DisplayInfo]) -> usize {
+    displays
+        .iter()
+        .position(|d| d.x == 0 && d.y == 0 && d.width > 0 && d.height > 0)
+        .unwrap_or(0)
+}
+
+pub(super) fn existing_displays(requested: &[usize], display_count: usize) -> Vec<usize> {
+    requested
+        .iter()
+        .copied()
+        .filter(|d| *d < display_count)
+        .collect()
+}
+
 fn normalize_primary_display_idx(primary_display_idx: usize, display_len: usize) -> usize {
     if primary_display_idx < display_len {
         primary_display_idx
@@ -684,7 +699,40 @@ pub fn try_get_displays_(add_headless: bool) -> ResultType<Vec<Display>> {
 
 #[cfg(test)]
 mod display_service_tests {
-    use super::normalize_primary_display_idx;
+    use super::{existing_displays, normalize_primary_display_idx, primary_of};
+    use hbb_common::message_proto::DisplayInfo;
+
+    fn display(x: i32, y: i32, width: i32, height: i32) -> DisplayInfo {
+        DisplayInfo {
+            x,
+            y,
+            width,
+            height,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn primary_is_the_display_at_the_origin() {
+        assert_eq!(primary_of(&[]), 0);
+        assert_eq!(
+            primary_of(&[display(-1920, 0, 1920, 1080), display(0, 0, 2560, 1440)]),
+            1
+        );
+        assert_eq!(
+            primary_of(&[display(0, 0, 0, 0), display(1920, 0, 1920, 1080)]),
+            0
+        );
+        assert_eq!(primary_of(&[display(0, 0, 1920, 1080)]), 0);
+    }
+
+    #[test]
+    fn existing_displays_drops_the_gone_ones() {
+        assert_eq!(existing_displays(&[0, 1], 2), vec![0, 1]);
+        assert_eq!(existing_displays(&[0, 1], 1), vec![0]);
+        assert_eq!(existing_displays(&[1, 2], 1), Vec::<usize>::new());
+        assert_eq!(existing_displays(&[], 1), Vec::<usize>::new());
+    }
 
     #[test]
     fn normalize_primary_display_idx_bounds() {

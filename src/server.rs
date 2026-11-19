@@ -504,8 +504,8 @@ impl Server {
         }
     }
 
-    pub fn add_camera_connection(&mut self, conn: ConnInner) {
-        if camera::primary_camera_exists() {
+    pub fn add_camera_connection(&mut self, conn: ConnInner, subscribe: bool) {
+        if subscribe && camera::primary_camera_exists() {
             let primary_camera_name =
                 video_service::get_service_name(VideoSource::Camera, camera::PRIMARY_CAMERA_IDX);
             if let Some(s) = self.services.get(&primary_camera_name) {
@@ -620,7 +620,21 @@ impl Server {
             })
             .count()
     }
-    
+
+    pub fn subscribed_displays(&self, conn_id: i32, source: VideoSource) -> Vec<usize> {
+        let prefix = source.service_name_prefix();
+        let mut displays: Vec<usize> = self
+            .services
+            .iter()
+            .filter_map(|(name, service)| {
+                let idx = name.strip_prefix(prefix)?.parse::<usize>().ok()?;
+                service.is_subed(conn_id).then_some(idx)
+            })
+            .collect();
+        displays.sort_unstable();
+        displays
+    }
+
     fn capture_displays(
         &mut self,
         conn: ConnInner,
@@ -696,8 +710,18 @@ pub fn check_zombie() {
 /// If true, the server will be started.
 /// Otherwise, client will check if there's already a server and start one if not.
 #[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn start_server(_is_server: bool) {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        log::info!("Server already running in this process");
+        return;
+    }
+    run_rendezvous_mediators();
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tokio::main]
-pub async fn start_server(_is_server: bool) {
+async fn run_rendezvous_mediators() {
     crate::RendezvousMediator::start_all().await;
 }
 

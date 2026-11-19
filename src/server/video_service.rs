@@ -801,9 +801,13 @@ fn run(vs: VideoService) -> ResultType<()> {
 
                 #[cfg(windows)]
                 if !c.is_gdi() {
-                    c.set_gdi();
-                    log::info!("dxgi error, fall back to gdi: {:?}", err);
-                    continue;
+                    let screen_capturer = vs.source.is_monitor()
+                        && c._capturer_privacy_mode_id == INVALID_PRIVACY_MODE_CONN_ID;
+                    if c.set_gdi() || !screen_capturer {
+                        log::info!("dxgi error, fall back to gdi: {:?}", err);
+                        continue;
+                    }
+                    log::info!("dxgi error and no gdi capturer, rebuilding: {:?}", err);
                 }
                 return Err(err.into());
             }

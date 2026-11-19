@@ -2525,6 +2525,11 @@ fn positional_vk(code: winit::keyboard::KeyCode) -> Option<i64> {
     })
 }
 
+fn physical_scancode(kev: &winit::event::KeyEvent) -> u32 {
+    use winit::platform::scancode::PhysicalKeyExtScancode;
+    kev.physical_key.to_scancode().unwrap_or(0)
+}
+
 fn vk_keycode(kev: &winit::event::KeyEvent) -> i64 {
     let physical = match kev.physical_key {
         winit::keyboard::PhysicalKey::Code(c) => Some(c),
@@ -4816,6 +4821,7 @@ pub fn run_window_source(
                         {
                             let etype = if kev.state == ElementState::Pressed { 0x2001 } else { 0x2002 };
                             let code = vk_keycode(&kev);
+                            host::set_key_scancode(physical_scancode(&kev));
                             let mut consumed = code != 0
                                 && host::dispatch_on_key(&mut interp, &engine, etype, code, key_mods);
                             // Deliver KEY_CHAR after KEY_DOWN so self.onKey can
@@ -4834,6 +4840,7 @@ pub fn run_window_source(
                                     }
                                 }
                             }
+                            host::set_key_scancode(0);
                             if consumed {
                                 host::drain_events(&mut interp, &engine);
                                 window.request_redraw();

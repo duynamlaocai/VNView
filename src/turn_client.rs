@@ -706,4 +706,3 @@ pub async fn release_relay(relay: Arc<impl Conn>) {
 pub fn host_plain_ms() -> u64 {
     HOST_PLAIN_MS
 }
-

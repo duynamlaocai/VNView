@@ -13,6 +13,11 @@ import 'package:flutter_hbb/models/input_model.dart';
 
 import './gestures.dart';
 
+final _tvAppKeys = {
+  LogicalKeyboardKey.goBack,
+  LogicalKeyboardKey.contextMenu,
+};
+
 class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
   final ValueChanged<bool>? onFocusChange;
@@ -45,10 +50,37 @@ class RawKeyFocusScope extends StatelessWidget {
                 : null,
             onKeyEvent: useRawKeyEvents
                 ? null
-                : (FocusNode node, KeyEvent event) =>
-                    inputModel.handleKeyEvent(event),
+                : (FocusNode node, KeyEvent event) {
+                    if (!isAndroidTv) return inputModel.handleKeyEvent(event);
+                    if (_tvAppKeys.contains(event.logicalKey)) {
+                      return KeyEventResult.ignored;
+                    }
+                    return inputModel.handleKeyEvent(_tvSelectAsEnter(event));
+                  },
             child: child));
   }
+}
+
+KeyEvent _tvSelectAsEnter(KeyEvent event) {
+  if (event.logicalKey != LogicalKeyboardKey.select) return event;
+  const physicalKey = PhysicalKeyboardKey.enter;
+  const logicalKey = LogicalKeyboardKey.enter;
+  if (event is KeyDownEvent) {
+    return KeyDownEvent(
+        physicalKey: physicalKey,
+        logicalKey: logicalKey,
+        timeStamp: event.timeStamp);
+  }
+  if (event is KeyRepeatEvent) {
+    return KeyRepeatEvent(
+        physicalKey: physicalKey,
+        logicalKey: logicalKey,
+        timeStamp: event.timeStamp);
+  }
+  return KeyUpEvent(
+      physicalKey: physicalKey,
+      logicalKey: logicalKey,
+      timeStamp: event.timeStamp);
 }
 
 class RawTouchGestureDetectorRegion extends StatefulWidget {

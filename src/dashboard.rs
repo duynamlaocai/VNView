@@ -28,6 +28,8 @@ const LINK_POLL_INTERVAL_SECS: u64 = 30;
 const KEY_SCHEME: u8 = if cfg!(any(target_os = "macos", target_os = "linux", target_os = "freebsd")) { 1 } else { 2 };
 
 static DASHBOARD_RUNNING: AtomicBool = AtomicBool::new(false);
+static DASHBOARD_START_REQUESTS: AtomicU64 = AtomicU64::new(0);
+static LAST_LINK_ATTEMPT: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
 static IN_SESSION: AtomicBool = AtomicBool::new(false);
 static REGISTER_ACKED: AtomicBool = AtomicBool::new(false);
 static BACKGROUND_MCP_TX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, serde_json::Value)>>> =
@@ -39,6 +41,7 @@ static TICKET_STATUS_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 lazy_static::lazy_static! {
     static ref SESSION_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::new();
+    static ref LINK_CHANGED: tokio::sync::Notify = tokio::sync::Notify::new();
     static ref NETWORK_APPLY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
 }
 
@@ -106,6 +109,11 @@ fn queue_network_settings(event: NetworkSettingsEvent) {
 
 pub fn is_linked() -> bool {
     !Config::get_option("dashboard_user_id").is_empty()
+}
+
+pub fn policy_blocks(get_option: impl Fn(&str) -> String, enable_prefix_option: &str) -> bool {
+    !get_option("dashboard_user_id").is_empty()
+        && get_option(&policy_option_key(enable_prefix_option)) == "N"
 }
 
 pub fn set_pending_quick_connect_token(token: &str) {
@@ -346,6 +354,7 @@ pub fn keep_service_owned_options(
                     | crate::desk::OPTION
                     | "tamper-code-hash"
                     | "tamper-code-salt"
+                    | "reg_recovery"
             )
             || (current.contains_key(&key) && crate::core_main::SERVICE_ONLY_OPTIONS.contains(&key.as_str()))
             || (locked && (key == "invite_code" || SERVICE_LINK_OPTIONS.contains(&key.as_str())))
@@ -463,6 +472,25 @@ fn pending_device_name() -> String {
     name
 }
 
+#[cfg(target_os = "android")]
+static MANAGED_DEVICE_NAME: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+#[cfg(target_os = "android")]
+pub fn set_managed_device_name(name: &str) {
+    *MANAGED_DEVICE_NAME.lock().unwrap() = fit_device_name(name);
+}
+
+#[cfg(target_os = "android")]
+pub fn queue_managed_device_name(just_linked: bool) {
+    let name = MANAGED_DEVICE_NAME.lock().unwrap().clone();
+    if name.is_empty() || (!just_linked && Config::get_option("managed-device-name") == name) {
+        return;
+    }
+    log::info!("Dashboard: device name from managed configuration queued");
+    Config::set_option("managed-device-name".to_owned(), name.clone());
+    Config::set_option("pending-device-name".to_owned(), name);
+}
+
 fn add_user_device_names(payload: &mut serde_json::Value) {
     let computer = Config::get_option("device-name-pc");
     if computer.is_empty() {
@@ -474,13 +502,57 @@ fn add_user_device_names(payload: &mut serde_json::Value) {
 
 pub const DEVICE_KEY_ERROR_CODES: [&str; 2] = ["device_key_invalid", "device_key_required"];
 
+#[cfg(windows)]
+pub const DEVICE_LINK_OPTIONS: [&str; 7] = [
+    "dashboard_user_id",
+    "dashboard_device_id",
+    "dashboard_account_name",
+    "dashboard_device_name",
+    "dashboard-device-key",
+    "dashboard-log-token",
+    "last_enrolled_invite_code",
+];
+
+fn clear_dashboard_link() {
+    for key in ["dashboard_user_id", "dashboard_device_name", "invite_code"] {
+        Config::set_option(key.to_owned(), String::new());
+    }
+    remove_enrollment_artifacts();
+}
+
 fn forget_dashboard_link(reason: &str) {
     log::warn!("Dashboard: {}, unlinking", reason);
-    Config::set_option("dashboard_user_id".to_owned(), String::new());
-    Config::set_option("dashboard_device_name".to_owned(), String::new());
+    clear_dashboard_link();
     Config::set_option("dashboard-device-key".to_owned(), String::new());
-    Config::set_option("invite_code".to_owned(), String::new());
-    remove_enrollment_artifacts();
+    #[cfg(target_os = "android")]
+    if adopt_managed_enrollment_token() {
+        log::info!("Dashboard: enrolling again with the managed enrollment token");
+        DASHBOARD_START_REQUESTS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+pub fn unlink() {
+    log::info!("Dashboard: unlinked on this device");
+    clear_dashboard_link();
+    for key in ["dashboard_device_id", "dashboard_account_name"] {
+        Config::set_option(key.to_owned(), String::new());
+    }
+    *LAST_LINK_ATTEMPT.lock().unwrap() = None;
+    LINK_CHANGED.notify_one();
+}
+
+#[cfg(target_os = "android")]
+pub fn adopt_managed_enrollment_token() -> bool {
+    if is_linked() || !get_prefilled_enrollment_token().is_empty() {
+        return false;
+    }
+    match scrap::android::get_managed_enrollment_token() {
+        Some(token) => {
+            set_prefilled_enrollment_token(&token);
+            true
+        }
+        None => false,
+    }
 }
 
 fn apply_access_lock(locked: bool) {
@@ -1364,6 +1436,8 @@ pub async fn link_device() -> ResultType<()> {
         Config::set_option("dashboard_user_id".to_owned(), final_user_id.clone());
         Config::set_option("dashboard_device_id".to_owned(), device_id.clone());
         log::info!("Dashboard user ID stored: {}", final_user_id);
+        #[cfg(target_os = "android")]
+        queue_managed_device_name(true);
     }
 
     if !invite_code.is_empty() {
@@ -1591,6 +1665,20 @@ fn get_mac_address() -> String {
     "".to_string()
 }
 
+const LOCAL_IP_CONFIG_TIMEOUT: Duration = Duration::from_secs(2);
+
+async fn read_local_ip_config(local_ip: &str) -> &'static str {
+    if local_ip.is_empty() {
+        return "";
+    }
+    let ip = local_ip.to_string();
+    let lookup = tokio::task::spawn_blocking(move || crate::ip_config::local_ip_config(&ip));
+    match tokio::time::timeout(LOCAL_IP_CONFIG_TIMEOUT, lookup).await {
+        Ok(Ok(label)) => label,
+        _ => "",
+    }
+}
+
 fn apply_pending_proxy() {
     let path = Config::shared_path("Proxy.json");
     let content = match std::fs::read_to_string(&path) {
@@ -1626,13 +1714,32 @@ fn apply_pending_proxy() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn start() {
+pub fn start() {
+    DASHBOARD_START_REQUESTS.fetch_add(1, Ordering::SeqCst);
     if DASHBOARD_RUNNING.swap(true, Ordering::SeqCst) {
         log::info!("Dashboard connection already running");
+        LINK_CHANGED.notify_one();
         return;
     }
+    loop {
+        let requests = DASHBOARD_START_REQUESTS.load(Ordering::SeqCst);
+        run_dashboard();
+        DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
+        let has_work = is_linked()
+            || !get_invite_code().is_empty()
+            || !get_prefilled_enrollment_token().is_empty();
+        if !has_work
+            || DASHBOARD_START_REQUESTS.load(Ordering::SeqCst) == requests
+            || DASHBOARD_RUNNING.swap(true, Ordering::SeqCst)
+        {
+            break;
+        }
+        log::info!("Dashboard link requested while the connection was stopping, starting again");
+    }
+}
 
+#[tokio::main(flavor = "current_thread")]
+async fn run_dashboard() {
     if !is_linked() {
         release_device_policy();
         if !follows_service() {
@@ -1647,7 +1754,6 @@ pub async fn start() {
 
     refresh_dashboard_endpoints().await;
 
-    let mut last_link_attempt: Option<tokio::time::Instant> = None;
     #[cfg(windows)]
     let mut last_wake: Option<tokio::time::Instant> = None;
     loop {
@@ -1685,25 +1791,29 @@ pub async fn start() {
         if is_linked() && !artifacts_actionable {
             break;
         }
-        let attempt_due = last_link_attempt
-            .map(|t| t.elapsed().as_secs() >= LINK_RETRY_INTERVAL_SECS)
-            .unwrap_or(true);
+        let artifact_digest = enrollment_artifact_digest();
+        let attempt_due = LAST_LINK_ATTEMPT.lock().unwrap().as_ref().map_or(true, |(at, digest)| {
+            *digest != artifact_digest || at.elapsed().as_secs() >= LINK_RETRY_INTERVAL_SECS
+        });
         if !is_linked() && sentinel_supersedes_artifacts() && adopt_enrollment_sentinel() {
             if !invite_code.is_empty() {
                 Config::set_option("last_enrolled_invite_code".to_owned(), invite_code);
             }
             continue;
         }
-        let artifact_digest = enrollment_artifact_digest();
         if artifacts_actionable && attempt_due {
             let Some(_link_lock) = acquire_link_lock() else {
                 hbb_common::sleep(LINK_LOCK_WAIT_SECS).await;
                 continue;
             };
-            if last_link_attempt.is_some() {
+            let retrying = LAST_LINK_ATTEMPT
+                .lock()
+                .unwrap()
+                .replace((std::time::Instant::now(), artifact_digest.clone()))
+                .is_some();
+            if retrying {
                 refresh_dashboard_endpoints().await;
             }
-            last_link_attempt = Some(tokio::time::Instant::now());
             match link_device().await {
                 Ok(()) => {
                     Config::set_option("dashboard_link_error".to_owned(), String::new());
@@ -1728,16 +1838,18 @@ pub async fn start() {
         } else if !is_linked() && adopt_enrollment_sentinel() {
             continue;
         }
-        if is_linked() {
+        if is_linked() || !has_artifacts {
             break;
         }
-        hbb_common::sleep(LINK_POLL_INTERVAL_SECS as _).await;
+        select! {
+            _ = hbb_common::sleep(LINK_POLL_INTERVAL_SECS as _) => {}
+            _ = LINK_CHANGED.notified() => {}
+        }
     }
 
     let dashboard_user_id = get_dashboard_user_id();
     if dashboard_user_id.is_empty() {
         log::info!("No dashboard_user_id, not starting WebSocket");
-        DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
         return;
     }
 
@@ -1770,8 +1882,18 @@ pub async fn start() {
     let mut reconnect_delay = RECONNECT_DELAY_BASE_SECS;
 
     loop {
+        let dashboard_user_id = get_dashboard_user_id();
+        if dashboard_user_id.is_empty() {
+            log::info!("Device unlinked from dashboard, stopping reconnection");
+            release_device_policy();
+            if !follows_service() {
+                release_account_network().await;
+            }
+            break;
+        }
+
         let connected_at = tokio::time::Instant::now();
-        match dashboard_ws_loop(&get_dashboard_user_id()).await {
+        match dashboard_ws_loop(&dashboard_user_id).await {
             Ok(()) => {
                 log::info!("Dashboard WebSocket loop ended normally");
                 reconnect_delay = RECONNECT_DELAY_BASE_SECS;
@@ -1783,15 +1905,8 @@ pub async fn start() {
         if connected_at.elapsed() > Duration::from_secs(RECONNECT_HEALTHY_RESET_SECS) {
             reconnect_delay = RECONNECT_DELAY_BASE_SECS;
         }
-
         if get_dashboard_user_id().is_empty() {
-            log::info!("Device unlinked from dashboard, stopping reconnection");
-            release_device_policy();
-            if !follows_service() {
-                release_account_network().await;
-            }
-            DASHBOARD_RUNNING.store(false, Ordering::SeqCst);
-            break;
+            continue;
         }
 
         let jittered_delay = hbb_common::rand::Rng::gen_range(
@@ -1799,7 +1914,10 @@ pub async fn start() {
             0.5f32..=reconnect_delay as f32,
         );
         log::info!("Reconnecting dashboard WebSocket in {:.1}s...", jittered_delay);
-        hbb_common::sleep(jittered_delay).await;
+        select! {
+            _ = hbb_common::sleep(jittered_delay) => {}
+            _ = LINK_CHANGED.notified() => {}
+        }
         reconnect_delay = (reconnect_delay * 2).min(RECONNECT_DELAY_MAX_SECS);
     }
 }
@@ -1873,6 +1991,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     let local_ip = hbb_common::socket_client::get_lan_ipv4()
         .map(|ip| ip.to_string())
         .unwrap_or_default();
+    let local_ip_config = read_local_ip_config(&local_ip).await;
     let wol_enabled = !crate::ui_interface::get_option("wol-enabled").is_empty();
 
     let follower = follows_service();
@@ -1894,6 +2013,7 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
         "os": os_name,
         "mac_address": mac,
         "local_ip": local_ip,
+        "local_ip_config": local_ip_config,
         "wol_enabled": wol_enabled,
         "two_fa": !Config::get_option("2fa").is_empty(),
         "desk_capable": cfg!(not(any(target_os = "android", target_os = "ios"))),
@@ -2035,6 +2155,12 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
             }
             _ = SESSION_NOTIFY.notified() => {
                 report_session_transition(&mut sender, &device_id, &mut was_in_session).await?;
+            }
+            _ = LINK_CHANGED.notified() => {
+                if get_dashboard_user_id() != dashboard_user_id {
+                    log::info!("Dashboard link changed on this device, closing WebSocket");
+                    break;
+                }
             }
             _ = local_activity_changed() => {
                 report_local_activity(&mut sender, &device_id, &mut sent_local_activity).await?;

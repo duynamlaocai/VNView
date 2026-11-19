@@ -1464,6 +1464,17 @@ impl RemoteSession {
     ) {
         let hotkey_held = alt || ctrl || command;
 
+        #[cfg(target_os = "linux")]
+        if self.get_keyboard_mode() == "map" {
+            let scancode = wireui::engine::host::key_scancode();
+            if scancode != 0 {
+                if down_or_up <= 1 {
+                    self.send_linux_key_position(down_or_up, scancode + 8);
+                }
+                return;
+            }
+        }
+
         let mut key_event = KeyEvent::new();
         if down_or_up == 2 {
             if code <= 0x20 || code == 0x7F || hotkey_held {
@@ -1514,6 +1525,29 @@ impl RemoteSession {
             key_event.modifiers.push(ControlKey::Meta.into());
         }
         crate::keyboard::send_key_event(&key_event);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn send_linux_key_position(&self, down_or_up: i32, keycode: u32) {
+        let key = rdev::linux_key_from_code(keycode);
+        let event = rdev::Event {
+            time: std::time::SystemTime::now(),
+            unicode: None,
+            platform_code: 0,
+            position_code: keycode,
+            event_type: if down_or_up == 0 {
+                rdev::EventType::KeyPress(key)
+            } else {
+                rdev::EventType::KeyRelease(key)
+            },
+            usb_hid: 0,
+        };
+        crate::keyboard::client::process_event_with_session(
+            &self.get_keyboard_mode(),
+            &event,
+            None,
+            self,
+        );
     }
 
     #[cfg(target_os = "windows")]

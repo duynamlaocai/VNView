@@ -89,7 +89,9 @@ class HomePageState extends State<HomePage> {
             currentIndex: _selectedIndex,
             type: BottomNavigationBarType.fixed,
             selectedItemColor: MyTheme.accent, //
-            unselectedItemColor: MyTheme.darkGray,
+            unselectedItemColor: isAndroidTv
+                ? Theme.of(context).colorScheme.onSurface.withOpacity(0.7)
+                : MyTheme.darkGray,
             onTap: (index) => setState(() {
               // close chat overlay when go chat page
               if (_selectedIndex != index) {

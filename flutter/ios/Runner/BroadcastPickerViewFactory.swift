@@ -11,7 +11,7 @@ class BroadcastPickerHelper {
 
     private init() {}
 
-    func setup() {
+    func setup(in window: UIWindow?) {
         // Use a reasonable frame size — some iOS versions ignore very small picker views
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: -100, y: -100, width: 44, height: 44))
         picker.preferredExtension = Bundle.main.bundleIdentifier.map { $0 + ".BroadcastUploadExtension" }
@@ -20,7 +20,7 @@ class BroadcastPickerHelper {
         self.pickerView = picker
 
         // Add to key window so it exists in the view hierarchy (required for button action)
-        if let window = UIApplication.shared.windows.first {
+        if let window = window {
             window.addSubview(picker)
             NSLog("[BroadcastPicker] setup complete, added to window, preferredExtension: \(picker.preferredExtension ?? "nil")")
             NSLog("[BroadcastPicker] picker subviews: \(picker.subviews)")

@@ -320,7 +320,7 @@ mod tests {
 
     fn package(build_id: u64) -> Value {
         serde_json::json!({
-            "host": "dashboard.hoptodesk.com",
+            "host": UPDATE_HOSTS[0],
             "path": format!("/downloads/custom-builds/42/{}/remotedesk.deb", build_id),
             "sha256": "a".repeat(64),
             "build_id": build_id,
@@ -380,6 +380,6 @@ mod tests {
 
     #[test]
     fn seal_rejects_garbage() {
-        assert!(!seal_valid(&["custom-update", "dashboard.hoptodesk.com", "11", "u_example"], &"a".repeat(64), "AAAA"));
+        assert!(!seal_valid(&["custom-update", UPDATE_HOSTS[0], "11", "u_example"], &"a".repeat(64), "AAAA"));
     }
 }

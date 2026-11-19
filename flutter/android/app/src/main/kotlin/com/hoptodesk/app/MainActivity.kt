@@ -19,6 +19,8 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
@@ -52,6 +54,7 @@ class MainActivity : FlutterActivity() {
     private val channelTag = "mChannel"
     private val logTag = "mMainActivity"
     private var mainService: MainService? = null
+    private var tvKeyFrame: TvKeyFrame? = null
 
     private var isAudioStart = false
     private val audioRecordHandle = AudioRecordHandle(this, { false }, { isAudioStart })
@@ -105,6 +108,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun setContentView(view: View) {
+        if (isTelevision(this)) {
+            val frame = TvKeyFrame(this, view)
+            tvKeyFrame = frame
+            super.setContentView(frame)
+        } else {
+            super.setContentView(view)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        tvKeyFrame?.dispatchRemoteKeyWithoutFocus(event) == true || super.dispatchKeyEvent(event)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         clearPasswordIfRestoredToNewDevice(this)
@@ -123,6 +139,7 @@ class MainActivity : FlutterActivity() {
             if (!apiUrl.isNullOrEmpty()) {
                 FFI.setManagedApiUrl(apiUrl)
             }
+            FFI.setManagedDeviceName(managedDeviceName(this) ?: "")
         } catch (e: Throwable) {
             Log.e(logTag, "managed config read failed: ${e.message}")
         }
@@ -218,11 +235,21 @@ class MainActivity : FlutterActivity() {
                 }
                 START_ACTION -> {
                     if (call.arguments is String) {
-                        startAction(context, call.arguments as String)
-                        result.success(true)
+                        result.success(startAction(context, call.arguments as String))
                     } else {
                         result.success(false)
                     }
+                }
+                "can_open_all_files_access_settings" -> {
+                    result.success(canOpenAllFilesAccessSettings(context))
+                }
+                "get_enabled_accessibility_services" -> {
+                    result.success(
+                        Settings.Secure.getString(
+                            context.contentResolver,
+                            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                        ) ?: ""
+                    )
                 }
                 "check_video_permission" -> {
                     mainService?.let {
@@ -273,13 +300,20 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
 
                 }
+                "tv_keyboard_held" -> {
+                    tvKeyFrame?.keyboardHeld = call.arguments as Boolean
+                    result.success(true)
+                }
                 "try_sync_clipboard" -> {
                     rdClipboardManager?.syncClipboard(true)
                     result.success(true)
                 }
                 GET_START_ON_BOOT_OPT -> {
                     val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
-                    result.success(prefs.getBoolean(KEY_START_ON_BOOT_OPT, false))
+                    result.success(prefs.getBoolean(KEY_START_ON_BOOT_OPT, false) || managedStartOnBoot(this))
+                }
+                GET_START_ON_BOOT_MANAGED -> {
+                    result.success(managedStartOnBoot(this))
                 }
                 SET_START_ON_BOOT_OPT -> {
                     if (call.arguments is Boolean) {
@@ -313,6 +347,12 @@ class MainActivity : FlutterActivity() {
                     } else {
                         result.success(null)
                     }
+                }
+                "update_check" -> {
+                    AppUpdater.check(this@MainActivity, call.arguments == true, result)
+                }
+                "update_install" -> {
+                    AppUpdater.install(this@MainActivity, result)
                 }
                 "on_voice_call_started" -> {
                     onVoiceCallStarted()

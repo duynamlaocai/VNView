@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../common.dart';
+import '../common/widgets/tv_remote.dart';
 import '../generated_bridge.dart';
 
 final class RgbaFrame extends Struct {
@@ -170,6 +171,7 @@ class PlatformFFI {
         name = '${androidInfo.brand}-${androidInfo.model}';
         id = androidInfo.id.hashCode.toString();
         androidVersion = androidInfo.version.sdkInt;
+        isAndroidTv = hasTvFeature(androidInfo.systemFeatures);
       } else if (isIOS) {
         IosDeviceInfo iosInfo = await deviceInfo.iosInfo;
         name = iosInfo.utsname.machine;
@@ -215,6 +217,10 @@ class PlatformFFI {
       debugPrintStack(label: 'initialize failed: $e');
     }
     version = await getVersion();
+    if (isAndroid) {
+      final buildNumber = (await PackageInfo.fromPlatform()).buildNumber;
+      appBuildId = (int.tryParse(buildNumber) ?? 0) % 1000000;
+    }
   }
 
   Future<bool> tryHandle(Map<String, dynamic> evt) async {

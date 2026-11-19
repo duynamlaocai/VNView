@@ -45,6 +45,17 @@ class DashboardService : Service() {
         }
     }
 
+    private val restrictionsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            try {
+                FFI.setManagedEnrollmentToken(managedEnrollmentToken(this@DashboardService) ?: "")
+                FFI.setManagedDeviceName(managedDeviceName(this@DashboardService) ?: "")
+            } catch (e: Exception) {
+                Log.e(logTag, "managed configuration update failed: $e")
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -62,6 +73,16 @@ class DashboardService : Service() {
             batteryReceiver.onReceive(this, sticky)
         } catch (e: Exception) {
             Log.e(logTag, "battery receiver register failed: $e")
+        }
+        try {
+            val filter = IntentFilter(Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(restrictionsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(restrictionsReceiver, filter)
+            }
+        } catch (e: Exception) {
+            Log.e(logTag, "restrictions receiver register failed: $e")
         }
         isRunning = true
     }
@@ -84,17 +105,23 @@ class DashboardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
         isRunning = true
-        if (intent?.getBooleanExtra(EXT_INIT_FROM_BOOT, false) == true && !coreInited) {
+        val startedWithoutApp = intent == null || intent.getBooleanExtra(EXT_INIT_FROM_BOOT, false)
+        if (startedWithoutApp && !coreInited) {
             coreInited = true
             try {
                 FFI.init(this)
                 val restrictions = (getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager)?.applicationRestrictions
                 restrictions?.getString("custom_api_url")?.trim()?.takeIf { it.isNotEmpty() }?.let { FFI.setManagedApiUrl(it) }
+                managedEnrollmentToken(this)?.let { FFI.setManagedEnrollmentToken(it) }
+                FFI.setManagedDeviceName(managedDeviceName(this) ?: "")
                 val configPath = getSharedPreferences(KEY_SHARED_PREFERENCES, Context.MODE_PRIVATE)
                     .getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
                 FFI.startServer(configPath, "")
             } catch (e: Exception) {
-                Log.e(logTag, "boot core init failed: $e")
+                Log.e(logTag, "core init failed: $e")
+            }
+            if (intent == null && startOnBootEnabled(this)) {
+                startScreenSharingInBackground(this)
             }
         }
         return START_STICKY
@@ -138,6 +165,10 @@ class DashboardService : Service() {
     override fun onDestroy() {
         try {
             unregisterReceiver(batteryReceiver)
+        } catch (e: Exception) {
+        }
+        try {
+            unregisterReceiver(restrictionsReceiver)
         } catch (e: Exception) {
         }
         isRunning = false

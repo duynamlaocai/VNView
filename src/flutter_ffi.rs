@@ -56,17 +56,10 @@ fn initialize(app_dir: &str) {
         crate::common::apply_builtin_custom_client();
         crate::common::test_rendezvous_server();
         crate::common::test_nat_type();
-        if crate::dashboard::get_dashboard_user_id().is_empty()
-            && crate::dashboard::get_prefilled_enrollment_token().is_empty()
-        {
-            if let Some(token) = scrap::android::get_managed_enrollment_token() {
-                crate::dashboard::set_prefilled_enrollment_token(&token);
-            }
-        }
+        crate::dashboard::adopt_managed_enrollment_token();
+        crate::dashboard::queue_managed_device_name(false);
         std::thread::spawn(crate::dashboard::release_network_if_unlinked);
-        if crate::dashboard::is_linked()
-            || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
-        {
+        if dashboard_linked_or_enrolling() {
             std::thread::spawn(|| crate::dashboard::start());
         }
     }
@@ -118,6 +111,11 @@ fn apply_managed_api_url(url: Option<String>) {
         #[cfg(target_os = "android")]
         crate::rendezvous_mediator::RendezvousMediator::restart();
     }
+}
+
+#[cfg(target_os = "android")]
+fn dashboard_linked_or_enrolling() -> bool {
+    crate::dashboard::is_linked() || !crate::dashboard::get_prefilled_enrollment_token().is_empty()
 }
 
 #[inline]
@@ -998,6 +996,10 @@ pub fn main_set_option(key: String, value: String) {
     } else {
         set_option(key, value.clone());
     }
+}
+
+pub fn main_unlink_dashboard() {
+    crate::dashboard::unlink();
 }
 
 pub fn main_get_options() -> String {
@@ -2273,6 +2275,14 @@ pub fn main_get_local_network_host() -> SyncReturn<String> {
     SyncReturn(hbb_common::api::local_network_host())
 }
 
+pub fn main_get_lan_ip() -> SyncReturn<String> {
+    SyncReturn(
+        hbb_common::socket_client::get_lan_ipv4()
+            .map(|ip| ip.to_string())
+            .unwrap_or_default(),
+    )
+}
+
 pub fn main_check_hwcodec() {
     check_hwcodec()
 }
@@ -2328,6 +2338,8 @@ pub fn main_get_common(key: String) -> String {
         return false.to_string();
     } else if key == "transfer-job-id" {
         return hbb_common::fs::get_next_job_id().to_string();
+    } else if key == "has-enrollment-token" {
+        return (!crate::dashboard::get_prefilled_enrollment_token().is_empty()).to_string();
     } else {
         "".to_owned()
     }
@@ -2382,9 +2394,40 @@ pub mod server_side {
             *config::APP_DIR.write().unwrap() = app_dir.into();
         }
         super::apply_managed_api_url(scrap::android::get_managed_api_url());
+        crate::dashboard::adopt_managed_enrollment_token();
+        crate::dashboard::queue_managed_device_name(false);
         std::thread::spawn(move || start_server(true));
-        if crate::dashboard::is_linked() {
+        if super::dashboard_linked_or_enrolling() {
             std::thread::spawn(|| crate::dashboard::start());
+        }
+    }
+
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_setRemoteInputAvailable(
+        _env: JNIEnv,
+        _class: JClass,
+        available: jboolean,
+    ) {
+        if config::APP_DIR.read().unwrap().is_empty() {
+            return;
+        }
+        let value = if available == 0 { "N" } else { "Y" };
+        super::main_set_option(config::keys::OPTION_ENABLE_KEYBOARD.to_owned(), value.to_owned());
+    }
+
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_setManagedDeviceName(
+        env: JNIEnv,
+        _class: JClass,
+        name: JString,
+    ) {
+        let mut env = env;
+        if let Ok(name) = env.get_string(&name) {
+            let name: String = name.into();
+            crate::dashboard::set_managed_device_name(&name);
+            if !config::APP_DIR.read().unwrap().is_empty() {
+                crate::dashboard::queue_managed_device_name(false);
+            }
         }
     }
 
