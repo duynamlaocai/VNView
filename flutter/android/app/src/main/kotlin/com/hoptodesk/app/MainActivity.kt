@@ -56,11 +56,11 @@ class MainActivity : FlutterActivity() {
     private var mainService: MainService? = null
     private var tvKeyFrame: TvKeyFrame? = null
 
-    private var isAudioStart = false
-    private val audioRecordHandle = AudioRecordHandle(this, { false }, { isAudioStart })
+    private val audioRecordHandle = AudioRecordHandle(this, { false })
     
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TextActions.loadInBackground(flutterEngine)
         if (MainService.isReady) {
             Intent(activity, MainService::class.java).also {
                 bindService(it, serviceConnection, Context.BIND_AUTO_CREATE)
@@ -150,7 +150,9 @@ class MainActivity : FlutterActivity() {
         if (isFinishing) {
             FFI.closeAllSessions()
         }
+        audioRecordHandle.destroy()
         mainService?.let {
+            it.onVoiceCallClosed()
             unbindService(serviceConnection)
         }
         super.onDestroy()
@@ -161,6 +163,10 @@ class MainActivity : FlutterActivity() {
             Log.d(logTag, "onServiceConnected")
             val binder = service as MainService.LocalBinder
             mainService = binder.getService()
+            if (audioRecordHandle.viewerInCall) {
+                audioRecordHandle.destroy()
+                mainService?.onVoiceCallStarted()
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -449,7 +455,6 @@ class MainActivity : FlutterActivity() {
         mainService?.let {
             ok = it.onVoiceCallStarted()
         } ?: let {
-            isAudioStart = true
             ok = audioRecordHandle.onVoiceCallStarted(null)
         }
         if (!ok) {
@@ -465,12 +470,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun onVoiceCallClosed() {
-        var ok = false
+        var ok = audioRecordHandle.onVoiceCallClosed(null)
         mainService?.let {
-            ok = it.onVoiceCallClosed()
-        } ?: let {
-            isAudioStart = false
-            ok = audioRecordHandle.onVoiceCallClosed(null)
+            ok = it.onVoiceCallClosed() && ok
         }
         if (!ok) {
             // Rarely happens, So we just add log and msgbox here.

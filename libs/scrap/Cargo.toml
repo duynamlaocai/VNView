@@ -15,7 +15,6 @@ drm = ["wayland", "hbb_common/wayland_probe"]
 mediacodec = ["ndk"]
 linux-pkg-config = ["dep:pkg-config"]
 nativecodec = ["dep:windows", "dep:cidre"]
-vram = []
 
 [dependencies]
 cfg-if = "1.0"

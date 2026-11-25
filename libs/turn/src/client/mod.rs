@@ -18,6 +18,7 @@ use tokio_socks::tcp::Socks5Stream;
 use std::io;
 use std::net::SocketAddr;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -288,6 +289,7 @@ impl ClientInternal {
         self.on_connection_bound = Some(rx);
 
         tokio::spawn(async move {
+            let delivered = AtomicBool::new(false);
             let mut buf = vec![0u8; MAX_DATA_BUFFER_SIZE];
             loop {
                 //TODO: gracefully exit loop
@@ -317,6 +319,7 @@ impl ClientInternal {
                     tls_config.clone(),
                     (*nonce.clone().lock().await).clone(),
                     tx.clone(),
+                    &delivered,
                     socks5_proxy.clone(),
                     proxy_target.clone(),
                 )
@@ -355,6 +358,7 @@ impl ClientInternal {
         tls_config: Option<TlsConfig>,
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
+        delivered: &AtomicBool,
         socks5_proxy: Option<Socks5ProxyConfig>,
         proxy_target: String,
     ) -> Result<()> {
@@ -377,7 +381,7 @@ impl ClientInternal {
         //  - Non-STUN message from the STUN server
 
         if is_message(data) {
-            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound, socks5_proxy, proxy_target).await
+            ClientInternal::handle_stun_message(tr_map, read_ch_tx, data, from, username, password, realm, tls_config, nonce, on_connection_bound, delivered, socks5_proxy, proxy_target).await
         } else if ChannelData::is_channel_data(data) {
             ClientInternal::handle_channel_data(binding_mgr, read_ch_tx, data).await
         } else if !stun_serv_str.is_empty() && from.to_string() == *stun_serv_str {
@@ -401,6 +405,7 @@ impl ClientInternal {
         tls_config: Option<TlsConfig>,
         nonce: TextAttribute,
         on_connection_bound: mpsc::Sender<MaybeTlsStream>,
+        delivered: &AtomicBool,
         socks5_proxy: Option<Socks5ProxyConfig>,
         proxy_target: String,
     ) -> Result<()> {
@@ -432,7 +437,7 @@ impl ClientInternal {
                 let mut connection_id = ConnectionID::default();
                 connection_id.get_from(&msg)?;
 
-                let stream = ClientInternal::bind_connection(
+                match ClientInternal::bind_connection(
                     from,
                     proxy_target,
                     connection_id,
@@ -443,9 +448,19 @@ impl ClientInternal {
                     nonce,
                     socks5_proxy,
                 )
-                .await?;
-                if let Err(send_err) = on_connection_bound.send(stream).await {
-                    log::error!("Failed to send message: {:?}", send_err);
+                .await
+                {
+                    Ok(stream) => {
+                        if on_connection_bound.try_send(stream).is_ok() {
+                            delivered.store(true, Ordering::SeqCst);
+                        } else {
+                            log::warn!("extra relay connection attempt not needed, closed it");
+                        }
+                    }
+                    Err(err) if delivered.load(Ordering::SeqCst) => {
+                        log::warn!("relay connection attempt could not be bound: {}", err)
+                    }
+                    Err(err) => return Err(err),
                 }
             }
 

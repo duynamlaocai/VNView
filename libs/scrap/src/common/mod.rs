@@ -57,8 +57,6 @@ pub mod codec_bench;
 #[cfg(feature = "mediacodec")]
 pub mod mediacodec;
 pub mod vpxcodec;
-#[cfg(feature = "vram")]
-pub mod vram;
 pub use self::convert::*;
 pub const STRIDE_ALIGN: usize = 64; // commonly used in libvpx vpx_img_alloc caller
 pub const HW_STRIDE_ALIGN: usize = 0; // recommended by av_frame_get_buffer
@@ -148,11 +146,6 @@ pub trait TraitCapturer {
     #[cfg(windows)]
     fn set_gdi(&mut self) -> bool;
 
-    #[cfg(feature = "vram")]
-    fn device(&self) -> AdapterDevice;
-
-    #[cfg(feature = "vram")]
-    fn set_output_texture(&mut self, texture: bool);
 }
 
 #[derive(Debug, Clone, Copy)]

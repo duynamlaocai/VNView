@@ -14,12 +14,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.widget.EditText
 import android.view.accessibility.AccessibilityEvent
 import android.view.ViewGroup.LayoutParams
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.KeyEvent as KeyEventAndroid
+import android.view.KeyCharacterMap
 import android.view.ViewConfiguration
 import android.graphics.Rect
 import android.media.AudioManager
@@ -34,7 +36,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import hbb.MessageOuterClass.KeyEvent
 import hbb.MessageOuterClass.KeyboardMode
+import hbb.MessageOuterClass.ControlKey
 import hbb.KeyEventConverter
+import java.text.DecimalFormatSymbols
 
 // const val BUTTON_UP = 2
 // const val BUTTON_BACK = 0x08
@@ -443,11 +447,32 @@ class InputService : AccessibilityService() {
         val keyboardMode = keyEvent.getMode()
 
         var textToCommit: String? = null
+        val isDown = keyEvent.getDown() || keyEvent.getPress()
+        trackHeldModifier(keyEvent)
+
+        clipboardShortcutFor(keyEvent, keyboardMode)?.let { shortcut ->
+            if (isDown) {
+                Handler(Looper.getMainLooper()).post { performClipboardShortcut(shortcut) }
+            }
+            return
+        }
+
+        commandShortcutFor(keyEvent, keyboardMode, isDown)?.let { event ->
+            sendCommandShortcut(event, keyEvent.getPress())
+            return
+        }
+
+        val numpadText = numpadTextFor(keyEvent)
 
         // [down] indicates the key's state(down or up).
         // [press] indicates a click event(down and up).
         // https://github.com/rustdesk/rustdesk/blob/3a7594755341f023f56fa4b6a43b60d6b47df88d/flutter/lib/models/input_model.dart#L688
-        if (keyEvent.hasSeq()) {
+        if (numpadText != null) {
+            if (!isDown) {
+                return
+            }
+            textToCommit = numpadText
+        } else if (keyEvent.hasSeq()) {
             textToCommit = keyEvent.getSeq()
         } else if (keyboardMode == KeyboardMode.Legacy) {
             if (keyEvent.hasChr() && (keyEvent.getDown() || keyEvent.getPress())) {
@@ -464,7 +489,7 @@ class InputService : AccessibilityService() {
 
         var ke: KeyEventAndroid? = null
         if (Build.VERSION.SDK_INT < 33 || textToCommit == null) {
-            ke = KeyEventConverter.toAndroidKeyEvent(keyEvent)
+            ke = withHeldModifiers(keyEvent, KeyEventConverter.toAndroidKeyEvent(keyEvent))
         }
         ke?.let { event ->
             if (tryHandleVolumeKeyEvent(event)) {
@@ -516,6 +541,226 @@ class InputService : AccessibilityService() {
             }
         }
     }
+
+    private enum class ClipboardShortcut(val nodeAction: Int, val menuId: Int) {
+        SELECT_ALL(AccessibilityNodeInfo.ACTION_SET_SELECTION, android.R.id.selectAll),
+        COPY(AccessibilityNodeInfo.ACTION_COPY, android.R.id.copy),
+        CUT(AccessibilityNodeInfo.ACTION_CUT, android.R.id.cut),
+        PASTE(AccessibilityNodeInfo.ACTION_PASTE, android.R.id.paste),
+    }
+
+    private val trackedModifiers = setOf(
+        ControlKey.Control, ControlKey.RControl, ControlKey.Meta, ControlKey.RWin, ControlKey.Alt, ControlKey.RAlt,
+        ControlKey.Shift, ControlKey.RShift
+    )
+
+    private fun isCommandActive(keyEvent: KeyEvent): Boolean =
+        isModifierActive(keyEvent, ControlKey.Control, ControlKey.RControl, ControlKey.Meta, ControlKey.RWin)
+
+    private fun isAltActive(keyEvent: KeyEvent): Boolean =
+        isModifierActive(keyEvent, ControlKey.Alt, ControlKey.RAlt)
+
+    private fun isShiftActive(keyEvent: KeyEvent): Boolean =
+        isModifierActive(keyEvent, ControlKey.Shift, ControlKey.RShift)
+
+    private val ctrlMeta = KeyEventAndroid.META_CTRL_ON or KeyEventAndroid.META_CTRL_LEFT_ON
+    private val shiftMeta = KeyEventAndroid.META_SHIFT_ON or KeyEventAndroid.META_SHIFT_LEFT_ON
+
+    private fun commandShortcutFor(keyEvent: KeyEvent, keyboardMode: KeyboardMode, isDown: Boolean): KeyEventAndroid? {
+        if (!isCommandActive(keyEvent) || isAltActive(keyEvent) || !keyEvent.hasChr() || keyEvent.hasControlKey()) {
+            return null
+        }
+        val chr = keyEvent.getChr()
+        var meta = ctrlMeta
+        if (isShiftActive(keyEvent)) {
+            meta = meta or shiftMeta
+        }
+        val keyCode = if (keyboardMode == KeyboardMode.Legacy) {
+            val c = if (chr in 1..26) 'a' + (chr - 1) else chr.toChar()
+            if (c.isUpperCase()) {
+                meta = meta or shiftMeta
+            }
+            keyCodeForChar(c.lowercaseChar())
+        } else {
+            chr
+        }
+        if (keyCode == 0) {
+            return null
+        }
+        val now = SystemClock.uptimeMillis()
+        val action = if (isDown) KeyEventAndroid.ACTION_DOWN else KeyEventAndroid.ACTION_UP
+        return KeyEventAndroid(now, now, action, keyCode, 0, meta)
+    }
+
+    private fun keyCodeForChar(c: Char): Int {
+        val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(charArrayOf(c)) ?: return 0
+        return events.firstOrNull { !KeyEventAndroid.isModifierKey(it.keyCode) }?.keyCode ?: 0
+    }
+
+    private fun sendCommandShortcut(event: KeyEventAndroid, isPress: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) {
+            return
+        }
+        try {
+            getInputMethod()?.getCurrentInputConnection()?.let { connection ->
+                connection.sendKeyEvent(event)
+                if (isPress) {
+                    connection.sendKeyEvent(KeyEventAndroid.changeAction(event, KeyEventAndroid.ACTION_UP))
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(logTag, "Command shortcut error: ${e.message}")
+        }
+    }
+
+    private fun withHeldModifiers(keyEvent: KeyEvent, event: KeyEventAndroid): KeyEventAndroid {
+        if (KeyEventAndroid.isModifierKey(event.keyCode)) {
+            return event
+        }
+        var meta = event.metaState
+        if (isCommandActive(keyEvent)) {
+            meta = meta or ctrlMeta
+        }
+        if (isShiftActive(keyEvent)) {
+            meta = meta or shiftMeta
+        }
+        return if (meta == event.metaState) {
+            event
+        } else {
+            KeyEventAndroid(event.downTime, event.eventTime, event.action, event.keyCode, event.repeatCount, meta)
+        }
+    }
+    private val heldModifierSince = HashMap<ControlKey, Long>()
+    private val heldModifierMaxMs = 10_000L
+
+    private fun trackHeldModifier(keyEvent: KeyEvent) {
+        if (!keyEvent.hasControlKey() || keyEvent.getControlKey() !in trackedModifiers) {
+            return
+        }
+        synchronized(heldModifierSince) {
+            if (keyEvent.getDown()) {
+                heldModifierSince[keyEvent.getControlKey()] = SystemClock.uptimeMillis()
+            } else {
+                heldModifierSince.remove(keyEvent.getControlKey())
+            }
+        }
+    }
+
+    private fun isHeld(key: ControlKey): Boolean {
+        val since = synchronized(heldModifierSince) { heldModifierSince[key] } ?: return false
+        return SystemClock.uptimeMillis() - since < heldModifierMaxMs
+    }
+
+    private fun isModifierActive(keyEvent: KeyEvent, vararg keys: ControlKey): Boolean {
+        val modifiers = keyEvent.getModifiersList()
+        return keys.any { modifiers.contains(it) || isHeld(it) }
+    }
+
+    private fun clipboardShortcutFor(keyEvent: KeyEvent, keyboardMode: KeyboardMode): ClipboardShortcut? {
+        if (!isCommandActive(keyEvent) || isAltActive(keyEvent) || isShiftActive(keyEvent) || !keyEvent.hasChr()) {
+            return null
+        }
+        val chr = keyEvent.getChr()
+        val letter = if (keyboardMode == KeyboardMode.Legacy) {
+            if (chr in 1..26) 'a' + (chr - 1) else chr.toChar().lowercaseChar()
+        } else {
+            when (chr) {
+                KeyEventAndroid.KEYCODE_A -> 'a'
+                KeyEventAndroid.KEYCODE_C -> 'c'
+                KeyEventAndroid.KEYCODE_X -> 'x'
+                KeyEventAndroid.KEYCODE_V -> 'v'
+                else -> null
+            }
+        }
+        return when (letter) {
+            'a' -> ClipboardShortcut.SELECT_ALL
+            'c' -> ClipboardShortcut.COPY
+            'x' -> ClipboardShortcut.CUT
+            'v' -> ClipboardShortcut.PASTE
+            else -> null
+        }
+    }
+
+    private fun performClipboardShortcut(shortcut: ClipboardShortcut) {
+        val node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        var done = false
+        if (node != null) {
+            node.refresh()
+            val copied = if (shortcut == ClipboardShortcut.COPY || shortcut == ClipboardShortcut.CUT) selectedText(node) else null
+            done = if (shortcut == ClipboardShortcut.SELECT_ALL) {
+                val arguments = Bundle()
+                arguments.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                arguments.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, visibleTextLength(node))
+                node.performAction(shortcut.nodeAction, arguments)
+            } else {
+                node.performAction(shortcut.nodeAction)
+            }
+            if (done && copied != null) {
+                MainActivity.rdClipboardManager?.sendHostText(copied)
+            }
+        }
+        if (!done && Build.VERSION.SDK_INT >= 33) {
+            try {
+                getInputMethod()?.getCurrentInputConnection()?.let { connection ->
+                    connection.performContextMenuAction(shortcut.menuId)
+                    done = true
+                }
+            } catch (e: Exception) {
+                Log.e(logTag, "Clipboard shortcut error: ${e.message}")
+            }
+        }
+        Log.d(logTag, "Clipboard shortcut $shortcut done:$done")
+    }
+
+    private fun visibleTextLength(node: AccessibilityNodeInfo): Int {
+        if (Build.VERSION.SDK_INT >= 26 && node.isShowingHintText()) {
+            return 0
+        }
+        return node.getText()?.length ?: 0
+    }
+
+    private fun selectedText(node: AccessibilityNodeInfo): String? {
+        if (node.isPassword()) {
+            return null
+        }
+        val text = node.getText() ?: return null
+        if (Build.VERSION.SDK_INT >= 26 && node.isShowingHintText()) {
+            return null
+        }
+        val start = minOf(node.textSelectionStart, node.textSelectionEnd)
+        val end = maxOf(node.textSelectionStart, node.textSelectionEnd)
+        if (start < 0 || end > text.length || start == end) {
+            return null
+        }
+        return text.subSequence(start, end).toString()
+    }
+
+    private fun numpadTextFor(keyEvent: KeyEvent): String? {
+        if (!keyEvent.hasControlKey()) {
+            return null
+        }
+        return when (keyEvent.getControlKey()) {
+            ControlKey.Divide -> "/"
+            ControlKey.Multiply -> "*"
+            ControlKey.Subtract -> "-"
+            ControlKey.Add -> "+"
+            ControlKey.Decimal -> DecimalFormatSymbols.getInstance().decimalSeparator.toString()
+            else -> numpadDigits[keyEvent.getControlKey()]
+        }
+    }
+
+    private val numpadDigits = mapOf(
+        ControlKey.Numpad0 to "0",
+        ControlKey.Numpad1 to "1",
+        ControlKey.Numpad2 to "2",
+        ControlKey.Numpad3 to "3",
+        ControlKey.Numpad4 to "4",
+        ControlKey.Numpad5 to "5",
+        ControlKey.Numpad6 to "6",
+        ControlKey.Numpad7 to "7",
+        ControlKey.Numpad8 to "8",
+        ControlKey.Numpad9 to "9",
+    )
 
     private fun tryHandleVolumeKeyEvent(event: KeyEventAndroid): Boolean {
         when (event.keyCode) {

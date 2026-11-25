@@ -204,12 +204,21 @@ pub fn core_main() -> Option<Vec<String>> {
         || args.contains(&"--get-id".to_string())
         || args.contains(&"--bench-codec".to_string())
         || args.contains(&"--version".to_string())
+        || args.contains(&"--import-settings".to_string())
+        || args.contains(&"--export-settings".to_string())
+        || args.contains(&"--settings-file".to_string())
+        || args.first().map_or(false, |arg| crate::site_switch::is_command(arg))
     {
         crate::platform::attach_console_for_stdio();
     }
     if args.len() > 0 && args[0] == "--version" {
-        println!("{}", crate::VERSION);
+        use std::io::Write;
+        writeln!(std::io::stdout(), "{}", crate::VERSION).ok();
         return None;
+    }
+    if let Some(arg) = args.first().filter(|arg| crate::site_switch::is_command(arg)) {
+        let notify = args.iter().any(|a| a == crate::site_switch::ARG_NOTIFY);
+        std::process::exit(crate::site_switch::run_command(arg, notify));
     }
     #[cfg(target_os = "linux")]
     if args.len() == 2 && args[0] == crate::privacy_mode::linux_blackout::WATCH_ARG {
@@ -232,6 +241,7 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    std::thread::spawn(hbb_common::config::remove_stale_store_temps);
     #[cfg(windows)]
     crate::low_memory::watch(&Config::log_path().join(&log_name));
     #[cfg(feature = "fips")]
@@ -349,6 +359,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 return None;
             } else if args[0] == "--silent-install" || args[0] == "--silent-install-noshortcuts" {
                 let no_shortcuts = args[0] == "--silent-install-noshortcuts";
+                crate::settings_file::make_settings_path_absolute(&mut args);
                 #[cfg(windows)]
                 if !crate::platform::is_elevated(None).unwrap_or(true) {
                     std::process::exit(crate::platform::relaunch_install_elevated(&args));
@@ -361,21 +372,34 @@ pub fn core_main() -> Option<Vec<String>> {
                 let mut proxy_url = String::new();
                 let mut proxy_username = String::new();
                 let mut proxy_password = String::new();
+                let mut settings_text: Option<String> = None;
+                let mut enrollment_token: Option<String> = None;
+                let mut invite_code: Option<String> = None;
                 let mut i = 1;
                 while i < args.len() {
                     let arg = args[i].as_str();
-                    if arg == "--enrollment-token" && i + 1 < args.len() {
-                        crate::dashboard::set_prefilled_enrollment_token(&args[i + 1]);
+                    if arg == "--settings-file" && i + 1 >= args.len() {
+                        println!("Usage: --settings-file <file>");
+                        std::process::exit(1);
+                    } else if arg == "--settings-file" {
+                        let text = crate::settings_file::read_file(std::path::Path::new(&args[i + 1]))
+                            .and_then(|text| crate::settings_file::parse(&text).map(|_| text));
+                        match text {
+                            Ok(text) => settings_text = Some(text),
+                            Err(e) => {
+                                println!("{}", e);
+                                log::error!("Settings file refused: {}", e);
+                                std::process::exit(1);
+                            }
+                        }
+                        i += 2;
+                    } else if arg == "--enrollment-token" && i + 1 < args.len() {
+                        enrollment_token = Some(args[i + 1].clone());
                         i += 2;
                     } else if arg == "--invite-code" && i + 1 < args.len() {
                         let code = args[i + 1].trim().to_string();
                         if !code.is_empty() {
-                            let p = Config::shared_path("InviteCode.toml");
-                            if let Some(parent) = p.parent() {
-                                let _ = fs::create_dir_all(parent);
-                            }
-                            let _ = fs::write(&p, &code);
-                            Config::set_option("invite_code".to_owned(), code);
+                            invite_code = Some(code);
                         }
                         i += 2;
                     } else if arg == "--wait-for-enrollment" {
@@ -410,6 +434,18 @@ pub fn core_main() -> Option<Vec<String>> {
                     }
                 }
 
+                if let Some(token) = &enrollment_token {
+                    crate::dashboard::set_prefilled_enrollment_token(token);
+                }
+                if let Some(code) = invite_code {
+                    let p = Config::shared_path("InviteCode.toml");
+                    if let Some(parent) = p.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = fs::write(&p, &code);
+                    Config::set_option("invite_code".to_owned(), code);
+                }
+
                 if !proxy_url.is_empty() {
                     let p = Config::shared_path("Proxy.json");
                     if let Some(parent) = p.parent() {
@@ -436,6 +472,25 @@ pub fn core_main() -> Option<Vec<String>> {
                 if let Err(e) = &install_result {
                     log::error!("install_me failed: {}", e);
                     std::process::exit(1);
+                }
+
+                if let Some(text) = settings_text {
+                    if args.iter().any(|a| a == "--enrollment-token" || a == "--invite-code") {
+                        let sentinel = Config::shared_path("Enrolled.toml");
+                        let wait = std::time::Duration::from_secs(wait_for_enrollment.unwrap_or(60));
+                        let start = std::time::Instant::now();
+                        while !sentinel.exists() && start.elapsed() < wait {
+                            std::thread::sleep(std::time::Duration::from_millis(500));
+                        }
+                    }
+                    match crate::settings_file::import_after_install(&text) {
+                        Ok(report) => crate::settings_file::print_report(&report),
+                        Err(e) => {
+                            println!("{}", e);
+                            log::error!("Settings file not applied after install: {}", e);
+                            std::process::exit(4);
+                        }
+                    }
                 }
 
                 if let Some(timeout_secs) = wait_for_enrollment {
@@ -489,6 +544,10 @@ pub fn core_main() -> Option<Vec<String>> {
 						if !token.is_empty() && token.len() != 16 && token.len() != 32 {
 							crate::dashboard::set_pending_quick_connect_token(token);
 						}
+						if token == crate::session_network::LINK_MARKER {
+							new_args.push(crate::session_network::ARG.to_owned());
+							new_args.push(crate::session_network::EU.to_owned());
+						}
 					}
 					if let Some(tokenex) = parts.next() {
 						if !tokenex.is_empty() {
@@ -540,7 +599,17 @@ pub fn core_main() -> Option<Vec<String>> {
                 return None;
             }
         } else if args[0] == "--tray" {
-            if !crate::check_process("--tray", true) {
+            #[cfg(windows)]
+            if args.iter().any(|a| a == crate::platform::windows::REFRESH_ICONS_ARG) {
+                if let Ok(exe) = std::env::current_exe() {
+                    crate::platform::windows::refresh_shell_icons(&exe);
+                }
+            }
+            #[cfg(windows)]
+            let only_tray = crate::platform::windows::hold_tray_instance_lock();
+            #[cfg(not(windows))]
+            let only_tray = !crate::check_process("--tray", true);
+            if only_tray {
                 crate::tray::start_tray();
             }
             return None;
@@ -599,6 +668,7 @@ pub fn core_main() -> Option<Vec<String>> {
 		        if crate::platform::is_installed() {
 		            let (subkey, mut path, _start_menu, _) = crate::platform::windows::get_install_info();
 		            path.push_str("\\HopToDesk.exe");
+		            let tray_was_running = crate::platform::windows::installed_tray_running();
 		            
 		            for cmd in &[
 		                ("sc", "stop HopToDesk"),
@@ -624,6 +694,9 @@ pub fn core_main() -> Option<Vec<String>> {
 		            }
 		            std::thread::sleep(std::time::Duration::from_secs(1));
 		            let _ = crate::platform::windows::run_uac_hide("sc", "start HopToDesk");
+		            if tray_was_running {
+		                crate::platform::windows::start_tray_after_install(&path);
+		            }
 		        } else {
 					log::info!("Updating exe... not installed.");
 					let current_pid = id();
@@ -749,6 +822,36 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
             }
             return None;
+        } else if args[0] == "--import-settings" {
+            let code = match args.get(1) {
+                Some(path) if crate::platform::is_installed() && is_root() => {
+                    crate::settings_file::cli_import(path)
+                }
+                Some(_) => {
+                    println!("Installation and administrative privileges required!");
+                    1
+                }
+                None => {
+                    println!("Usage: --import-settings <file>");
+                    1
+                }
+            };
+            if code != 0 {
+                std::process::exit(code);
+            }
+            return None;
+        } else if args[0] == "--export-settings" {
+            let code = match args.get(1) {
+                Some(path) => crate::settings_file::cli_export(path),
+                None => {
+                    println!("Usage: --export-settings <file>");
+                    1
+                }
+            };
+            if code != 0 {
+                std::process::exit(code);
+            }
+            return None;
         } else if args[0] == "--mcp" {
             crate::mcp_server::run();
             return None;
@@ -861,7 +964,7 @@ fn try_send_by_dbus(uni_links: String) -> Option<Vec<String>> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     #[cfg(windows)]
     {
         return crate::platform::is_elevated(None).unwrap_or_default()

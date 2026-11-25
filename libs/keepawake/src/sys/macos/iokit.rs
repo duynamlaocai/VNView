@@ -28,6 +28,7 @@ pub const kIOPMAssertionTypePreventUserIdleDisplaySleep: &str = "PreventUserIdle
 #[allow(non_upper_case_globals)]
 pub const kIOPMAssertionTypePreventSystemSleep: &str = "PreventSystemSleep";
 
+#[link(name = "IOKit", kind = "framework")]
 extern "C" {
     pub fn IOPMAssertionCreateWithName(
         AssertionType: CFStringRef,
@@ -37,6 +38,7 @@ extern "C" {
     ) -> IOReturn;
 }
 
+#[link(name = "IOKit", kind = "framework")]
 extern "C" {
     pub fn IOPMAssertionRelease(AssertionID: IOPMAssertionID) -> IOReturn;
 }

@@ -54,7 +54,7 @@ impl Composite {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn composite_sid(display: usize) -> String {
     format!("{COMPOSITE_SID_PREFIX}{display}")
 }
@@ -217,7 +217,7 @@ pub fn set_screenshot(sid: &str, data: bytes::Bytes, msg: String) -> Option<Stri
     Some(msg)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn take_png() -> Option<bytes::Bytes> {
     SCREENSHOT.lock().unwrap().data.take()
 }

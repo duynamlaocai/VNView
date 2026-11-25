@@ -12,18 +12,64 @@ use std::{
     time::Duration,
 };
 
-lazy_static::lazy_static! {
-    static ref FUSE_MOUNT_POINT_CLIENT: Arc<String> = {
-        let mnt_path = format!("/tmp/{}/{}", APP_NAME.read().unwrap(), "cliprdr-client");
-        // No need to run `canonicalize()` here.
-        Arc::new(mnt_path)
-    };
+fn owned_dir(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let euid = unsafe { libc::geteuid() };
+    std::fs::symlink_metadata(path)
+        .map(|m| m.is_dir() && m.uid() == euid)
+        .unwrap_or(false)
+}
 
-    static ref FUSE_MOUNT_POINT_SERVER: Arc<String> = {
-        let mnt_path = format!("/tmp/{}/{}", APP_NAME.read().unwrap(), "cliprdr-server");
-        // No need to run `canonicalize()` here.
-        Arc::new(mnt_path)
+fn private_dir(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(path);
+    owned_dir(path)
+        && std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).is_ok()
+}
+
+fn mount_base() -> Option<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && owned_dir(p));
+    let parent = match runtime {
+        Some(dir) => dir,
+        None => {
+            let cache = hbb_common::config::Config::get_home().join(".cache");
+            let _ = std::fs::create_dir_all(&cache);
+            if !owned_dir(&cache) {
+                return None;
+            }
+            cache
+        }
     };
+    let base = parent.join(APP_NAME.read().unwrap().to_lowercase());
+    private_dir(&base).then_some(base)
+}
+
+fn mount_point(name: &str) -> Arc<String> {
+    Arc::new(
+        mount_base()
+            .map(|base| base.join(name).to_string_lossy().to_string())
+            .unwrap_or_default(),
+    )
+}
+
+pub fn is_available() -> bool {
+    lazy_static::lazy_static! {
+        static ref AVAILABLE: bool = std::env::var_os("PATH")
+            .map(|paths| {
+                std::env::split_paths(&paths)
+                    .any(|dir| dir.join("fusermount3").is_file() || dir.join("fusermount").is_file())
+            })
+            .unwrap_or(false)
+            && std::path::Path::new("/dev/fuse").exists();
+    }
+    *AVAILABLE
+}
+
+lazy_static::lazy_static! {
+    static ref FUSE_MOUNT_POINT_CLIENT: Arc<String> = mount_point("cliprdr-client");
+    static ref FUSE_MOUNT_POINT_SERVER: Arc<String> = mount_point("cliprdr-server");
 
     static ref FUSE_CONTEXT_CLIENT: Arc<Mutex<Option<FuseContext>>> = Arc::new(Mutex::new(None));
     static ref FUSE_CONTEXT_SERVER: Arc<Mutex<Option<FuseContext>>> = Arc::new(Mutex::new(None));
@@ -62,13 +108,20 @@ pub fn init_fuse_context(is_client: bool) -> Result<(), CliprdrError> {
         FUSE_MOUNT_POINT_SERVER.clone()
     };
 
+    if mount_point.is_empty() {
+        log::error!("no private folder for the clipboard file mount");
+        return Err(CliprdrError::CliprdrInit);
+    }
     let mount_point = std::path::PathBuf::from(&*mount_point);
     let (server, tx) = FuseServer::new(FUSE_TIMEOUT);
     let server = Arc::new(Mutex::new(server));
 
-    prepare_fuse_mount_point(&mount_point);
+    if !prepare_fuse_mount_point(&mount_point) {
+        log::error!("the clipboard file mount folder is not a private folder of this user");
+        return Err(CliprdrError::CliprdrInit);
+    }
     let mnt_opts = [
-        MountOption::FSName("rustdesk-cliprdr-fs".to_string()),
+        MountOption::FSName(format!("{}-clipboard", APP_NAME.read().unwrap().to_lowercase())),
         MountOption::NoAtime,
         MountOption::RO,
     ];
@@ -157,22 +210,20 @@ struct FuseContext {
     conn_id: i32,
 }
 
-// this function must be called after the main IPC is up
-fn prepare_fuse_mount_point(mount_point: &PathBuf) {
-    use std::{
-        fs::{self, Permissions},
-        os::unix::prelude::PermissionsExt,
-    };
-
-    fs::create_dir(mount_point).ok();
-    fs::set_permissions(mount_point, Permissions::from_mode(0o777)).ok();
-
-    if let Err(e) = std::process::Command::new("umount")
-        .arg(mount_point)
-        .status()
-    {
-        log::warn!("umount {:?} may fail: {:?}", mount_point, e);
+fn prepare_fuse_mount_point(mount_point: &PathBuf) -> bool {
+    for (cmd, args) in [
+        ("fusermount3", &["-u", "-z"][..]),
+        ("fusermount", &["-u", "-z"][..]),
+        ("umount", &[][..]),
+    ] {
+        let _ = std::process::Command::new(cmd)
+            .args(args)
+            .arg(mount_point)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     }
+    private_dir(mount_point)
 }
 
 fn uninit_fuse_context_(is_client: bool) {

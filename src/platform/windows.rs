@@ -501,6 +501,32 @@ extern "system" {
     fn BlockInput(v: BOOL) -> BOOL;
 }
 
+#[link(name = "shell32")]
+extern "system" {
+    fn SHChangeNotify(event_id: i32, flags: u32, item1: *const std::ffi::c_void, item2: *const std::ffi::c_void);
+}
+
+const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+const SHCNF_IDLIST: u32 = 0;
+pub const REFRESH_ICONS_ARG: &str = "--refresh-icons";
+
+pub fn refresh_shell_icons(exe: &Path) {
+    let native_rundll = PathBuf::from(env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_owned()))
+        .join("Sysnative")
+        .join("rundll32.exe");
+    let menu_dll = exe.with_file_name("send-menu.dll");
+    if native_rundll.exists() && crate::send_file::is_own_menu_dll(&menu_dll) {
+        let started = helper_command(&native_rundll.to_string_lossy())
+            .raw_arg(format!("\"{}\",RefreshIcons", menu_dll.display()))
+            .spawn();
+        match started {
+            Ok(_) => return,
+            Err(e) => log::warn!("icon refresh through 64-bit rundll32 failed: {}", e),
+        }
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     let event_handler = move |control_event| -> ServiceControlHandlerResult {
@@ -1816,8 +1842,26 @@ fn stop_and_delete_service(name: &str) {
         Err(_) => return,
     };
     stop_service_and_wait(&service, 20);
-    let _ = service.delete();
+    let deleted = service.delete().is_ok();
+    drop(service);
     std::thread::sleep(Duration::from_millis(500));
+    if deleted {
+        wait_until_service_gone(&manager, name);
+    }
+}
+
+fn wait_until_service_gone(manager: &ServiceManager, name: &str) {
+    for _ in 0..40 {
+        if let Err(windows_service::Error::Winapi(e)) =
+            manager.open_service(name, ServiceAccess::QUERY_STATUS)
+        {
+            if e.raw_os_error() == Some(winapi::shared::winerror::ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    install_log(&format!("the {} service is still marked for deletion", name));
 }
 
 fn stop_service_and_wait(service: &windows_service::service::Service, polls: u32) {
@@ -1925,6 +1969,35 @@ fn taskkill_except(image_name: &str, keep_pids: &[u32]) {
     }
 }
 
+fn site_switch_shortcut_paths(start_menu: &str) -> [(PathBuf, &'static str); 2] {
+    let lnk = |label: &str| {
+        let name: String = crate::client::translate(label.to_owned())
+            .chars()
+            .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            .collect();
+        PathBuf::from(start_menu).join(format!("{}.lnk", name.trim()))
+    };
+    [
+        (lnk("Switch Remote Support Off"), crate::site_switch::ARG_OFF),
+        (lnk("Switch Remote Support On"), crate::site_switch::ARG_ON),
+    ]
+}
+
+fn update_site_switch_shortcuts(work_dir: &Path, start_menu: &str, exe: &str) {
+    let offered = crate::site_switch::offered();
+    for (i, (lnk, arg)) in site_switch_shortcut_paths(start_menu).into_iter().enumerate() {
+        if offered {
+            let _ = fs::create_dir_all(start_menu);
+            let args = format!("{} {}", arg, crate::site_switch::ARG_NOTIFY);
+            if let Err(e) = create_lnk_via_cscript(work_dir, &format!("shortcut_site_{}", i), &lnk, exe, &args, "") {
+                log::warn!("site switch shortcut not created: {}", e);
+            }
+        } else if lnk.exists() {
+            let _ = fs::remove_file(&lnk);
+        }
+    }
+}
+
 fn create_lnk_via_cscript(
     work_dir: &Path,
     vbs_stem: &str,
@@ -1971,6 +2044,255 @@ fn create_lnk_via_cscript(
         }
     }
     Ok(())
+}
+
+struct PreviousInstall {
+    folder: Option<PathBuf>,
+    service_exe: Option<String>,
+    uninstall_values: Option<Vec<(String, winreg::RegValue)>>,
+}
+
+fn previous_install_dir(path: &str) -> PathBuf {
+    PathBuf::from(format!("{}.previous", path))
+}
+
+fn can_keep_previous_install(path: &str) -> bool {
+    owns_install_dir(path) && inside_program_files(Path::new(path))
+}
+
+fn installer_runs_from(dir: &Path) -> bool {
+    match (
+        std::env::current_exe().and_then(fs::canonicalize),
+        fs::canonicalize(dir),
+    ) {
+        (Ok(installer), Ok(dir)) => installer.starts_with(dir),
+        _ => false,
+    }
+}
+
+fn rename_with_retries(from: &Path, to: &Path) -> io::Result<()> {
+    let mut attempts = 0;
+    loop {
+        match fs::rename(from, to) {
+            Err(_) if attempts < 5 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn discard_previous_install(path: &str) {
+    let aside = previous_install_dir(path);
+    if can_keep_previous_install(path) && aside.exists() {
+        if let Err(e) = fs::remove_dir_all(&aside) {
+            install_log(&format!("could not remove the previous install {:?}: {}", aside, e));
+        }
+    }
+}
+
+fn set_aside_previous_install(path: &str, exe: &str) -> Option<PathBuf> {
+    let dir = Path::new(path);
+    if !can_keep_previous_install(path) || !Path::new(exe).is_file() || installer_runs_from(dir) {
+        return None;
+    }
+    discard_previous_install(path);
+    let aside = previous_install_dir(path);
+    match rename_with_retries(dir, &aside) {
+        Ok(()) => {
+            install_log(&format!("previous install kept in {:?} until the new one runs", aside));
+            Some(aside)
+        }
+        Err(e) => {
+            install_log(&format!(
+                "could not keep the previous install aside, replacing it in place: {}",
+                e
+            ));
+            None
+        }
+    }
+}
+
+fn service_exe(name: &str, fallback: &str) -> Option<String> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok()?;
+    let service = manager.open_service(name, ServiceAccess::QUERY_CONFIG).ok()?;
+    let parsed = service.query_config().ok().and_then(|config| {
+        let command = config.executable_path.to_string_lossy().into_owned();
+        let end = command.to_ascii_lowercase().find(".exe")? + ".exe".len();
+        Some(command[..end].trim_start_matches('"').to_owned())
+    });
+    Some(parsed.unwrap_or_else(|| fallback.to_owned()))
+}
+
+fn service_keeps_running(name: &str) -> bool {
+    let Ok(manager) = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+    else {
+        return true;
+    };
+    let Ok(service) = manager.open_service(name, ServiceAccess::QUERY_STATUS) else {
+        install_log("the new service was not created, so its start was not checked");
+        return true;
+    };
+    for _ in 0..40 {
+        match service.query_status().map(|s| s.current_state) {
+            Ok(ServiceState::Running) => return true,
+            Ok(ServiceState::StartPending) => std::thread::sleep(Duration::from_millis(250)),
+            Ok(state) => {
+                install_log(&format!("the new service is {:?} after its start", state));
+                return false;
+            }
+            Err(e) => {
+                install_log(&format!("cannot read the new service state: {}", e));
+                return true;
+            }
+        }
+    }
+    install_log("the new service is still starting");
+    true
+}
+
+fn new_install_runs(service_started: bool, app_name: &str, exe: &Path, expected_len: u64) -> bool {
+    let started = !service_started || service_keeps_running(app_name);
+    std::thread::sleep(Duration::from_secs(2));
+    let still_running = !service_started || !started || service_keeps_running(app_name);
+    let exe_ok = fs::File::open(exe)
+        .and_then(|f| f.metadata())
+        .map_or(false, |m| m.len() == expected_len);
+    if !exe_ok {
+        install_log(&format!("{:?} is missing or changed after the copy", exe));
+    }
+    started && still_running && exe_ok
+}
+
+fn read_uninstall_values(subkey: &str) -> Option<Vec<(String, winreg::RegValue)>> {
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(subkey_to_path(subkey))
+        .ok()?;
+    Some(key.enum_values().filter_map(Result::ok).collect())
+}
+
+fn restore_uninstall_values(subkey: &str, values: Option<Vec<(String, winreg::RegValue)>>) {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let key_path = subkey_to_path(subkey);
+    let _ = hklm.delete_subkey_all(&key_path);
+    let Some(values) = values else {
+        return;
+    };
+    match hklm.create_subkey(&key_path) {
+        Ok((key, _)) => {
+            for (name, value) in values {
+                let _ = key.set_raw_value(&name, &value);
+            }
+        }
+        Err(e) => install_log(&format!("could not restore the uninstall entry: {}", e)),
+    }
+}
+
+fn remove_outside_shortcuts(app_name: &str, start_menu: &str) {
+    for link in [
+        format!(
+            "%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{} Tray.lnk",
+            app_name
+        ),
+        format!("%PUBLIC%\\Desktop\\{}.lnk", app_name),
+        format!("{}\\{}.lnk", start_menu, app_name),
+    ] {
+        let _ = fs::remove_file(expand_env_vars(&link));
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+}
+
+fn undo_new_files(path: &str, previous_folder: Option<&Path>, new_files_written: bool) -> bool {
+    if installer_runs_from(Path::new(path)) {
+        return false;
+    }
+    let mut attempts = 0;
+    loop {
+        let removed = if new_files_written {
+            match remove_install_dir(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            Ok(())
+        };
+        let result = removed.and_then(|_| previous_folder.map_or(Ok(()), |folder| fs::rename(folder, path)));
+        match result {
+            Ok(()) => return previous_folder.is_some(),
+            Err(_) if attempts < 10 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => {
+                install_log(&format!("could not undo the failed install in {:?}: {}", path, e));
+                return false;
+            }
+        }
+    }
+}
+
+fn roll_back_install(
+    path: &str,
+    subkey: &str,
+    start_menu: &str,
+    app_name: &str,
+    previous: PreviousInstall,
+    silent: bool,
+    new_files_written: bool,
+    wrote_exe: bool,
+    reason: String,
+) -> hbb_common::anyhow::Error {
+    install_log(&format!("install failed, rolling back: {}", reason));
+    stop_and_delete_service(app_name);
+    taskkill_force(&rbexe(), false);
+    taskkill_force(&format!("{}.exe", app_name), true);
+    let put_back = undo_new_files(path, previous.folder.as_deref(), new_files_written);
+    restore_uninstall_values(subkey, previous.uninstall_values);
+    let new_exe = Path::new(path).join(format!("{}.exe", app_name));
+    let had_service = previous.service_exe.is_some();
+    let previous_exe = previous
+        .service_exe
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(put_back.then(|| new_exe.clone()))
+        .chain(std::iter::once_with(|| PathBuf::from(get_install_info().3)))
+        .find(|exe| exe.is_file() && (put_back || !wrote_exe || !same_path(exe, &new_exe)));
+    let kept = previous_exe.is_some();
+    if let Some(previous_exe) = &previous_exe {
+        let previous_exe = previous_exe.to_string_lossy();
+        if had_service {
+            if let Err(e) = create_and_start_service(
+                app_name,
+                &format!("{} Service", app_name),
+                &previous_exe,
+                &["--service"],
+            ) {
+                install_log(&format!("could not restart the previous service: {}", e));
+            }
+        }
+        start_tray_after_install(&previous_exe);
+        install_log(&format!("previous version kept: {}", previous_exe));
+    } else {
+        let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all(subkey_to_path(subkey));
+        remove_outside_shortcuts(app_name, start_menu);
+        install_log("nothing installed");
+    }
+    if !silent {
+        let text = if kept {
+            "{} could not be installed. Your previous version is still installed."
+        } else {
+            "{} could not be installed."
+        };
+        message_box(
+            app_name,
+            &crate::lang::translate(text.to_owned()).replace("{}", app_name),
+        );
+    }
+    anyhow!("install failed: {}", reason)
 }
 
 fn install_log(msg: &str) {
@@ -2045,6 +2367,9 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         .map(|m| (m.len() / 1024) as u32)
         .unwrap_or(0);
 
+    let previous_service_exe = service_exe(&app_name, &get_install_info().3);
+    let previous_uninstall_values = read_uninstall_values(&subkey);
+    let tray_was_running = installed_tray_running();
     stop_and_delete_service(&app_name);
     taskkill_force(&broker_exe, false);
     taskkill_force(&format!("{}.exe", app_name), true);
@@ -2053,16 +2378,52 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
     let _ = fs::remove_file(tmp_path.join("privacyhelper.exe"));
     let _ = fs::remove_file(tmp_path.join(&broker_exe));
     crate::send_file::stop_menu_host();
+    let previous = PreviousInstall {
+        folder: set_aside_previous_install(&path, &exe),
+        service_exe: previous_service_exe,
+        uninstall_values: previous_uninstall_values,
+    };
+    let roll_back = |previous: PreviousInstall, new_files_written: bool, wrote_exe: bool, reason: String| {
+        roll_back_install(
+            &path,
+            &subkey,
+            &start_menu,
+            &app_name,
+            previous,
+            silent,
+            new_files_written,
+            wrote_exe,
+            reason,
+        )
+    };
     let src_exe = match prepare_install_dir(&path) {
         Ok(moved_installer) => moved_installer.unwrap_or(src_exe),
         Err(e) => {
-            install_log(&format!("cannot prepare install dir {:?}: {}", path, e));
-            return Err(e);
+            let set_aside = previous.folder.is_some();
+            return Err(roll_back(
+                previous,
+                set_aside,
+                false,
+                format!("cannot prepare install dir {:?}: {}", path, e),
+            ));
         }
     };
 
     let dst_exe = PathBuf::from(&exe);
-    copy_if_exists(&src_exe, &dst_exe);
+    let expected_len = fs::metadata(&src_exe).map_or(0, |m| m.len());
+    let already_in_place = matches!(
+        (fs::canonicalize(&src_exe), fs::canonicalize(&dst_exe)),
+        (Ok(src), Ok(dst)) if src == dst
+    );
+    if !already_in_place && !copy_if_exists(&src_exe, &dst_exe) {
+        return Err(roll_back(
+            previous,
+            true,
+            false,
+            format!("could not copy {:?} to {:?}", src_exe, dst_exe),
+        ));
+    }
+    let fail = |previous: PreviousInstall, reason: String| roll_back(previous, true, !already_in_place, reason);
     warn_if_open_to_standard_users(Path::new(&path), &dst_exe, install_log);
 
     let pm_dst = PathBuf::from(format!("{}\\PrivacyMode.dll", path));
@@ -2139,7 +2500,7 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         copy_if_exists(&src, &service_key);
     }
 
-    write_uninstall_reg(
+    if let Err(e) = write_uninstall_reg(
         &subkey,
         &app_name,
         &exe,
@@ -2149,23 +2510,71 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
         version_minor,
         version_build,
         size_kb,
-    )?;
-    cleanup_stale_installs(&path);
+    ) {
+        return Err(fail(previous, format!("cannot write the uninstall entry: {}", e)));
+    }
 
     let work_dir = PathBuf::from(&path);
     let main_lnk = work_dir.join(format!("{}.lnk", app_name));
-    create_lnk_via_cscript(&work_dir, "shortcut_main", &main_lnk, &exe, "", "")?;
     let uninstall_lnk = work_dir.join(format!("Uninstall {}.lnk", app_name));
-    create_lnk_via_cscript(
-        &work_dir,
-        "shortcut_uninstall",
-        &uninstall_lnk,
-        &exe,
-        "--uninstall",
-        "msiexec.exe",
-    )?;
     let tray_lnk = work_dir.join(format!("{} Tray.lnk", app_name));
-    create_lnk_via_cscript(&work_dir, "shortcut_tray", &tray_lnk, &exe, "--tray", "")?;
+    let shortcuts = create_lnk_via_cscript(&work_dir, "shortcut_main", &main_lnk, &exe, "", "")
+        .and_then(|_| {
+            create_lnk_via_cscript(
+                &work_dir,
+                "shortcut_uninstall",
+                &uninstall_lnk,
+                &exe,
+                "--uninstall",
+                "msiexec.exe",
+            )
+        })
+        .and_then(|_| create_lnk_via_cscript(&work_dir, "shortcut_tray", &tray_lnk, &exe, "--tray", ""));
+    if let Err(e) = shortcuts {
+        return Err(fail(previous, format!("cannot create the shortcuts: {}", e)));
+    }
+
+    if !config::is_outgoing_only() {
+        stop_and_delete_service(&app_name);
+        let _ = create_and_start_service(
+            &app_name,
+            &format!("{} Service", app_name),
+            &exe,
+            &["--import-config", config_path.as_str()],
+        );
+        std::thread::sleep(Duration::from_millis(1500));
+        stop_and_delete_service(&app_name);
+    }
+
+    let mut service_started = false;
+    if !config::is_outgoing_only() {
+        let rule_name = format!("{} Service", app_name);
+        if !netsh_firewall_rule_exists(&rule_name) {
+            netsh_add_firewall_rule(&rule_name, &exe, "out");
+            netsh_add_firewall_rule(&rule_name, &exe, "in");
+        }
+        match create_and_start_service(
+            &app_name,
+            &format!("{} Service", app_name),
+            &exe,
+            &["--service"],
+        ) {
+            Ok(_) => {
+                install_log("service registered and started");
+                service_started = true;
+            }
+            Err(e) => {
+                log::warn!("create service --service failed: {}", e);
+                install_log(&format!("service start failed: {}", e));
+            }
+        }
+    }
+
+    if !new_install_runs(service_started, &app_name, &dst_exe, expected_len) {
+        return Err(fail(previous, "the new version did not stay in place and running".to_owned()));
+    }
+    discard_previous_install(&path);
+    cleanup_stale_installs(&path);
 
     if !no_startup {
         copy_if_exists(
@@ -2193,50 +2602,18 @@ pub fn install_me(options: &str, path: String, silent: bool, _debug: bool, no_st
             &PathBuf::from(format!("{}\\{}.lnk", sm, app_name)),
         );
     }
-
-    if !config::is_outgoing_only() {
-        stop_and_delete_service(&app_name);
-        let _ = create_and_start_service(
-            &app_name,
-            &format!("{} Service", app_name),
-            &exe,
-            &["--import-config", config_path.as_str()],
-        );
-        std::thread::sleep(Duration::from_millis(1500));
-        stop_and_delete_service(&app_name);
-    }
+    update_site_switch_shortcuts(&work_dir, &expand_env_vars(&start_menu), &exe);
 
     if let Err(e) = write_after_install_reg(&app_name, &exe) {
         log::warn!("write_after_install_reg failed: {}", e);
     }
 
-    if !config::is_outgoing_only() {
-        let rule_name = format!("{} Service", app_name);
-        if !netsh_firewall_rule_exists(&rule_name) {
-            netsh_add_firewall_rule(&rule_name, &exe, "out");
-            netsh_add_firewall_rule(&rule_name, &exe, "in");
-        }
-        match create_and_start_service(
-            &app_name,
-            &format!("{} Service", app_name),
-            &exe,
-            &["--service"],
-        ) {
-            Ok(_) => {
-                install_log("service registered and started");
-                if silent {
-                    start_tray_after_install(&exe);
-                }
-            }
-            Err(e) => {
-                log::warn!("create service --service failed: {}", e);
-                install_log(&format!("service start failed: {}", e));
-            }
-        }
+    if tray_was_running || (service_started && silent) {
+        start_tray_after_install(&exe);
     }
 
-    std::thread::sleep(Duration::from_millis(2000));
     if !silent {
+        refresh_shell_icons(Path::new(&exe));
         match std::process::Command::new(&exe).spawn() {
             Ok(_) => log::info!("Successfully launched app after install: {}", exe),
             Err(e) => log::error!("Failed to launch app after install: {} - {}", exe, e),
@@ -2804,19 +3181,117 @@ pub fn sanitize_std_handles() {
     }
 }
 
-fn start_tray_after_install(exe: &str) {
+pub fn installed_tray_running() -> bool {
+    if !is_installed() {
+        return false;
+    }
+    let installed_exe = get_install_info().3.to_lowercase();
+    use hbb_common::sysinfo::System;
+    let mut sys = System::new();
+    sys.refresh_processes();
+    sys.processes().values().any(|p| {
+        p.exe().to_string_lossy().to_lowercase() == installed_exe
+            && process_args(p.pid().as_u32()).get(1).map_or(false, |arg| arg == "--tray")
+    })
+}
+
+pub fn hold_tray_instance_lock() -> bool {
+    extern "system" {
+        fn CreateMutexW(attributes: *mut winapi::ctypes::c_void, initial_owner: BOOL, name: *const u16) -> HANDLE;
+        fn GetLastError() -> DWORD;
+    }
+    const ERROR_ALREADY_EXISTS: DWORD = 183;
+    let name: Vec<u16> = format!("Local\\{}-tray", crate::get_app_name())
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let lock = CreateMutexW(std::ptr::null_mut(), FALSE, name.as_ptr());
+        !lock.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+pub fn process_args(pid: u32) -> Vec<String> {
+    type NtQueryInformationProcess = unsafe extern "system" fn(
+        process: HANDLE,
+        class: u32,
+        info: *mut winapi::ctypes::c_void,
+        len: u32,
+        returned: *mut u32,
+    ) -> i32;
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *const u16,
+    }
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+    let mut args = Vec::new();
+    unsafe {
+        let ntdll = LoadLibraryA(b"ntdll.dll\0".as_ptr() as _);
+        if ntdll.is_null() {
+            return args;
+        }
+        let query = GetProcAddress(ntdll, b"NtQueryInformationProcess\0".as_ptr() as _);
+        if query.is_null() {
+            return args;
+        }
+        let query: NtQueryInformationProcess = std::mem::transmute(query);
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if handle.is_null() {
+            return args;
+        }
+        let mut needed: u32 = 0;
+        query(
+            handle,
+            PROCESS_COMMAND_LINE_INFORMATION,
+            std::ptr::null_mut(),
+            0,
+            &mut needed,
+        );
+        if needed as usize >= std::mem::size_of::<UnicodeString>() {
+            let mut info = vec![0usize; needed as usize / std::mem::size_of::<usize>() + 1];
+            let status = query(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                info.as_mut_ptr() as _,
+                needed,
+                &mut needed,
+            );
+            let line = &*(info.as_ptr() as *const UnicodeString);
+            if status >= 0 && !line.buffer.is_null() && line.length > 0 {
+                let mut wide = std::slice::from_raw_parts(line.buffer, line.length as usize / 2).to_vec();
+                wide.push(0);
+                let mut count = 0;
+                let argv = winapi::um::shellapi::CommandLineToArgvW(wide.as_ptr(), &mut count);
+                if !argv.is_null() {
+                    for i in 0..count as isize {
+                        let arg = *argv.offset(i);
+                        let len = (0..).take_while(|&n| *arg.offset(n) != 0).count();
+                        args.push(String::from_utf16_lossy(std::slice::from_raw_parts(arg, len)));
+                    }
+                    winapi::um::winbase::LocalFree(argv as _);
+                }
+            }
+        }
+        CloseHandle(handle);
+    }
+    args
+}
+
+pub fn start_tray_after_install(exe: &str) {
     let launched = if is_root() {
         let session = match get_current_process_session_id() {
             Some(id) if id != 0 => Some(id),
             _ => active_console_session_id(),
         };
         match session {
-            Some(id) => run_exe_in_session(exe, vec!["--tray"], id).map(|_| ()),
+            Some(id) => run_exe_in_session(exe, vec!["--tray", REFRESH_ICONS_ARG], id).map(|_| ()),
             None => Err(anyhow!("no interactive session")),
         }
     } else {
         std::process::Command::new(exe)
-            .arg("--tray")
+            .args(["--tray", REFRESH_ICONS_ARG])
             .spawn()
             .map(|_| ())
             .map_err(|e| e.into())
@@ -5474,6 +5949,14 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
         return Ok(());
     }
 
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PRINTER_DEFAULTSW {
+        pDatatype: *mut u16,
+        pDevMode: *mut c_void,
+        DesiredAccess: u32,
+    }
+
     #[link(name = "winspool")]
     extern "system" {
         fn OpenPrinterW(pPrinterName: *const u16, phPrinter: *mut HANDLE, pDefault: *const c_void) -> i32;
@@ -5481,28 +5964,59 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
         fn ClosePrinter(hPrinter: HANDLE) -> i32;
     }
 
+    const PRINTER_ALL_ACCESS: u32 = 0x000F000C;
+
+    match drop_queued_print_jobs() {
+        Ok(0) => {}
+        Ok(n) => log::info!("Dropped {} print job(s) before removing {}", n, VIRTUAL_PRINTER_NAME),
+        Err(e) => log::warn!("{}", e),
+    }
+
     let printer_name = wide_string(VIRTUAL_PRINTER_NAME);
+    let defaults = PRINTER_DEFAULTSW {
+        pDatatype: null_mut(),
+        pDevMode: null_mut(),
+        DesiredAccess: PRINTER_ALL_ACCESS,
+    };
 
     unsafe {
-        let mut printer_handle: HANDLE = std::ptr::null_mut();
-
-        if OpenPrinterW(printer_name.as_ptr(), &mut printer_handle, std::ptr::null()) == 0 {
-            log::warn!("Failed to open printer for deletion: {}", io::Error::last_os_error());
-            return Ok(());
+        let mut printer_handle: HANDLE = null_mut();
+        if OpenPrinterW(
+            printer_name.as_ptr(),
+            &mut printer_handle,
+            &defaults as *const PRINTER_DEFAULTSW as *const c_void,
+        ) == 0
+        {
+            bail!(
+                "Failed to open {} for removal: {}",
+                VIRTUAL_PRINTER_NAME,
+                io::Error::last_os_error()
+            );
         }
 
-        if DeletePrinter(printer_handle) == 0 {
-            let error = io::Error::last_os_error();
-            ClosePrinter(printer_handle);
-            log::warn!("Failed to delete printer: {}", error);
-            return Ok(());
-        }
-
+        let deleted = DeletePrinter(printer_handle) != 0;
+        let error = io::Error::last_os_error();
         ClosePrinter(printer_handle);
+        if !deleted {
+            bail!("Failed to remove {}: {}", VIRTUAL_PRINTER_NAME, error);
+        }
     }
 
     log::info!("Virtual printer uninstalled");
     Ok(())
+}
+
+pub fn message_box(title: &str, text: &str) {
+    let title = wide_string(title);
+    let text = wide_string(text);
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+        );
+    }
 }
 
 pub fn attach_console_for_stdio() {
@@ -5536,8 +6050,8 @@ pub fn attach_console_for_stdio() {
         if !stdin_redirected {
             let conin = CreateFileA(
                 b"CONIN$\0".as_ptr() as *const i8,
-                GENERIC_READ,
-                FILE_SHARE_READ,
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
                 std::ptr::null_mut(),
                 OPEN_EXISTING,
                 0,
@@ -5550,8 +6064,8 @@ pub fn attach_console_for_stdio() {
         if !stdout_redirected || !stderr_redirected {
             let conout = CreateFileA(
                 b"CONOUT$\0".as_ptr() as *const i8,
-                GENERIC_WRITE,
-                FILE_SHARE_WRITE,
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
                 std::ptr::null_mut(),
                 OPEN_EXISTING,
                 0,

@@ -13,9 +13,6 @@ use nokhwa::{
 
 use hbb_common::message_proto::{DisplayInfo, Resolution};
 
-#[cfg(feature = "vram")]
-use crate::AdapterDevice;
-
 use crate::common::{bail, ResultType};
 use crate::{Frame, TraitCapturer};
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -295,11 +292,4 @@ impl TraitCapturer for CameraCapturer {
         false
     }
 
-    #[cfg(feature = "vram")]
-    fn device(&self) -> AdapterDevice {
-        AdapterDevice::default()
-    }
-
-    #[cfg(feature = "vram")]
-    fn set_output_texture(&mut self, _texture: bool) {}
 }

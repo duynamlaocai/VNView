@@ -1405,6 +1405,22 @@ div.connect-status > span.link {
   display: inline-block;
 }
 
+div.site-off-row {
+    padding: 6px 12px;
+    font-size: 0.8em;
+    background: #FFF3EA;
+    color: #9A3F06;
+}
+
+div.site-off-row > span.link {
+    margin-left: 8px;
+}
+
+html.darktheme div.site-off-row {
+    background: #3A2A1F;
+    color: #FDBA8C;
+}
+
 span.connect-status-1 {
     background: #94A3B8;
 }

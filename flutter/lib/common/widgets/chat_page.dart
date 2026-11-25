@@ -113,32 +113,38 @@ final appBarActions = [
 				  // Show empty state when no messages
 				if (!hasMessages) {
 				  return Center(
-					child: Column(
-					  mainAxisAlignment: MainAxisAlignment.center,
-					  children: [
-						SvgPicture.asset(
-						  'assets/featured.svg',
-						  height: 100,
-						).paddingOnly(bottom: 10),
-						Text(
-						  translate('Chat sessions will show here.'),
-						  textAlign: TextAlign.center,
-						  style: TextStyle(
-							color: Colors.grey[600],
-						  ),
-						),
-						SizedBox(height: 8),
-						Text(
-						  translate('Connect to a device to start chatting.'),
-						  textAlign: TextAlign.center,
-						  style: TextStyle(
-							fontSize: 14,
-							color: Colors.grey[600],
-						  ),
-						),						
-					  ],
-					),
-				  );
+				    child: CustomPaint(
+				      painter: _CloudPainter(),
+				      child: Padding(
+				        padding: const EdgeInsets.fromLTRB(44, 26, 44, 50),
+				        child: Column(
+				          mainAxisSize: MainAxisSize.min,
+				          children: [
+				            SvgPicture.asset(
+				              'assets/featured.svg',
+				              height: 100,
+				            ).paddingOnly(bottom: 10),
+				            Text(
+				              translate('Chat sessions will show here.'),
+				              textAlign: TextAlign.center,
+				              style: TextStyle(
+				                color: Colors.grey[600],
+				              ),
+				            ),
+				            SizedBox(height: 8),
+				            Text(
+				              translate('Connect to a device to start chatting.'),
+				              textAlign: TextAlign.center,
+				              style: TextStyle(
+				                fontSize: 14,
+				                color: Colors.grey[600],
+				              ),
+				            ),
+				          ],
+				        ),
+				      ),
+				    ),
+				  ).marginSymmetric(horizontal: 16);
 				}
 				  
 				  
@@ -223,4 +229,38 @@ final appBarActions = [
       ),
     );
   }
+}
+
+class _CloudPainter extends CustomPainter {
+  static const _puffs = [
+    [29.0, 25.0, 14.0],
+    [50.0, 18.0, 18.0],
+    [72.0, 24.0, 14.0],
+    [13.0, 39.0, 13.0],
+    [87.0, 40.0, 13.0],
+    [19.0, 55.0, 11.0],
+    [35.0, 60.0, 12.0],
+    [52.0, 61.0, 11.0],
+    [68.0, 60.0, 12.0],
+    [83.0, 55.0, 11.0],
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 100;
+    final sy = size.height / 72;
+    final cloud = Path()
+      ..addRRect(RRect.fromLTRBXY(
+          12 * sx, 22 * sy, 88 * sx, 56 * sy, 12 * sx, 12 * sy));
+    for (final p in _puffs) {
+      cloud.addOval(Rect.fromCenter(
+          center: Offset(p[0] * sx, p[1] * sy),
+          width: 2 * p[2] * sx,
+          height: 2 * p[2] * sy));
+    }
+    canvas.drawPath(cloud, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

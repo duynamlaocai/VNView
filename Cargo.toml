@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.88"
+version = "1.46.90"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -14,21 +14,16 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 
 [features]
-inline = []
 packui = []
 standalone = []
 send-menu = []
 playstore = []
-cli = ["dep:clap"]
-appimage = []
 flutter = ["flutter_rust_bridge", "hbb_common/flutter"]
 default = []
 nativecodec = ["scrap/nativecodec"]
-vram = []
 mediacodec = []
-plugin_framework = []
 linux-pkg-config = ["magnum-opus/linux-pkg-config", "scrap/linux-pkg-config"]
-unix-file-copy-paste = []
+unix-file-copy-paste = ["clipboard/unix-file-copy-paste"]
 screencapturekit = ["cpal/screencapturekit"]
 drm = ["scrap/drm"]
 drm-wake = ["drm"]
@@ -55,7 +50,6 @@ repng = "0.2"
 parity-tokio-ipc = { git = "https://github.com/rustdesk-org/parity-tokio-ipc" }
 magnum-opus = { path = "libs/magnum-opus" }
 uuid = { version = "1.3", features = ["v4"] }
-clap = { version = "4.2", optional = true }
 rpassword = "7.2"
 num_cpus = "1.15"
 bytes = { version = "1.4", features = ["serde"] }
@@ -183,6 +177,7 @@ piet = "0.6"
 piet-coregraphics = "0.6"
 foreign-types = "0.3"
 block = "0.1"
+keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "freebsd"))'.dependencies]
 tray-icon = { git = "https://github.com/tauri-apps/tray-icon", rev = "d4078696edba67b0ab42cef67e6a421a0332c96f" }

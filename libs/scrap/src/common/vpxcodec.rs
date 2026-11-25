@@ -207,11 +207,6 @@ impl EncoderApi for VpxEncoder {
         self.yuvfmt.clone()
     }
 
-    #[cfg(feature = "vram")]
-    fn input_texture(&self) -> bool {
-        false
-    }
-
     fn set_quality(&mut self, ratio: f32) -> ResultType<()> {
         let mut c = unsafe { *self.ctx.config.enc.to_owned() };
         let (q_min, q_max) = Self::calc_q_values(ratio);

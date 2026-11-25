@@ -7,6 +7,7 @@ use hbb_common::{
 };
 use std::sync::{atomic::Ordering, Mutex};
 use std::{
+    collections::HashMap,
     net::{IpAddr, SocketAddr},
     sync::Arc,
     time::{Duration, Instant},
@@ -23,6 +24,38 @@ lazy_static::lazy_static! {
     static ref PUBLIC_IP: Arc<Mutex<Option<(IpAddr, SocketAddr, Instant)>>> = Default::default();
     static ref TURN_SERVERS_CACHE: Arc<Mutex<Option<(Vec<TurnConfig>, Instant)>>> = Default::default();
     static ref OWNED_RELAY_IPS_CACHE: Arc<Mutex<Option<(Vec<SocketAddr>, Instant)>>> = Default::default();
+    static ref RELAY_ADDRESSES: Mutex<HashMap<String, (Vec<SocketAddr>, Instant)>> = Default::default();
+}
+
+const RELAY_ADDRESS_TTL: Duration = Duration::from_secs(600);
+const RELAY_LOOKUP_BUDGET: Duration = Duration::from_secs(12);
+
+async fn relay_addresses(addr: &str) -> ResultType<Vec<SocketAddr>> {
+    if let Ok(parsed) = addr.parse::<SocketAddr>() {
+        return Ok(vec![parsed]);
+    }
+    if let Some((addrs, at)) = RELAY_ADDRESSES.lock().unwrap().get(addr) {
+        if at.elapsed() < RELAY_ADDRESS_TTL {
+            return Ok(addrs.clone());
+        }
+    }
+    let addrs: Vec<SocketAddr> = match timeout(RELAY_LOOKUP_BUDGET, tokio::net::lookup_host(addr)).await {
+        Ok(Ok(found)) => found.collect(),
+        Ok(Err(e)) => bail!("relay address lookup failed: {}", e),
+        Err(_) => bail!("relay address lookup did not finish within {} s", RELAY_LOOKUP_BUDGET.as_secs()),
+    };
+    if addrs.is_empty() {
+        bail!("relay address lookup found no address");
+    }
+    RELAY_ADDRESSES
+        .lock()
+        .unwrap()
+        .insert(addr.to_owned(), (addrs.clone(), Instant::now()));
+    Ok(addrs)
+}
+
+fn forget_relay_addresses(addr: &str) {
+    RELAY_ADDRESSES.lock().unwrap().remove(addr);
 }
 
 #[derive(Debug, Clone)]
@@ -54,7 +87,10 @@ async fn get_server_configs() -> Option<ServerConfigs> {
             .with_root_certificates(root_cert_store)
             .with_no_client_auth(),
     );
-    let map = hbb_common::api::call_api().await.ok()?;
+    let map = match crate::session_network::api_json().await {
+        Some(map) => map,
+        None => hbb_common::api::call_api().await.ok()?,
+    };
     let mut turn_servers = Vec::new();
     let mut seen_addrs = std::collections::HashSet::new();
 
@@ -109,6 +145,10 @@ async fn get_server_configs() -> Option<ServerConfigs> {
         log::info!("[turn] Loaded {} TURN servers", turn_servers.len());
     }
     Some(ServerConfigs { turn_servers })
+}
+
+pub(crate) fn forget_servers() {
+    *TURN_SERVERS_CACHE.lock().unwrap() = None;
 }
 
 async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
@@ -176,8 +216,9 @@ fn is_owned_443(config: &TurnConfig) -> bool {
 
 async fn resolve_relay_ips(servers: &[TurnConfig]) -> Vec<SocketAddr> {
     let lookups = servers.iter().map(|config| async move {
-        match tokio::net::lookup_host(&config.addr).await {
+        match relay_addresses(&config.addr).await {
             Ok(addrs) => addrs
+                .into_iter()
                 .filter(|a| a.is_ipv4())
                 .map(|a| SocketAddr::new(a.ip(), 1))
                 .collect(),
@@ -298,7 +339,14 @@ pub async fn connect_over_turn_servers(
                         .collect::<Vec<&str>>()
                         .join(".");
                     log::info!("[turn] start establishing over TURN server: {}", truncated_ip);
-                    let result = timeout(alloc_timeout, async {
+                    if Config::get_socks().is_none() {
+                        if let Err(e) = relay_addresses(&server_addr).await {
+                            log::warn!("[turn] {}: {}", truncated_ip, e);
+                            let _ = tx.send(None).await;
+                            return;
+                        }
+                    }
+                    let result = match timeout(alloc_timeout, async {
                         let tc = match TurnClient::new(config).await {
                             Ok(tc) => tc,
                             Err(e) => {
@@ -317,8 +365,17 @@ pub async fn connect_over_turn_servers(
                         }
                     })
                     .await
-                    .ok()
-                    .flatten();
+                    {
+                        Ok(result) => result,
+                        Err(_) => {
+                            log::warn!(
+                                "[turn] allocate timed out for {} after {} s",
+                                truncated_ip,
+                                alloc_timeout.as_secs()
+                            );
+                            None
+                        }
+                    };
                     let _ = tx.send(result).await;
                 });
                 handles.push(handle);
@@ -494,11 +551,20 @@ pub struct TurnClient {
 impl TurnClient {
     pub async fn new(config: TurnConfig) -> ResultType<Self> {
         // Connect to TURN server - either directly or through proxy
-        let stream = if let Some(conf) = Config::get_socks() {
+        let (stream, server_addr) = if let Some(conf) = Config::get_socks() {
             log::info!("[turn] Connecting to TURN server via proxy: {}", config.addr);
-            proxy::connect_via_proxy(&conf, &config.addr, 10_000).await?
+            (proxy::connect_via_proxy(&conf, &config.addr, 10_000).await?, config.addr.clone())
         } else {
-            TcpStream::connect(&config.addr).await?
+            let addrs = relay_addresses(&config.addr).await?;
+            let stream = match TcpStream::connect(&addrs[..]).await {
+                Ok(stream) => stream,
+                Err(e) => {
+                    forget_relay_addresses(&config.addr);
+                    return Err(e.into());
+                }
+            };
+            let server_addr = stream.peer_addr()?.to_string();
+            (stream, server_addr)
         };
         stream.set_nodelay(true).ok();
         let local_addr = stream.local_addr()?;
@@ -540,8 +606,8 @@ impl TurnClient {
             }
         });
         let mut client = turn::client::Client::new(ClientConfig {
-            stun_serv_addr: config.addr.clone(),
-            turn_serv_addr: config.addr,
+            stun_serv_addr: server_addr.clone(),
+            turn_serv_addr: server_addr,
             username: config.username,
             password: config.password,
             realm: String::new(),

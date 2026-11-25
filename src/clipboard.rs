@@ -188,12 +188,14 @@ pub fn is_file_url_set_by_rustdesk(url: &Vec<String>) -> bool {
     url.iter()
         .next()
         .map(|s| {
-            for prefix in &["file:///tmp/.hoptodesk_", "//tmp/.hoptodesk_"] {
-                if s.starts_with(prefix) {
-                    return s[prefix.len()..].parse::<uuid::Uuid>().is_ok();
-                }
-            }
-            false
+            use clipboard::platform::unix::macos::pasteboard_context::TEMP_FILE_PREFIX;
+            s.strip_prefix("file://")
+                .unwrap_or(s)
+                .trim_start_matches('/')
+                .strip_prefix("tmp/")
+                .and_then(|name| name.strip_prefix(TEMP_FILE_PREFIX))
+                .map(|id| id.parse::<uuid::Uuid>().is_ok())
+                .unwrap_or(false)
         })
         .unwrap_or(false)
 }

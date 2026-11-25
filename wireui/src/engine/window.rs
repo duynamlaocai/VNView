@@ -3991,6 +3991,8 @@ pub fn run_window_source(
                     }
                     match event {
                     WindowEvent::CloseRequested => {
+                        #[cfg(target_os = "macos")]
+                        host::mark_close_button();
                         if host::run_window_closing(&mut interp, &engine) {
                             window.set_visible(false);
                             host::clear_window_hooks();
@@ -4659,7 +4661,7 @@ pub fn run_window_source(
                                 None
                             };
                             match role.as_deref() {
-                                Some("window-close") => host::request_view_close(),
+                                Some("window-close") => host::request_button_close(),
                                 Some("window-minimize") => window.set_minimized(true),
                                 Some("window-maximize") => window.set_maximized(!window.is_maximized()),
                                 _ => {}

@@ -227,6 +227,9 @@ fn _get_values_of_seat0(indices: &[usize], ignore_gdm_wayland: bool) -> Vec<Stri
             }
             if let Some(sid) = line.split_whitespace().next() {
                 if is_active(sid) {
+                    if is_ssh_terminal_session(sid) {
+                        continue;
+                    }
                     let d = get_display_server_of_session(sid);
                     if ignore_gdm_wayland {
                         if is_gdm_user(line.split_whitespace().nth(2).unwrap_or(""))
@@ -245,6 +248,14 @@ fn _get_values_of_seat0(indices: &[usize], ignore_gdm_wayland: bool) -> Vec<Stri
     }
 
     line_values(indices, "")
+}
+
+fn is_ssh_terminal_session(sid: &str) -> bool {
+    let Ok(output) = run_loginctl(Some(vec!["show-session", "-p", "Service", "-p", "Type", sid])) else {
+        return false;
+    };
+    let props = String::from_utf8_lossy(&output.stdout);
+    props.lines().any(|l| l.trim() == "Service=sshd") && props.lines().any(|l| l.trim() == "Type=tty")
 }
 
 pub fn is_active(sid: &str) -> bool {

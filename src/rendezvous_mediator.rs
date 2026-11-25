@@ -2,7 +2,7 @@ use futures::{SinkExt, StreamExt};
 use std::{
     net::SocketAddr,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex as StdMutex,
     },
     time::{Duration as StdDuration, Instant},
@@ -40,6 +40,68 @@ const RELAY_FAIL_THRESHOLD: usize = 5;
 const RELAY_FAIL_WINDOW_SECS: u64 = 120;
 const MIN_UPTIME_BEFORE_RESTART_SECS: u64 = 300;
 const SIGNAL_PREFER_TLS: &str = "signal-prefer-tls";
+
+static QUIET_SIGNAL_CUTS: AtomicUsize = AtomicUsize::new(0);
+const HEALTHCHECK_AFTER_SILENCE_SECS: i64 = 90;
+const SHORT_HEALTHCHECK_AFTER_SILENCE_SECS: i64 = 25;
+const QUIET_CUTS_BEFORE_SHORT_HEALTHCHECK: usize = 2;
+
+fn healthcheck_after_silence_secs(quiet_cuts: usize) -> i64 {
+    if quiet_cuts >= QUIET_CUTS_BEFORE_SHORT_HEALTHCHECK {
+        SHORT_HEALTHCHECK_AFTER_SILENCE_SECS
+    } else {
+        HEALTHCHECK_AFTER_SILENCE_SECS
+    }
+}
+
+fn cut_while_quiet(quiet_secs: i64) -> bool {
+    quiet_secs > SHORT_HEALTHCHECK_AFTER_SILENCE_SECS + 5 && quiet_secs < HEALTHCHECK_AFTER_SILENCE_SECS
+}
+
+fn note_signal_cut(quiet_secs: i64) {
+    if !cut_while_quiet(quiet_secs) {
+        return;
+    }
+    if QUIET_SIGNAL_CUTS.fetch_add(1, Ordering::SeqCst) + 1 == QUIET_CUTS_BEFORE_SHORT_HEALTHCHECK {
+        log::info!(
+            "Signal link was cut twice after about {}s of quiet; sending the healthcheck after {}s of quiet from now on",
+            quiet_secs,
+            SHORT_HEALTHCHECK_AFTER_SILENCE_SECS
+        );
+    }
+}
+
+fn note_signal_survived_quiet() {
+    if QUIET_SIGNAL_CUTS.load(Ordering::SeqCst) < QUIET_CUTS_BEFORE_SHORT_HEALTHCHECK {
+        QUIET_SIGNAL_CUTS.store(0, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod quiet_cut_tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_at_sixty_seconds_of_quiet_counts() {
+        assert!(cut_while_quiet(60));
+    }
+
+    #[test]
+    fn a_cut_soon_after_traffic_or_after_the_normal_healthcheck_does_not_count() {
+        assert!(!cut_while_quiet(SHORT_HEALTHCHECK_AFTER_SILENCE_SECS));
+        assert!(!cut_while_quiet(HEALTHCHECK_AFTER_SILENCE_SECS));
+    }
+
+    #[test]
+    fn the_short_healthcheck_starts_only_after_two_quiet_cuts() {
+        assert_eq!(healthcheck_after_silence_secs(0), HEALTHCHECK_AFTER_SILENCE_SECS);
+        assert_eq!(healthcheck_after_silence_secs(1), HEALTHCHECK_AFTER_SILENCE_SECS);
+        assert_eq!(
+            healthcheck_after_silence_secs(QUIET_CUTS_BEFORE_SHORT_HEALTHCHECK),
+            SHORT_HEALTHCHECK_AFTER_SILENCE_SECS
+        );
+    }
+}
 
 pub fn mark_process_start() {
     if let Ok(mut start) = PROCESS_START.lock() {
@@ -201,7 +263,7 @@ impl RendezvousMediator {
             crate::test_nat_type();
             nat_tested = true;
         }
-        if !Config::get_option("stop-service").is_empty() {
+        if !Config::get_option("stop-service").is_empty() && !crate::site_switch::is_off() {
             crate::test_rendezvous_server();
         }
         let outgoing_only = hbb_common::config::is_outgoing_only();
@@ -229,7 +291,7 @@ impl RendezvousMediator {
         loop {
             let conn_start_time = Instant::now();
             Config::reset_online();
-            if Config::get_option("stop-service").is_empty() {
+            if !crate::site_switch::incoming_stopped() {
                 if !nat_tested {
                     crate::test_nat_type();
                     nat_tested = true;
@@ -335,7 +397,10 @@ impl RendezvousMediator {
                         }
                     }
                     if last_healthcheck_sent.is_none()
-                        && now_utc - last_data_received > chrono::Duration::seconds(90) {
+                        && now_utc - last_data_received
+                            > chrono::Duration::seconds(healthcheck_after_silence_secs(
+                                QUIET_SIGNAL_CUTS.load(Ordering::SeqCst),
+                            )) {
                         match hbb_common::timeout(10_000, sender.send(WsMessage::Text(HEALTHCHECK.to_owned()))).await {
                             Ok(Ok(())) => {}
                             Ok(Err(error)) => {
@@ -523,6 +588,9 @@ impl RendezvousMediator {
                                 break;
                             }
                         } else if msg == HEALTHCHECK {
+                            if server_answered {
+                                note_signal_survived_quiet();
+                            }
                             last_healthcheck_sent = None;
                             last_data_received = chrono::Utc::now();
                             server_answered = true;
@@ -531,7 +599,12 @@ impl RendezvousMediator {
                             break;
                         }
                     }
-                    Err(e) => bail!("Failed to receive next {}", e),
+                    Err(e) => {
+                        if last_healthcheck_sent.is_none() {
+                            note_signal_cut((chrono::Utc::now() - last_data_received).num_seconds());
+                        }
+                        bail!("Failed to receive next {}", e)
+                    }
                     _ => bail!("Received binary message from signal server"),
                     }
                 }
@@ -581,7 +654,7 @@ async fn direct_server(server: ServerPtr) {
     let mut port = 0;
     loop {
         let disabled = Config::get_option("direct-server").is_empty()
-            || !Config::get_option("stop-service").is_empty();
+            || crate::site_switch::incoming_stopped();
         if !disabled && listener.is_none() {
             port = get_direct_port();
             let addr = format!("0.0.0.0:{}", port);

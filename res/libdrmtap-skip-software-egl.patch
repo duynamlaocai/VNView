@@ -1,0 +1,33 @@
+diff --git a/src/gpu_egl.c b/src/gpu_egl.c
+index af61f77..8554750 100644
+--- a/src/gpu_egl.c
++++ b/src/gpu_egl.c
+@@ -531,6 +531,16 @@ static EGLDisplay get_egl_display_for_card(const char *card_path) {
+     return display;
+ }
+ 
++typedef const char *(*drmtap_get_driver_name_fn)(EGLDisplay);
++
++static int egl_display_is_software(EGLDisplay display) {
++    drmtap_get_driver_name_fn get_driver_name = (drmtap_get_driver_name_fn)
++        eglGetProcAddress("eglGetDisplayDriverName");
++    const char *driver = get_driver_name ? get_driver_name(display) : NULL;
++    return driver && (strcmp(driver, "kms_swrast") == 0 ||
++                      strcmp(driver, "swrast") == 0);
++}
++
+ /* The INITIALIZED EGLDisplay for @ctx's DRM device, or EGL_NO_DISPLAY if that
+  * device has none. Memoized per device path; never terminated. Callers must
+  * have loaded the EGL procs (load_egl_procs) first. */
+@@ -558,6 +568,11 @@ static EGLDisplay egl_display_for_ctx(const drmtap_ctx *ctx) {
+             display = EGL_NO_DISPLAY;
+         }
+     }
++    if (display != EGL_NO_DISPLAY && egl_display_is_software(display)) {
++        drmtap_debug_log(ctx, "EGL: %s only has a software renderer, using "
++                         "the CPU path", path);
++        display = EGL_NO_DISPLAY;
++    }
+ 
+     if (g_egl_display_count < DRMTAP_EGL_DISPLAY_SLOTS) {
+         int slot = g_egl_display_count;

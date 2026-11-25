@@ -6,7 +6,7 @@ use hbb_common::{
     log,
 };
 use parking_lot::Mutex;
-use std::{path::PathBuf, sync::Arc, time::SystemTime, usize};
+use std::{path::PathBuf, sync::Arc, time::SystemTime};
 
 lazy_static::lazy_static! {
     // local files are cached, this value should not be changed when copying files

@@ -173,8 +173,6 @@ struct SessionHandler {
 enum RenderType {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     PixelBuffer,
-    #[cfg(feature = "vram")]
-    Texture,
 }
 
 #[derive(Clone)]
@@ -220,21 +218,12 @@ pub type FlutterRgbaRendererPluginOnRgba = unsafe extern "C" fn(
     dst_rgba_stride: c_int,
 );
 
-#[cfg(feature = "vram")]
-pub type FlutterGpuTextureRendererPluginCApiSetTexture =
-    unsafe extern "C" fn(output: *mut c_void, texture: *mut c_void);
-
-#[cfg(feature = "vram")]
-pub type FlutterGpuTextureRendererPluginCApiGetAdapterLuid = unsafe extern "C" fn() -> i64;
-
 pub(super) type TextureRgbaPtr = usize;
 
 struct DisplaySessionInfo {
     // TextureRgba pointer in flutter native.
     texture_rgba_ptr: TextureRgbaPtr,
     size: (usize, usize),
-    #[cfg(feature = "vram")]
-    gpu_output_ptr: usize,
     notify_render_type: Option<RenderType>,
 }
 
@@ -245,8 +234,6 @@ struct VideoRenderer {
     map_display_sessions: Arc<RwLock<HashMap<usize, DisplaySessionInfo>>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     on_rgba_func: Option<Symbol<'static, FlutterRgbaRendererPluginOnRgba>>,
-    #[cfg(feature = "vram")]
-    on_texture_func: Option<Symbol<'static, FlutterGpuTextureRendererPluginCApiSetTexture>>,
 }
 
 impl Default for VideoRenderer {
@@ -270,35 +257,12 @@ impl Default for VideoRenderer {
                 None
             }
         };
-        #[cfg(feature = "vram")]
-        let on_texture_func = match &*TEXTURE_GPU_RENDERER_PLUGIN {
-            Ok(lib) => {
-                let find_sym_res = unsafe {
-                    lib.symbol::<FlutterGpuTextureRendererPluginCApiSetTexture>(
-                        "FlutterGpuTextureRendererPluginCApiSetTexture",
-                    )
-                };
-                match find_sym_res {
-                    Ok(sym) => Some(sym),
-                    Err(e) => {
-                        log::error!("Failed to find symbol FlutterGpuTextureRendererPluginCApiSetTexture, {e}");
-                        None
-                    }
-                }
-            }
-            Err(e) => {
-                log::error!("Failed to load texture gpu renderer plugin, {e}");
-                None
-            }
-        };
 
         Self {
             map_display_sessions: Default::default(),
             is_support_multi_ui_session: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             on_rgba_func,
-            #[cfg(feature = "vram")]
-            on_texture_func,
         }
     }
 }
@@ -316,8 +280,6 @@ impl VideoRenderer {
                 DisplaySessionInfo {
                     texture_rgba_ptr: usize::default(),
                     size: (width, height),
-                    #[cfg(feature = "vram")]
-                    gpu_output_ptr: usize::default(),
                     notify_render_type: None,
                 },
             );
@@ -330,10 +292,6 @@ impl VideoRenderer {
             if let Some(info) = sessions_lock.get_mut(&display) {
                 if info.texture_rgba_ptr != usize::default() {
                     info.texture_rgba_ptr = usize::default();
-                }
-                #[cfg(feature = "vram")]
-                if info.gpu_output_ptr != usize::default() {
-                    return;
                 }
             }
             sessions_lock.remove(&display);
@@ -357,48 +315,6 @@ impl VideoRenderer {
                         DisplaySessionInfo {
                             texture_rgba_ptr: ptr as _,
                             size: (0, 0),
-                            #[cfg(feature = "vram")]
-                            gpu_output_ptr: usize::default(),
-                            notify_render_type: None,
-                        },
-                    );
-                }
-            }
-        }
-    }
-
-    #[cfg(feature = "vram")]
-    pub fn register_gpu_output(&self, display: usize, ptr: usize) {
-        let mut sessions_lock = self.map_display_sessions.write().unwrap();
-        if ptr == 0 {
-            if let Some(info) = sessions_lock.get_mut(&display) {
-                if info.gpu_output_ptr != usize::default() {
-                    info.gpu_output_ptr = usize::default();
-                }
-                if info.texture_rgba_ptr != usize::default() {
-                    return;
-                }
-            }
-            sessions_lock.remove(&display);
-        } else {
-            if let Some(info) = sessions_lock.get_mut(&display) {
-                if info.gpu_output_ptr != usize::default() && info.gpu_output_ptr != ptr {
-                    log::error!(
-                        "gpu_output_ptr is not null and not equal to ptr, relace {} to {}",
-                        info.gpu_output_ptr,
-                        ptr
-                    );
-                }
-                info.gpu_output_ptr = ptr as _;
-                info.notify_render_type = None;
-            } else {
-                if ptr != usize::default() {
-                    sessions_lock.insert(
-                        display,
-                        DisplaySessionInfo {
-                            texture_rgba_ptr: usize::default(),
-                            size: (0, 0),
-                            gpu_output_ptr: ptr,
                             notify_render_type: None,
                         },
                     );
@@ -450,31 +366,6 @@ impl VideoRenderer {
         }
         if info.notify_render_type != Some(RenderType::PixelBuffer) {
             info.notify_render_type = Some(RenderType::PixelBuffer);
-            true
-        } else {
-            false
-        }
-    }
-
-    #[cfg(feature = "vram")]
-    pub fn on_texture(&self, display: usize, texture: *mut c_void) -> bool {
-        let mut write_lock = self.map_display_sessions.write().unwrap();
-        let opt_info = if !self.is_support_multi_ui_session {
-            write_lock.values_mut().next()
-        } else {
-            write_lock.get_mut(&display)
-        };
-        let Some(info) = opt_info else {
-            return false;
-        };
-        if info.gpu_output_ptr == usize::default() {
-            return false;
-        }
-        if let Some(func) = &self.on_texture_func {
-            unsafe { func(info.gpu_output_ptr as _, texture) };
-        }
-        if info.notify_render_type != Some(RenderType::Texture) {
-            info.notify_render_type = Some(RenderType::Texture);
             true
         } else {
             false
@@ -577,30 +468,6 @@ impl FlutterHandler {
             msg_vec.push(h);
         }
         serde_json::ser::to_string(&msg_vec).unwrap_or("".to_owned())
-    }
-
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub(crate) fn add_session_hook(&self, key: String, hook: SessionHook) -> bool {
-        let mut hooks = self.hooks.write().unwrap();
-        if hooks.contains_key(&key) {
-            // Already has the hook with this key.
-            return false;
-        }
-        let _ = hooks.insert(key, hook);
-        true
-    }
-
-    #[cfg(feature = "plugin_framework")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub(crate) fn remove_session_hook(&self, key: &String) -> bool {
-        let mut hooks = self.hooks.write().unwrap();
-        if !hooks.contains_key(key) {
-            // The hook with this key does not found.
-            return false;
-        }
-        let _ = hooks.remove(key);
-        true
     }
 
     pub fn update_use_texture_render(&self) {
@@ -824,20 +691,6 @@ impl InvokeUiSession for FlutterHandler {
         self.on_rgba_soft_render(display, rgba);
     }
 
-    #[inline]
-    #[cfg(feature = "vram")]
-    fn on_texture(&self, display: usize, texture: *mut c_void) {
-        if !self.use_texture_render.load(Ordering::Relaxed) {
-            return;
-        }
-        for (_, session) in self.session_handlers.read().unwrap().iter() {
-            if session.renderer.on_texture(display, texture) {
-                if let Some(stream) = &session.event_stream {
-                    stream.add(EventToUI::Texture(display, true));
-                }
-            }
-        }
-    }
     
     fn set_peer_info(&self, pi: &PeerInfo) {
 		let displays = Self::make_displays_msg(&pi.displays);
@@ -1409,6 +1262,12 @@ pub mod connection_manager {
         }
 
         fn remove_connection(&self, id: i32, close: bool) {
+            #[cfg(target_os = "android")]
+            if let Err(e) =
+                call_main_service_set_by_name("remove_connection", Some(&id.to_string()), None)
+            {
+                log::debug!("call_main_service_set_by_name fail,{}", e);
+            }
             self.push_event(
                 "on_client_remove",
                 &[("id", &id.to_string()), ("close", &close.to_string())],
@@ -1453,6 +1312,16 @@ pub mod connection_manager {
 
         fn file_transfer_log(&self, action: &str, log: &str) {
             self.push_event("cm_file_transfer_log", &[(action, log)]);
+        }
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        fn accept_invite(&self, id: i32) {
+            self.push_event("accept_invite", &[("id", &id.to_string())]);
+        }
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        fn decline_invite(&self, id: i32) {
+            self.push_event("decline_invite", &[("id", &id.to_string())]);
         }
     }
 
@@ -1668,57 +1537,11 @@ pub fn session_register_pixelbuffer_texture(session_id: SessionID, display: usiz
 }
 #[inline]
 pub fn session_register_gpu_texture(_session_id: SessionID, _display: usize, _output_ptr: usize) {
-    #[cfg(feature = "vram")]
-    for s in sessions::get_sessions() {
-        if let Some(h) = s
-            .ui_handler
-            .session_handlers
-            .read()
-            .unwrap()
-            .get(&_session_id)
-        {
-            h.renderer.register_gpu_output(_display, _output_ptr);
-            break;
-        }
-    }
 }
 
 #[inline]
-#[cfg(not(feature = "vram"))]
 pub fn get_adapter_luid() -> Option<i64> {
     None
-}
-
-#[cfg(feature = "vram")]
-pub fn get_adapter_luid() -> Option<i64> {
-    if !crate::ui_interface::use_texture_render() {
-        return None;
-    }
-    let get_adapter_luid_func = match &*TEXTURE_GPU_RENDERER_PLUGIN {
-        Ok(lib) => {
-            let find_sym_res = unsafe {
-                lib.symbol::<FlutterGpuTextureRendererPluginCApiGetAdapterLuid>(
-                    "FlutterGpuTextureRendererPluginCApiGetAdapterLuid",
-                )
-            };
-            match find_sym_res {
-                Ok(sym) => Some(sym),
-                Err(e) => {
-                    log::error!("Failed to find symbol FlutterGpuTextureRendererPluginCApiGetAdapterLuid, {e}");
-                    None
-                }
-            }
-        }
-        Err(e) => {
-            log::error!("Failed to load texture gpu renderer plugin, {e}");
-            None
-        }
-    };
-    let adapter_luid = match get_adapter_luid_func {
-        Some(get_adapter_luid_func) => unsafe { Some(get_adapter_luid_func()) },
-        None => Default::default(),
-    };
-    return adapter_luid;
 }
 
 #[inline]

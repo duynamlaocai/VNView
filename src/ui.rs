@@ -20,16 +20,14 @@ use hbb_common::{
     tokio::{self},
 };
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 use crate::ui_session_interface::Session;
 use crate::{common::get_app_name, ipc, ui_interface::*};
-use hbb_common::get_version_number;
 use tokio::runtime::Runtime;
 use std::net::ToSocketAddrs;
 
 mod cm;
-#[cfg(feature = "inline")]
-pub mod inline;
+mod update_check;
 mod mcp_session;
 pub mod remote;
 mod terminal_emulator;
@@ -42,7 +40,7 @@ lazy_static::lazy_static! {
     static ref STUPID_VALUES: Mutex<Vec<Arc<Vec<Value>>>> = Default::default();
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 lazy_static::lazy_static! {
     pub static ref CUR_SESSION: Arc<Mutex<Option<Session<remote::RemoteUiHandler>>>> = Default::default();
     static ref CHILDREN : Children = Default::default();
@@ -124,9 +122,7 @@ pub fn start(args: &mut [String]) {
     } else if args[0] == "--remoteupdate" {
 		frame.event_handler(UI {});
         frame.set_host_handler(UIHostHandler {});
-        if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
-            return;
-        } else if get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version")) {
+        if update_check::remote_update_due() {
 			let ui_instance = UI {};
 			ui_instance.run_temp_update();
 			return;
@@ -234,6 +230,10 @@ pub fn start(args: &mut [String]) {
                         kvm_link = side.clone();
                         kvm_remembered = arg == "--kvm-remembered";
                     }
+                } else if arg == crate::session_network::ARG {
+                    if let Some(name) = iter.next() {
+                        crate::session_network::apply(name);
+                    }
                 } else if arg == "--display" {
                     if let Some(d) = iter.next() {
                         if let Ok(n) = d.parse::<i32>() {
@@ -285,12 +285,15 @@ pub fn start(args: &mut [String]) {
 					|| full_arg.starts_with("hoptodesk://terminal/")
 				{
 					let parts: Vec<&str> = full_arg.split('/').collect();
-					
+
 					if parts.len() >= 5 {
 						id = parts[3].to_string();
 						if let Some(token) = parts.iter().find(|s| s.len() == 32) {
 							tokenexp = token.to_string();
 							pass = tokenexp.clone();
+						}
+						if parts[4..].contains(&crate::session_network::LINK_MARKER) {
+							crate::session_network::apply(crate::session_network::EU);
 						}
 					}
 				} else {
@@ -335,7 +338,7 @@ pub fn start(args: &mut [String]) {
         frame.register_behavior("native-remote", move || {
             let handler =
                 remote::RemoteSession::new(cmd.clone(), id.clone(), pass.clone(), tokenexp.clone(), remaining_args_vec.clone());
-            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            #[cfg(not(feature = "flutter"))]
             {
                 *CUR_SESSION.lock().unwrap() = Some(handler.inner());
             }
@@ -360,6 +363,9 @@ pub fn start(args: &mut [String]) {
             if !token.is_empty() && token.len() != 16 && token.len() != 32 {
                 crate::dashboard::set_pending_quick_connect_token(&token);
             }
+            if token == crate::session_network::LINK_MARKER {
+                crate::session_network::apply(crate::session_network::EU);
+            }
 
             if !tokenexp.is_empty() {
                 std::fs::write(&Config::path("LastToken.toml"), tokenexp.clone())
@@ -381,7 +387,7 @@ pub fn start(args: &mut [String]) {
 					tokenexp.clone(),
 					args.clone(),
 				);
-				#[cfg(not(any(feature = "flutter", feature = "cli")))]
+				#[cfg(not(feature = "flutter"))]
 				{
 					*CUR_SESSION.lock().unwrap() = Some(handler.inner());
 				}
@@ -400,20 +406,7 @@ pub fn start(args: &mut [String]) {
     }
     #[cfg(feature = "packui")]
     frame.load_file(&format!("this://app/{}", page));
-    #[cfg(feature = "inline")]
-    {
-        let html = if page == "index.html" {
-            inline::get_index()
-        } else if page == "cm.html" {
-            inline::get_cm()
-        } else if page == "install.html" {
-            inline::get_install()
-        } else {
-            inline::get_remote()
-        };
-        frame.load_html(html.as_bytes(), Some(page));
-    }
-    #[cfg(all(not(feature = "inline"), not(feature = "packui")))]
+    #[cfg(not(feature = "packui"))]
     frame.load_file(&format!(
         "file://{}/src/ui/{}",
         std::env::current_dir()
@@ -654,18 +647,16 @@ impl UI {
         Config::set_option(key, value);
     }
 
-    fn requires_update(&self) -> bool {
-		if env!("CARGO_PKG_NAME") != ["hop", "todesk"].concat() {
-			return false;
-		}
-		if crate::get_app_name() != ["Hop", "To", "Desk"].concat() {
-			return false;
-		}
-        // Check if running from the Microsoft Store
-        if std::env::var("ProgramFiles").map_or(false, |pf| pf.contains("WindowsApps")) {
-            return false; // Return false if running from the Microsoft Store
-        }
-        get_version_number(crate::VERSION) < get_version_number(&Config::get_option("api_version"))
+    fn update_notice(&self, at_open: bool) -> String {
+        update_check::notice_version(at_open)
+    }
+
+    fn check_for_update_now(&self) -> String {
+        update_check::check_now().to_owned()
+    }
+
+    fn update_latest_version(&self) -> String {
+        update_check::latest_known()
     }
 
 	fn running_qs(&self) -> bool {
@@ -683,12 +674,34 @@ impl UI {
 		hbb_common::config::is_outgoing_only()
 	}
 
+	fn site_switch_state(&self) -> String {
+		if !crate::site_switch::offered() {
+			return String::new();
+		}
+		let off = crate::site_switch::quick_status().unwrap_or_else(|_| crate::site_switch::is_off());
+		if off { "off" } else { "on" }.to_owned()
+	}
+
+	fn set_site_switch(&self, off: bool) {
+		if let Err(code) = crate::site_switch::request(Some(off)) {
+			log::error!("Site switch from the main window failed with code {}", code);
+		}
+	}
+
 	fn is_option_fixed(&self, key: String) -> bool {
 		use hbb_common::config::{OVERWRITE_DISPLAY_SETTINGS, OVERWRITE_LOCAL_SETTINGS, OVERWRITE_SETTINGS};
 		OVERWRITE_SETTINGS.read().unwrap().contains_key(&key)
 			|| OVERWRITE_LOCAL_SETTINGS.read().unwrap().contains_key(&key)
 			|| OVERWRITE_DISPLAY_SETTINGS.read().unwrap().contains_key(&key)
 			|| crate::dashboard::is_option_forced(&key)
+	}
+
+	fn confirm_session_close(&self) -> bool {
+		confirm_session_close()
+	}
+
+	fn set_confirm_session_close(&self, on: bool) {
+		set_confirm_session_close(on);
 	}
 
 	fn is_close_protected(&self) -> bool {
@@ -954,7 +967,7 @@ impl UI {
     }
 
     fn new_remote(&mut self, id: String, remote_type: String, force_relay: bool) {
-        crate::ui::new_remote(id, remote_type, force_relay, None, None);
+        crate::ui::new_remote(id, remote_type, force_relay, None, None, None);
     }
 
     fn is_process_trusted(&mut self, _prompt: bool) -> bool {
@@ -1207,6 +1220,16 @@ impl UI {
 
     fn save_logs(&self) {
         crate::support_logs::save_to_desktop();
+    }
+
+    fn export_settings(&self) -> String {
+        match crate::settings_file::export_to_desktop() {
+            Ok(path) => path.to_string_lossy().to_string(),
+            Err(e) => {
+                log::error!("Export settings failed: {}", e);
+                String::new()
+            }
+        }
     }
 
     fn logs_status(&self) -> String {
@@ -1509,6 +1532,7 @@ impl wireui::EventHandler for UI {
         fn open_url(String);
         fn send_logs();
         fn save_logs();
+        fn export_settings();
         fn logs_status();
         fn reset_logs();
         fn show_in_folder(String);
@@ -1534,12 +1558,18 @@ impl wireui::EventHandler for UI {
         fn generate_2fa_img_src(String);
         fn verify2fa(String);
         fn check_hwcodec();        
-        fn requires_update();
+        fn update_notice(bool);
+        fn check_for_update_now();
+        fn update_latest_version();
         fn running_qs();
         fn is_incoming_only();
         fn is_outgoing_only();
+        fn site_switch_state();
+        fn set_site_switch(bool);
         fn is_option_fixed(String);
         fn is_close_protected();
+        fn confirm_session_close();
+        fn set_confirm_session_close(bool);
         fn verify_uninstall_code(String);
         fn perform_uninstall();
         fn is_prompt_device_name();
@@ -1581,28 +1611,6 @@ impl wireui::host::HostHandler for UIHostHandler {
     }
 }
 
-use serde::Deserialize;
-#[derive(Deserialize)]
-struct Version {
-    winversion: String,
-    linuxversion: String,
-    macversion: String,
-    none: String,
-}
-
-fn platform_version(v: &serde_json::Value) -> Option<String> {
-	let body = serde_json::from_value::<Version>(v.clone()).ok()?;
-	Some(if cfg!(windows) {
-		body.winversion
-	} else if cfg!(target_os = "macos") {
-		body.macversion
-	} else if cfg!(target_os = "linux") {
-		body.linuxversion
-	} else {
-		body.none
-	})
-}
-
 async fn get_version_(refresh_api: bool) -> String {
 	if refresh_api {
 		hbb_common::api::erase_api().await;
@@ -1614,10 +1622,10 @@ async fn get_version_(refresh_api: bool) -> String {
 			return "".to_owned();
 		}
 	};
-	if let Some(version) = platform_version(&v) {
+	if let Some(version) = update_check::platform_version(&v) {
 		return version;
 	}
-	if let Some(version) = hbb_common::api::call_public_api().await.ok().as_ref().and_then(platform_version) {
+	if let Some(version) = hbb_common::api::call_public_api().await.ok().as_ref().and_then(update_check::platform_version) {
 		return version;
 	}
 	let json_str = serde_json::to_string(&v).unwrap_or_default();
@@ -1749,7 +1757,7 @@ pub fn value_crash_workaround(values: &[Value]) -> Arc<Vec<Value>> {
 }
 
 #[inline]
-pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_opt: Option<String>, invite_password_opt: Option<String>) {
+pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_opt: Option<String>, invite_password_opt: Option<String>, session_network: Option<&str>) {
     let mut lock = CHILDREN.lock().unwrap();
     let mut args = vec![];
     let mut secrets: Vec<(&str, String)> = Vec::new();
@@ -1775,6 +1783,10 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool, self_id_op
             args.push("".to_string());
         }
         args.push("--relay".to_string());
+    }
+    if let Some(network) = session_network {
+        args.push(crate::session_network::ARG.to_owned());
+        args.push(network.to_owned());
     }
     let key = (id.clone(), remote_type.clone());
     if let Some(c) = lock.1.get_mut(&key) {

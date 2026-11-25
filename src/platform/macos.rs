@@ -811,16 +811,28 @@ pub fn elevate(args: Vec<&str>, prompt: &str) -> ResultType<bool> {
     }
 }
 
-pub struct WakeLock(#[allow(dead_code)] Option<()>);
+pub struct WakeLock(Option<keepawake::AwakeHandle>);
 
 impl WakeLock {
-    pub fn new(_display: bool, _idle: bool, _sleep: bool) -> Self {
-        WakeLock(
-			Some(())
-        )
+    pub fn new(display: bool, idle: bool, sleep: bool) -> Self {
+        let handle = keepawake::Builder::new()
+            .display(display)
+            .idle(idle)
+            .sleep(sleep)
+            .reason(format!("{} remote session", crate::get_app_name()))
+            .create();
+        if let Err(e) = &handle {
+            log::error!("Failed to create wakelock: {e:?}");
+        }
+        WakeLock(handle.ok())
     }
 
-    pub fn set_display(&mut self, _display: bool) -> ResultType<()> {
+    pub fn set_display(&mut self, display: bool) -> ResultType<()> {
+        if let Some(handle) = self.0.as_mut() {
+            handle
+                .set_display(display)
+                .map_err(|e| anyhow!("{e}"))?;
+        }
         Ok(())
     }
 }

@@ -260,8 +260,16 @@ class ChatBox: Reactor.Component {
 /******************** start of msgbox ****************************************/
 var remember_password = false;
 var last_msgbox_tag = "";
+var last_msgbox_type = "";
+var msgbox_release = null;
+function releaseMsgbox() {
+    var release = msgbox_release;
+    msgbox_release = null;
+    if (release) release();
+}
 function msgbox(type, title, content, link="", callback=null, height=180, width=500, hasRetry=false, contentStyle="") {
     $(body).scrollTo(0, 0);
+    releaseMsgbox();
     if (!type) {
         closeMsgbox();
         return;
@@ -306,6 +314,14 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
             }
             handler.continue_insecure();
         };
+    } else if (type.indexOf("input-outside-eu") >= 0) {
+        callback = function (res) {
+            if (!res) {
+                handler.decline_outside_eu();
+                return;
+            }
+            handler.continue_outside_eu();
+        };
     } else if (type == "session-login" || type == "session-re-login") {
         callback = function (res) {
             if (!res) {
@@ -347,6 +363,7 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
         try { handler.set_dialog_key_pause(needs_local_typing); } catch (e) {}
     }
 
+    last_msgbox_type = type;
     last_msgbox_tag = type + "-" + title + "-" + content + "-" + link;
     $(#msgbox).content(<MsgboxComponent width={width} height={height} autoLogin={autoLogin} type={type} title={title} content={content} link={link} remember={remember} callback={callback} contentStyle={contentStyle} hasRetry={hasRetry} />);
 }

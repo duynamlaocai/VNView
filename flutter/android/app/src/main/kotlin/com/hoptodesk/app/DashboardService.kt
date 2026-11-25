@@ -62,7 +62,7 @@ class DashboardService : Service() {
         super.onCreate()
         startInForeground()
         try {
-            FFI.init(this)
+            if (!MainService.isCreated) FFI.init(this)
         } catch (e: Exception) {
             Log.e(logTag, "FFI.init failed: $e")
         }
@@ -109,7 +109,7 @@ class DashboardService : Service() {
         if (startedWithoutApp && !coreInited) {
             coreInited = true
             try {
-                FFI.init(this)
+                if (!MainService.isCreated) FFI.init(this)
                 val restrictions = (getSystemService(Context.RESTRICTIONS_SERVICE) as? android.content.RestrictionsManager)?.applicationRestrictions
                 restrictions?.getString("custom_api_url")?.trim()?.takeIf { it.isNotEmpty() }?.let { FFI.setManagedApiUrl(it) }
                 managedEnrollmentToken(this)?.let { FFI.setManagedEnrollmentToken(it) }

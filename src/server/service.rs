@@ -26,6 +26,7 @@ pub trait Subscriber: Default + Send + Sync + 'static {
 pub struct ServiceInner<T: Subscriber + From<ConnInner>> {
     name: String,
     handle: Option<JoinHandle<()>>,
+    worker: Option<thread::Thread>,
     subscribes: HashMap<i32, T>,
     new_subscribes: HashMap<i32, T>,
     active: bool,
@@ -42,6 +43,7 @@ pub struct ServiceTmpl<T: Subscriber + From<ConnInner>>(Arc<RwLock<ServiceInner<
 pub struct ServiceSwap<T: Subscriber + From<ConnInner>>(ServiceTmpl<T>);
 pub type GenericService = ServiceTmpl<ConnInner>;
 pub const HIBERNATE_TIMEOUT: u64 = 30;
+const IDLE_PARK: time::Duration = time::Duration::from_secs(1);
 pub const MAX_ERROR_TIMEOUT: u64 = 1_000;
 pub const SERVICE_OPTION_VALUE_TRUE: &str = "1";
 pub const SERVICE_OPTION_VALUE_FALSE: &str = "0";
@@ -99,6 +101,13 @@ impl<T: Subscriber + From<ConnInner>> ServiceInner<T> {
     fn has_subscribes(&self) -> bool {
         self.subscribes.len() > 0 || self.new_subscribes.len() > 0
     }
+
+    #[inline]
+    fn wake_worker(&self) {
+        if let Some(worker) = &self.worker {
+            worker.unpark();
+        }
+    }
 }
 
 impl<T: Subscriber + From<ConnInner>> Service for ServiceTmpl<T> {
@@ -122,6 +131,7 @@ impl<T: Subscriber + From<ConnInner>> Service for ServiceTmpl<T> {
         } else {
             lock.subscribes.insert(sub.id(), sub.into());
         }
+        lock.wake_worker();
     }
 
     fn on_unsubscribe(&self, id: i32) {
@@ -132,8 +142,12 @@ impl<T: Subscriber + From<ConnInner>> Service for ServiceTmpl<T> {
     }
 
     fn join(&self) {
-        self.0.write().unwrap().active = false;
-        let handle = self.0.write().unwrap().handle.take();
+        let handle = {
+            let mut lock = self.0.write().unwrap();
+            lock.active = false;
+            lock.wake_worker();
+            lock.handle.take()
+        };
         if let Some(handle) = handle {
             if let Err(e) = handle.join() {
                 log::error!("Failed to join thread for service {}, {:?}", self.name(), e);
@@ -270,6 +284,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         let mut callback = callback;
         let sp = svc.clone();
         let thread = thread::spawn(move || {
+            sp.0.write().unwrap().worker = Some(thread::current());
             let mut state = S::default();
             let mut may_reset = false;
             let mut last_err = String::new();
@@ -288,9 +303,13 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                     } else {
                         last_err.clear();
                     }
-                } else if may_reset {
-                    state.reset();
-                    may_reset = false;
+                } else {
+                    if may_reset {
+                        state.reset();
+                        may_reset = false;
+                    }
+                    thread::park_timeout(IDLE_PARK);
+                    continue;
                 }
                 let elapsed = now.elapsed();
                 if elapsed < interval {
@@ -310,9 +329,14 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         let sp = svc.clone();
         let mut callback = callback;
         let thread = thread::spawn(move || {
+            sp.0.write().unwrap().worker = Some(thread::current());
             let mut error_timeout = HIBERNATE_TIMEOUT;
             let mut last_err = String::new();
             while sp.active() {
+                if !sp.has_subscribes() {
+                    thread::park_timeout(IDLE_PARK);
+                    continue;
+                }
                 if sp.has_subscribes() {
                     log::debug!("Enter {} service inner loop", sp.name());
                     let tm = time::Instant::now();

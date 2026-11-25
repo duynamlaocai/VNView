@@ -8,8 +8,6 @@ use hbb_common::{
     tokio::{self, sync::mpsc},
     ResultType,
 };
-#[cfg(feature = "vram")]
-use scrap::AdapterDevice;
 use scrap::{Capturer, Frame, TraitCapturer, TraitPixelBuffer};
 use shared_memory::{Shmem, ShmemConf, ShmemError};
 use std::{
@@ -722,13 +720,6 @@ pub mod client {
             true
         }
 
-        #[cfg(feature = "vram")]
-        fn device(&self) -> AdapterDevice {
-            AdapterDevice::default()
-        }
-
-        #[cfg(feature = "vram")]
-        fn set_output_texture(&mut self, _texture: bool) {}
     }
 
     pub(super) fn start_ipc_server() -> mpsc::UnboundedSender<Data> {

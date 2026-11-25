@@ -16,6 +16,7 @@ function isNarrowWindow() {
 
 var msgboxTimerFunc = function() {}
 function closeMsgbox() {
+    releaseMsgbox();
     self.timer(0, msgboxTimerFunc);
     $(#msgbox).content(<span />);
 }
@@ -256,6 +257,10 @@ class MsgboxComponent: Reactor.Component {
         if (this.callback) this.callback(me);
     }
 
+    function cancelIsDefault() {
+        return this.type == "custom-confirm-close";
+    }
+
     function isDismissible() {
         return this.type.indexOf("dismissible") >= 0;
     }
@@ -371,6 +376,12 @@ class MsgboxComponent: Reactor.Component {
     event keydown (evt) {
         if (!evt.shortcutKey) {
             if (isEnterKey(evt)) {
+                if (this.cancelIsDefault()) {
+                    var ok = this.$(button#submit);
+                    if (ok && ok.state.focus) this.submit();
+                    else this.cancel();
+                    return true;
+                }
                 this.submit();
             }
             if (evt.keyCode == Event.VK_ESCAPE) {
@@ -457,7 +468,7 @@ class MsgboxComponent: Reactor.Component {
     function set_outline_focus() {
         var me = this;
         self.timer(30ms, function() {
-            var el = me.$(.outline-focus);
+            var el = me.cancelIsDefault() ? me.$(button#cancel) : me.$(.outline-focus);
             if (el) {
                 view.focus = el;
                 if (el.tag == "input" && el.value) el.xcall(#setSelection, 0, el.value.length);

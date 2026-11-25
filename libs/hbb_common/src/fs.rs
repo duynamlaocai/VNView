@@ -26,11 +26,16 @@ static NEXT_JOB_ID: AtomicI32 = AtomicI32::new(1);
 
 pub const BUNDLE_MIN_FILES: usize = 16;
 pub const BUNDLE_MAX_BYTES: u64 = 100 * 1024 * 1024;
+const READ_JOBS_BURST: Duration = Duration::from_millis(4);
 const BUNDLE_PREFIX: &str = ".hoptodesk-bundle-";
 const BUNDLE_SUFFIX: &str = ".tar.zst";
 
 pub fn can_bundle_transfer(version: i64) -> bool {
     version >= get_version_number("1.46.2")
+}
+
+pub fn host_limits_write_backlog(version: i64) -> bool {
+    version >= get_version_number("1.46.9")
 }
 
 fn bundle_name(id: i32) -> String {
@@ -50,6 +55,42 @@ pub fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+#[cfg(target_os = "linux")]
+fn owned_dir(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let euid = unsafe { crate::libc::geteuid() };
+    std::fs::symlink_metadata(path)
+        .map(|m| m.is_dir() && m.uid() == euid)
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn owned_private_dir(path: &Path) -> bool {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(path);
+    owned_dir(path) && std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).is_ok()
+}
+
+pub fn private_temp_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        let app = crate::config::APP_NAME.read().unwrap().to_lowercase();
+        let in_runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(&app));
+        let cache = crate::config::Config::get_home().join(".cache");
+        let _ = std::fs::create_dir_all(&cache);
+        let in_home_cache = owned_dir(&cache).then(|| cache.join(&app));
+        for dir in in_runtime_dir.into_iter().chain(in_home_cache) {
+            if owned_private_dir(&dir) {
+                return dir;
+            }
+        }
+    }
+    std::env::temp_dir()
 }
 
 pub fn write_private_temp_file(prefix: &str, ext: &str, contents: &[u8]) -> std::io::Result<PathBuf> {
@@ -1209,7 +1250,7 @@ impl TransferJob {
                 && offset > 16384 { // Only compress blocks larger than 16KB
                 let tmp = compress(&buf);
                 // Only use compression if it saves at least 20% to justify CPU cost
-                if tmp.len() + (tmp.len() / 5) < buf.len() { 
+                if !tmp.is_empty() && tmp.len() + (tmp.len() / 5) < buf.len() {
                     buf = tmp;
                     compressed = true;
                 }
@@ -1552,38 +1593,46 @@ pub fn get_job_immutable(id: i32, jobs: &[TransferJob]) -> Option<&TransferJob> 
 pub async fn handle_read_jobs(
     jobs: &mut Vec<TransferJob>,
     stream: &mut crate::Stream,
+    burst: bool,
 ) -> ResultType<String> {
     let mut job_log = Default::default();
     let mut finished = Vec::new();
+    let burst_end = std::time::Instant::now() + READ_JOBS_BURST;
 
     for job in jobs.iter_mut() {
         if job.is_last_job {
             continue;
         }
-        match job.read(stream).await {
-            Err(err) => {
-                stream
-                    .send(&new_error(job.id(), err, job.file_num()))
-                    .await?;
-            }
-            Ok(Some(block)) => {
-                stream.send(&new_block(block)).await?;
-            }
-            Ok(None) => {
-                if job.job_completed() {
-                    job_log = serialize_transfer_job(job, true, false, "");
-                    finished.push(job.id());
-                    match job.job_error() {
-                        Some(err) => {
-                            job_log = serialize_transfer_job(job, false, false, &err);
-                            stream
-                                .send(&new_error(job.id(), err, job.file_num()))
-                                .await?
+        loop {
+            match job.read(stream).await {
+                Err(err) => {
+                    stream
+                        .send(&new_error(job.id(), err, job.file_num()))
+                        .await?;
+                }
+                Ok(Some(block)) => {
+                    stream.send(&new_block(block)).await?;
+                    if burst && std::time::Instant::now() < burst_end {
+                        continue;
+                    }
+                }
+                Ok(None) => {
+                    if job.job_completed() {
+                        job_log = serialize_transfer_job(job, true, false, "");
+                        finished.push(job.id());
+                        match job.job_error() {
+                            Some(err) => {
+                                job_log = serialize_transfer_job(job, false, false, &err);
+                                stream
+                                    .send(&new_error(job.id(), err, job.file_num()))
+                                    .await?
+                            }
+                            None => stream.send(&new_done(job.id(), job.file_num())).await?,
                         }
-                        None => stream.send(&new_done(job.id(), job.file_num())).await?,
                     }
                 }
             }
+            break;
         }
         break;
     }
@@ -1812,5 +1861,45 @@ mod home_tests {
         assert_eq!(expand_home(Path::new("~a/b")), PathBuf::from("~a/b"));
         assert_eq!(expand_home(Path::new("/a/~")), PathBuf::from("/a/~"));
         assert_eq!(read_dir(Path::new("~"), false).unwrap().path, get_string(&home));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod private_temp_dir_tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn private_temp_dir_is_owned_and_closed_to_others() {
+        let dir = private_temp_dir();
+        let meta = std::fs::symlink_metadata(&dir).unwrap();
+        assert!(meta.is_dir());
+        assert_eq!(meta.uid(), unsafe { crate::libc::geteuid() });
+        assert_eq!(meta.mode() & 0o777, 0o700);
+        assert_ne!(dir, std::env::temp_dir());
+    }
+
+    #[test]
+    fn folder_of_another_owner_is_refused() {
+        if unsafe { crate::libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("htd-private-dir-test-{}", random_suffix()));
+        std::fs::create_dir(&dir).unwrap();
+        let c_path = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { crate::libc::chown(c_path.as_ptr(), 65534, 65534) }, 0);
+        assert!(!owned_private_dir(&dir));
+        std::fs::remove_dir(&dir).ok();
+    }
+
+    #[test]
+    fn symlink_to_a_folder_is_refused() {
+        let target = std::env::temp_dir().join(format!("htd-private-dir-target-{}", random_suffix()));
+        let link = std::env::temp_dir().join(format!("htd-private-dir-link-{}", random_suffix()));
+        std::fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(!owned_private_dir(&link));
+        std::fs::remove_file(&link).ok();
+        std::fs::remove_dir(&target).ok();
     }
 }

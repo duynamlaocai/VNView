@@ -230,6 +230,9 @@ struct wf_clipboard
 	HANDLE thread;
 	HANDLE formatDataRespEvent;
 	BOOL formatDataRespReceived;
+	SRWLOCK format_data_lock;
+	BOOL format_data_pending;
+	UINT32 format_data_conn_id;
 
 	LPDATAOBJECT data_obj;
 	HANDLE data_obj_mutex;
@@ -240,6 +243,8 @@ struct wf_clipboard
 	BOOL req_f_received;
 	UINT32 req_f_conn_id_expected;
 	UINT32 req_f_stream_id_expected;
+	SRWLOCK file_contents_lock;
+	BOOL req_f_pending;
 	LONG req_f_stream_id_seq;
 
 	size_t nFiles;
@@ -958,6 +963,7 @@ static HRESULT STDMETHODCALLTYPE CliprdrDataObject_GetData(IDataObject *This, FO
 			pMedium->hGlobal = NULL;
 			return E_OUTOFMEMORY;
 		}
+		clipboard->hmem = NULL;
 	}
 	else if (instance->m_pFormatEtc[idx].cfFormat == RegisterClipboardFormat(CFSTR_FILECONTENTS))
 	{
@@ -1790,12 +1796,22 @@ static UINT cliprdr_send_data_request(UINT32 connID, wfClipboard *clipboard, UIN
 	if (!clipboard || !clipboard->context || !clipboard->context->ClientFormatDataRequest)
 		return ERROR_INTERNAL_ERROR;
 
+	AcquireSRWLockExclusive(&clipboard->format_data_lock);
+	if (clipboard->format_data_pending || clipboard->hmem)
+	{
+		ReleaseSRWLockExclusive(&clipboard->format_data_lock);
+		return ERROR_BUSY;
+	}
 	rc = try_reset_event(clipboard->formatDataRespEvent);
 	if (rc != ERROR_SUCCESS)
 	{
+		ReleaseSRWLockExclusive(&clipboard->format_data_lock);
 		return rc;
 	}
 	clipboard->formatDataRespReceived = FALSE;
+	clipboard->format_data_conn_id = connID;
+	clipboard->format_data_pending = TRUE;
+	ReleaseSRWLockExclusive(&clipboard->format_data_lock);
 
 	remoteFormatId = get_remote_format_id(clipboard, formatId);
 
@@ -1803,12 +1819,22 @@ static UINT cliprdr_send_data_request(UINT32 connID, wfClipboard *clipboard, UIN
 	formatDataRequest.requestedFormatId = remoteFormatId;
 	clipboard->requestedFormatId = formatId;
 	rc = clipboard->context->ClientFormatDataRequest(clipboard->context, &formatDataRequest);
-	if (rc != ERROR_SUCCESS)
+	if (rc == ERROR_SUCCESS)
 	{
-		return rc;
+		rc = wait_response_event(connID, clipboard, clipboard->formatDataRespEvent, &clipboard->formatDataRespReceived, &clipboard->hmem);
 	}
 
-	return wait_response_event(connID, clipboard, clipboard->formatDataRespEvent, &clipboard->formatDataRespReceived, &clipboard->hmem);
+	AcquireSRWLockExclusive(&clipboard->format_data_lock);
+	clipboard->format_data_pending = FALSE;
+	if (rc != ERROR_SUCCESS)
+	{
+		if (clipboard->hmem && GlobalFree(clipboard->hmem))
+			rc = ERROR_INTERNAL_ERROR;
+		else
+			clipboard->hmem = NULL;
+	}
+	ReleaseSRWLockExclusive(&clipboard->format_data_lock);
+	return rc;
 }
 
 static UINT cliprdr_send_request_filecontents(wfClipboard *clipboard, UINT32 connID, UINT32 streamId, ULONG index,
@@ -1821,14 +1847,23 @@ static UINT cliprdr_send_request_filecontents(wfClipboard *clipboard, UINT32 con
 	if (!clipboard || !clipboard->context || !clipboard->context->ClientFileContentsRequest)
 		return ERROR_INTERNAL_ERROR;
 
+	AcquireSRWLockExclusive(&clipboard->file_contents_lock);
+	if (clipboard->req_f_pending)
+	{
+		ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
+		return ERROR_BUSY;
+	}
 	rc = try_reset_event(clipboard->req_fevent);
 	if (rc != ERROR_SUCCESS)
 	{
+		ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
 		return rc;
 	}
 	clipboard->req_f_received = FALSE;
 	clipboard->req_f_conn_id_expected = connID;
 	clipboard->req_f_stream_id_expected = streamId;
+	clipboard->req_f_pending = TRUE;
+	ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
 
 	fileContentsRequest.connID = connID;
 	fileContentsRequest.streamId = streamId;
@@ -1840,12 +1875,15 @@ static UINT cliprdr_send_request_filecontents(wfClipboard *clipboard, UINT32 con
 	fileContentsRequest.clipDataId = 0;
 	fileContentsRequest.msgFlags = 0;
 	rc = clipboard->context->ClientFileContentsRequest(clipboard->context, &fileContentsRequest);
-	if (rc != ERROR_SUCCESS)
+	if (rc == ERROR_SUCCESS)
 	{
-		return rc;
+		rc = wait_response_event(connID, clipboard, clipboard->req_fevent, &clipboard->req_f_received, (void **)&clipboard->req_fdata);
 	}
 
-	return wait_response_event(connID, clipboard, clipboard->req_fevent, &clipboard->req_f_received, (void **)&clipboard->req_fdata);
+	AcquireSRWLockExclusive(&clipboard->file_contents_lock);
+	clipboard->req_f_pending = FALSE;
+	ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
+	return rc;
 }
 
 static UINT cliprdr_send_response_filecontents(
@@ -1959,6 +1997,7 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 		}
 
 		/* Note: GlobalFree() is not needed when success */
+		clipboard->hmem = NULL;
 		break;
 
 	case WM_DRAWCLIPBOARD:
@@ -2054,6 +2093,7 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 						clipboard->hmem = NULL;
 					}
 				}
+				clipboard->hmem = NULL;
 			}
 
 			if (!CloseClipboard() && GetLastError())
@@ -2982,6 +3022,14 @@ wf_cliprdr_server_format_data_response(CliprdrClientContext *context,
 			rc = ERROR_INTERNAL_ERROR;
 			break;
 		}
+		AcquireSRWLockExclusive(&clipboard->format_data_lock);
+		if (!clipboard->format_data_pending ||
+			clipboard->format_data_conn_id != formatDataResponse->connID)
+		{
+			ReleaseSRWLockExclusive(&clipboard->format_data_lock);
+			return ERROR_INVALID_DATA;
+		}
+		clipboard->format_data_pending = FALSE;
 		clipboard->hmem = NULL;
 
 		if (formatDataResponse->msgFlags != CB_RESPONSE_OK)
@@ -3032,6 +3080,7 @@ wf_cliprdr_server_format_data_response(CliprdrClientContext *context,
 			clipboard->formatDataRespReceived = TRUE;
 			rc = ERROR_INTERNAL_ERROR;
 		}
+		ReleaseSRWLockExclusive(&clipboard->format_data_lock);
 	}
 	return rc;
 }
@@ -3400,9 +3449,15 @@ wf_cliprdr_server_file_contents_response(CliprdrClientContext *context,
 			rc = ERROR_INTERNAL_ERROR;
 			break;
 		}
-		if (fileContentsResponse->connID != clipboard->req_f_conn_id_expected ||
+		AcquireSRWLockExclusive(&clipboard->file_contents_lock);
+		if (!clipboard->req_f_pending ||
+			fileContentsResponse->connID != clipboard->req_f_conn_id_expected ||
 			fileContentsResponse->streamId != clipboard->req_f_stream_id_expected)
+		{
+			ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
 			return CHANNEL_RC_OK;
+		}
+		clipboard->req_f_pending = FALSE;
 		clipboard->req_fsize = 0;
 		clipboard->req_fdata = NULL;
 
@@ -3437,6 +3492,7 @@ wf_cliprdr_server_file_contents_response(CliprdrClientContext *context,
 			DEBUG_CLIPRDR("wf_cliprdr_server_file_contents_response(), SetEvent failed with 0x%x", GetLastError());
 			clipboard->req_f_received = TRUE;
 		}
+		ReleaseSRWLockExclusive(&clipboard->file_contents_lock);
 	}
 	return rc;
 }
@@ -3496,6 +3552,8 @@ BOOL wf_cliprdr_init(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 	if (!(clipboard->formatDataRespEvent = CreateEvent(NULL, TRUE, FALSE, NULL)))
 		goto error;
 	clipboard->formatDataRespReceived = FALSE;
+	InitializeSRWLock(&clipboard->format_data_lock);
+	clipboard->format_data_pending = FALSE;
 
 	if (!(clipboard->data_obj_mutex = CreateMutex(NULL, FALSE, "data_obj_mutex")))
 		goto error;
@@ -3503,6 +3561,8 @@ BOOL wf_cliprdr_init(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 	if (!(clipboard->req_fevent = CreateEvent(NULL, TRUE, FALSE, NULL)))
 		goto error;
 	clipboard->req_f_received = FALSE;
+	InitializeSRWLock(&clipboard->file_contents_lock);
+	clipboard->req_f_pending = FALSE;
 
 	if (!(clipboard->thread = CreateThread(NULL, 0, cliprdr_thread_func, clipboard, 0, NULL)))
 		goto error;

@@ -19,7 +19,9 @@ use windows_sys::{
             Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
             Threading::{CreateProcessW, ExitProcess, PROCESS_INFORMATION, STARTUPINFOW},
         },
-        UI::Shell::{ECF_DEFAULT, ECS_ENABLED, SIGDN_FILESYSPATH},
+        UI::Shell::{
+            SHChangeNotify, ECF_DEFAULT, ECS_ENABLED, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SIGDN_FILESYSPATH,
+        },
     },
 };
 
@@ -533,6 +535,11 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
     } else {
         S_FALSE
     }
+}
+
+#[no_mangle]
+unsafe extern "system" fn RefreshIcons(_window: *mut c_void, _instance: HINSTANCE, _command: *const u8, _show: i32) {
+    SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
 }
 
 #[no_mangle]

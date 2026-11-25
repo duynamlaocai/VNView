@@ -115,7 +115,7 @@ class Body: Reactor.Component
                         <div .verified>{cm_shield}<span>{translate('Verified')}</span></div> :
                         <div .peer-id>{c.peer_id}</div>}
                     {status}
-                    {!auth && c.guest_timeout > 0 ? <div .guest><div style="font-weight: bold;">{translate('Guest connection')}</div><span #guest-countdown>{guestCountdownText(c)}</span></div> : ""}
+                    {!auth && c.guest_timeout > 0 ? <div .guest><div style="font-weight: bold;">{translate(c.countdown_by_policy ? "Set by your organization's policy" : 'Guest connection')}</div><span #guest-countdown>{guestCountdownText(c)}</span></div> : ""}
                     {c.is_terminal ? <div .tag>{translate('Remote Terminal')}</div> : ""}
                     {ti_verified && !auth ? <div .disclaimer>{translate('A photo does not guarantee identity. Only accept connections you expect.')}</div> : ""}
                     </div>
@@ -585,7 +585,7 @@ function bring_to_top(idx=-1) {
 handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forward,
     peer_id, name, authorized,
     keyboard, clipboard, audio, file, restart, recording, block_input, camera,
-    security_numbers, avatar_image, from_switch, is_invite, is_terminal, secured, guest_timeout = 0, guest_auto_accept = true) {
+    security_numbers, avatar_image, from_switch, is_invite, is_terminal, secured, guest_timeout = 0, guest_auto_accept = true, countdown_by_policy = false) {
     //stdout.println("new connection #" + id + ": " + peer_id);
     var conn;
     connections.map(function(c) {
@@ -598,6 +598,7 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
             conn.guest_timeout = guest_timeout;
             conn.guest_seconds_left = guest_timeout;
             conn.guest_auto_accept = guest_auto_accept;
+            conn.countdown_by_policy = countdown_by_policy;
         }
         update();
         if (accepted_now) {
@@ -630,6 +631,7 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
         guest_timeout: guest_timeout || 0,
         guest_seconds_left: guest_timeout || 0,
         guest_auto_accept: guest_auto_accept,
+        countdown_by_policy: countdown_by_policy,
         incoming_link_dashboard: false,
         link_dashboard_account_name: "",
         link_dashboard_existing_account_name: "",

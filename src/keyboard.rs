@@ -2,7 +2,7 @@
 use crate::flutter::{CUR_SESSION_ID, SESSIONS};
 #[cfg(target_os = "windows")]
 use crate::platform::windows::{get_char_from_vk, get_unicode_from_vk};
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 use crate::ui::CUR_SESSION;
 use crate::ui_session_interface::{InvokeUiSession, Session};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -323,7 +323,7 @@ static mut IS_LEFT_OPTION_DOWN: bool = false;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn get_keyboard_mode() -> String {
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     if let Some(session) = CUR_SESSION.lock().unwrap().as_ref() {
         return session.get_keyboard_mode();
     }
@@ -381,7 +381,7 @@ fn session_window_captures_keys() -> bool {
 
 #[cfg(target_os = "windows")]
 fn release_keys_held_after_capture_ended() {
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     if crate::kvm::is_on() {
         return;
     }
@@ -454,13 +454,13 @@ pub fn start_grab_loop() {
             let want_keys = session_window_captures_keys();
             #[cfg(not(target_os = "windows"))]
             let want_keys = KEYBOARD_HOOKED.load(Ordering::Relaxed);
-            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            #[cfg(not(feature = "flutter"))]
             let route = crate::kvm::route_key(key, is_press);
-            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            #[cfg(not(feature = "flutter"))]
             let kvm = matches!(route, crate::kvm::KeyRoute::Remote);
-            #[cfg(any(feature = "flutter", feature = "cli"))]
+            #[cfg(feature = "flutter")]
             let kvm = false;
-            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            #[cfg(not(feature = "flutter"))]
             let want_keys = match route {
                 crate::kvm::KeyRoute::Off => want_keys,
                 crate::kvm::KeyRoute::Local => false,
@@ -674,7 +674,7 @@ pub fn release_remote_keys(keyboard_mode: &str) {
     release_keys(keyboard_mode, false);
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn release_remote_keys_quietly() {
     release_keys(&get_keyboard_mode(), true);
 }
@@ -947,11 +947,11 @@ fn handle_local_shortcut(event: &Event) -> bool {
                 return false;
             }
             SWALLOWED_SHORTCUT_KEYS.lock().unwrap().insert(key);
-            #[cfg(not(any(feature = "flutter", feature = "cli")))]
+            #[cfg(not(feature = "flutter"))]
             if let Some(session) = CUR_SESSION.lock().unwrap().as_ref() {
                 session.ui_handler.run_local_shortcut(name);
             }
-            #[cfg(any(feature = "flutter", feature = "cli"))]
+            #[cfg(feature = "flutter")]
             let _ = name;
             true
         }
@@ -961,7 +961,7 @@ fn handle_local_shortcut(event: &Event) -> bool {
 }
 
 pub fn send_key_event(key_event: &KeyEvent) {
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     if let Some(session) = CUR_SESSION.lock().unwrap().as_ref() {
         session.send_key_event(key_event);
     }
@@ -976,7 +976,7 @@ pub fn send_key_event(key_event: &KeyEvent) {
 }
 
 pub fn get_peer_platform() -> String {
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     if let Some(session) = CUR_SESSION.lock().unwrap().as_ref() {
         return session.peer_platform();
     }

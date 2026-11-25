@@ -739,7 +739,7 @@ function drawOverlayMouse(evt, mx, my) {
             draw_overlay.refresh();
             return true;
         case Event.MOUSE_MOVE:
-            checkFullscreenToolbarReveal(my);
+            checkFullscreenToolbarReveal(mx, my);
             if (!draw_dragging) return true;
             var moved = drawSnap(mx, my, evt.shiftKey);
             draw_cx = moved[0];
@@ -816,7 +816,13 @@ function fullscreenRevealBand() {
     return (workarea_offset > 0 ? workarea_offset : 25) + 16;
 }
 
-function checkFullscreenToolbarReveal(y) {
+const WINDOW_BUTTONS_WIDTH = 126;
+
+function overWindowButtons(x) {
+    return !is_osx && x >= $(body).box(#width, #border) - WINDOW_BUTTONS_WIDTH;
+}
+
+function checkFullscreenToolbarReveal(x, y) {
     if (view.windowState != View.WINDOW_FULL_SCREEN || dragging) return;
     var hdr = $(header);
     if (hdr.style#display == "block") {
@@ -829,7 +835,7 @@ function checkFullscreenToolbarReveal(y) {
         }
         return;
     }
-    if (y > fullscreenRevealBand()) {
+    if (y > fullscreenRevealBand() || overWindowButtons(x)) {
         wait_window_toolbar = false;
         return;
     }
@@ -858,7 +864,7 @@ $(header).onMouse = function(evt) {
 
 self.onMouse = function(evt) {
     if (is_file_transfer || is_port_forward || is_view_camera || is_terminal) return false;
-    checkFullscreenToolbarReveal(evt.yView);
+    checkFullscreenToolbarReveal(evt.xView, evt.yView);
     return false;
 }
 
@@ -866,7 +872,7 @@ function handler.onMouse(evt)
 {
     is_mouse_event_triggered = true;
     if (is_file_transfer || is_port_forward || is_view_camera || is_terminal) return false;
-    checkFullscreenToolbarReveal(evt.yView);
+    checkFullscreenToolbarReveal(evt.xView, evt.yView);
     if (draw_mode) {
         if ((evt.type & (Event.SINKING || 0x8000)) != 0) return false;
         if (evt.type == Event.MOUSE_WHEEL) {
@@ -1286,9 +1292,53 @@ function peerCloseWatch() {
 }
 if (handler.is_display_child() || is_file_transfer) self.timer(800ms, peerCloseWatch);
 
+function sessionNoteDue() {
+    return !session_note_asked && !handler.is_display_child() && pi && pi.session_notes && (pi.displays || []).length > 0
+        && !is_file_transfer && !is_port_forward && !is_terminal && !is_view_camera;
+}
+
+var close_confirm_open = false;
+
+function canAskOverDialog() {
+    if (!$(#msgbox-overlay)) return true;
+    if (session_note_asked) return false;
+    return last_msgbox_type.indexOf("custom") == 0 || last_msgbox_type == "nocancel";
+}
+
+function shouldConfirmClose() {
+    if (is_file_transfer || is_port_forward || is_terminal || is_view_camera) return false;
+    if (!pi || (pi.displays || []).length == 0) return false;
+    if (!canAskOverDialog() || sessionNoteDue()) return false;
+    return handler.confirm_session_close();
+}
+
+function showCloseConfirm() {
+    msgbox("custom-confirm-close", "Close", <div .form>
+        <div>{translate("Are you sure to close the connection?")}</div>
+        {handler.is_confirm_session_close_fixed() ? "" : <div style="margin-top: 10px;"><button|checkbox(dont_ask) #dont-ask>{translate("Don't ask again")}</button></div>}
+        </div>, "", function(res=null) {
+        if (!res) return;
+        if (res.dont_ask) handler.set_confirm_session_close(false);
+        self.timer(100ms, function() { view.close(); });
+    });
+    close_confirm_open = true;
+    handler.set_dialog_key_pause(true);
+    msgbox_release = function() {
+        close_confirm_open = false;
+        handler.set_dialog_key_pause(false);
+    };
+}
+
 var switched_session_returned = false;
-function self.closing() {
+function self.closing(by_close_button=false) {
     if (kvm_link) return;
+    if (by_close_button) {
+        if (close_confirm_open) return false;
+        if (shouldConfirmClose()) {
+            showCloseConfirm();
+            return false;
+        }
+    }
     if (!switched_session_returned && !handler.is_display_child() && handler.return_switched_session()) {
         switched_session_returned = true;
         self.timer(400ms, function() { view.close(); });
@@ -1297,8 +1347,7 @@ function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
     if (is_file_transfer) save_file_transfer_close_state();
     if (is_file_transfer || is_port_forward || is_terminal || size_adapted) handler.save_size(x, y, w, h);
-    if (!session_note_asked && !handler.is_display_child() && pi && pi.session_notes && (pi.displays || []).length > 0
-        && !is_file_transfer && !is_port_forward && !is_terminal && !is_view_camera) {
+    if (sessionNoteDue()) {
         session_note_asked = true;
         showSessionNoteDialog();
         return false;
@@ -1439,6 +1488,7 @@ handler.setPermission = function(name, enabled) {
 }
 
 handler.closeSuccess = function() {
+    if (close_confirm_open) return;
     // handler.msgbox("success", "Successful", "Ready to go.");
 	handler.msgbox("", "", "");
 }

@@ -322,11 +322,6 @@ impl Capturer {
         self.gdi_capturer.take();
     }
 
-    #[cfg(feature = "vram")]
-    pub fn set_output_texture(&mut self, texture: bool) {
-        self.output_texture = texture;
-    }
-
     unsafe fn load_frame(&mut self, timeout: UINT) -> io::Result<(*const u8, i32)> {
         let mut frame = ptr::null_mut();
         #[allow(invalid_value)]
@@ -836,21 +831,6 @@ impl Display {
         )
     }
 
-    #[cfg(feature = "vram")]
-    pub fn adapter_luid(&self) -> Option<i64> {
-        unsafe {
-            if !self.adapter.is_null() {
-                #[allow(invalid_value)]
-                let mut adapter_desc1 = mem::MaybeUninit::uninit().assume_init();
-                if wrap_hresult((*self.adapter.0).GetDesc1(&mut adapter_desc1)).is_ok() {
-                    let luid = ((adapter_desc1.AdapterLuid.HighPart as i64) << 32)
-                        | adapter_desc1.AdapterLuid.LowPart as i64;
-                    return Some(luid);
-                }
-            }
-            None
-        }
-    }
 }
 
 fn wrap_hresult(x: HRESULT) -> io::Result<()> {

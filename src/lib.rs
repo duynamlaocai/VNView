@@ -14,22 +14,13 @@ mod client;
 mod lan;
 mod rendezvous_mediator;
 pub use self::rendezvous_mediator::*;
+pub mod site_switch;
 /// cbindgen:ignore
 pub mod common;
 pub mod ipc;
-#[cfg(not(any(
-    target_os = "android",
-    target_os = "ios",
-    feature = "cli",
-    feature = "flutter"
-)))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub mod ui;
-#[cfg(not(any(
-    target_os = "android",
-    target_os = "ios",
-    feature = "cli",
-    feature = "flutter"
-)))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 mod kvm;
 mod version;
 pub use version::*;
@@ -43,11 +34,9 @@ pub mod flutter;
 pub mod flutter_ffi;
 use common::*;
 mod auth_2fa;
-#[cfg(feature = "cli")]
-pub mod cli;
 #[cfg(not(target_os = "ios"))]
 mod clipboard;
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli")))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod core_main;
 mod lang;
 #[cfg(windows)]
@@ -59,10 +48,6 @@ static ALLOCATOR: low_memory::PatientAllocator = low_memory::PatientAllocator;
 mod send_file;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod port_forward;
-
-#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub mod plugin;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
@@ -81,6 +66,7 @@ pub mod invite_file;
 pub mod mcp_android;
 mod rendezvous_messages;
 mod turn_client;
+pub mod session_network;
 mod direct_probe;
 mod direct_rate;
 mod port_map;
@@ -90,6 +76,8 @@ mod ui_session_interface;
 pub mod drop_history;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod support_logs;
+#[cfg(not(target_os = "ios"))]
+pub mod settings_file;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub mod clipboard_file;

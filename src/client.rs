@@ -130,6 +130,9 @@ pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
 pub const LOGIN_MSG_OUTGOING_ONLY: &str = "This device does not accept incoming connections";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
 pub const PEER_UNREACHABLE: &str = "Unable to connect to the remote partner.";
+pub const OUTSIDE_EU_TITLE: &str = "Outside the EU only network";
+pub const OUTSIDE_EU_QUESTION: &str = "This device was not found on the EU only network. Connect anyway? This session will then leave the EU only network and use the standard HopToDesk Network.";
+pub const SIGNAL_UNREACHABLE: &str = "Failed to connect to signal server";
 pub const RESTART_FAILED_TIP: &str = "The remote device could not be restarted. Make sure the HopToDesk service is running on that computer.";
 pub const LOGIN_SCREEN_WAYLAND: &str = "Wayland login screen is not supported";
 pub const LOGIN_SCREEN_WAYLAND_SWITCH_OFF: &str = "The remote computer is at a Wayland login screen. To connect with no prompt, including at the login and lock screens, turn on Unattended Wayland Access in HopToDesk Settings > Security on that computer.";
@@ -203,7 +206,7 @@ lazy_static::lazy_static! {
     static ref DIRECT_PEER_ADDR: Mutex<Option<SocketAddr>> = Default::default();
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn direct_peer_addr() -> Option<SocketAddr> {
     *DIRECT_PEER_ADDR.lock().unwrap()
 }
@@ -239,6 +242,9 @@ struct Peer {
 
 impl Peer {
     async fn from_peer_id(peer_id: &str) -> ResultType<Self> {
+        if is_device_id(peer_id) {
+            bail!(SIGNAL_UNREACHABLE);
+        }
         let local_addr = socket_client::get_lan_ipv4()?;
         let id_pk = Vec::new();
         let is_ipv6 = hbb_common::is_ipv6_str(peer_id);
@@ -332,6 +338,19 @@ impl Peer {
     }
 }
 
+pub fn is_device_id(peer_id: &str) -> bool {
+    !peer_id.is_empty() && peer_id.chars().all(|c| c.is_ascii_digit())
+}
+
+fn session_type_name(conn_type: &ConnType) -> &'static str {
+    match conn_type {
+        ConnType::FILE_TRANSFER => "file-transfer",
+        ConnType::PORT_FORWARD | ConnType::RDP => "port-forward",
+        ConnType::VIEW_CAMERA => "view-camera",
+        ConnType::TERMINAL => "terminal",
+        _ => "screen",
+    }
+}
 
 impl Client {
     #[cfg(not(target_os = "android"))]
@@ -417,7 +436,28 @@ impl Client {
 				Self::secure_connection(peer_id, peer.id_pk, &mut conn).await?;
 			Ok((conn, None, true, security_numbers, avatar_image, changed_peer_pk))
 		} else {
-			match Self::get_peer_info(peer_id).await {
+			let session_type = session_type_name(&conn_type);
+			crate::session_network::record_outside(peer_id, session_type);
+			let mut peer_info = Self::get_peer_info(peer_id).await;
+			let found = matches!(&peer_info, Ok((peer, _)) if !peer.id_pk.is_empty());
+			let not_found = matches!(&peer_info, Ok((peer, _)) if peer.id_pk.is_empty());
+			if !found && crate::session_network::is_eu() {
+				let own = Self::get_peer_info_on(peer_id, None).await;
+				if matches!(&own, Ok((peer, _)) if !peer.id_pk.is_empty()) {
+					crate::session_network::leave();
+					crate::turn_client::forget_servers();
+					peer_info = own;
+				}
+			} else if not_found
+				&& is_device_id(peer_id)
+				&& crate::session_network::outside_agreed()
+				&& crate::session_network::go_outside()
+			{
+				crate::turn_client::forget_servers();
+				crate::session_network::record_outside(peer_id, session_type);
+				peer_info = Self::get_peer_info(peer_id).await;
+			}
+			match peer_info {
 				Ok((peer, sender)) => {
 					if peer.id_pk.is_empty() {
 						log::info!("Peer {} not found (id_pk empty), skipping connection attempts", peer_id);
@@ -430,6 +470,11 @@ impl Client {
 					Ok((conn, relay, direct, security_numbers, avatar_image, changed_peer_pk))
 				}
 				Err(err) => {
+					if is_device_id(peer_id) {
+						let code = crate::rendezvous_ws::signal_failure_label(&err);
+						log::info!("get_peer_info failed with error: {}, step {}", err, code);
+						bail!("{}: {}", SIGNAL_UNREACHABLE, code);
+					}
 					log::info!("get_peer_info failed with error: {}, may be no internet access, try access directly.", err);
 					let peer = Peer::from_peer_id(peer_id).await?;
 					let mut conn = Self::connect_directly(peer_id, &peer).await?;
@@ -543,11 +588,22 @@ async fn _connect_both(
 }
 
     async fn get_peer_info(peer: &str) -> ResultType<(Peer, WsSender)> {
+        Self::get_peer_info_on(peer, crate::session_network::signal_server().await).await
+    }
+
+    async fn get_peer_info_on(peer: &str, session_server: Option<String>) -> ResultType<(Peer, WsSender)> {
         log::info!("Start get_peer_info");
         crate::drop_history::note_lookup(peer, None);
-		let rendezvous_server = match crate::get_rendezvous_server(1_000).await {
+		let signal_server = match session_server {
+			Some(server) => (!server.is_empty()).then_some(server),
+			None => crate::get_rendezvous_server(1_000).await,
+		};
+		let rendezvous_server = match signal_server {
             Some(server) => server,
-            None => bail!("Failed to retrieve signal server address"),
+            None => {
+                crate::drop_history::note_lookup(peer, Some(crate::drop_history::Lookup::SignalUnreachable));
+                bail!(crate::rendezvous_ws::NO_SIGNAL_ADDRESS)
+            }
         };
 
         let my_peer_id = format!(
@@ -3011,6 +3067,7 @@ impl LoginConfigHandler {
             my_id,
             my_name: display_name,
             my_platform,
+            cross_platform_file_clipboard: crate::common::has_cross_platform_file_clipboard(),
             option: self.get_option_message(true).into(),
             session_id: self.session_id,
 			version: "1.40.7".to_string(),
@@ -4336,5 +4393,40 @@ mod reconnect_text_tests {
         ] {
             assert!(!is_transient_disconnect(text), "{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod numeric_id_tests {
+    use super::{check_if_retry, is_device_id, Peer, SIGNAL_UNREACHABLE};
+
+    #[test]
+    fn ids_are_not_dialed_as_addresses() {
+        assert!(futures::executor::block_on(Peer::from_peer_id("100000001")).is_err());
+        assert!(is_device_id("100000001"));
+        assert!(!is_device_id(""));
+        assert!(!is_device_id("192.168.1.10"));
+        assert!(!is_device_id("desktop-example.local"));
+        assert!(!is_device_id("100000001:21118"));
+    }
+
+    #[test]
+    fn signal_unreachable_retries_like_the_old_text() {
+        let old_text = "Failed to connect to 10.212.180.213:21118: Please try later";
+        let new_text = format!("{}: Please try later", SIGNAL_UNREACHABLE);
+        assert_eq!(
+            check_if_retry("error", "Connection Error", old_text),
+            check_if_retry("error", "Connection Error", &new_text)
+        );
+        let coded = format!("{}: S3: Please try later", SIGNAL_UNREACHABLE);
+        assert_eq!(
+            check_if_retry("error", "Connection Error", old_text),
+            check_if_retry("error", "Connection Error", &coded)
+        );
+        let fetch_coded = format!("{}: S1-H403: Please try later", SIGNAL_UNREACHABLE);
+        assert_eq!(
+            check_if_retry("error", "Connection Error", old_text),
+            check_if_retry("error", "Connection Error", &fetch_coded)
+        );
     }
 }

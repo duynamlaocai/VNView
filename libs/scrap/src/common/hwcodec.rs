@@ -223,11 +223,6 @@ impl EncoderApi for HwRamEncoder {
         }
     }
 
-    #[cfg(feature = "vram")]
-    fn input_texture(&self) -> bool {
-        false
-    }
-
     fn set_quality(&mut self, ratio: f32) -> ResultType<()> {
         self.config.quality = ratio;
         Ok(())

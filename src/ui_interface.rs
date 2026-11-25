@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "android", target_os = "ios"))]
-use hbb_common::{password_security, bytes::Bytes};
+use hbb_common::password_security;
+#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+use hbb_common::bytes::Bytes;
 use hbb_common::{
     allow_err,
     config::{self, keys::*, Config, LocalConfig, PeerConfig},
@@ -225,6 +227,25 @@ pub fn get_builtin_option(key: &str) -> String {
 #[inline]
 pub fn set_local_option(key: String, value: String) {
     LocalConfig::set_option(key, value);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+pub fn confirm_session_close() -> bool {
+    LocalConfig::get_option_from_file(OPTION_CONFIRM_SESSION_CLOSE) != "N"
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+pub fn is_confirm_session_close_fixed() -> bool {
+    config::OVERWRITE_LOCAL_SETTINGS
+        .read()
+        .unwrap()
+        .contains_key(OPTION_CONFIRM_SESSION_CLOSE)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+pub fn set_confirm_session_close(on: bool) {
+    let value = if on { "Y" } else { "N" };
+    LocalConfig::set_option(OPTION_CONFIRM_SESSION_CLOSE.to_owned(), value.to_owned());
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -681,7 +702,7 @@ pub fn set_permanent_password(password: String) {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn guest_password() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     return Config::get_guest_password();
@@ -690,7 +711,7 @@ pub fn guest_password() -> String {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn set_guest_password(password: String) {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     Config::set_guest_password(&password);
@@ -761,7 +782,6 @@ pub fn is_can_input_monitoring(_prompt: bool) -> bool {
 
 #[inline]
 pub fn get_error() -> String {
-    #[cfg(not(any(feature = "cli")))]
     #[cfg(target_os = "linux")]
     {
         let dtype = crate::platform::linux::get_display_server();
@@ -904,14 +924,23 @@ pub fn reset_async_job_status() {
     *ASYNC_JOB_STATUS.lock().unwrap() = get_init_async_job_status();
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[inline]
 pub fn change_id(id: String) {
+    if crate::dashboard::is_linked() {
+        *ASYNC_JOB_STATUS.lock().unwrap() = "Not available".to_owned();
+        return;
+    }
     reset_async_job_status();
     let old_id = get_id();
     std::thread::spawn(move || {
         change_id_shared(id, old_id);
     });
+}
+
+#[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+pub fn change_id(_id: String) {
+    *ASYNC_JOB_STATUS.lock().unwrap() = "Not available".to_owned();
 }
 
 #[inline]
@@ -970,7 +999,7 @@ pub fn choose_recordings_dir(root_dir: &str, user_dir: &str) -> String {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn recordings_directory() -> String {
     let user_dir = video_save_directory(false);
     #[cfg(windows)]
@@ -1062,7 +1091,7 @@ pub fn has_hwcodec() -> bool {
 
 #[inline]
 pub fn has_vram() -> bool {
-    cfg!(feature = "vram")
+    false
 }
 
 #[cfg(feature = "flutter")]
@@ -1072,17 +1101,6 @@ pub fn supported_hwdecodings() -> (bool, bool) {
         scrap::codec::Decoder::supported_decodings(None, use_texture_render(), None, &vec![]);
     #[allow(unused_mut)]
     let (mut h264, mut h265) = (decoding.ability_h264 > 0, decoding.ability_h265 > 0);
-    #[cfg(feature = "vram")]
-    {
-        // supported_decodings check runtime luid
-        let vram = scrap::vram::VRamDecoder::possible_available_without_check();
-        if vram.0 {
-            h264 = true;
-        }
-        if vram.1 {
-            h265 = true;
-        }
-    }
     (h264, h265)
 }
 

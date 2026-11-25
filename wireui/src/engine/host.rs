@@ -2859,6 +2859,7 @@ impl Drop for InterpGuard {
 
 thread_local! {
     static VIEW_CLOSE_REQUESTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CLOSE_BUTTON_PRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2866,6 +2867,15 @@ static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// view.close() from script sets this; the window loop exits when it sees it set.
 pub fn request_view_close() {
     VIEW_CLOSE_REQUESTED.with(|c| c.set(true));
+}
+
+pub fn mark_close_button() {
+    CLOSE_BUTTON_PRESSED.with(|c| c.set(true));
+}
+
+pub fn request_button_close() {
+    mark_close_button();
+    request_view_close();
 }
 
 /// Thread-safe teardown request usable from any thread (the client's quit_gui
@@ -2880,7 +2890,11 @@ pub fn request_quit() {
 
 pub fn take_view_close() -> bool {
     let tl = VIEW_CLOSE_REQUESTED.with(|c| c.replace(false));
-    tl || QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
+    if QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        CLOSE_BUTTON_PRESSED.with(|c| c.set(false));
+        return true;
+    }
+    tl
 }
 
 thread_local! {
@@ -7326,9 +7340,10 @@ pub fn run_window_closing(interp: &mut Interp, engine: &EngineRef) -> bool {
             .map(|(_, v)| v.clone()),
         _ => None,
     };
+    let by_close_button = CLOSE_BUTTON_PRESSED.with(|c| c.replace(false));
     let mut allow = true;
     if let Some(f) = closing {
-        if let Ok(v) = interp.call_value(&f, &self_sv, &[]) {
+        if let Ok(v) = interp.call_value(&f, &self_sv, &[SV::Bool(by_close_button)]) {
             if matches!(v, SV::Bool(false)) {
                 allow = false;
             }

@@ -22,8 +22,6 @@ use hbb_common::{
     whoami, Stream,
 };
 use rdev::{Event, EventType::*, KeyCode};
-#[cfg(all(feature = "vram", feature = "flutter"))]
-use std::ffi::c_void;
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
@@ -61,7 +59,7 @@ pub fn store_print_job(id: i32, data: Vec<u8>) {
 }
 
 /// Retrieve and remove print data after printer is selected
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn take_print_job(id: i32) -> Option<Vec<u8>> {
     PENDING_PRINT_JOBS.lock().unwrap().remove(&id)
 }
@@ -84,7 +82,7 @@ pub fn print_in_background(printer: Option<String>, data: Vec<u8>) {
     });
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn take_print_result() -> Option<(String, String)> {
     let mut results = PRINT_RESULTS.lock().unwrap();
     (!results.is_empty()).then(|| results.remove(0))
@@ -740,16 +738,6 @@ impl<T: InvokeUiSession> Session<T> {
         let msg = lc.restart_remote_device_safe_mode();
         self.send(Data::Message(msg));
     }
-
-    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub fn send_plugin_request(&self, request: PluginRequest) {
-        let mut misc = Misc::new();
-        misc.set_plugin_request(request);
-        let mut msg_out = Message::new();
-        msg_out.set_misc(misc);
-        self.send(Data::Message(msg_out));
-    }
     
     pub fn get_audit_server(&self, _typ: String) -> String {
         return "".to_owned();
@@ -877,9 +865,6 @@ impl<T: InvokeUiSession> Session<T> {
 
     #[cfg(not(feature = "flutter"))]
     pub fn get_chatbox(&self) -> String {
-        #[cfg(feature = "inline")]
-        return crate::ui::inline::get_chatbox();
-        #[cfg(not(feature = "inline"))]
         return "".to_owned();
     }
 
@@ -1510,6 +1495,37 @@ impl<T: InvokeUiSession> Session<T> {
         self.reconnect();
     }
 
+    pub fn ask_outside_eu(&self, err: &str) -> bool {
+        if cfg!(feature = "flutter")
+            || err != crate::client::PEER_UNREACHABLE
+            || !crate::client::is_device_id(&self.id)
+            || self.connection_round_state.lock().unwrap().ever_connected
+            || !crate::session_network::may_ask_outside()
+        {
+            return false;
+        }
+        log::info!("Peer {} not found on the EU only network, asking whether to connect outside it", self.id);
+        self.msgbox(
+            "input-outside-eu-nocancel-nook-hasyes-hasno",
+            crate::client::OUTSIDE_EU_TITLE,
+            crate::client::OUTSIDE_EU_QUESTION,
+            "",
+        );
+        true
+    }
+
+    pub fn continue_outside_eu(&self) {
+        if crate::session_network::go_outside() {
+            crate::turn_client::forget_servers();
+        }
+        self.reconnect();
+    }
+
+    pub fn decline_outside_eu(&self) {
+        crate::session_network::decline_outside();
+        self.msgbox("error", "Connection Error", crate::client::PEER_UNREACHABLE, "");
+    }
+
     #[cfg(not(feature = "flutter"))]
     pub fn get_icon_path(&self, file_type: i32, ext: String) -> String {
         let mut path = Config::icon_path();
@@ -2032,8 +2048,6 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn on_voice_call_incoming(&self);
     fn get_rgba(&self, display: usize) -> *const u8;
     fn next_rgba(&self, display: usize);
-    #[cfg(all(feature = "vram", feature = "flutter"))]
-    fn on_texture(&self, display: usize, texture: *mut c_void);
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>);
     fn set_current_display(&self, disp_idx: i32);
     #[cfg(feature = "flutter")]

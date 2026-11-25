@@ -41,6 +41,7 @@ lazy_static::lazy_static! {
 
 pub static LAUNCH_DISPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 pub static DISPLAY_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static OPENED_PEER_WINDOWS: AtomicBool = AtomicBool::new(false);
 pub static LAUNCH_MONITOR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 pub static LAUNCH_CASCADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
@@ -67,9 +68,31 @@ pub fn set_launch_cascade(step: i32) {
     LAUNCH_CASCADE.store(step, Ordering::SeqCst);
 }
 
+const PEER_CLOSE_FLAG_PREFIX: &str = "close-peer-";
+const PEER_CLOSE_FLAG_SUFFIX: &str = ".flag";
+
 fn peer_close_signal_path(id: &str) -> std::path::PathBuf {
     let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    hbb_common::config::Config::path(format!("close-peer-{}.flag", safe))
+    hbb_common::config::Config::path(format!(
+        "{}{}{}",
+        PEER_CLOSE_FLAG_PREFIX, safe, PEER_CLOSE_FLAG_SUFFIX
+    ))
+}
+
+fn is_peer_close_flag(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map_or(false, |name| {
+            name.starts_with(PEER_CLOSE_FLAG_PREFIX) && name.ends_with(PEER_CLOSE_FLAG_SUFFIX)
+        })
+}
+
+fn remove_stale_peer_close_flags() {
+    hbb_common::config::remove_stale_files_in(
+        &hbb_common::config::Config::path(""),
+        hbb_common::config::STALE_TEMP_FILE_AGE,
+        is_peer_close_flag,
+    );
 }
 
 lazy_static::lazy_static! {
@@ -115,8 +138,14 @@ fn tell_file_transfer_window(
         if let Some(token) = conn_token {
             secrets.push((crate::common::ENV_PEER_CONN_TOKEN, token));
         }
-        match crate::common::run_me_piped(vec!["--file-transfer", id], secrets) {
-            Ok(child) => *window = Some(child),
+        let network = crate::session_network::child_args();
+        let mut args = vec!["--file-transfer", id];
+        args.extend(network.iter().map(String::as_str));
+        match crate::common::run_me_piped(args, secrets) {
+            Ok(child) => {
+                *window = Some(child);
+                OPENED_PEER_WINDOWS.store(true, Ordering::SeqCst);
+            }
             Err(err) => {
                 log::error!("Failed to spawn file transfer: {}", err);
                 return;
@@ -555,6 +584,9 @@ impl InvokeUiSession for RemoteUiHandler {
             if additions["relative_mouse"].as_bool() == Some(true) {
                 pi_value.set_item("relative_mouse", true);
             }
+            if additions["has_file_clipboard"].as_bool() == Some(true) {
+                pi_value.set_item("has_file_clipboard", true);
+            }
         }
         self.call("updatePi", &make_args!(pi_value));
     }
@@ -852,6 +884,9 @@ impl wireui::EventHandler for RemoteSession {
         fn get_default_pi();
         fn get_option(String);
         fn get_app_option(String);
+        fn confirm_session_close();
+        fn set_confirm_session_close(bool);
+        fn is_confirm_session_close_fixed();
         fn t(String);
         fn set_option(String, String);
         fn input_os_password(String, bool);
@@ -884,6 +919,8 @@ impl wireui::EventHandler for RemoteSession {
         fn lock_screen();
         fn reconnect();
         fn continue_insecure();
+        fn continue_outside_eu();
+        fn decline_outside_eu();
         fn get_chatbox();
         fn get_icon();
         fn get_home_dir();
@@ -1075,6 +1112,7 @@ impl RemoteSession {
         super::mcp_session::set_session(session.clone());
         // Start stdin command reader for MCP dismiss_dialog support
         start_stdin_command_reader();
+        std::thread::spawn(remove_stale_peer_close_flags);
         #[cfg(windows)]
         if cmd == "--connect" {
             let (id, password, tokenexp, lc) = (
@@ -1286,7 +1324,7 @@ impl RemoteSession {
     }
     
     fn has_file_clipboard(&self) -> bool {
-        cfg!(any(target_os = "windows", feature = "unix-file-copy-paste"))
+        crate::common::has_cross_platform_file_clipboard()
     }
 
     fn copy_dropped_files(&self, files: Value) -> bool {
@@ -1350,6 +1388,18 @@ impl RemoteSession {
 
     fn get_app_option(&self, key: String) -> String {
         crate::ui_interface::get_option(key)
+    }
+
+    fn confirm_session_close(&self) -> bool {
+        crate::ui_interface::confirm_session_close()
+    }
+
+    fn is_confirm_session_close_fixed(&self) -> bool {
+        crate::ui_interface::is_confirm_session_close_fixed()
+    }
+
+    fn set_confirm_session_close(&self, on: bool) {
+        crate::ui_interface::set_confirm_session_close(on);
     }
 
     fn kvm_available(&self) -> bool {
@@ -1720,6 +1770,10 @@ impl RemoteSession {
     }
 
     fn signal_close_peer_windows(&self) {
+        remove_stale_peer_close_flags();
+        if !OPENED_PEER_WINDOWS.load(Ordering::SeqCst) {
+            return;
+        }
         let _ = std::fs::write(
             peer_close_signal_path(&self.get_id()),
             format!("{} {}", std::process::id(), unix_millis()),
@@ -1771,8 +1825,11 @@ impl RemoteSession {
             args.push("--cascade");
             args.push(cascade);
         }
-        if let Err(err) = crate::run_me_with_secrets(args, secrets) {
-            log::error!("Failed to spawn display window: {}", err);
+        let network = crate::session_network::child_args();
+        args.extend(network.iter().map(String::as_str));
+        match crate::run_me_with_secrets(args, secrets) {
+            Ok(_) => OPENED_PEER_WINDOWS.store(true, Ordering::SeqCst),
+            Err(err) => log::error!("Failed to spawn display window: {}", err),
         }
     }
 
@@ -1791,6 +1848,8 @@ impl RemoteSession {
             args.push("--tokenex");
             args.push(&self.tokenexp);
         }
+        let network = crate::session_network::child_args();
+        args.extend(network.iter().map(String::as_str));
         if let Err(err) = crate::run_me(args) {
             log::error!("Failed to spawn IP tunneling: {}", err);
         }
@@ -1987,7 +2046,7 @@ impl RemoteSession {
     fn write_mcp_state(&self, peer_id: String, state_json: String) {
         *MCP_STATE_RESULT.lock().unwrap() = state_json.clone();
         // Write to temp file so parent process can read it
-        let path = std::env::temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
+        let path = hbb_common::fs::private_temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
         std::fs::remove_file(&path).ok();
         if let Ok(mut file) = hbb_common::fs::create_private_file(&path) {
             let _ = std::io::Write::write_all(&mut file, state_json.as_bytes());

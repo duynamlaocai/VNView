@@ -57,7 +57,8 @@ impl InvokeUiCM for CmUiHandler {
                 client.is_terminal,
                 client.secured,
                 client.guest_timeout as i32,
-                client.guest_auto_accept
+                client.guest_auto_accept,
+                client.countdown_by_policy
             ),
         );
     }

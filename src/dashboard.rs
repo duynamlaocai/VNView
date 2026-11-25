@@ -42,6 +42,7 @@ static TICKET_STATUS_COUNTER: AtomicU64 = AtomicU64::new(0);
 lazy_static::lazy_static! {
     static ref SESSION_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::new();
     static ref LINK_CHANGED: tokio::sync::Notify = tokio::sync::Notify::new();
+    static ref SITE_SWITCHED_OFF: tokio::sync::Notify = tokio::sync::Notify::new();
     static ref NETWORK_APPLY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
 }
 
@@ -598,6 +599,8 @@ pub fn policy_option_key(enable_prefix_option: &str) -> String {
 pub const POLICY_FORCED_RECORDING: &str = "policy-force-record-incoming";
 pub const POLICY_SESSION_TIMEOUT: &str = "policy-session-timeout";
 pub const POLICY_REQUIRE_APPROVAL: &str = "policy-require-approval";
+pub const POLICY_APPROVAL_COUNTDOWN: &str = "policy-approval-countdown";
+const MAX_APPROVAL_COUNTDOWN_SECS: u64 = 300;
 pub const POLICY_DIRECT_CONNECTIONS: &str = "policy-direct-connections";
 const OPTION_DIRECT_CONNECTIONS: &str = "allow-direct-connections";
 pub const POLICY_SKIP_FILE_TRANSFER_APPROVAL: &str = "policy-skip-file-transfer-approval";
@@ -650,6 +653,16 @@ pub fn policy_requires_approval() -> bool {
     is_linked()
         && Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y"
         && !OVERWRITE_SETTINGS.read().unwrap().contains_key("approve-mode")
+}
+
+pub fn policy_approval_countdown() -> Option<u32> {
+    if !is_linked() || OVERWRITE_SETTINGS.read().unwrap().contains_key("approve-mode") {
+        return None;
+    }
+    match Config::get_option(POLICY_APPROVAL_COUNTDOWN).parse::<u32>() {
+        Ok(secs) if secs > 0 => Some(secs),
+        _ => None,
+    }
 }
 
 pub fn policy_skips_approval(purpose: &str) -> bool {
@@ -722,8 +735,17 @@ fn apply_device_policy(data: &serde_json::Value) {
         restore_user_option("allow-auto-record-incoming");
     }
 
+    let countdown = if cfg!(any(target_os = "android", target_os = "ios")) {
+        0
+    } else {
+        data["approval_countdown"].as_u64().unwrap_or(0).min(MAX_APPROVAL_COUNTDOWN_SECS)
+    };
+    set_policy_option(
+        POLICY_APPROVAL_COUNTDOWN,
+        &if countdown > 0 { countdown.to_string() } else { String::new() },
+    );
     let was_requiring_approval = Config::get_option(POLICY_REQUIRE_APPROVAL) == "Y";
-    let require_approval = data["require_approval"].as_bool() == Some(true);
+    let require_approval = countdown == 0 && data["require_approval"].as_bool() == Some(true);
     set_policy_option(POLICY_REQUIRE_APPROVAL, if require_approval { "Y" } else { "" });
     if require_approval {
         force_user_option("approve-mode", "click", was_requiring_approval);
@@ -1738,8 +1760,13 @@ pub fn start() {
     }
 }
 
+pub fn site_switched_off() {
+    SITE_SWITCHED_OFF.notify_one();
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn run_dashboard() {
+    crate::site_switch::wait_while_off_async().await;
     if !is_linked() {
         release_device_policy();
         if !follows_service() {
@@ -1882,6 +1909,11 @@ async fn run_dashboard() {
     let mut reconnect_delay = RECONNECT_DELAY_BASE_SECS;
 
     loop {
+        if crate::site_switch::is_off() {
+            log::info!("Dashboard: remote support is off at the device, staying disconnected");
+            crate::site_switch::wait_while_off_async().await;
+            reconnect_delay = RECONNECT_DELAY_BASE_SECS;
+        }
         let dashboard_user_id = get_dashboard_user_id();
         if dashboard_user_id.is_empty() {
             log::info!("Device unlinked from dashboard, stopping reconnection");
@@ -2082,6 +2114,10 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                 }
             }
             _ = liveness_timer.tick() => {
+                if crate::site_switch::is_off() {
+                    report_site_off(&mut sender, &device_id).await;
+                    break;
+                }
                 if last_ws_data.elapsed() > Duration::from_secs(WS_READ_TIMEOUT_SECS) {
                     log::warn!("Dashboard WebSocket: no data received for {}s, reconnecting", WS_READ_TIMEOUT_SECS);
                     break;
@@ -2162,6 +2198,12 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
                     break;
                 }
             }
+            _ = SITE_SWITCHED_OFF.notified() => {
+                if crate::site_switch::is_off() {
+                    report_site_off(&mut sender, &device_id).await;
+                    break;
+                }
+            }
             _ = local_activity_changed() => {
                 report_local_activity(&mut sender, &device_id, &mut sent_local_activity).await?;
             }
@@ -2169,6 +2211,17 @@ async fn dashboard_ws_loop(dashboard_user_id: &str) -> ResultType<()> {
     }
 
     Ok(())
+}
+
+async fn report_site_off<S>(sender: &mut S, device_id: &str)
+where
+    S: futures::Sink<tokio_tungstenite::tungstenite::Message, Error = tokio_tungstenite::tungstenite::Error>
+        + Unpin,
+{
+    log::info!("Dashboard: remote support switched off at the device, closing WebSocket");
+    if let Err(e) = send_socketio_event(sender, "site_off", &serde_json::json!({ "device_id": device_id })).await {
+        log::warn!("Dashboard: could not report the switch: {}", e);
+    }
 }
 
 #[cfg(windows)]
@@ -3031,6 +3084,16 @@ where
         clear_session_notes(&note_content);
     }
 
+    let (outside_content, outside_entries) = take_outside_eu_sessions();
+    if !outside_content.is_empty() && REGISTER_ACKED.load(Ordering::Relaxed) {
+        for entry in outside_entries {
+            let mut payload = entry;
+            payload["device_id"] = serde_json::json!(device_id);
+            send_socketio_event(sender, "session:outside_eu", &payload).await?;
+        }
+        clear_outside_eu_sessions(&outside_content);
+    }
+
     let (outbox_content, outbox_entries) = take_recording_outbox();
     if !outbox_content.is_empty() {
         for entry in outbox_entries {
@@ -3736,6 +3799,62 @@ const AVATAR_PNG_MAX_LEN: usize = 400_000;
 
 fn session_note_outbox_path() -> std::path::PathBuf {
     Config::path("session-notes-outbox.jsonl")
+}
+
+fn outside_eu_outbox_path() -> std::path::PathBuf {
+    Config::path("outside-eu-outbox.jsonl")
+}
+
+pub fn queue_outside_eu_session(peer_id: &str, session_type: &str) {
+    if get_dashboard_user_id().is_empty() {
+        log::warn!("Session outside the EU only network not recorded: this app is not on an account");
+        return;
+    }
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let line = serde_json::json!({
+        "peer_id": peer_id,
+        "session_type": session_type,
+        "user": crate::common::username(),
+        "at": at_ms,
+    })
+    .to_string();
+    use std::io::Write;
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(outside_eu_outbox_path())
+        .and_then(|mut f| writeln!(f, "{}", line))
+    {
+        Ok(()) => log::info!("Session outside the EU only network queued for the audit log"),
+        Err(e) => log::warn!("Session outside the EU only network not queued: {}", e),
+    }
+}
+
+fn take_outside_eu_sessions() -> (String, Vec<serde_json::Value>) {
+    let Ok(content) = std::fs::read_to_string(outside_eu_outbox_path()) else {
+        return (String::new(), Vec::new());
+    };
+    let entries = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    (content, entries)
+}
+
+fn clear_outside_eu_sessions(sent_content: &str) {
+    if sent_content.is_empty() {
+        return;
+    }
+    if std::fs::read_to_string(outside_eu_outbox_path())
+        .map(|c| c == sent_content)
+        .unwrap_or(false)
+    {
+        std::fs::remove_file(outside_eu_outbox_path()).ok();
+    }
 }
 
 fn canonical_tamper_code(code: &str) -> String {

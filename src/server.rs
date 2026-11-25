@@ -697,8 +697,9 @@ pub fn check_zombie() {
                 i += 1;
             }
         }
+        let idle = lock.is_empty();
         drop(lock);
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(if idle { 1000 } else { 100 }));
     });
 }
 
@@ -836,7 +837,9 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }
             Err(_err) => {
-                if no_server {
+                if crate::site_switch::is_off() {
+                    log::info!("Not starting a server: remote support is off at the device");
+                } else if no_server {
                     hbb_common::sleep(1.0).await;
                     std::thread::spawn(|| start_server(false, true));
                 } else {

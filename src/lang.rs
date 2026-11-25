@@ -128,7 +128,11 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         }
     }
     let lang = lang.to_lowercase();
-    let m = match lang.as_str() {
+    translate_lang(name, &lang)
+}
+
+fn translate_lang(name: String, lang: &str) -> String {
+    let m = match lang {
         "fr" => fr::T.deref(),
         "zh-cn" => cn::T.deref(),
         "it" => it::T.deref(),
@@ -175,16 +179,44 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         "hr" => hr::T.deref(),
         _ => en::T.deref(),
     };
-    if let Some(v) = m.get(&name as &str) {
-        if v.is_empty() {
+    match m.get(&name as &str) {
+        Some(v) if !v.is_empty() => return v.to_string(),
+        _ => {
             if lang != "en" {
                 if let Some(v) = en::T.get(&name as &str) {
-                    return v.to_string();
+                    if !v.is_empty() {
+                        return v.to_string();
+                    }
                 }
             }
-        } else {
-            return v.to_string();
         }
     }
     name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_language_shows_an_internal_key_name() {
+        let codes: Vec<String> = LANGS
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x.get(0).and_then(|c| c.as_str()).map(|c| c.to_owned()))
+            .collect();
+        assert!(codes.len() > 30);
+        for code in &codes {
+            for (&key, &english) in en::T.iter() {
+                let internal_name = !key.contains(' ')
+                    && key.to_lowercase() == key
+                    && (key.contains('-') || key.contains('_'));
+                if !internal_name || english.is_empty() {
+                    continue;
+                }
+                assert_ne!(translate_lang(key.to_owned(), code), key, "{code} shows {key}");
+            }
+        }
+    }
 }

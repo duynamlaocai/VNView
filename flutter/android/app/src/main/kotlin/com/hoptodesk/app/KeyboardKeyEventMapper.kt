@@ -116,6 +116,23 @@ object KeyEventConverter {
             ControlKey.VolumeUp -> KeyEvent.KEYCODE_VOLUME_UP
             ControlKey.VolumeDown -> KeyEvent.KEYCODE_VOLUME_DOWN
             ControlKey.Power -> KeyEvent.KEYCODE_POWER
+            ControlKey.Numpad0 -> KeyEvent.KEYCODE_NUMPAD_0
+            ControlKey.Numpad1 -> KeyEvent.KEYCODE_NUMPAD_1
+            ControlKey.Numpad2 -> KeyEvent.KEYCODE_NUMPAD_2
+            ControlKey.Numpad3 -> KeyEvent.KEYCODE_NUMPAD_3
+            ControlKey.Numpad4 -> KeyEvent.KEYCODE_NUMPAD_4
+            ControlKey.Numpad5 -> KeyEvent.KEYCODE_NUMPAD_5
+            ControlKey.Numpad6 -> KeyEvent.KEYCODE_NUMPAD_6
+            ControlKey.Numpad7 -> KeyEvent.KEYCODE_NUMPAD_7
+            ControlKey.Numpad8 -> KeyEvent.KEYCODE_NUMPAD_8
+            ControlKey.Numpad9 -> KeyEvent.KEYCODE_NUMPAD_9
+            ControlKey.Divide -> KeyEvent.KEYCODE_NUMPAD_DIVIDE
+            ControlKey.Multiply -> KeyEvent.KEYCODE_NUMPAD_MULTIPLY
+            ControlKey.Subtract -> KeyEvent.KEYCODE_NUMPAD_SUBTRACT
+            ControlKey.Add -> KeyEvent.KEYCODE_NUMPAD_ADD
+            ControlKey.Decimal -> KeyEvent.KEYCODE_NUMPAD_DOT
+            ControlKey.Separator -> KeyEvent.KEYCODE_NUMPAD_COMMA
+            ControlKey.NumpadEnter -> KeyEvent.KEYCODE_ENTER
             else -> 0 // Default to unknown.
         }
     }

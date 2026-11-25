@@ -39,8 +39,6 @@ use hbb_common::{
 };
 #[cfg(feature = "nativecodec")]
 use scrap::hwcodec::{HwRamEncoder, HwRamEncoderConfig};
-#[cfg(feature = "vram")]
-use scrap::vram::{VRamEncoder, VRamEncoderConfig};
 #[cfg(not(windows))]
 use scrap::Capturer;
 use scrap::{
@@ -549,8 +547,6 @@ fn run(vs: VideoService) -> ResultType<()> {
             }
         }
     };
-    #[cfg(feature = "vram")]
-    c.set_output_texture(encoder.input_texture());
     #[cfg(target_os = "android")]
     if vs.source.is_monitor() {
         if let Err(e) = check_change_scale(encoder.is_hardware()) {
@@ -633,11 +629,6 @@ fn run(vs: VideoService) -> ResultType<()> {
         if Encoder::use_i444(&encoder_cfg) != use_i444 {
             bail!("SWITCH");
         }
-        #[cfg(all(windows, feature = "vram"))]
-        if c.is_gdi() && encoder.input_texture() {
-            VRamEncoder::set_fallback_gdi(sp.name(), true);
-            bail!("SWITCH");
-        }
         if vs.source.is_monitor() {
             check_privacy_mode_changed(&sp, display_idx, &c)?;
         }
@@ -691,8 +682,6 @@ fn run(vs: VideoService) -> ResultType<()> {
                                         vec![],
                                     )
                                 } else {
-                                    #[cfg(all(windows, feature = "vram"))]
-                                    VRamEncoder::set_not_use(sp.name(), true);
                                     screenshot.restore_vram = true;
                                     SCREENSHOTS.lock().unwrap().insert(display_idx, screenshot);
                                     _raii.try_vram = false;
@@ -728,10 +717,6 @@ fn run(vs: VideoService) -> ResultType<()> {
                 }
                 #[cfg(windows)]
                 {
-                    #[cfg(feature = "vram")]
-                    if try_gdi == 1 && !c.is_gdi() {
-                        VRamEncoder::set_fallback_gdi(sp.name(), false);
-                    }
                     try_gdi = 0;
                 }
                 Ok(())
@@ -862,12 +847,6 @@ impl Raii {
 impl Drop for Raii {
     fn drop(&mut self) {
         log::info!("stop video service: {}", self.name);
-        #[cfg(feature = "vram")]
-        if self.try_vram {
-            VRamEncoder::set_not_use(self.name.clone(), false);
-        }
-        #[cfg(feature = "vram")]
-        Encoder::update(scrap::codec::EncodingUpdate::Check);
         VIDEO_QOS.lock().unwrap().remove_display(&self.name);
     }
 }
@@ -912,29 +891,11 @@ fn get_encoder_config(
     _portable_service: bool,
     _source: VideoSource,
 ) -> EncoderCfg {
-    #[cfg(all(windows, feature = "vram"))]
-    if _portable_service || c.is_gdi() || _source == VideoSource::Camera {
-        log::info!("gdi:{}, portable:{}", c.is_gdi(), _portable_service);
-        VRamEncoder::set_not_use(_name, true);
-    }
-    #[cfg(feature = "vram")]
-    Encoder::update(scrap::codec::EncodingUpdate::Check);
     // https://www.wowza.com/community/t/the-correct-keyframe-interval-in-obs-studio/95162
     let keyframe_interval = if record { Some(240) } else { None };
     let negotiated_codec = Encoder::negotiated_codec();
     match negotiated_codec {
         CodecFormat::H264 | CodecFormat::H265 => {
-            #[cfg(feature = "vram")]
-            if let Some(feature) = VRamEncoder::try_get(&c.device(), negotiated_codec) {
-                return EncoderCfg::VRAM(VRamEncoderConfig {
-                    device: c.device(),
-                    width: c.width,
-                    height: c.height,
-                    quality,
-                    feature,
-                    keyframe_interval,
-                });
-            }
             #[cfg(feature = "nativecodec")]
             if let Some(hw) = HwRamEncoder::try_get(negotiated_codec) {
                 return EncoderCfg::HWRAM(HwRamEncoderConfig {

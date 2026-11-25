@@ -45,12 +45,15 @@ class ServerPage extends StatefulWidget implements PageShape {
           final verificationMethod = gFFI.serverModel.verificationMethod;
           final showPasswordOption = approveMode != 'click';
           final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
+          final dashboardLinked =
+              bind.mainGetOptionSync(key: "dashboard_user_id").isNotEmpty;
           return [
-            PopupMenuItem(
-              enabled: gFFI.serverModel.connectStatus > 0,
-              value: "changeID",
-              child: Text(translate("Change ID")),
-            ),
+            if (!dashboardLinked)
+              PopupMenuItem(
+                enabled: gFFI.serverModel.connectStatus > 0,
+                value: "changeID",
+                child: Text(translate("Change ID")),
+              ),
             /*
             const PopupMenuDivider(),
             PopupMenuItem(

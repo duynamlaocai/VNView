@@ -4,6 +4,7 @@ use hbb_common::{allow_err, bail, config::Config, log, ResultType};
 use std::{
     io::Error,
     ops::{Deref, DerefMut},
+    sync::atomic::{AtomicI32, Ordering},
     thread,
     time::Duration,
 };
@@ -100,9 +101,7 @@ impl PrivacyModeImpl {
                 break;
             }
             i += 1;
-            if 0 == (dd.StateFlags & DISPLAY_DEVICE_ACTIVE)
-                || (dd.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER) > 0
-            {
+            if !is_desktop_output(&dd) {
                 continue;
             }
             #[allow(invalid_value)]
@@ -138,14 +137,11 @@ impl PrivacyModeImpl {
                 primary,
             };
 
-            let ds = virtual_display_manager::get_cur_device_string();
-            if let Ok(s) = String::from_utf16(&dd.DeviceString) {
-                if s.starts_with(ds) {
-                    self.virtual_displays.push(display);
-                    continue;
-                }
+            if is_our_virtual_display(&dd) {
+                self.virtual_displays.push(display);
+            } else {
+                self.displays.push(display);
             }
-            self.displays.push(display);
         }
     }
 
@@ -538,6 +534,72 @@ impl Drop for PrivacyModeImpl {
             allow_err!(self.turn_off_privacy(self.conn_id, None));
         }
     }
+}
+
+fn is_desktop_output(dd: &DISPLAY_DEVICEW) -> bool {
+    dd.StateFlags & DISPLAY_DEVICE_ACTIVE != 0
+        && dd.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER == 0
+}
+
+fn is_our_virtual_display(dd: &DISPLAY_DEVICEW) -> bool {
+    String::from_utf16(&dd.DeviceString).map_or(false, |s| {
+        s.starts_with(virtual_display_manager::get_cur_device_string())
+    })
+}
+
+fn display_devices() -> impl Iterator<Item = DISPLAY_DEVICEW> {
+    (0u32..).map_while(|i| {
+        let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as _;
+        (unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut dd, 0) } != FALSE).then_some(dd)
+    })
+}
+
+fn check_desktop_hidden(displays: impl Iterator<Item = DISPLAY_DEVICEW>) -> ResultType<()> {
+    let mut has_virtual_display = false;
+    for dd in displays.filter(is_desktop_output) {
+        if !is_our_virtual_display(&dd) {
+            bail!("a physical display is active again");
+        }
+        has_virtual_display = true;
+    }
+    if !has_virtual_display {
+        bail!("no virtual display is active");
+    }
+    Ok(())
+}
+
+static LOSS_HANDLED_FOR: AtomicI32 = AtomicI32::new(INVALID_PRIVACY_MODE_CONN_ID);
+
+pub fn check_privacy_mode() -> Option<i32> {
+    let mut guard = super::PRIVACY_MODE.try_lock().ok()?;
+    let privacy_mode = guard.as_mut()?;
+    if privacy_mode.get_impl_key() != PRIVACY_MODE_IMPL {
+        return None;
+    }
+    let conn_id = privacy_mode.pre_conn_id();
+    if conn_id == INVALID_PRIVACY_MODE_CONN_ID {
+        LOSS_HANDLED_FOR.store(INVALID_PRIVACY_MODE_CONN_ID, Ordering::Relaxed);
+        return None;
+    }
+    if LOSS_HANDLED_FOR.load(Ordering::Relaxed) == conn_id {
+        return None;
+    }
+    let reason = check_desktop_hidden(display_devices()).err()?;
+    LOSS_HANDLED_FOR.store(conn_id, Ordering::Relaxed);
+    log::warn!(
+        "Privacy mode 2 stopped hiding the screen ({}), turning it off for conn {}",
+        reason,
+        conn_id
+    );
+    if let Err(e) = privacy_mode.turn_off_privacy(conn_id, None) {
+        log::error!(
+            "Failed to turn off privacy mode 2 for conn {}: {}",
+            conn_id,
+            e
+        );
+    }
+    Some(conn_id)
 }
 
 #[inline]

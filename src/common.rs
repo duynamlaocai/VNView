@@ -125,6 +125,20 @@ pub fn is_support_file_copy_paste_num(ver: i64) -> bool {
     ver >= hbb_common::get_version_number("1.3.8")
 }
 
+pub fn has_cross_platform_file_clipboard() -> bool {
+    #[cfg(target_os = "windows")]
+    return true;
+    #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
+    return clipboard::platform::unix::fuse::is_available();
+    #[cfg(all(feature = "unix-file-copy-paste", target_os = "macos"))]
+    return true;
+    #[cfg(not(any(
+        target_os = "windows",
+        all(feature = "unix-file-copy-paste", any(target_os = "linux", target_os = "macos"))
+    )))]
+    return false;
+}
+
 pub fn is_support_file_paste_if_macos(ver: &str) -> bool {
     hbb_common::get_version_number(ver) >= hbb_common::get_version_number("1.3.9")
 }
@@ -572,6 +586,9 @@ pub async fn get_nat_type(ms_timeout: u64) -> i32 {
 
 #[tokio::main(flavor = "current_thread")]
 async fn test_rendezvous_server_() {
+    if crate::site_switch::is_off() {
+        return;
+    }
     if let Some(servers) = Config::get_rendezvous_servers().await {
 	    if servers.len() <= 1 {
 	        return;
@@ -1143,7 +1160,17 @@ pub fn check_process(arg: &str, mut same_uid: bool) -> bool {
         if same_uid && p.user_id() != my_uid {
             continue;
         }
-        let parg = if p.cmd().len() <= 1 { "" } else { &p.cmd()[1] };
+        #[cfg(windows)]
+        let native_args = if p.cmd().is_empty() {
+            crate::platform::windows::process_args(p.pid().as_u32())
+        } else {
+            Vec::new()
+        };
+        #[cfg(windows)]
+        let cmd: &[String] = if p.cmd().is_empty() { &native_args } else { p.cmd() };
+        #[cfg(not(windows))]
+        let cmd = p.cmd();
+        let parg = if cmd.len() <= 1 { "" } else { &cmd[1] };
         if arg.is_empty() {
             if !parg.starts_with("--") {
                 return true;

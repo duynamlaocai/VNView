@@ -42,7 +42,7 @@ use hbb_common::{
     Stream,
 };
 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
-use hbb_common::{tokio::sync::Mutex as TokioMutex, ResultType};
+use hbb_common::tokio::sync::Mutex as TokioMutex;
 use scrap::CodecFormat;
 use std::{
     collections::HashMap,
@@ -59,7 +59,7 @@ pub static RUNNING_SESSION_LOOPS: AtomicUsize = AtomicUsize::new(0);
 const RECORDING_FINISH_WAIT: Duration = Duration::from_secs(2);
 const PEER_HANG_UP_GRACE: Duration = Duration::from_secs(2);
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn wait_for_session_loops() {
     let deadline = std::time::Instant::now()
         + RECORDING_FINISH_WAIT
@@ -126,6 +126,7 @@ struct ParsedPeerInfo {
     idd_impl: String,
     support_view_camera: bool,
     support_terminal: bool,
+    has_file_clipboard: bool,
 }
 
 impl ParsedPeerInfo {
@@ -240,7 +241,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.connection_labels = (security_numbers.clone(), avatar_image.clone());
                 self.handler.set_connection_type(peer.is_secured(), direct, security_numbers, avatar_image); // flutter -> connection_ready
                 self.handler.update_direct(Some(direct));
-                #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+                #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
                 if direct && self.handler.is_default() {
                     crate::kvm::prefetch_policy();
                 }
@@ -311,7 +312,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                     Ok(ref bytes) => {
                                         last_recv_time = Instant::now();
-                                        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+                                        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
                                         crate::kvm::peer_alive();
                                         if !received {
                                             received = true;
@@ -349,7 +350,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 break;
                             }
                             if !self.read_jobs.is_empty() {
-                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer).await {
+                                let burst = fs::host_limits_write_backlog(self.handler.lc.read().unwrap().version);
+                                if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer, burst).await {
                                     self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
                                     break;
                                 }
@@ -443,13 +445,18 @@ impl<T: InvokeUiSession> Remote<T> {
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
+                    #[cfg(target_os = "android")]
+                    self.handler.on_voice_call_closed("");
                 }
             }
             Err(err) => {
-                self.handler.on_establish_connection_error(err.to_string());
+                let err = err.to_string();
+                if !self.handler.ask_outside_eu(&err) {
+                    self.handler.on_establish_connection_error(err);
+                }
             }
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter", feature = "cli")))]
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
         crate::kvm::on_disconnected();
         // set_disconnected_ok is used to check if new connection round is started.
         let _set_disconnected_ok = self
@@ -1137,6 +1144,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.handler.on_voice_call_waiting();
             }
             Data::CloseVoiceCall => {
+                self.voice_call_request_timestamp = None;
                 self.stop_voice_call();
                 let msg = new_voice_call_request(false);
                 self.handler
@@ -1508,9 +1516,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                     cfg: self.handler.get_permission_config(),
                                     tx: self.sender.clone(),
                                     #[cfg(feature = "unix-file-copy-paste")]
-                                    is_file_supported: crate::is_support_file_copy_paste(
-                                        &peer_version,
-                                    ),
+                                    is_file_supported: self.peer_info.has_file_clipboard,
                                 },
                             ));
                             // To make sure current text clipboard data is updated.
@@ -2300,6 +2306,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 .map(|v| v.as_bool())
                 .flatten()
                 .unwrap_or(false);
+            self.peer_info.has_file_clipboard = platform_additions
+                .get("has_file_clipboard")
+                .map(|v| v.as_bool())
+                .flatten()
+                .unwrap_or(false);
         }
     }
     
@@ -2520,19 +2531,19 @@ impl<T: InvokeUiSession> Remote<T> {
             };
             #[cfg(target_os = "windows")]
             {
-                let _ = ContextSend::proc(|context| -> ResultType<()> {
+                let _ = ContextSend::proc(|context| -> hbb_common::ResultType<()> {
                     context
                         .server_clip_file(self.client_conn_id, clip)
                         .map_err(|e| e.into())
                 });
             }
             #[cfg(feature = "unix-file-copy-paste")]
-            if crate::is_support_file_copy_paste_num(self.handler.lc.read().unwrap().version) {
+            if self.peer_info.has_file_clipboard {
                 let mut out_msgs = vec![];
 
                 #[cfg(target_os = "macos")]
                 if clipboard::platform::unix::macos::should_handle_msg(&clip) {
-                    if let Err(e) = ContextSend::proc(|context| -> ResultType<()> {
+                    if let Err(e) = ContextSend::proc(|context| -> hbb_common::ResultType<()> {
                         context
                             .server_clip_file(self.client_conn_id, clip)
                             .map_err(|e| e.into())
@@ -2594,8 +2605,6 @@ impl<T: InvokeUiSession> Remote<T> {
                 if pixelbuffer {
                     handler.on_rgba(display, data);
                 } else {
-                    #[cfg(all(feature = "vram", feature = "flutter"))]
-                    handler.on_texture(display, _texture);
                 }
             },
         );

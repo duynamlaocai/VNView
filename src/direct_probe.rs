@@ -450,9 +450,13 @@ pub async fn next_viewer_stream(viewer: &mut Option<Viewer>) -> Moved {
 impl Viewer {
     pub fn on_relay_delay(&self, ms: u32) {
         if ms > 0 {
-            self.relay_delay
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |seen| (seen == 0 || ms < seen).then_some(ms))
-                .ok();
+            let mut seen = self.relay_delay.load(Ordering::Relaxed);
+            while seen == 0 || ms < seen {
+                match self.relay_delay.compare_exchange_weak(seen, ms, Ordering::Relaxed, Ordering::Relaxed) {
+                    Ok(_) => break,
+                    Err(now) => seen = now,
+                }
+            }
         }
     }
 

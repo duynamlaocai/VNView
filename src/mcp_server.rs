@@ -771,6 +771,10 @@ fn handle_tools_list() -> Value {
                             "always_relay": {
                                 "type": "boolean",
                                 "description": "Optional. true saves 'Always connect via relay' for this peer before connecting, false clears it. Omit to keep the current setting."
+                            },
+                            "outside_eu_network": {
+                                "type": "boolean",
+                                "description": "Optional. On an account on the EU only network that allows connections outside it after a warning: true answers yes to that warning, so when the peer is not found on the EU only network this session leaves it, uses the standard HopToDesk Network and is recorded in the account audit log. Ask the human first. Refused when the account does not allow it. If a window for this peer is already open, it is only focused and this option does not reach it: close it with disconnect_peer first."
                             }
                         },
                         "required": ["peer_id"]
@@ -992,6 +996,38 @@ fn handle_tools_list() -> Value {
                         }
                     },
                     "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "export_settings",
+                    "description": "Return this computer's HopToDesk settings as a settings file (JSON). Apply it to other computers with import_settings or the --import-settings command line option. The file holds only the shareable settings: never the device ID, keys, passwords, server addresses or dashboard link.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Optional full path. When given, the settings file is also saved there."
+                            }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "import_settings",
+                    "description": "Apply a HopToDesk settings file to this computer, the same as the --import-settings command line option. Needs the installed app and administrator rights (root on macOS and Linux). Settings that a dashboard device policy sets, or that the app's build locks, are kept. Settings that are not allowed in a settings file are skipped. Returns which settings were applied and which were skipped.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Full path of a settings file made by export_settings or the Export Settings button."
+                            },
+                            "settings": {
+                                "type": "object",
+                                "description": "The settings file content, or only its settings object, for example {\"enable-file-transfer\": false}."
+                            }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": false, "destructiveHint": true, "confirmationHint": true }
                 },
                 {
                     "name": "wait_for_event",
@@ -1278,7 +1314,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "replay_workflow",
-                    "description": "Replay a previously recorded workflow. Executes each step in sequence with the recorded delays. Use delay_multiplier to speed up (0.5) or slow down (2.0) playback.",
+                    "description": "Replay a previously recorded workflow. Executes each step in sequence with the recorded delays. Use delay_multiplier to speed up (0.5) or slow down (2.0) playback. A replay takes at most 50 steps. Each delay is capped at 10 seconds, and all delays together at 25 seconds.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -1431,6 +1467,8 @@ fn handle_tools_call(request: &Value) -> Value {
         "transfer_file" => tool_transfer_file(arguments),
         "open_tunnel" => tool_open_tunnel(arguments),
         "set_remote_printer" => tool_set_remote_printer(arguments),
+        "export_settings" => tool_export_settings(arguments),
+        "import_settings" => tool_import_settings(arguments),
         "test_print" => tool_test_print(arguments),
         "wait_for_event" => tool_wait_for_event(arguments),
         "exec_operation" => tool_exec_operation(arguments),
@@ -2201,7 +2239,7 @@ fn tool_list_peers(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_connect_to_peer(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     let conn_type = args["connection_type"].as_str().unwrap_or("connect");
@@ -2222,35 +2260,41 @@ fn tool_connect_to_peer(args: &Value) -> Result<Value, String> {
         );
     }
 
+    let outside_eu = args["outside_eu_network"].as_bool() == Some(true);
+    if outside_eu && !crate::session_network::outside_allowed() {
+        return Err("This app's account does not allow connections outside the EU only network. An owner or admin turns it on in Settings, Devices, Network Settings.".to_string());
+    }
+
     crate::ui::new_remote(
         peer_id.to_string(),
         conn_type.to_string(),
         false,
         None,
         password,
+        outside_eu.then_some(crate::session_network::OUTSIDE_EU_AGREED),
     );
 
     Ok(json!([{ "type": "text", "text": format!("Connection initiated to {} (type: {})", peer_id, conn_type) }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_connect_to_peer(_args: &Value) -> Result<Value, String> {
     Err("connect_to_peer not available in this build".to_string())
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_disconnect_peer(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     crate::ui::close_remote_connection(peer_id);
     Ok(json!([{ "type": "text", "text": format!("Disconnected peer {}", peer_id) }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_disconnect_peer(_args: &Value) -> Result<Value, String> {
     Err("disconnect_peer not available in this build".to_string())
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_list_active_connections() -> Result<Value, String> {
     let connections: Vec<Value> = crate::ui::list_active_connections()
         .into_iter()
@@ -2275,12 +2319,12 @@ fn tool_list_active_connections() -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&connections).unwrap_or_default() }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_list_active_connections() -> Result<Value, String> {
     Err("list_active_connections not available in this build".to_string())
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
     let filter_peer = args["peer_id"].as_str();
     let connections = crate::ui::list_active_connections();
@@ -2345,7 +2389,7 @@ fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_get_ui_state(_args: &Value) -> Result<Value, String> {
     Err("get_ui_state not available in this build".to_string())
 }
@@ -2369,7 +2413,7 @@ fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
             }).to_string() }]));
         }
 
-        #[cfg(not(any(feature = "flutter", feature = "cli")))]
+        #[cfg(not(feature = "flutter"))]
         {
             let connections = crate::ui::list_active_connections();
             let conn = connections.iter().find(|(pid, _, _)| pid == peer_id);
@@ -2458,16 +2502,16 @@ fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
             }
         }
 
-        #[cfg(any(feature = "flutter", feature = "cli"))]
+        #[cfg(feature = "flutter")]
         return Err("wait_for_event not available in this build".to_string());
 
         std::thread::sleep(poll_interval);
     }
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn query_child_state(peer_id: &str) -> Option<Value> {
-    let path = std::env::temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
+    let path = hbb_common::fs::private_temp_dir().join(format!("hoptodesk-mcp-state-{}.json", peer_id));
     let _ = std::fs::remove_file(&path);
     crate::ui::send_to_child(peer_id, "query_state");
 
@@ -2487,7 +2531,7 @@ fn query_child_state(peer_id: &str) -> Option<Value> {
 fn tool_dismiss_dialog(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
 
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     {
         if peer_id == "all" {
             let count = crate::ui::send_dismiss_to_all_children();
@@ -2498,7 +2542,7 @@ fn tool_dismiss_dialog(args: &Value) -> Result<Value, String> {
         }
         return Err(format!("No active connection found for peer {}", peer_id));
     }
-    #[cfg(any(feature = "flutter", feature = "cli"))]
+    #[cfg(feature = "flutter")]
     return Err("dismiss_dialog not available in this build".to_string());
 }
 
@@ -2542,7 +2586,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
         ));
     }
 
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     {
         let cmd = format!("click_button:{}", button_id);
         if crate::ui::send_to_child(peer_id, &cmd) {
@@ -2550,7 +2594,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
         }
         return Err(format!("No active connection found for peer {}", peer_id));
     }
-    #[cfg(any(feature = "flutter", feature = "cli"))]
+    #[cfg(feature = "flutter")]
     return Err("click_toolbar_button not available in this build".to_string());
 }
 
@@ -2559,7 +2603,7 @@ pub fn is_session_request_id(id: &str) -> bool {
 }
 
 fn session_result_path(id: &str, ext: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("hoptodesk-mcp-session-{}.{}", id, ext))
+    hbb_common::fs::private_temp_dir().join(format!("hoptodesk-mcp-session-{}.{}", id, ext))
 }
 
 pub fn write_session_result(id: &str, out: &Value, png: Option<&[u8]>) {
@@ -2577,7 +2621,7 @@ pub fn write_session_result(id: &str, out: &Value, png: Option<&[u8]>) {
     }
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn session_request(peer_id: &str, mut request: Value, timeout: Duration) -> Result<(Value, Option<Vec<u8>>), String> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = format!(
@@ -2612,7 +2656,7 @@ fn session_request(peer_id: &str, mut request: Value, timeout: Duration) -> Resu
 
 fn tool_session_screenshot(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     {
         use hbb_common::base64::Engine;
         let mut request = json!({ "op": "screenshot" });
@@ -2647,13 +2691,13 @@ fn tool_session_screenshot(args: &Value) -> Result<Value, String> {
             }
         ]));
     }
-    #[cfg(any(feature = "flutter", feature = "cli"))]
+    #[cfg(feature = "flutter")]
     return Err("session_screenshot not available in this build".to_string());
 }
 
 fn tool_session_input(op: &str, args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
-    #[cfg(not(any(feature = "flutter", feature = "cli")))]
+    #[cfg(not(feature = "flutter"))]
     {
         let typed = if op == "type" { args["text"].as_str().map_or(0, |t| t.chars().count()) } else { 0 };
         if typed > SESSION_TYPE_MAX_CHARS {
@@ -2679,11 +2723,11 @@ fn tool_session_input(op: &str, args: &Value) -> Result<Value, String> {
         };
         return Ok(json!([{ "type": "text", "text": text }]));
     }
-    #[cfg(any(feature = "flutter", feature = "cli"))]
+    #[cfg(feature = "flutter")]
     return Err(format!("session_{} not available in this build", op));
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_transfer_file(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     let path = args["path"].as_str().ok_or("Missing path")?;
@@ -2704,12 +2748,12 @@ fn tool_transfer_file(args: &Value) -> Result<Value, String> {
     Err(format!("No file transfer window open for peer {}. Use connect_to_peer with connection_type 'file-transfer' first.", peer_id))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_transfer_file(_args: &Value) -> Result<Value, String> {
     Err("transfer_file not available in this build".to_string())
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_open_tunnel(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     let local_port = args["local_port"].as_i64().ok_or("Missing local_port")?;
@@ -2728,7 +2772,7 @@ fn tool_open_tunnel(args: &Value) -> Result<Value, String> {
     Err(format!("No port forward window open for peer {}. Use connect_to_peer with connection_type 'port-forward' first.", peer_id))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_open_tunnel(_args: &Value) -> Result<Value, String> {
     Err("open_tunnel not available in this build".to_string())
 }
@@ -2863,6 +2907,29 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
+fn tool_export_settings(args: &Value) -> Result<Value, String> {
+    let text = crate::settings_file::export_text()?;
+    if let Some(path) = args["path"].as_str().filter(|p| !p.trim().is_empty()) {
+        std::fs::write(path, &text).map_err(|e| format!("Cannot write {}: {}", path, e))?;
+    }
+    Ok(json!([{ "type": "text", "text": text }]))
+}
+
+fn tool_import_settings(args: &Value) -> Result<Value, String> {
+    if !crate::platform::is_installed() || !crate::core_main::is_root() {
+        return Err("Installation and administrative privileges required!".to_string());
+    }
+    let text = if let Some(path) = args["path"].as_str().filter(|p| !p.trim().is_empty()) {
+        crate::settings_file::read_file(std::path::Path::new(path))?
+    } else if args["settings"].is_object() {
+        crate::settings_file::file_text_from_value(&args["settings"])
+    } else {
+        return Err("Give a path or a settings object.".to_string());
+    };
+    let report = crate::settings_file::import_text(&text)?;
+    Ok(json!([{ "type": "text", "text": crate::settings_file::report_to_json(&report) }]))
+}
+
 fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {
@@ -2910,7 +2977,10 @@ fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
         Ok(json!([{ "type": "text", "text": msg }]))
     }
     #[cfg(not(target_os = "windows"))]
-    Err("set_remote_printer is only available on Windows".to_string())
+    {
+        let _ = args;
+        Err("set_remote_printer is only available on Windows".to_string())
+    }
 }
 
 fn get_toolbar_buttons(conn_type: &str) -> Value {
@@ -3906,10 +3976,17 @@ fn exec_update_client(args: &Value) -> Result<String, String> {
 }
 
 pub fn runs_in_background(payload: &Value) -> bool {
+    if payload["method"] != "tools/call" {
+        return false;
+    }
     let operation = &payload["params"]["arguments"]["operation"];
-    payload["method"] == "tools/call"
-        && payload["params"]["name"] == "exec_operation"
-        && (operation == "run_script" || (cfg!(target_os = "linux") && operation == "update_client"))
+    match payload["params"]["name"].as_str() {
+        Some("replay_workflow") => true,
+        Some("exec_operation") => {
+            operation == "run_script" || (cfg!(target_os = "linux") && operation == "update_client")
+        }
+        _ => false,
+    }
 }
 
 fn script_interpreter(shell: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
@@ -4347,7 +4424,7 @@ fn tool_set_clipboard(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": format!("Clipboard set ({} chars)", text.len()) }]))
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_send_chat_message(args: &Value) -> Result<Value, String> {
     let peer_id = args["peer_id"].as_str().ok_or("Missing peer_id")?;
     let text = args["text"].as_str().ok_or("Missing text")?;
@@ -4359,7 +4436,7 @@ fn tool_send_chat_message(args: &Value) -> Result<Value, String> {
     }
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_send_chat_message(_args: &Value) -> Result<Value, String> {
     Err("send_chat_message not available in this build".to_string())
 }
@@ -4503,7 +4580,7 @@ struct FileTransferStatus {
     error: Option<String>,
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn set_transfer_status(id: &str, status: &str, bytes: u64, error: Option<String>) {
     if let Ok(mut map) = FILE_TRANSFERS.lock() {
         if map.len() > 100 {
@@ -4523,7 +4600,7 @@ fn set_transfer_status(id: &str, status: &str, bytes: u64, error: Option<String>
     }
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn transfer_http_client() -> Result<reqwest::blocking::Client, String> {
     let mut builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
@@ -4537,7 +4614,7 @@ fn transfer_http_client() -> Result<reqwest::blocking::Client, String> {
     builder.build().map_err(|e| format!("Failed to build HTTP client: {}", e))
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_upload_file_to_url(args: &Value) -> Result<Value, String> {
     let path = args["path"].as_str().ok_or("Missing path")?.to_string();
     let url = args["url"].as_str().ok_or("Missing url")?.to_string();
@@ -4583,12 +4660,12 @@ fn tool_upload_file_to_url(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": format!("Upload started for transfer {}", transfer_id) }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_upload_file_to_url(_args: &Value) -> Result<Value, String> {
     Err("upload_file_to_url not available in this build".to_string())
 }
 
-#[cfg(not(any(feature = "flutter", feature = "cli")))]
+#[cfg(not(feature = "flutter"))]
 fn tool_download_file_from_url(args: &Value) -> Result<Value, String> {
     let url = args["url"].as_str().ok_or("Missing url")?.to_string();
     let to = args["to"].as_str().ok_or("Missing to")?.to_string();
@@ -4649,7 +4726,7 @@ fn tool_download_file_from_url(args: &Value) -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": format!("Download started for transfer {}", transfer_id) }]))
 }
 
-#[cfg(any(feature = "flutter", feature = "cli"))]
+#[cfg(feature = "flutter")]
 fn tool_download_file_from_url(_args: &Value) -> Result<Value, String> {
     Err("download_file_from_url not available in this build".to_string())
 }
@@ -4859,10 +4936,53 @@ fn tool_stop_recording() -> Result<Value, String> {
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
 }
 
+const REPLAY_MAX_STEPS: usize = 50;
+const REPLAY_MAX_STEP_DELAY_MS: u64 = 10_000;
+const REPLAY_MAX_TOTAL_DELAY_MS: u64 = 25_000;
+static REPLAY_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct ReplayRunning;
+
+impl ReplayRunning {
+    fn claim() -> Option<Self> {
+        if REPLAY_RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            None
+        } else {
+            Some(ReplayRunning)
+        }
+    }
+}
+
+impl Drop for ReplayRunning {
+    fn drop(&mut self) {
+        REPLAY_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn replay_delay_ms(delay_ms: u64, multiplier: f64, slept_ms: u64) -> (u64, bool) {
+    let cap = REPLAY_MAX_STEP_DELAY_MS.min(REPLAY_MAX_TOTAL_DELAY_MS.saturating_sub(slept_ms));
+    let wanted = delay_ms as f64 * multiplier;
+    if wanted > cap as f64 {
+        (cap, true)
+    } else {
+        (wanted as u64, false)
+    }
+}
+
 fn tool_replay_workflow(args: &Value) -> Result<Value, String> {
     let steps = args["steps"].as_array().ok_or("steps array is required")?;
+    if steps.len() > REPLAY_MAX_STEPS {
+        return Err(format!(
+            "replay_workflow takes at most {} steps. Split the workflow into smaller replays.",
+            REPLAY_MAX_STEPS
+        ));
+    }
+    let _running = ReplayRunning::claim()
+        .ok_or("Another workflow replay is still running on this device. Try again when it ends.")?;
     let multiplier = args["delay_multiplier"].as_f64().unwrap_or(1.0);
     let mut results = Vec::new();
+    let mut clamped_delays = 0;
+    let mut slept_ms = 0u64;
 
     for (i, step) in steps.iter().enumerate() {
         let tool_name = step["tool_name"].as_str().unwrap_or("");
@@ -4874,7 +4994,11 @@ fn tool_replay_workflow(args: &Value) -> Result<Value, String> {
         }
 
         if i > 0 && delay_ms > 0 && multiplier > 0.0 {
-            let actual_delay = (delay_ms as f64 * multiplier) as u64;
+            let (actual_delay, clamped) = replay_delay_ms(delay_ms, multiplier, slept_ms);
+            if clamped {
+                clamped_delays += 1;
+            }
+            slept_ms += actual_delay;
             std::thread::sleep(Duration::from_millis(actual_delay));
         }
 
@@ -4890,7 +5014,10 @@ fn tool_replay_workflow(args: &Value) -> Result<Value, String> {
         }));
     }
 
-    let result = json!({ "replayed": results.len(), "results": results });
+    let mut result = json!({ "replayed": results.len(), "results": results });
+    if clamped_delays > 0 {
+        result["clamped_delays"] = json!(clamped_delays);
+    }
     Ok(json!([{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }]))
 }
 

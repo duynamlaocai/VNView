@@ -325,7 +325,7 @@ class Header: Reactor.Component {
                 <li #show-quality-monitor .toggle-option title={translate("Show quality monitor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show quality monitor')}</li>
                 {handler.version_cmp(pi.version, '1.46.6') >= 0 && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <li #show-my-cursor .toggle-option title={translate("Show my cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show my cursor')}</li> : ""}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
-                {(is_win && pi.platform == "Windows") && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
+                {((is_win && pi.platform == "Windows") || (pi.has_file_clipboard && handler.has_file_clipboard())) && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
                 {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span .toggle-track><span .toggle-knob /></span>{translate('Disable clipboard')}</li> : ""}
                 {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span .toggle-track><span .toggle-knob /></span>{translate('Lock after session end')}</li> : ""}
                 {keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key .toggle-option title={translate("Swap control-command key")}><span .toggle-track><span .toggle-knob /></span>{translate('Swap control-command key')}</li> : ""}
@@ -696,7 +696,7 @@ function showPrinterDialog() {
             if (name) {
                 handler.save_printer_selection(name, res.always_use_printer || false);
                 msgbox("nocancel", translate("Remote Print"),
-                    "Printer set to: " + name, "", function() {});
+                    translate("Printer set to: {}").replace("{}", name), "", function() {});
             }
         }, 240);
 }
@@ -815,7 +815,13 @@ function checkMcpCommands() {
     try {
         if (handler.check_mcp_dismiss()) {
             if (pending_windows_sessions && pending_windows_sessions.length) chooseWindowsSession("" + pending_windows_sessions[0].sid);
-            else closeMsgbox();
+            else if (last_msgbox_type.indexOf("input-outside-eu") >= 0) {
+                closeMsgbox();
+                handler.decline_outside_eu();
+            } else {
+                closeMsgbox();
+                handler.set_dialog_key_pause(false);
+            }
         }
         if (handler.take_focus_request()) {
             view.windowActivate = true;
@@ -875,10 +881,9 @@ function gatherAndWriteMcpState() {
         // Dialog/popup state
         var dialogVisible = false;
         var dialogType = "";
-        var msgboxEl = $(div.msgbox);
-        if (msgboxEl && msgboxEl.style["display"] != "none") {
+        if ($(#msgbox-overlay)) {
             dialogVisible = true;
-            dialogType = last_msgbox_tag || "unknown";
+            dialogType = last_msgbox_type || "unknown";
         }
         var popupOpen = _activePopup ? true : false;
 
@@ -966,6 +971,7 @@ function gatherAndWriteMcpState() {
 // Programmatically click a toolbar button or submenu item by ID
 // Supports "button_id" for top-level buttons and "menu:item_id" for submenu items
 function clickToolbarButton(btnId) {
+    if (close_confirm_open) closeMsgbox();
     // Handle submenu items: "display:shrink", "action:ctrl-alt-del", "keyboard:map"
     var colonIdx = btnId.indexOf(":");
     if (colonIdx > 0) {

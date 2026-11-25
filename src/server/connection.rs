@@ -97,43 +97,6 @@ lazy_static::lazy_static! {
 }
 
 
-#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-lazy_static::lazy_static! {
-    static ref PLUGIN_BLOCK_INPUT_TXS: Arc<Mutex<HashMap<String, std_mpsc::Sender<MessageInput>>>> = Default::default();
-    static ref PLUGIN_BLOCK_INPUT_TX_RX: (Arc<Mutex<std_mpsc::Sender<bool>>>, Arc<Mutex<std_mpsc::Receiver<bool>>>) = {
-        let (tx, rx) = std_mpsc::channel();
-        (Arc::new(Mutex::new(tx)), Arc::new(Mutex::new(rx)))
-    };
-}
-
-// Block input is required for some special cases, such as privacy mode.
-#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn plugin_block_input(peer: &str, block: bool) -> bool {
-    if let Some(tx) = PLUGIN_BLOCK_INPUT_TXS.lock().unwrap().get(peer) {
-        let _ = tx.send(if block {
-            MessageInput::BlockOnPlugin(peer.to_string())
-        } else {
-            MessageInput::BlockOffPlugin(peer.to_string())
-        });
-        match PLUGIN_BLOCK_INPUT_TX_RX
-            .1
-            .lock()
-            .unwrap()
-            .recv_timeout(std::time::Duration::from_millis(3_000))
-        {
-            Ok(b) => b == block,
-            Err(..) => {
-                log::error!("plugin_block_input timeout");
-                false
-            }
-        }
-    } else {
-        false
-    }
-}
-
 #[derive(Clone, Default)]
 pub struct ConnInner {
     id: i32,
@@ -160,12 +123,6 @@ enum MessageInput {
     Pointer((PointerDeviceEvent, i32)),
     BlockOn,
     BlockOff,
-    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    BlockOnPlugin(String),
-    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    BlockOffPlugin(String),
 }
 
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
@@ -228,7 +185,8 @@ pub struct Connection {
     desk_peer: Option<(String, Instant)>,
     insecure_accepted: bool,
     guest: bool,
-    guest_deadline: Option<Instant>,
+    approval_deadline: Option<Instant>,
+    policy_countdown: u32,
     require_2fa: Option<totp_rs::TOTP>,
     keyboard: bool,
     clipboard: bool,
@@ -569,7 +527,8 @@ impl Connection {
             desk_peer: None,
             insecure_accepted: false,
             guest: false,
-            guest_deadline: None,
+            approval_deadline: None,
+            policy_countdown: 0,
             keyboard: Connection::permission("enable-keyboard"),
             clipboard: Connection::permission("enable-clipboard"),
             audio: Connection::permission("enable-audio"),
@@ -708,11 +667,11 @@ impl Connection {
                         ipc::Data::Authorize => {
                             conn.require_2fa.take();
                             conn.insecure_accepted = true;
-                            conn.guest_deadline = None;
+                            conn.approval_deadline = None;
                             if !conn.send_logon_response().await {
                                 break;
                             }
-                            if conn.port_forward_socket.is_some() {
+                            if conn.port_forward_ready() {
                                 break;
                             }
                         }
@@ -1001,7 +960,7 @@ impl Connection {
                     }
                     if !conn.read_jobs.is_empty() {
                         conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), fs::serialize_transfer_jobs(&conn.read_jobs))));
-                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream).await {
+                        match fs::handle_read_jobs(&mut conn.read_jobs, &mut conn.stream, true).await {
                             Ok(log) => {
                                 if !log.is_empty() {
                                     conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), log)));
@@ -1098,6 +1057,11 @@ impl Connection {
                     }
                     #[cfg(windows)]
                     conn.portable_check();
+                    if crate::site_switch::is_off() {
+                        conn.send_close_reason_no_retry(crate::site_switch::CLOSE_REASON).await;
+                        conn.on_close("remote support switched off at the device", false).await;
+                        break;
+                    }
                     if conn.easy_access_revoked() {
                         conn.send_close_reason_no_retry(crate::client::LOGIN_MSG_ACCESS_LOCKED).await;
                         conn.on_close("Easy Access no longer allowed", false).await;
@@ -1119,22 +1083,25 @@ impl Connection {
                             break;
                         }
                     }
-                    if let Some(deadline) = conn.guest_deadline {
+                    if let Some(deadline) = conn.approval_deadline {
                         if Instant::now() >= deadline {
-                            conn.guest_deadline = None;
+                            conn.approval_deadline = None;
                             if !conn.authorized {
-                                if !password::guest_auto_accept() {
+                                let kind = if conn.guest { "guest" } else { "policy" };
+                                if conn.guest && !password::guest_auto_accept() {
                                     log::info!(
-                                        "#{} refused: the guest wait time passed with no answer",
-                                        conn.inner.id()
+                                        "#{} refused: the {} wait time passed with no answer",
+                                        conn.inner.id(),
+                                        kind
                                     );
                                     conn.send_close_reason_no_retry("The remote partner has closed the session.").await;
                                     conn.on_close("guest wait time passed", false).await;
                                     break;
                                 }
                                 log::info!(
-                                    "#{} accepted automatically: the guest wait time passed with no answer",
-                                    conn.inner.id()
+                                    "#{} accepted automatically: the {} wait time passed with no answer",
+                                    conn.inner.id(),
+                                    kind
                                 );
                                 if !conn.send_logon_response().await {
                                     break;
@@ -1145,6 +1112,9 @@ impl Connection {
                                     conn.lr.avatar_image.clone(),
                                     conn.authorized,
                                 );
+                                if conn.port_forward_ready() {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1195,7 +1165,7 @@ impl Connection {
                 clip_file = rx_clip.recv() => match clip_file {
                     Some(_clip) => {
                         #[cfg(feature = "unix-file-copy-paste")]
-                        if crate::is_support_file_copy_paste(&conn.lr.version)
+                        if conn.lr.cross_platform_file_clipboard
                         {
                             conn.handle_file_clip(_clip).await;
                         }
@@ -1217,12 +1187,6 @@ impl Connection {
                 let _ = Self::turn_off_privacy_to_msg(id);
             }
         }
-        #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        crate::plugin::handle_listen_event(
-            crate::plugin::EVENT_ON_CONN_CLOSE_SERVER.to_owned(),
-            conn.lr.my_id.clone(),
-        );
         video_service::notify_video_frame_fetched(id, None);
         if conn.authorized {
 			let unattended = Config::get_option("unattended-access");
@@ -1334,32 +1298,6 @@ impl Connection {
                                 msg,
                             );
                         }
-                    }
-                    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    MessageInput::BlockOnPlugin(_peer) => {
-                        let (ok, _msg) = crate::platform::block_input(true);
-                        if ok {
-                            block_input_mode = true;
-                        }
-                        let _r = PLUGIN_BLOCK_INPUT_TX_RX
-                            .0
-                            .lock()
-                            .unwrap()
-                            .send(block_input_mode);
-                    }
-                    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    MessageInput::BlockOffPlugin(_peer) => {
-                        let (ok, _msg) = crate::platform::block_input(false);
-                        if ok {
-                            block_input_mode = false;
-                        }
-                        let _r = PLUGIN_BLOCK_INPUT_TX_RX
-                            .0
-                            .lock()
-                            .unwrap()
-                            .send(block_input_mode);
                     }
                 },
                 Err(err) => {
@@ -1700,17 +1638,9 @@ impl Connection {
         {
             let is_both_windows = cfg!(target_os = "windows")
                 && self.lr.my_platform == hbb_common::whoami::Platform::Windows.to_string();
-            #[cfg(feature = "unix-file-copy-paste")]
-            let is_unix_and_peer_supported = crate::is_support_file_copy_paste(&self.lr.version);
-            #[cfg(not(feature = "unix-file-copy-paste"))]
-            let is_unix_and_peer_supported = false;
-            let is_both_macos = cfg!(target_os = "macos")
-                && self.lr.my_platform == hbb_common::whoami::Platform::MacOS.to_string();
-            let is_peer_support_paste_if_macos =
-                crate::is_support_file_paste_if_macos(&self.lr.version);
             let has_file_clipboard = is_both_windows
-                || (is_unix_and_peer_supported
-                    && (!is_both_macos || is_peer_support_paste_if_macos));
+                || (self.lr.cross_platform_file_clipboard
+                    && crate::common::has_cross_platform_file_clipboard());
             platform_additions.insert("has_file_clipboard".into(), json!(has_file_clipboard));
         }
 
@@ -1778,12 +1708,6 @@ impl Connection {
                 username = "".to_owned();
             }
         }
-        #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        PLUGIN_BLOCK_INPUT_TXS
-            .lock()
-            .unwrap()
-            .insert(self.lr.my_id.clone(), (*self.tx_input).clone());
 
         pi.username = username;
         pi.sas_enabled = sas_enabled;
@@ -2101,6 +2025,7 @@ impl Connection {
     fn can_sub_file_clipboard_service(&self) -> bool {
         self.clipboard_enabled()
             && self.file_transfer_enabled()
+            && self.lr.cross_platform_file_clipboard
             && crate::get_builtin_option(keys::OPTION_ONE_WAY_FILE_TRANSFER) != "Y"
     }
     
@@ -2133,8 +2058,9 @@ impl Connection {
             security_numbers: self.security_numbers.clone(),
             secured: self.stream.is_secured(),
             avatar_image,
-            guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { 0 },
-            guest_auto_accept: password::guest_auto_accept(),
+            guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { self.policy_countdown },
+            guest_auto_accept: !self.guest || password::guest_auto_accept(),
+            countdown_by_policy: !self.guest && self.policy_countdown > 0,
         };
         log::info!("#{} Sending login to CM: is_invite={}, authorized={}", self.inner.id(), is_invite, authorized);
         self.send_to_cm(login_data);
@@ -2543,6 +2469,32 @@ impl Connection {
         Some("not supported")
     }
 
+    fn port_forward_ready(&self) -> bool {
+        self.port_forward_socket.is_some() && self.authorized && self.last_test_delay.is_none()
+    }
+
+    fn policy_approval_countdown(logon_screen_exempt: impl FnOnce() -> bool) -> Option<u32> {
+        #[cfg(not(target_os = "ios"))]
+        if !crate::dashboard::policy_requires_approval() {
+            return crate::dashboard::policy_approval_countdown().filter(|_| !logon_screen_exempt());
+        }
+        None
+    }
+
+    async fn wait_for_approval(&mut self, wait_secs: u32) {
+        log::info!(
+            "{} accepted for {}; waiting up to {}s for approval",
+            if self.guest { "Guest password" } else { "Login" },
+            self.lr.my_id,
+            wait_secs
+        );
+        self.approval_deadline = Some(Instant::now() + Duration::from_secs(wait_secs as u64));
+        self.try_start_cm(self.lr.my_id.clone(), self.lr.my_name.clone(), self.lr.avatar_image.clone(), false);
+        if hbb_common::get_version_number(&self.lr.version) >= hbb_common::get_version_number("1.2.0") {
+            self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS).await;
+        }
+    }
+
     fn click_approval_required() -> bool {
         #[cfg(not(target_os = "ios"))]
         if crate::dashboard::policy_requires_approval() {
@@ -2896,6 +2848,13 @@ impl Connection {
                 !verified
             };
             let policy_skip = !locked_out && self.approval_skipped_by_policy().await;
+            let policy_countdown = if policy_skip {
+                None
+            } else {
+                Self::policy_approval_countdown(|| {
+                    crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y" && is_logon()
+                })
+            };
             let ticket_only = !locked_out
                 && Self::account_access_locked()
                 && self.easy_access_verified.as_deref() == Some(self.lr.tokenex.as_str());
@@ -2949,6 +2908,11 @@ impl Connection {
                 if err_msg.is_empty() {
                     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                     self.linux_headless_handle.wait_desktop_cm_ready().await;
+                    if let Some(secs) = policy_countdown {
+                        self.policy_countdown = secs;
+                        self.wait_for_approval(secs).await;
+                        return true;
+                    }
                     if !self.send_logon_response().await {
                         return false;
                     }
@@ -2992,20 +2956,12 @@ impl Connection {
                         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                         self.linux_headless_handle.wait_desktop_cm_ready().await;
                         if self.guest {
-                            let wait_secs = password::guest_accept_timeout_secs();
-                            log::info!(
-                                "Guest password accepted for {}; waiting up to {}s for approval",
-                                lr.my_id,
-                                wait_secs
-                            );
-                            self.guest_deadline = Some(Instant::now() + Duration::from_secs(wait_secs as u64));
-                            self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
-                            if hbb_common::get_version_number(&lr.version)
-                                >= hbb_common::get_version_number("1.2.0")
-                            {
-                                self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS)
-                                    .await;
-                            }
+                            self.wait_for_approval(password::guest_accept_timeout_secs()).await;
+                            return true;
+                        }
+                        if let Some(secs) = policy_countdown {
+                            self.policy_countdown = secs;
+                            self.wait_for_approval(secs).await;
                             return true;
                         }
                         if !self.send_logon_response().await {
@@ -3398,7 +3354,9 @@ impl Connection {
                         update_clipboard(_mcb.clipboards, ClipboardSide::Host);
                     }
                     #[cfg(target_os = "android")]
-                    crate::clipboard::handle_msg_multi_clipboards(_mcb);
+                    if self.clipboard && self.is_authed_remote_conn() {
+                        crate::clipboard::handle_msg_multi_clipboards(_mcb);
+                    }
                 }
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
                 Some(message::Union::Cliprdr(clip)) => {
@@ -3408,7 +3366,7 @@ impl Connection {
                             self.send_to_cm(ipc::Data::ClipboardFile(clip));
                         }
                         #[cfg(feature = "unix-file-copy-paste")]
-                        if crate::is_support_file_copy_paste(&self.lr.version) {
+                        if self.lr.cross_platform_file_clipboard {
                             let mut out_msgs = vec![];
 
                             #[cfg(target_os = "macos")]
@@ -3442,7 +3400,7 @@ impl Connection {
 
                             for msg in out_msgs.into_iter() {
                                 if let Some(message::Union::Cliprdr(cliprdr)) = msg.union.as_ref() {
-                                    if let Some(cliprdr::Union::Files(files)) =
+                                    if let Some(cliprdr::Union::Files(_)) =
                                         cliprdr.union.as_ref()
                                     {
                                         continue;
@@ -4016,13 +3974,6 @@ impl Connection {
                     Some(misc::Union::ChangeDisplayResolution(dr)) => {
                         self.change_resolution(Some(dr.display as _), &dr.resolution)
                     }
-                    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    Some(misc::Union::PluginRequest(p)) => {
-                        let msg =
-                            crate::plugin::handle_client_event(&p.id, &self.lr.my_id, &p.content);
-                        let _ = self.send(msg).await;
-                    }
                     Some(misc::Union::AutoAdjustFps(fps)) => video_service::VIDEO_QOS
                         .lock()
                         .unwrap()
@@ -4528,6 +4479,7 @@ impl Connection {
     }
 
     pub async fn close_voice_call(&mut self) {
+        self.voice_call_request_timestamp = None;
         crate::audio_service::set_voice_call_input_device(None, true);
         // Notify the connection manager that the voice call has been closed.
         self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
@@ -5540,7 +5492,6 @@ impl Connection {
     #[cfg(feature = "unix-file-copy-paste")]
     async fn handle_file_clip(&mut self, clip: clipboard::ClipboardFile) {
         let is_stopping_allowed = clip.is_stopping_allowed();
-        let is_keyboard_enabled = self.peer_keyboard_enabled();
         let file_transfer_enabled = self.file_transfer_enabled();
         let stop = is_stopping_allowed && !file_transfer_enabled;
         log::debug!(
@@ -5627,6 +5578,9 @@ async fn start_ipc(
 ) -> ResultType<()> {
 
     loop {
+        if tx_from_cm.is_closed() {
+            return Ok(());
+        }
         if !crate::platform::is_prelogin() {
             break;
         }
@@ -5653,6 +5607,9 @@ async fn start_ipc(
             loop {
                 if !username.is_empty() {
                     break;
+                }
+                if tx_from_cm.is_closed() {
+                    return Ok(());
                 }
                 let _res = timeout(1_000, _rx_desktop_ready.recv()).await;
                 username = linux_desktop_manager::get_username();
@@ -6184,6 +6141,15 @@ mod raii {
                     if should_start_printing {
                         crate::server::printer_service::start_remote_printing();
                     }
+                }
+            }
+            #[cfg(target_os = "windows")]
+            if conn_type == AuthConnType::Remote
+                && Config::get_option("enable-remote-printing") != "Y"
+                && crate::platform::is_virtual_printer_installed()
+            {
+                if let Err(e) = crate::platform::uninstall_virtual_printer() {
+                    log::error!("Failed to remove the virtual printer while Remote Printing is off: {}", e);
                 }
             }
             Self(conn_id, conn_type)

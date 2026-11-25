@@ -24,7 +24,7 @@ use super::permission::*;
 use super::transaction::*;
 use crate::{proto, Error};
 
-const PERM_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
+const PERM_REFRESH_INTERVAL: Duration = Duration::from_secs(25);
 const MAX_RETRY_ATTEMPTS: u16 = 3;
 
 pub(crate) struct InboundData {
@@ -590,10 +590,8 @@ impl<T: RelayConnObserver + Send + Sync> PeriodicTimerTimeoutHandler for RelayCo
                 let mut result = Ok(());
                 for _ in 0..MAX_RETRY_ATTEMPTS {
                     result = self.refresh_allocation(lifetime, false).await;
-                    if let Err(err) = &result {
-                        if Error::ErrTryAgain != *err {
-                            break;
-                        }
+                    if !matches!(result, Err(Error::ErrTryAgain)) {
+                        break;
                     }
                 }
                 if result.is_err() {
@@ -604,10 +602,8 @@ impl<T: RelayConnObserver + Send + Sync> PeriodicTimerTimeoutHandler for RelayCo
                 let mut result = Ok(());
                 for _ in 0..MAX_RETRY_ATTEMPTS {
                     result = self.refresh_permissions().await;
-                    if let Err(err) = &result {
-                        if Error::ErrTryAgain != *err {
-                            break;
-                        }
+                    if !matches!(result, Err(Error::ErrTryAgain)) {
+                        break;
                     }
                 }
                 if result.is_err() {

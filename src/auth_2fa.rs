@@ -1,5 +1,5 @@
-#[cfg(any(target_os = "android", target_os = "ios"))]
-use hbb_common::{anyhow::anyhow};
+#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+use hbb_common::anyhow::anyhow;
 
 use hbb_common::{
     bail,

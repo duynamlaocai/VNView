@@ -94,6 +94,7 @@ message LoginRequest {
   string avatar_image = 17;
   string avatar_token = 19;
   string tokenex = 16;
+  bool cross_platform_file_clipboard = 20;
 }
 
 message Terminal {

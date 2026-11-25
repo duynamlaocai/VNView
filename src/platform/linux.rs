@@ -1019,6 +1019,15 @@ fn force_stop_server() {
     sleep_millis(super::SERVICE_INTERVAL);
 }
 
+const LOGIND_STATE_DIRS: [&str; 2] = ["/run/systemd/sessions", "/run/systemd/seats"];
+const NO_USER_RECHECK: Duration = Duration::from_secs(10);
+const NO_USER_POLL_MS: u64 = 500;
+
+fn logind_state_stamp() -> Option<[std::time::SystemTime; 2]> {
+    let modified = |dir: &str| std::fs::metadata(dir).and_then(|m| m.modified()).ok();
+    Some([modified(LOGIND_STATE_DIRS[0])?, modified(LOGIND_STATE_DIRS[1])?])
+}
+
 pub fn start_os_service() {
     check_start_on_boot();
     stop_rustdesk_servers();
@@ -1058,7 +1067,16 @@ pub fn start_os_service() {
 
     let mut cm0 = false;
     let mut last_restart = Instant::now();
+    let mut no_user_stamp = None;
+    let mut last_full_pass = Instant::now();
     while running.load(Ordering::SeqCst) {
+        let stamp = logind_state_stamp();
+        if stamp.is_some() && stamp == no_user_stamp && last_full_pass.elapsed() < NO_USER_RECHECK {
+            sleep_millis(NO_USER_POLL_MS);
+            continue;
+        }
+        last_full_pass = Instant::now();
+        no_user_stamp = None;
         desktop.refresh();
         #[cfg(feature = "drm")]
         update_active_user_lookup_cache(&desktop);
@@ -1125,6 +1143,7 @@ pub fn start_os_service() {
             force_stop_server();
             stop_server(&mut user_server);
             stop_server(&mut server);
+            no_user_stamp = stamp;
         }
 
         let keeps_headless = sid.is_empty() && desktop.is_headless();

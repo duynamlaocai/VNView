@@ -101,6 +101,12 @@ pub fn stop_menu_host() {
         .ok();
 }
 
+pub fn is_own_menu_dll(path: &Path) -> bool {
+    MENU_FILES.map_or(false, |(dll, _, _)| {
+        std::fs::read(path).map_or(false, |on_disk| on_disk == dll)
+    })
+}
+
 pub fn top_menu_registered(exe: &str) -> bool {
     let (Some((_, _, full_name)), Some(dir)) = (MENU_FILES, Path::new(exe).parent()) else {
         return false;

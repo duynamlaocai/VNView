@@ -32,10 +32,12 @@ var app;
 var tmp = handler.get_connect_status();
 var connect_status = tmp[0];
 var service_stopped = handler.get_option("stop-service") == "Y";
+var site_switch = handler.site_switch_state();
 var software_update_url = "";
 var key_confirmed = tmp[1];
 var system_error = "";
 var showingupdate = "";
+var updateShownVersion = "";
 var settingsPanelOpen = false;
 var directBase = "";
 var passwordSettingsOpen = false;
@@ -70,14 +72,14 @@ class ConnectStatus: Reactor.Component {
     function render() {
         return
             <div .connect-status #statusfooter>
-                <span class={"connect-status-icon connect-status" + (service_stopped ? 0 : connect_status)} />
-                {this.getConnectStatusStr()}
-                {service_stopped && !handler.is_outgoing_only() ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
+                <span class={"connect-status-icon connect-status" + (service_stopped || site_switch == "off" ? 0 : connect_status)} />
+                {site_switch == "off" ? "" : this.getConnectStatusStr()}
+                {site_switch != "off" && service_stopped && !handler.is_outgoing_only() ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
             </div>;
     }
 
     function getConnectStatusStr() {
-		if (service_stopped) {
+        if (service_stopped) {
             return translate("Incoming Connections Off.");
         } else if (connect_status == -1) {
             return translate('not_ready_status');
@@ -90,6 +92,7 @@ class ConnectStatus: Reactor.Component {
     event click $(#start-service) () {
         handler.set_option("stop-service", "");
     }
+
 	
     event click $(#statusfooter) () {
 		tmp = handler.get_connect_status();
@@ -99,6 +102,23 @@ class ConnectStatus: Reactor.Component {
 
 		}		
     }	
+}
+
+class SiteOffRow: Reactor.Component {
+    function render() {
+        if (site_switch != "off") return <div />;
+        return
+            <div .site-off-row>
+                <span>{translate("Remote support is switched off at this device.")}</span>
+                <span .link tabindex="0" #site-on>{translate('Switch Remote Support On')}</span>
+            </div>;
+    }
+
+    event click $(#site-on) () {
+        handler.set_site_switch(false);
+        site_switch = handler.site_switch_state();
+        app.update();
+    }
 }
 
 function createNewConnect(id, type) {
@@ -352,10 +372,11 @@ class MyIdMenu: Reactor.Component {
 				return;
 			}
 			showingupdate = "1";
+			var noticesOff = handler.get_local_option("dontshowagain") === "1";
 
             msgbox("custom-nocancel-nook-hasyes-hasno", translate('Update Available'), "<div .form> \
 				<div>" + translate("An update is available, do you want to update to the new version?") + "</div> \
-				<div style=\"margin-top: 1em;\"><button|checkbox(dontshowagain) #dontshowagain .custom-event>" + translate("Don't show this again.") + "</button></div> \
+				<div style=\"margin-top: 1em;\"><button|checkbox(dontshowagain) #dontshowagain .custom-event" + (noticesOff ? " checked" : "") + ">" + translate("Don't show this again.") + "</button></div> \
 				</div> \
 			", "", function(el) {
 				if (el) {
@@ -563,7 +584,7 @@ class App: Reactor.Component
                     <MyIdMenu />
                     <div .top-bar>
                         <div .brand-name>HopToDesk</div>
-                        {!isquicksupport && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
+                        {!isquicksupport && !is_linux && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
                         {is_osx && (!is_can_screen_recording || !handler.is_process_trusted(false)) ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <button #mac-install-daemon title={translate('install_daemon_tip')}>{translate('Install')}</button> : ""}
                         <div style="width: *;" />
@@ -573,6 +594,7 @@ class App: Reactor.Component
                         }
                         <ConnectStatus @{this.connect_status} />
                     </div>
+                    <SiteOffRow />
                     <div .main-content>
                         <div .cards-row>
                             <div .card-device style={is_outgoing_only ? "display:none" : ""}>
@@ -784,6 +806,7 @@ class App: Reactor.Component
         var microphoneAccess = is_osx ? handler.get_microphone_access() : "allowed";
         var macMissing = is_osx ? macRequiredMissing(macPermissions()) : 0;
         var serviceOn = !service_stopped;
+        var confirmCloseOn = handler.confirm_session_close();
         var tfaOn = handler.has_valid_2fa();
         var langs = JSON.parse(handler.get_langs());
         var curLang = handler.get_local_option("lang") || "default";
@@ -846,6 +869,7 @@ class App: Reactor.Component
                     <div .settings-section>
                         <div .section-label>{translate("Display Settings")}</div>
                         <div class={settingRowClass("multi-monitor-layout") + " setting-action"} tabindex="0" id="action-multi-monitor" title={translate("Multiple Monitors") + " - " + multiMonitorLabel()}><span .setting-name>{translate("Multiple Monitors")}</span><span .setting-value>{multiMonitorLabel()}</span></div>
+                        {!handler.is_incoming_only() ? <div class={settingRowClass("confirm-session-close")} tabindex="0" id="toggle-confirm-session-close" title={translate("Confirm before closing a session") + " - " + (confirmCloseOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Confirm before closing a session")}</span><div class={"toggle-switch " + toggleClass(confirmCloseOn)}><div .toggle-knob /></div></div> : ""}
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
@@ -870,6 +894,7 @@ class App: Reactor.Component
                         <div .setting-row .setting-action tabindex="0" id="action-identity-key" title={translate("Identity Key") + " - " + (handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off"))}><span .setting-name>{translate("Identity Key")}</span><span .setting-value>{handler.get_option("avatar-mint-secret") != "" ? translate("On") : translate("Off")}</span></div>
                     </div>
                     <div .setting-row .setting-action tabindex="0" id="action-check-updates" title={translate("Check for Updates")}><span .setting-name>{translate("Check for Updates")}</span><span .setting-arrow>&#x203A;</span></div>
+                    <div .setting-row .setting-action tabindex="0" id="action-export-settings" title={translate("Export Settings")}><span .setting-name>{translate("Export Settings")}</span><span .setting-arrow>&#x203A;</span></div>
                     {!handler.is_custom_build() ? <div .setting-row .setting-action tabindex="0" id="action-send-logs" title={translate("Send Logs")}><span .setting-name>{translate("Send Logs")}</span><span .setting-arrow>&#x203A;</span></div> : ""}
                     <div .setting-row .setting-action tabindex="0" id="action-about" title={translate("About") + " " + handler.get_app_name()}><span .setting-name>{translate("About")} {" "} {handler.get_app_name()}</span><span .setting-arrow>&#x203A;</span></div>
                 </div>
@@ -1706,6 +1731,8 @@ function handleSettingsToggle(id, localInputConfirmed = false) {
             self.timer(100ms, confirmUnattendedWayland);
             return;
         }
+    } else if (optionId == "confirm-session-close") {
+        handler.set_confirm_session_close(!handler.confirm_session_close());
     } else if (optionId == "allow-auto-record-outgoing") {
         handler.set_local_option(optionId, handler.get_local_option(optionId) == "Y" ? "" : "Y");
     } else if (optionId.indexOf("allow-") == 0) {
@@ -1743,6 +1770,8 @@ function handleSettingsAction(id) {
         showGuestAccessDialog();
     } else if (actionId == "about") {
         myIdMenu.showAbout();
+    } else if (actionId == "export-settings") {
+        showExportedSettings(handler.export_settings());
     } else if (actionId == "send-logs") {
         showSendLogs();
     } else if (actionId == "language") {
@@ -1759,10 +1788,11 @@ function handleSettingsAction(id) {
             showSettingsPanel();
         }
     } else if (actionId == "check-updates") {
-        var checked = handler.set_version_sync();
-        if (handler.requires_update()) {
+        var result = handler.check_for_update_now();
+        if (result == "newer") {
+            updateShownVersion = handler.update_latest_version();
             myIdMenu.showUpdatePopup();
-        } else if (!checked) {
+        } else if (result == "failed") {
             msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("Could not check for updates. Please try again later."));
         } else {
             msgbox("custom-nocancel-dismissible", translate("Check for Updates"), translate("You are running the latest version."));
@@ -2252,27 +2282,25 @@ function showUpdatePopup() {
     myIdMenu.showUpdatePopup();
 }
 
-//hophere update
-function updateCheck() {
+function showUpdateIfDue(atOpen) {
 	if (showingupdate === "1") {return;}
-	if (handler.get_local_option("dontshowagain") === "1") {return;}
-	
-	if (handler.requires_update()) {
+	var version = handler.update_notice(atOpen);
+	if (version && version != updateShownVersion) {
+		updateShownVersion = version;
 		showUpdatePopup();
 	}
-	
-	var timeout = 43200s;
-
-	self.timer(timeout, function() {
-		handler.set_version_sync();
-		stdout.println("Reloading API");
-		if (handler.requires_update()) {
-			showUpdatePopup();
-		}
-		updateCheck();
-    });		
 }
-updateCheck();
+
+function updateTick() {
+	showUpdateIfDue(false);
+	return true;
+}
+
+showUpdateIfDue(true);
+self.timer(5s, function() {
+	showUpdateIfDue(false);
+	self.timer(60s, updateTick);
+});
 
 function attrEscape(text) {
     return text.replace(/&/g, "&amp;").replace(/'/g, "&#39;");
@@ -2321,6 +2349,13 @@ function checkConnectStatus() {
         if (tmp != service_stopped) {
             service_stopped = tmp;
             app.update();
+        }
+        if (site_switch != "") {
+            tmp = handler.site_switch_state();
+            if (tmp != site_switch) {
+                site_switch = tmp;
+                app.update();
+            }
         }
         tmp = handler.get_connect_status();
 		if (tmp[0] != connect_status) {
@@ -2415,6 +2450,20 @@ function showLogsFailed(error) {
             waitForLogs();
         }
     }, 210);
+}
+
+function showExportedSettings(path) {
+    if (!path) {
+        msgbox("custom-error", translate("Export Settings"), translate("Failed"));
+        return;
+    }
+    msgbox("custom-nocancel-nook-hasclose-dismissible", translate("Export Settings"), <div .form>
+        <div>{translate("Saved to {}").replace("{}", path)}</div>
+        <div style="margin-top: 10px;">{translate("Use this file to give other computers the same settings.")}</div>
+        <div style="margin-top: 10px;"><span .link .custom-event url="open">{translate("Show in folder")}</span></div>
+    </div>, "", function(el) {
+        if (el && el.attributes && el.attributes['url'] == "open") handler.show_in_folder(path);
+    }, 240);
 }
 
 function showSavedLogs(path) {

@@ -588,21 +588,88 @@ pub fn load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default + s
     cfg
 }
 
-#[inline]
 pub fn store_path<T: serde::Serialize>(path: PathBuf, cfg: T) -> crate::ResultType<()> {
     #[cfg(not(windows))]
-    {
+    let stored = {
         use std::os::unix::fs::PermissionsExt;
-        Ok(confy::store_path_perms(
-            path,
-            cfg,
-            fs::Permissions::from_mode(0o600),
-        )?)
-    }
+        confy::store_path_perms(&path, cfg, fs::Permissions::from_mode(0o600))
+    };
     #[cfg(windows)]
-    {
-        Ok(confy::store_path(path, cfg)?)
+    let stored = confy::store_path(&path, cfg);
+    if stored.is_err() {
+        remove_own_store_temps(&path);
     }
+    Ok(stored?)
+}
+
+fn is_store_temp_extension(ext: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut parts = ext.splitn(3, '_');
+    let (Some(pid), Some(thread), Some(nanos)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    digits(pid)
+        && digits(nanos)
+        && thread
+            .strip_prefix("ThreadId(")
+            .and_then(|t| t.strip_suffix(')'))
+            .map_or(false, digits)
+}
+
+fn store_temp_extension(path: &Path) -> Option<&str> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| is_store_temp_extension(ext))
+}
+
+fn remove_own_store_temps(path: &Path) {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return;
+    };
+    let Ok(entries) = dir.read_dir() else {
+        return;
+    };
+    let own_prefix = format!("{}_{:?}_", std::process::id(), std::thread::current().id());
+    for entry in entries.flatten() {
+        let candidate = entry.path();
+        if candidate.file_stem() == Some(stem)
+            && store_temp_extension(&candidate).map_or(false, |ext| ext.starts_with(&own_prefix))
+        {
+            fs::remove_file(&candidate).ok();
+        }
+    }
+}
+
+pub const STALE_TEMP_FILE_AGE: Duration = Duration::from_secs(60);
+
+pub fn remove_stale_files_in(dir: &Path, min_age: Duration, is_temp: impl Fn(&Path) -> bool) {
+    let Ok(entries) = dir.read_dir() else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let candidate = entry.path();
+        if !is_temp(&candidate) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        let old_enough = meta
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .map_or(false, |age| age >= min_age);
+        if meta.is_file() && old_enough {
+            fs::remove_file(&candidate).ok();
+        }
+    }
+}
+
+pub fn remove_stale_store_temps() {
+    let dir = Config::path("");
+    let is_temp = |p: &Path| store_temp_extension(p).is_some();
+    remove_stale_files_in(&dir, STALE_TEMP_FILE_AGE, is_temp);
+    remove_stale_files_in(&dir.join(PEERS), STALE_TEMP_FILE_AGE, is_temp);
 }
 
 impl Config {
@@ -940,6 +1007,13 @@ impl Config {
 			}
 		};
 
+		let avatar = map["avatar"].as_str().unwrap_or("");
+		Config::set_option("avatar".to_owned(), avatar.to_string());
+
+		Some(vec![Self::signal_list(&map)])
+    }
+
+    pub fn signal_list(map: &serde_json::Value) -> String {
 		#[cfg(feature = "fips")]
 		let plain = None;
 		#[cfg(not(feature = "fips"))]
@@ -949,10 +1023,7 @@ impl Config {
 			("ws".to_string(), plain),
 		];
 
-		let avatar = map["avatar"].as_str().unwrap_or("");
-		Config::set_option("avatar".to_owned(), avatar.to_string());
-
-		Some(vec![server_list
+		server_list
 			.iter()
 			.flat_map(|(scheme, obj)| {
 				if let Some(obj) = obj {
@@ -967,7 +1038,7 @@ impl Config {
 				}
 			})
 			.collect::<Vec<String>>()
-			.join(";")])
+			.join(";")
     }
 
     pub fn reset_online() {
@@ -1869,6 +1940,8 @@ pub struct LocalConfig {
     // Various data for flutter ui
     #[serde(default, deserialize_with = "deserialize_hashmap_string_string")]
     ui_flutter: HashMap<String, String>,
+    #[serde(skip)]
+    unsaved: bool,
 }
 
 impl LocalConfig {
@@ -1876,8 +1949,30 @@ impl LocalConfig {
         Config::load_::<LocalConfig>("_local")
     }
 
-    fn store(&self) {
-        Config::store_(self, "_local");
+    fn update(change: impl FnOnce(&mut Self) -> bool) {
+        LOCAL_CONFIG
+            .write()
+            .unwrap()
+            .update_at(&Config::file_("_local"), change);
+    }
+
+    fn update_at(&mut self, file: &Path, change: impl FnOnce(&mut Self) -> bool) {
+        let has_saved = fs::read_to_string(file).map_or(false, |text| !text.trim().is_empty());
+        if !self.unsaved && has_saved {
+            if let Ok(saved) = confy::load_path::<Self>(file) {
+                *self = saved;
+            }
+        }
+        if !change(self) {
+            return;
+        }
+        self.unsaved = match store_path(file.to_path_buf(), &*self) {
+            Ok(()) => false,
+            Err(err) => {
+                log::error!("Failed to store _local config: {err}");
+                true
+            }
+        };
     }
 
     pub fn get_kb_layout_type() -> String {
@@ -1885,9 +1980,10 @@ impl LocalConfig {
     }
 
     pub fn set_kb_layout_type(kb_layout_type: String) {
-        let mut config = LOCAL_CONFIG.write().unwrap();
-        config.kb_layout_type = kb_layout_type;
-        config.store();
+        Self::update(|config| {
+            config.kb_layout_type = kb_layout_type;
+            true
+        });
     }
 
     pub fn get_size() -> Size {
@@ -1895,22 +1991,23 @@ impl LocalConfig {
     }
 
     pub fn set_size(x: i32, y: i32, w: i32, h: i32) {
-        let mut config = LOCAL_CONFIG.write().unwrap();
         let size = (x, y, w, h);
-        if size == config.size || size.2 < 300 || size.3 < 300 {
+        if size.2 < 300 || size.3 < 300 {
             return;
         }
-        config.size = size;
-        config.store();
+        Self::update(|config| {
+            let changed = size != config.size;
+            config.size = size;
+            changed
+        });
     }
 
     pub fn set_remote_id(remote_id: &str) {
-        let mut config = LOCAL_CONFIG.write().unwrap();
-        if remote_id == config.remote_id {
-            return;
-        }
-        config.remote_id = remote_id.into();
-        config.store();
+        Self::update(|config| {
+            let changed = remote_id != config.remote_id;
+            config.remote_id = remote_id.into();
+            changed
+        });
     }
 
     pub fn get_remote_id() -> String {
@@ -1918,12 +2015,11 @@ impl LocalConfig {
     }
 
     pub fn set_fav(fav: Vec<String>) {
-        let mut lock = LOCAL_CONFIG.write().unwrap();
-        if lock.fav == fav {
-            return;
-        }
-        lock.fav = fav;
-        lock.store();
+        Self::update(|config| {
+            let changed = config.fav != fav;
+            config.fav = fav;
+            changed
+        });
     }
 
     pub fn get_fav() -> Vec<String> {
@@ -1942,9 +2038,16 @@ impl LocalConfig {
 
     // Usually get_option should be used.
     pub fn get_option_from_file(k: &str) -> String {
+        let current = LOCAL_CONFIG.read().unwrap();
+        let options = if current.unsaved {
+            current.options.clone()
+        } else {
+            Self::load().options
+        };
+        drop(current);
         get_or(
             &OVERWRITE_LOCAL_SETTINGS,
-            &Self::load().options,
+            &options,
             &DEFAULT_LOCAL_SETTINGS,
             k,
         )
@@ -1959,23 +2062,23 @@ impl LocalConfig {
         if !is_option_can_save(&OVERWRITE_LOCAL_SETTINGS, &k, &DEFAULT_LOCAL_SETTINGS, &v) {
             return;
         }
-        let mut config = LOCAL_CONFIG.write().unwrap();
-        // The custom client will explictly set "default" as the default language.
-        let is_custom_client_default_lang = k == keys::OPTION_LANGUAGE && v == "default";
-        if is_custom_client_default_lang {
-            config.options.insert(k, "".to_owned());
-            config.store();
-            return;
-        }
-        let v2 = if v.is_empty() { None } else { Some(&v) };
-        if v2 != config.options.get(&k) {
+        Self::update(|config| {
+            let is_custom_client_default_lang = k == keys::OPTION_LANGUAGE && v == "default";
+            if is_custom_client_default_lang {
+                config.options.insert(k, "".to_owned());
+                return true;
+            }
+            let v2 = if v.is_empty() { None } else { Some(&v) };
+            if v2 == config.options.get(&k) {
+                return false;
+            }
             if v2.is_none() {
                 config.options.remove(&k);
             } else {
                 config.options.insert(k, v);
             }
-            config.store();
-        }
+            true
+        });
     }
 
     pub fn get_flutter_option(k: &str) -> String {
@@ -1989,16 +2092,18 @@ impl LocalConfig {
     }
 
     pub fn set_flutter_option(k: String, v: String) {
-        let mut config = LOCAL_CONFIG.write().unwrap();
-        let v2 = if v.is_empty() { None } else { Some(&v) };
-        if v2 != config.ui_flutter.get(&k) {
+        Self::update(|config| {
+            let v2 = if v.is_empty() { None } else { Some(&v) };
+            if v2 == config.ui_flutter.get(&k) {
+                return false;
+            }
             if v2.is_none() {
                 config.ui_flutter.remove(&k);
             } else {
                 config.ui_flutter.insert(k, v);
             }
-            config.store();
-        }
+            true
+        });
     }
 }
 
@@ -2678,6 +2783,7 @@ pub mod keys {
     pub const OPTION_AUTO_DISCONNECT_TIMEOUT: &str = "auto-disconnect-timeout";
     pub const OPTION_ALLOW_ONLY_CONN_WINDOW_OPEN: &str = "allow-only-conn-window-open";
     pub const OPTION_ALLOW_AUTO_RECORD_INCOMING: &str = "allow-auto-record-incoming";
+    pub const OPTION_CONFIRM_SESSION_CLOSE: &str = "confirm-session-close";
     pub const OPTION_ALLOW_AUTO_RECORD_OUTGOING: &str = "allow-auto-record-outgoing";
     pub const OPTION_VIDEO_SAVE_DIRECTORY: &str = "video-save-directory";
     pub const OPTION_ENABLE_ABR: &str = "enable-abr";
@@ -2791,6 +2897,7 @@ pub mod keys {
         OPTION_THEME,
         OPTION_LANGUAGE,
         OPTION_ENABLE_CONFIRM_CLOSING_TABS,
+        OPTION_CONFIRM_SESSION_CLOSE,
         OPTION_ENABLE_OPEN_NEW_CONNECTIONS_IN_TABS,
         OPTION_TEXTURE_RENDER,
         OPTION_ALLOW_D3D_RENDER,
@@ -2901,6 +3008,73 @@ pub fn common_store<T: serde::Serialize>(config: &T, suffix: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "htd-store-test-{}-{}-{}",
+            name,
+            std::process::id(),
+            rand::thread_rng().gen::<u64>()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn failed_store_leaves_no_temp_file() {
+        let dir = scratch_dir("failed");
+        let target = dir.join("Sample.toml");
+        fs::create_dir_all(target.join("blocker")).unwrap();
+        assert!(store_path(target, PeerConfig::default()).is_err());
+        assert_eq!(names_in(&dir), vec!["Sample.toml".to_owned()]);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn good_store_leaves_only_the_file() {
+        let dir = scratch_dir("good");
+        store_path(dir.join("Sample.toml"), PeerConfig::default()).unwrap();
+        assert_eq!(names_in(&dir), vec!["Sample.toml".to_owned()]);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn stale_sweep_removes_only_store_temps() {
+        assert!(is_store_temp_extension("11532_ThreadId(4)_1795141990910439800"));
+        assert!(!is_store_temp_extension("toml"));
+        assert!(!is_store_temp_extension("11532_ThreadId(4)_"));
+        assert!(!is_store_temp_extension("11532_ThreadId(x)_1"));
+        assert!(!is_store_temp_extension("11532_Thread(4)_1"));
+        let dir = scratch_dir("sweep");
+        for name in [
+            "HopToDesk.toml",
+            "HopToDesk.toml.bak",
+            "HopToDesk2.toml",
+            "HopToDesk.11532_ThreadId(4)_1795141990910439800",
+            "HopToDesk2.7_ThreadId(12)_42",
+        ] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        let is_temp = |p: &Path| store_temp_extension(p).is_some();
+        remove_stale_files_in(&dir, Duration::from_secs(3600), is_temp);
+        assert_eq!(names_in(&dir).len(), 5);
+        remove_stale_files_in(&dir, Duration::ZERO, is_temp);
+        assert_eq!(
+            names_in(&dir),
+            vec!["HopToDesk.toml", "HopToDesk.toml.bak", "HopToDesk2.toml"]
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn test_serialize() {
@@ -3064,6 +3238,74 @@ mod tests {
         DEFAULT_DISPLAY_SETTINGS.write().unwrap().clear();
         OVERWRITE_DISPLAY_SETTINGS.write().unwrap().clear();
         LOCAL_CONFIG.write().unwrap().options.clear();
+    }
+
+    fn local_settings_test_file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("local-settings-{}-{}.toml", std::process::id(), name))
+    }
+
+    fn set_test_option(config: &mut LocalConfig, file: &Path, key: &str, value: &str) {
+        config.update_at(file, |c| {
+            c.options.insert(key.to_owned(), value.to_owned());
+            true
+        });
+    }
+
+    #[test]
+    fn local_settings_keep_what_another_process_saved() {
+        let file = local_settings_test_file("shared");
+        let mut main_window = LocalConfig::default();
+        set_test_option(&mut main_window, &file, "lang", "de");
+        let mut session_window: LocalConfig = confy::load_path(&file).unwrap();
+        set_test_option(&mut session_window, &file, "from-session", "N");
+        main_window.update_at(&file, |c| {
+            c.remote_id = "100000001".to_owned();
+            true
+        });
+        let saved: LocalConfig = confy::load_path(&file).unwrap();
+        fs::remove_file(&file).ok();
+        assert_eq!(saved.options.get("lang").map(String::as_str), Some("de"));
+        assert_eq!(saved.options.get("from-session").map(String::as_str), Some("N"));
+        assert_eq!(saved.remote_id, "100000001");
+    }
+
+    #[test]
+    fn local_settings_survive_a_missing_or_broken_file() {
+        let file = local_settings_test_file("broken");
+        let mut config = LocalConfig::default();
+        set_test_option(&mut config, &file, "lang", "de");
+        fs::remove_file(&file).unwrap();
+        set_test_option(&mut config, &file, "second", "Y");
+        let after_missing: LocalConfig = confy::load_path(&file).unwrap();
+        fs::write(&file, "not = [toml").unwrap();
+        set_test_option(&mut config, &file, "third", "Y");
+        let after_broken: LocalConfig = confy::load_path(&file).unwrap();
+        fs::write(&file, "").unwrap();
+        set_test_option(&mut config, &file, "fourth", "Y");
+        let after_empty: LocalConfig = confy::load_path(&file).unwrap();
+        fs::write(&file, " \n").unwrap();
+        set_test_option(&mut config, &file, "fifth", "Y");
+        let after_blank: LocalConfig = confy::load_path(&file).unwrap();
+        fs::remove_file(&file).ok();
+        assert_eq!(after_missing.options.len(), 2);
+        assert_eq!(after_broken.options.len(), 3);
+        assert_eq!(after_empty.options.len(), 4);
+        assert_eq!(after_blank.options.len(), 5);
+    }
+
+    #[test]
+    fn local_settings_unsaved_change_is_not_dropped() {
+        let file = local_settings_test_file("unsaved");
+        let blocker = local_settings_test_file("blocker");
+        fs::write(&blocker, "").unwrap();
+        let mut config = LocalConfig::default();
+        set_test_option(&mut config, &file, "lang", "de");
+        set_test_option(&mut config, &blocker.join("x.toml"), "unsaved", "Y");
+        set_test_option(&mut config, &file, "next", "Y");
+        let saved: LocalConfig = confy::load_path(&file).unwrap();
+        fs::remove_file(&file).ok();
+        fs::remove_file(&blocker).ok();
+        assert_eq!(saved.options.len(), 3);
     }
 
     #[test]

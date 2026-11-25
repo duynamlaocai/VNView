@@ -129,6 +129,23 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
         return true
     }
 
+    fun sendHostText(text: String) {
+        if (!_isCaptureStarted || text.isEmpty() || !FFI.isServiceClipboardEnabled()) {
+            return
+        }
+        val content = com.google.protobuf.ByteString.copyFromUtf8(text)
+        val clipsBytes = MultiClipboards.newBuilder()
+            .addClipboards(Clipboard.newBuilder().setFormat(ClipboardFormat.Text).setContent(content).build())
+            .build()
+            .toByteArray()
+        val clipsBuf = ByteBuffer.allocateDirect(clipsBytes.size + 1).apply {
+            put(0.toByte())
+            put(clipsBytes)
+        }
+        clipsBuf.flip()
+        FFI.onClipboardUpdate(clipsBuf)
+    }
+
     fun setCaptureStarted(started: Boolean) {
         _isCaptureStarted = started
     }

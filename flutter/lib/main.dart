@@ -182,7 +182,17 @@ void runMobileApp() async {
   if (initialUri != null) {
     final uri = initialUri;
     Future.delayed(const Duration(milliseconds: 800), () {
-      handleUriLink(uri: uri);
+      _handleUriWhenAppReady(uri, 100);
+    });
+  }
+}
+
+void _handleUriWhenAppReady(Uri uri, int triesLeft) {
+  if (Get.context != null) {
+    handleUriLink(uri: uri);
+  } else if (triesLeft > 0) {
+    Future.delayed(const Duration(milliseconds: 200), () {
+      _handleUriWhenAppReady(uri, triesLeft - 1);
     });
   }
 }

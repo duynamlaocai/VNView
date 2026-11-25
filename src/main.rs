@@ -46,12 +46,7 @@ fn main() {
     common::global_clean();
 }
 
-#[cfg(not(any(
-    target_os = "android",
-    target_os = "ios",
-    feature = "cli",
-    feature = "flutter"
-)))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 fn main() {
     #[cfg(feature = "standalone")]
 	if !crate::platform::is_installed() {
@@ -122,7 +117,8 @@ fn main() {
 	}
 
 	#[cfg(windows)]
-    unsafe {
+    if !std::env::args().nth(1).map_or(false, |arg| site_switch::is_command(&arg)) {
+      unsafe {
         let size = PNG_DATA.len();
         let handle = CreateFileMappingA(
             INVALID_HANDLE_VALUE,
@@ -144,6 +140,7 @@ fn main() {
             }
         }
     }
+  }
 
     #[cfg(target_os = "linux")]
     if std::env::var_os("GDK_BACKEND").is_none() {
@@ -153,7 +150,7 @@ fn main() {
     if !common::global_init() {
         return;
     }
-    #[cfg(all(windows, not(feature = "inline")))]
+    #[cfg(windows)]
     {
 		let is_windows_7: bool;
 		match nt_version::get() {
@@ -195,58 +192,6 @@ fn main() {
         }
     }
 	common::global_clean();
-}
-
-#[cfg(feature = "cli")]
-fn main() {
-    if !common::global_init() {
-        return;
-    }
-    use clap::App;
-    use hbb_common::log;
-    let args = format!(
-        "-p, --port-forward=[PORT-FORWARD-OPTIONS] 'Format: remote-id:local-port:remote-port[:remote-host]'
-        -c, --connect=[REMOTE_ID] 'test only'
-        -k, --key=[KEY] ''
-       -s, --server=[] 'Start server'",
-    );
-    let matches = App::new("hoptodesk")
-        .version(crate::VERSION)
-        .author("HopToDesk<info@hoptodesk.com>")
-        .about("HopToDesk command line tool")
-        .args_from_usage(&args)
-        .get_matches();
-    use hbb_common::{config::LocalConfig, env_logger::*};
-    init_from_env(Env::default().filter_or(DEFAULT_FILTER_ENV, "info"));
-    if let Some(p) = matches.value_of("port-forward") {
-        let options: Vec<String> = p.split(":").map(|x| x.to_owned()).collect();
-        if options.len() < 3 {
-            log::error!("Wrong port-forward options");
-            return;
-        }
-        let mut port = 0;
-        if let Ok(v) = options[1].parse::<i32>() {
-            port = v;
-        } else {
-            log::error!("Wrong local-port");
-            return;
-        }
-        let mut remote_port = 0;
-        if let Ok(v) = options[2].parse::<i32>() {
-            remote_port = v;
-        } else {
-            log::error!("Wrong remote-port");
-            return;
-        }
-        let mut remote_host = "localhost".to_owned();
-        if options.len() > 3 {
-            remote_host = options[3].clone();
-        }
-    } else if let Some(p) = matches.value_of("server") {
-        log::info!("id={}", hbb_common::config::Config::get_id());
-        crate::start_server(true);
-    }
-    common::global_clean();
 }
 
 #[cfg(feature = "standalone")]

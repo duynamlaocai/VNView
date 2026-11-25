@@ -40,14 +40,138 @@ pub fn make_http_client() -> reqwest::Client {
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
+lazy_static! {
+    static ref LAST_FETCH_FAILURE: std::sync::Mutex<Option<String>> = Default::default();
+}
+
+pub fn last_fetch_failure() -> Option<String> {
+    LAST_FETCH_FAILURE.lock().unwrap().clone()
+}
+
+fn cause_chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = String::new();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        text.push_str(&cause.to_string());
+        text.push_str(": ");
+        source = cause.source();
+    }
+    text.to_lowercase()
+}
+
+fn connect_failure_code(chain: &str, timed_out: bool) -> &'static str {
+    if chain.contains("dns error") {
+        "D"
+    } else if chain.contains("proxy") || chain.contains("socks") || chain.contains("tunnel error") {
+        "P"
+    } else if timed_out {
+        "O"
+    } else if chain.contains("tcp ") {
+        "C"
+    } else {
+        "T"
+    }
+}
+
+fn request_failure_code(err: &reqwest::Error) -> &'static str {
+    if err.is_connect() {
+        connect_failure_code(&cause_chain_text(err), err.is_timeout())
+    } else if err.is_timeout() {
+        "R"
+    } else {
+        "X"
+    }
+}
+
+fn body_failure_code(status: u16) -> String {
+    if (200..300).contains(&status) {
+        "B".to_owned()
+    } else {
+        format!("H{}", status)
+    }
+}
+
+async fn fetch_api_json_coded(api_uri: &str) -> Result<serde_json::Value, (String, ApiError)> {
+    let response = make_http_client()
+        .get(api_uri)
+        .send()
+        .await
+        .map_err(|err| (request_failure_code(&err).to_owned(), err.into()))?;
+    let status = response.status().as_u16();
+    let body = response
+        .text()
+        .await
+        .map_err(|err| ((if err.is_timeout() { "R" } else { "X" }).to_owned(), err.into()))?;
+    serde_json::from_str(&body).map_err(|err| (body_failure_code(status), err.into()))
+}
+
 async fn fetch_api_json(api_uri: &str) -> Result<serde_json::Value, ApiError> {
-    let body = make_http_client().get(api_uri).send().await?.text().await?;
-    Ok(serde_json::from_str(&body)?)
+    fetch_api_json_coded(api_uri).await.map_err(|(_, err)| err)
+}
+
+const STAGE_PROBE_STEP: Duration = Duration::from_secs(3);
+
+async fn timed_out_stage(api_uri: &str) -> &'static str {
+    if Config::get_socks().is_some() {
+        return "O";
+    }
+    let Ok(url) = reqwest::Url::parse(api_uri) else {
+        return "O";
+    };
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return "O";
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs: Vec<std::net::SocketAddr> =
+        match tokio::time::timeout(STAGE_PROBE_STEP, tokio::net::lookup_host((host, port))).await {
+            Ok(Ok(addrs)) => addrs.collect(),
+            _ => return "OD",
+        };
+    let one_per_family = addrs
+        .iter()
+        .find(|addr| addr.is_ipv6())
+        .into_iter()
+        .chain(addrs.iter().find(|addr| addr.is_ipv4()));
+    for addr in one_per_family {
+        if let Ok(Ok(_)) =
+            tokio::time::timeout(STAGE_PROBE_STEP, tokio::net::TcpStream::connect(addr)).await
+        {
+            return "OT";
+        }
+    }
+    "OC"
+}
+
+async fn fetch_server_list(api_uri: &str) -> Result<serde_json::Value, ApiError> {
+    let result = fetch_api_json_coded(api_uri).await;
+    let code = match &result {
+        Ok(_) => None,
+        Err((code, _)) if code == "O" => Some(timed_out_stage(api_uri).await.to_owned()),
+        Err((code, _)) => Some(code.clone()),
+    };
+    *LAST_FETCH_FAILURE.lock().unwrap() = code.clone();
+    result.map_err(|(_, err)| {
+        warn!("Server list fetch failed at step {}: {}", code.unwrap_or_default(), err.0);
+        err
+    })
 }
 
 pub async fn call_public_api() -> Result<serde_json::Value, ApiError> {
     crate::proxy::resolve_configured_proxy().await;
     fetch_api_json(API_URI.trim()).await
+}
+
+pub async fn fetch_fresh() -> Result<serde_json::Value, ApiError> {
+    if let Some((_, local)) = read_local_api_json() {
+        return Ok(local);
+    }
+    let api_uri = Config2::get()
+        .options
+        .get("custom-api-url")
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| API_URI.trim().to_owned());
+    crate::proxy::resolve_configured_proxy().await;
+    fetch_api_json(&api_uri).await
 }
 
 #[derive(Default)]
@@ -184,7 +308,7 @@ impl OnceAPI {
 
     async fn fetch_no_ratelimit(&self, api_uri: &str) -> Result<serde_json::Value, ApiError> {
         info!("Loading API (forced refresh) {}", api_uri);
-        fetch_api_json(api_uri).await
+        fetch_server_list(api_uri).await
     }
 
     async fn try_api_call(&self, api_uri: &str, force: bool) -> Result<serde_json::Value, ApiError> {
@@ -208,7 +332,7 @@ impl OnceAPI {
 
         info!("Loading API {}", api_uri);
         crate::proxy::resolve_configured_proxy().await;
-        let result = fetch_api_json(api_uri).await;
+        let result = fetch_server_list(api_uri).await;
         if result.is_ok() {
             self.failed_calls.lock().await.remove(api_uri);
         } else {
@@ -312,6 +436,10 @@ fn read_local_api_json() -> Option<(std::path::PathBuf, serde_json::Value)> {
     None
 }
 
+pub fn local_api_json() -> Option<serde_json::Value> {
+    read_local_api_json().map(|(_, api_json)| api_json)
+}
+
 pub fn local_network_host() -> String {
     let Some((_, api_json)) = read_local_api_json() else {
         return String::new();
@@ -345,3 +473,97 @@ pub async fn reset_local_pin() {
 pub async fn force_refresh_on_connect_failure() -> bool {
     (*ONCE).force_refresh_on_connect_failure().await
 }
+
+#[cfg(test)]
+mod fetch_failure_code_tests {
+    use super::*;
+
+    #[test]
+    fn connect_failures_name_their_step() {
+        assert_eq!(connect_failure_code("client error (connect): dns error: failed to lookup address information: ", false), "D");
+        assert_eq!(connect_failure_code("client error (connect): tcp connect error: connection refused: ", false), "C");
+        assert_eq!(connect_failure_code("client error (connect): operation timed out: ", true), "O");
+        assert_eq!(connect_failure_code("client error (connect): invalid peer certificate: unknownissuer: ", false), "T");
+        assert_eq!(connect_failure_code("client error (connect): connection reset by peer: ", false), "T");
+        assert_eq!(connect_failure_code("client error (connect): socks connect error: ", false), "P");
+        assert_eq!(connect_failure_code("client error (connect): tunnel error: unsuccessful: ", false), "P");
+    }
+
+    #[tokio::test]
+    async fn a_timeout_names_the_stage_that_stalled() {
+        let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open_port = open.local_addr().unwrap().port();
+        assert_eq!(timed_out_stage(&format!("https://127.0.0.1:{}/", open_port)).await, "OT");
+        drop(open);
+        assert_eq!(timed_out_stage(&format!("https://127.0.0.1:{}/", open_port)).await, "OC");
+        assert_eq!(timed_out_stage("https://no-such-host.invalid/").await, "OD");
+        assert_eq!(timed_out_stage("not a url").await, "O");
+    }
+
+    #[test]
+    fn body_failures_show_the_status() {
+        assert_eq!(body_failure_code(200), "B");
+        assert_eq!(body_failure_code(403), "H403");
+        assert_eq!(body_failure_code(503), "H503");
+    }
+
+    async fn code_for(url: &str) -> Option<String> {
+        let _ = fetch_server_list(url).await;
+        last_fetch_failure()
+    }
+
+    #[tokio::test]
+    async fn real_failures_are_recorded_and_cleared() {
+        let refused = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = refused.local_addr().unwrap().port();
+        drop(refused);
+        assert_eq!(code_for(&format!("https://127.0.0.1:{}/", port)).await.as_deref(), Some("C"));
+        assert_eq!(code_for("https://no-such-host.invalid/").await.as_deref(), Some("D"));
+
+        let plain = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let plain_port = plain.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            while let Ok((mut socket, _)) = plain.accept().await {
+                let _ = socket.write_all(b"not tls").await;
+            }
+        });
+        assert_eq!(code_for(&format!("https://127.0.0.1:{}/", plain_port)).await.as_deref(), Some("T"));
+
+        let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web_port = web.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let replies: [&[u8]; 3] = [
+                b"HTTP/1.1 403 Forbidden\r\ncontent-length: 7\r\nconnection: close\r\n\r\nblocked",
+                b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\n<html>",
+                b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+            ];
+            for reply in replies {
+                let Ok((mut socket, _)) = web.accept().await else { return };
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket.write_all(reply).await;
+            }
+        });
+        let url = format!("http://127.0.0.1:{}/", web_port);
+        assert_eq!(code_for(&url).await.as_deref(), Some("H403"));
+        assert_eq!(code_for(&url).await.as_deref(), Some("B"));
+        assert_eq!(code_for(&url).await, None);
+
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let silent_port = silent.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = silent.accept().await {
+                held.push(socket);
+            }
+        });
+        assert_eq!(code_for(&format!("https://127.0.0.1:{}/", silent_port)).await.as_deref(), Some("OT"));
+
+        assert_eq!(code_for("https://no-such-host.invalid/").await.as_deref(), Some("D"));
+        let _ = fetch_api_json(&url).await;
+        assert_eq!(last_fetch_failure().as_deref(), Some("D"));
+    }
+}
+

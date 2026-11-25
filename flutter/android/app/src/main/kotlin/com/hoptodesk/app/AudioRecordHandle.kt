@@ -17,20 +17,21 @@ const val AUDIO_ENCODING = AudioFormat.ENCODING_PCM_FLOAT //  ENCODING_OPUS need
 const val AUDIO_SAMPLE_RATE = 48000
 const val AUDIO_CHANNEL_MASK = AudioFormat.CHANNEL_IN_STEREO
 
-class AudioRecordHandle(private var context: Context, private var isVideoStart: ()->Boolean, private var isAudioStart: ()->Boolean) {
+class AudioRecordHandle(private var context: Context, private var isVideoStart: ()->Boolean) {
     private val logTag = "LOG_AUDIO_RECORD_HANDLE"
 
     private var audioRecorder: AudioRecord? = null
-    private var audioReader: AudioReader? = null
-    private var minBufferSize = 0
+    @Volatile
     private var audioRecordStat = false
     private var audioThread: Thread? = null
-    private var playbackCapturePending = false
+    var viewerInCall = false
+        private set
+    private val hostCallIds = mutableSetOf<Int>()
 
 	@RequiresApi(Build.VERSION_CODES.M)
-	fun createAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): Boolean {
+	private fun createAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): AudioRecord? {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-			return false
+			return null
 		}
 		if (ActivityCompat.checkSelfPermission(
 			context,
@@ -38,7 +39,7 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
 		) != PackageManager.PERMISSION_GRANTED
 		) {
 			Log.d(logTag, "createAudioRecorder failed, no RECORD_AUDIO permission")
-			return false
+			return null
 		}
 
 		var builder = AudioRecord.Builder()
@@ -62,122 +63,92 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
 					builder.setAudioPlaybackCaptureConfig(apcc);
 				} catch (e: UnsupportedOperationException) {
 					Log.w(logTag, "AudioPlaybackCaptureConfiguration unsupported, not capturing audio: ${e.message}")
-					return false
+					return null
 				}
 			} ?: let {
 				Log.d(logTag, "createAudioRecorder failed, mediaProjection null")
-				return false
+				return null
 			}
 		}
 		
 		try {
-			audioRecorder = builder.build()
+			val recorder = builder.build()
+			Log.d(logTag, "createAudioRecorder done")
+			return recorder
 		} catch (e: Exception) {
 			Log.e(logTag, "Failed to create AudioRecord: ${e.message}")
-			return false
+			return null
 		}
-		
-		Log.d(logTag, "createAudioRecorder done,minBufferSize:$minBufferSize")
-		return true
 	}
 
     @RequiresApi(Build.VERSION_CODES.M)
-    private fun checkAudioReader() {
-        if (audioReader != null && minBufferSize != 0) {
-            return
-        }
+    private fun createAudioReader(): AudioReader? {
         // read f32 to byte , length * 4
-        minBufferSize = 2 * 4 * AudioRecord.getMinBufferSize(
+        val bufferSize = 2 * 4 * AudioRecord.getMinBufferSize(
             AUDIO_SAMPLE_RATE,
             AUDIO_CHANNEL_MASK,
             AUDIO_ENCODING
         )
-        if (minBufferSize == 0) {
+        if (bufferSize <= 0) {
             Log.d(logTag, "get min buffer size fail!")
-            return
+            return null
         }
-        audioReader = AudioReader(minBufferSize, 4)
-        Log.d(logTag, "init audioData len:$minBufferSize")
+        Log.d(logTag, "init audioData len:$bufferSize")
+        return AudioReader(bufferSize, 4)
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
-    fun startAudioRecorder(): Boolean {
-        checkAudioReader()
-        if (audioReader != null && audioRecorder != null && minBufferSize != 0) {
-            try {
-                audioRecorder!!.startRecording()
-                if (audioRecorder!!.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                    throw IllegalStateException("AudioRecord is not recording")
-                }
-                FFI.setFrameRawEnable("audio", true)
-                audioRecordStat = true
-                audioThread = thread {
-                    while (audioRecordStat) {
-                        audioReader!!.readSync(audioRecorder!!)?.let {
-                            FFI.onAudioFrameUpdate(it)
-                        }
-                    }
-                    // let's release here rather than onDestroy to avoid threading issue
-                    audioRecorder?.release()
-                    audioRecorder = null
-                    minBufferSize = 0
-                    FFI.setFrameRawEnable("audio", false)
-                    Log.d(logTag, "Exit audio thread")
-                }
-                return true
-            } catch (e: Exception) {
-                Log.d(logTag, "startAudioRecorder fail:$e")
-                audioRecorder?.release()
-                audioRecorder = null
+    private fun startAudioRecorder(): Boolean {
+        val recorder = audioRecorder ?: return false
+        try {
+            val reader = createAudioReader() ?: throw IllegalStateException("No audio buffer size")
+            recorder.startRecording()
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord is not recording")
             }
-        } else {
-            Log.d(logTag, "startAudioRecorder fail")
+            FFI.setFrameRawEnable("audio", true)
+            audioRecordStat = true
+            audioThread = thread {
+                while (audioRecordStat) {
+                    reader.readSync(recorder)?.let {
+                        FFI.onAudioFrameUpdate(it)
+                    }
+                }
+                Log.d(logTag, "Exit audio thread")
+            }
+            return true
+        } catch (e: Exception) {
+            Log.d(logTag, "startAudioRecorder fail:$e")
+            stopAudioRecorder()
         }
         return false
     }
 
-    private fun isSupportVoiceCall(): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-    }
-
-    fun onVoiceCallStarted(mediaProjection: MediaProjection?): Boolean {
-        if (!isSupportVoiceCall()) {
-            return false
+    private fun stopAudioRecorder() {
+        audioRecordStat = false
+        audioThread?.let {
+            try {
+                audioRecorder?.stop()
+            } catch (e: IllegalStateException) {
+                Log.w(logTag, "AudioRecord stop failed: ${e.message}")
+            }
+            it.join()
+            FFI.setFrameRawEnable("audio", false)
         }
-        // No need to check if video or audio is started here.
-        if (!switchToVoiceCall(mediaProjection)) {
-            return false
-        }
-        return true
-    }
-
-    fun onVoiceCallClosed(mediaProjection: MediaProjection?): Boolean {
-        // Return true if not supported, because is was not started.
-        if (!isSupportVoiceCall()) {
-            return true
-        }
-        val switched = !isVideoStart() || switchOutVoiceCall(mediaProjection)
-        tryReleaseAudio()
-        return switched
+        audioThread = null
+        audioRecorder?.release()
+        audioRecorder = null
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
-    fun switchToVoiceCall(mediaProjection: MediaProjection?): Boolean {
-        audioRecorder?.let {
-            if (it.getAudioSource() == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
-                return true
-            }
-            playbackCapturePending = true
-        }
-        audioRecordStat = false
-        audioThread?.join()
-        audioThread = null
-
-        if (!createAudioRecorder(true, mediaProjection)) {
-            Log.e(logTag, "createAudioRecorder fail")
-            return false
-        }
+    private fun restartAudioRecorder(inVoiceCall: Boolean, mediaProjection: MediaProjection?): Boolean {
+        stopAudioRecorder()
+        audioRecorder = createAudioRecorder(inVoiceCall, mediaProjection)
         return startAudioRecorder()
+    }
+
+    private fun inVoiceCall(): Boolean {
+        return viewerInCall || hostCallIds.isNotEmpty()
     }
 
     private fun isVoiceCallActive(): Boolean {
@@ -185,39 +156,92 @@ class AudioRecordHandle(private var context: Context, private var isVideoStart: 
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
-    fun switchOutVoiceCall(mediaProjection: MediaProjection?): Boolean {
-        if (!isVoiceCallActive() && !playbackCapturePending) {
+    private fun ensureVoiceCapture(mediaProjection: MediaProjection?): Boolean {
+        return isVoiceCallActive() || restartAudioRecorder(true, mediaProjection)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private fun leaveVoiceCapture(mediaProjection: MediaProjection?): Boolean {
+        if (inVoiceCall()) {
             return true
         }
-        playbackCapturePending = true
-        audioRecordStat = false
-        audioThread?.join()
+        if (isVideoStart()) {
+            val micWasRecording = isVoiceCallActive()
+            return restartAudioRecorder(false, mediaProjection) || !micWasRecording
+        }
+        stopAudioRecorder()
+        return true
+    }
 
-        if (!createAudioRecorder(false, mediaProjection)) {
-            Log.e(logTag, "createAudioRecorder fail")
+    @Synchronized
+    @RequiresApi(Build.VERSION_CODES.M)
+    fun startPlaybackCapture(mediaProjection: MediaProjection?): Boolean {
+        if (inVoiceCall()) {
+            return ensureVoiceCapture(mediaProjection)
+        }
+        return restartAudioRecorder(false, mediaProjection)
+    }
+
+    private fun isSupportVoiceCall(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+    }
+
+    @Synchronized
+    fun onVoiceCallStarted(mediaProjection: MediaProjection?): Boolean {
+        if (!isSupportVoiceCall()) {
             return false
         }
-        val started = startAudioRecorder()
-        if (started) {
-            playbackCapturePending = false
-        }
-        return started
+        // No need to check if video or audio is started here.
+        viewerInCall = true
+        return ensureVoiceCapture(mediaProjection)
     }
 
+    @Synchronized
+    fun onVoiceCallClosed(mediaProjection: MediaProjection?): Boolean {
+        // Return true if not supported, because is was not started.
+        if (!isSupportVoiceCall() || !viewerInCall) {
+            return true
+        }
+        viewerInCall = false
+        return leaveVoiceCapture(mediaProjection)
+    }
+
+    @Synchronized
+    @RequiresApi(Build.VERSION_CODES.M)
+    fun startHostVoiceCall(connId: Int, mediaProjection: MediaProjection?): Boolean {
+        hostCallIds.add(connId)
+        return ensureVoiceCapture(mediaProjection)
+    }
+
+    @Synchronized
+    @RequiresApi(Build.VERSION_CODES.M)
+    fun endHostVoiceCall(connId: Int, mediaProjection: MediaProjection?): Boolean {
+        if (!hostCallIds.remove(connId)) {
+            return true
+        }
+        return leaveVoiceCapture(mediaProjection)
+    }
+
+    @Synchronized
+    fun endAllHostVoiceCalls() {
+        hostCallIds.clear()
+        tryReleaseAudio()
+    }
+
+    @Synchronized
     fun tryReleaseAudio() {
-        if (isAudioStart() || isVideoStart()) {
+        if (inVoiceCall() || isVideoStart()) {
             return
         }
-        audioRecordStat = false
-        audioThread?.join()
-        audioThread = null
-        playbackCapturePending = false
+        stopAudioRecorder()
     }
 
+    @Synchronized
     fun destroy() {
         Log.d(logTag, "destroy audio record handle")
 
-        audioRecordStat = false
-        audioThread?.join()
+        viewerInCall = false
+        hostCallIds.clear()
+        stopAudioRecorder()
     }
 }

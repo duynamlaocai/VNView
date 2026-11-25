@@ -27,11 +27,23 @@ const DISCOVERY_APP_ID: &str = "HopToDesk";
 
 #[cfg(not(target_os = "ios"))]
 pub(super) fn start_listening() -> ResultType<()> {
+    loop {
+        crate::site_switch::wait_while_off();
+        listen_until_site_off()?;
+        log::info!("lan discovery listener stopped: remote support is off at the device");
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+fn listen_until_site_off() -> ResultType<()> {
     let addr = SocketAddr::from(([0, 0, 0, 0], get_broadcast_port()));
     let socket = std::net::UdpSocket::bind(addr)?;
     socket.set_read_timeout(Some(std::time::Duration::from_millis(1000)))?;
     log::info!("lan discovery listener started");
     loop {
+        if crate::site_switch::is_off() {
+            return Ok(());
+        }
         let mut buf = [0; 2048];
         if let Ok((len, addr)) = socket.recv_from(&mut buf) {
             if let Ok(msg_in) = Message::parse_from_bytes(&buf[0..len]) {

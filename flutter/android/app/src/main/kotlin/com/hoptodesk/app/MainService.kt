@@ -172,8 +172,8 @@ class MainService : Service() {
 						if (incomingVoiceCall) {
 							voiceCallRequestNotification(id, "Voice Call Request", username, peerId)
 						} else {
-							if (!audioRecordHandle.switchOutVoiceCall(mediaProjection)) {
-								Log.e(logTag, "switchOutVoiceCall fail")
+							if (!audioRecordHandle.endHostVoiceCall(id, mediaProjection)) {
+								Log.e(logTag, "endHostVoiceCall fail")
 								invokeFlutterMethod("msgbox", mapOf(
 									"type" to "custom-nook-nocancel-hasclose-error",
 									"title" to "Voice call",
@@ -182,8 +182,8 @@ class MainService : Service() {
 							}
 						}
 					} else {
-						if (!audioRecordHandle.switchToVoiceCall(mediaProjection)) {
-							Log.e(logTag, "switchToVoiceCall fail")
+						if (!audioRecordHandle.startHostVoiceCall(id, mediaProjection)) {
+							Log.e(logTag, "startHostVoiceCall fail")
 							invokeFlutterMethod("msgbox", mapOf(
 								"type" to "custom-nook-nocancel-hasclose-error",
 								"title" to "Voice call",
@@ -193,6 +193,13 @@ class MainService : Service() {
 					}
 				} catch (e: JSONException) {
 					e.printStackTrace()
+				}
+			}
+			"remove_connection" -> {
+				arg1.toIntOrNull()?.let {
+					if (!audioRecordHandle.endHostVoiceCall(it, mediaProjection)) {
+						Log.e(logTag, "endHostVoiceCall fail")
+					}
 				}
 			}
 			"stop_capture" -> {
@@ -249,13 +256,13 @@ class MainService : Service() {
         private var _isReady = false // media permission ready status
         @Volatile
         private var _isStart = false // screen capture start status
-        private var _isAudioStart = false // audio capture start status
+        @Volatile
+        var isCreated = false
+            private set
         val isReady: Boolean
             get() = _isReady
         val isStart: Boolean
             get() = _isStart
-        val isAudioStart: Boolean
-            get() = _isAudioStart
     }
 
     private val logTag = "LOG_SERVICE"
@@ -276,7 +283,7 @@ class MainService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
 
     // audio
-    private val audioRecordHandle = AudioRecordHandle(this, { isStart }, { isAudioStart })
+    private val audioRecordHandle = AudioRecordHandle(this, { isStart })
 
     // notification
     private lateinit var notificationManager: NotificationManager
@@ -286,6 +293,7 @@ class MainService : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.d(logTag,"MainService onCreate, sdk int:${Build.VERSION.SDK_INT} reuseVirtualDisplay:$reuseVirtualDisplay")
+        isCreated = true
         FFI.init(this)
         HandlerThread("Service", Process.THREAD_PRIORITY_BACKGROUND).apply {
             start()
@@ -308,6 +316,8 @@ class MainService : Service() {
     }
 
     override fun onDestroy() {
+        isCreated = false
+        audioRecordHandle.destroy()
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()
@@ -315,6 +325,7 @@ class MainService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         FFI.closeAllSessions()
+        onVoiceCallClosed()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -484,6 +495,7 @@ class MainService : Service() {
         Log.d(logTag, "MediaProjection stopped")
         setMediaProjectionForegroundService(false)
         stopCapture()
+        audioRecordHandle.endAllHostVoiceCalls()
         virtualDisplay?.release()
         virtualDisplay = null
         mediaProjection = null
@@ -560,17 +572,14 @@ class MainService : Service() {
             return false
         }
 
+        _isStart = true
+        FFI.setFrameRawEnable("video",true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!audioRecordHandle.createAudioRecorder(false, mediaProjection)) {
-                Log.d(logTag, "createAudioRecorder fail")
-            } else {
-                Log.d(logTag, "audio recorder start")
-                audioRecordHandle.startAudioRecorder()
+            if (!audioRecordHandle.startPlaybackCapture(mediaProjection)) {
+                Log.d(logTag, "startPlaybackCapture fail")
             }
         }
         checkMediaPermission()
-        _isStart = true
-        FFI.setFrameRawEnable("video",true)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         return true
     }
@@ -626,16 +635,15 @@ class MainService : Service() {
         surface?.release()
 
         // release audio
-        _isAudioStart = false
         audioRecordHandle.tryReleaseAudio()
     }
 
     fun destroy() {
         Log.d(logTag, "destroy service")
         _isReady = false
-        _isAudioStart = false
 
         stopCapture()
+        audioRecordHandle.endAllHostVoiceCalls()
         releaseSessionLocks()
 
         if (reuseVirtualDisplay) {

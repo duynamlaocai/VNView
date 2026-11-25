@@ -322,7 +322,7 @@ fn run() {
                 wanted.push((r.id, r.side, true));
             }
         }
-        if !wanted.is_empty() && (crate::desk::switched_off(&Config::get_options()) || prelogin) {
+        if !wanted.is_empty() && (crate::desk::switched_off(&Config::get_options()) || prelogin || crate::site_switch::is_off()) {
             wanted.clear();
         }
         if !wanted.is_empty() && !super::platform::permitted() {

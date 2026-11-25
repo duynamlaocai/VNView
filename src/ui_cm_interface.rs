@@ -63,6 +63,7 @@ pub struct Client {
     pub secured: bool,
     pub guest_timeout: u32,
     pub guest_auto_accept: bool,
+    pub countdown_by_policy: bool,
     pub from_switch: bool,
     pub is_invite: bool,
     pub in_voice_call: bool,
@@ -269,7 +270,7 @@ pub fn authorize(id: i32) {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn set_session_issue(id: i32, text: String) {
     if let Some(client) = CLIENTS.read().unwrap().get(&id) {
         allow_err!(client.tx.send(Data::SessionIssue(text)));
@@ -485,14 +486,14 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                     match res {
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, secured, avatar_image, guest_timeout, guest_auto_accept} => {
+                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, from_switch, is_invite, password_to_connect_to_inviter, security_numbers, secured, avatar_image, guest_timeout, guest_auto_accept, countdown_by_policy} => {
                                     // Create the client struct from the login data.
                                     let client = crate::ui_cm_interface::Client {
                                         id, authorized, disconnected: false, is_file_transfer, is_view_camera, is_terminal,
                                         port_forward: port_forward.clone(), name: name.clone(), peer_id: peer_id.clone(),
                                         keyboard, clipboard, audio, file, restart, recording, block_input,
                                         camera: is_view_camera,
-                                        secured, guest_timeout, guest_auto_accept,
+                                        secured, guest_timeout, guest_auto_accept, countdown_by_policy,
                                         from_switch, is_invite, in_voice_call: false, incoming_voice_call: false,
                                         incoming_link_dashboard: false, link_dashboard_account_name: String::new(),
                                         link_dashboard_existing_account_name: String::new(),
@@ -849,6 +850,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                 avatar_image,
                 guest_timeout,
                 guest_auto_accept,
+                countdown_by_policy,
                 ..
             }) => {
                 current_id = id;
@@ -873,6 +875,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     secured,
                     guest_timeout,
                     guest_auto_accept,
+                    countdown_by_policy,
                     from_switch,
                     is_invite,
                     in_voice_call: false,
@@ -1337,7 +1340,7 @@ pub fn close_voice_call(id: i32) {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "ios", feature = "cli")))]
+#[cfg(not(target_os = "ios"))]
 pub fn handle_link_dashboard_response(id: i32, accept: bool) {
     let tx = CLIENTS.read().unwrap().get(&id).map(|c| c.tx.clone());
     if let Some(tx) = tx {
@@ -1357,7 +1360,7 @@ pub fn quit_cm() {
     crate::platform::quit_gui();
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn get_clients_lock() -> Result<std::sync::RwLockReadGuard<'static, HashMap<i32, Client>>, String> {
     CLIENTS.read().map_err(|e| format!("Failed to acquire read lock on CLIENTS: {:?}", e))
 }

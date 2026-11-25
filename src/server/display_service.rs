@@ -418,6 +418,17 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
             Ok(())
         })?;
 
+        #[cfg(windows)]
+        if let Some(conn_id) = crate::privacy_mode::check_privacy_mode() {
+            sp.send_to(
+                crate::common::make_privacy_mode_msg(
+                    hbb_common::message_proto::back_notification::PrivacyModeState::PrvOffUnknown,
+                    crate::privacy_mode::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY.to_owned(),
+                ),
+                conn_id,
+            );
+        }
+
         if let Some(msg_out) = check_get_displays_changed_msg() {
             sp.send(msg_out);
             #[cfg(target_os = "ios")]

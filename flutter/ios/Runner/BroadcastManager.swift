@@ -1,5 +1,6 @@
 import Foundation
 import Flutter
+import AVFoundation
 
 /// Manages communication between the main app and the Broadcast Upload Extension.
 /// Reads screen frames from shared memory and pushes them to the Rust video pipeline
@@ -21,6 +22,8 @@ class BroadcastManager {
     private var lastRotation: UInt32 = 0
     private var framesPushedToRust: UInt64 = 0
     private var framesReadFromMmap: UInt64 = 0
+    private var keepAlivePlayer: AVAudioPlayer?
+    private var interruptionObserver: NSObjectProtocol?
 
     /// Method channel used to push broadcast state events to Flutter
     var flutterChannel: FlutterMethodChannel?
@@ -219,8 +222,73 @@ class BroadcastManager {
         timer.resume()
         pollingTimer = timer
 
+        DispatchQueue.main.async { self.startBackgroundKeepAlive() }
+
         NSLog("BroadcastManager: Started frame polling")
     }
+
+    private func startBackgroundKeepAlive() {
+        guard keepAlivePlayer == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            let player = try AVAudioPlayer(data: Self.silentWav)
+            player.numberOfLoops = -1
+            player.volume = 0
+            player.play()
+            keepAlivePlayer = player
+            interruptionObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+            ) { [weak self] note in
+                self?.resumeKeepAliveAfterInterruption(note)
+            }
+            NSLog("BroadcastManager: Background keep-alive audio started")
+        } catch {
+            NSLog("BroadcastManager: Failed to start keep-alive audio: %@", error.localizedDescription)
+        }
+    }
+
+    private func resumeKeepAliveAfterInterruption(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: raw) == .ended,
+              let player = keepAlivePlayer else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            player.play()
+            NSLog("BroadcastManager: Background keep-alive audio resumed after an interruption")
+        } catch {
+            NSLog("BroadcastManager: Failed to resume keep-alive audio: %@", error.localizedDescription)
+        }
+    }
+
+    private func stopBackgroundKeepAlive() {
+        if let observer = interruptionObserver {
+            NotificationCenter.default.removeObserver(observer)
+            interruptionObserver = nil
+        }
+        guard let player = keepAlivePlayer else { return }
+        player.stop()
+        keepAlivePlayer = nil
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+        try? session.setCategory(.ambient)
+        NSLog("BroadcastManager: Background keep-alive audio stopped")
+    }
+
+    private static let silentWav: Data = {
+        var data = Data()
+        func str(_ s: String) { data.append(s.data(using: .ascii)!) }
+        func u32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
+        let samples: UInt32 = 8000
+        str("RIFF"); u32(36 + samples * 2); str("WAVE")
+        str("fmt "); u32(16); u16(1); u16(1)
+        u32(8000); u32(16000); u16(2); u16(16)
+        str("data"); u32(samples * 2)
+        data.append(Data(count: Int(samples) * 2))
+        return data
+    }()
 
     func stopPolling() {
         guard isRunning else { return }
@@ -229,6 +297,8 @@ class BroadcastManager {
         pollingTimer?.cancel()
         pollingTimer = nil
         frameReader = nil
+
+        DispatchQueue.main.async { self.stopBackgroundKeepAlive() }
 
         // Disable frame capture in Rust
         "video".withCString { name in

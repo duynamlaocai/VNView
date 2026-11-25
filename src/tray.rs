@@ -87,16 +87,30 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         None
     };
+    let site_i = if crate::site_switch::offered() {
+        Some(MenuItem::new(translate(site_switch_label(false)), true, None))
+    } else {
+        None
+    };
     let mut menu_items: Vec<&dyn IsMenuItem> = vec![&open_i];
     if let Some(ref ti) = ticket_i {
         menu_items.push(ti);
+    }
+    if let Some(ref si) = site_i {
+        menu_items.push(si);
     }
     if !hbb_common::config::is_close_protected() {
         menu_items.push(&quit_i);
     }
     tray_menu.append_items(&menu_items).ok();
-    let tooltip = |count: usize, name: &str, ai: &str| {
-        let status = if count == 0 {
+    let tooltip = |count: usize, name: &str, ai: &str, site_off: bool| {
+        let status = if site_off {
+            format!(
+                "{} - {}",
+                crate::get_app_name(),
+                translate("Remote support is off".to_owned()),
+            )
+        } else if count == 0 {
             format!(
                 "{} {}",
                 crate::get_app_name(),
@@ -165,6 +179,13 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             start_query_device_name(sender);
         });
     }
+    if site_i.is_some() {
+        let sender = ipc_sender.clone();
+        std::thread::spawn(move || {
+            start_query_site_switch(sender);
+        });
+    }
+    let site_sender = ipc_sender.clone();
     if has_dashboard {
         std::thread::spawn(move || {
             start_query_ticket_replies(ipc_sender.clone());
@@ -176,6 +197,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let mut device_name = String::new();
     let mut ai_actor = String::new();
     let mut name_shown = false;
+    let mut site_off = false;
     #[cfg(windows)]
     let mut last_click = std::time::Instant::now();
     #[cfg(target_os = "macos")]
@@ -196,7 +218,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             // to prevent issues like https://github.com/tauri-apps/tray-icon/issues/90
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(tray_menu.clone()))
-                .with_tooltip(tooltip(0, "", ""))
+                .with_tooltip(tooltip(0, "", "", false))
                 .with_icon(icon.clone())
                 .with_icon_as_template(true) // mac only
                 .build();
@@ -223,6 +245,15 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                     *control_flow = ControlFlow::Exit;
             } else if event.id == open_i.id() {
 				open_func();
+            } else if site_i.as_ref().map_or(false, |si| event.id == si.id()) {
+                let sender = site_sender.clone();
+                let wanted = !site_off;
+                std::thread::spawn(move || match crate::site_switch::request(Some(wanted)) {
+                    Ok(off) => {
+                        sender.send(Data::SiteSwitch(Some(off))).ok();
+                    }
+                    Err(code) => log::error!("Site switch from the tray failed with code {}", code),
+                });
             } else if let Some(ref ti) = ticket_i {
                 if event.id == ti.id() {
                     crate::run_me(vec!["--ticket"]).ok();
@@ -261,7 +292,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor, site_off))));
                 }
                 Data::Options(Some(options)) => {
                     device_name = options.get("dashboard_device_name").cloned().unwrap_or_default();
@@ -283,7 +314,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor, site_off))));
                 }
                 Data::AiActivity(actor) => {
                     if !actor.is_empty() && actor != ai_actor {
@@ -294,7 +325,18 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         .lock()
                         .unwrap()
                         .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor))));
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor, site_off))));
+                }
+                Data::SiteSwitch(Some(off)) => {
+                    site_off = off;
+                    if let Some(ref si) = site_i {
+                        si.set_text(translate(site_switch_label(off)));
+                    }
+                    _tray_icon
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .map(|t| t.set_tooltip(Some(tooltip(session_count, &device_name, &ai_actor, site_off))));
                 }
                 Data::TicketReplyCounter(count) => {
                     if last_ticket_reply_counter.map(|v| count > v).unwrap_or(false)
@@ -308,6 +350,29 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
             }
         }
     });
+}
+
+fn site_switch_label(off: bool) -> String {
+    if off {
+        "Switch Remote Support On".to_owned()
+    } else {
+        "Switch Remote Support Off".to_owned()
+    }
+}
+
+fn start_query_site_switch(sender: std::sync::mpsc::Sender<Data>) {
+    let mut last: Option<bool> = None;
+    loop {
+        if let Ok(off) = crate::site_switch::request(None) {
+            if last != Some(off) {
+                last = Some(off);
+                if sender.send(Data::SiteSwitch(Some(off))).is_err() {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
 }
 
 #[tokio::main(flavor = "current_thread")]

@@ -12,9 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_os = "ios"))]
 use std::{fs::File, io::prelude::*};
 
-#[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::plugin::ipc::Plugin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use clipboard::ClipboardFile;
 #[cfg(not(target_os = "ios"))]
@@ -255,6 +252,7 @@ pub enum Data {
         avatar_image: String,
         guest_timeout: u32,
         guest_auto_accept: bool,
+        countdown_by_policy: bool,
     },
     ChatMessage {
         text: String,
@@ -310,6 +308,7 @@ pub enum Data {
     ClipboardNonFile(Option<(String, Vec<ClipboardNonFile>)>),
     PrivacyModeState((i32, PrivacyModeState, String)),
     TestRendezvousServer,
+    SiteSwitch(Option<bool>),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Keyboard(DataKeyboard),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -340,9 +339,6 @@ pub enum Data {
     LinkDashboardResponse(bool),
     LinkDashboardTimeout,
     DashboardRelinked,
-    #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    Plugin(Plugin),
     #[cfg(windows)]
     SyncWinCpuUsage(Option<f64>),
     FileTransferLog((String, String)),
@@ -418,9 +414,9 @@ pub enum Data {
     DashboardRelinkInvite(String),
     #[cfg(windows)]
     TamperAttempt(String),
-    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
     KvmLinkToken(String),
-    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
     KvmLinkOwned(Option<bool>),
 }
 
@@ -747,6 +743,7 @@ fn open_to_any_peer(data: &Data) -> bool {
     match data {
         Data::Config((name, None)) => PUBLIC_CONFIG.contains(&name.as_str()),
         Data::Options(None)
+        | Data::SiteSwitch(None)
         | Data::Socks(None)
         | Data::OnlineStatus(_)
         | Data::NatType(_)
@@ -776,6 +773,7 @@ async fn refuse(data: Data, stream: &mut Connection) {
     );
     match data {
         Data::Options(Some(_)) => allow_err!(stream.send(&Data::Options(None)).await),
+        Data::SiteSwitch(_) => allow_err!(stream.send(&Data::SiteSwitch(None)).await),
         Data::SyncConfig(_) => allow_err!(stream.send(&Data::SyncConfig(None)).await),
         _ => {}
     }
@@ -788,12 +786,12 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
         return;
     }
     match data {
-        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
         Data::KvmLinkToken(target) => {
             let token = if crate::is_server() { crate::kvm::link::token_for(&target, stream.peer_pid()) } else { String::new() };
             allow_err!(stream.send(&Data::KvmLinkToken(token)).await);
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "cli", feature = "flutter")))]
+        #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
         Data::KvmLinkOwned(_) => {
             allow_err!(stream.send(&Data::KvmLinkOwned(crate::kvm::link::owns(stream.peer_pid()))).await);
         }
@@ -950,6 +948,22 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                 allow_err!(stream.send(&Data::Config((name, value))).await);
             }
             Some(value) => {
+                if name == crate::settings_file::IPC_NAME {
+                    #[cfg(windows)]
+                    if !stream.peer_is_elevated() {
+                        let refused = crate::settings_file::Report {
+                            applied: vec![],
+                            skipped: vec![(String::new(), "Run this as administrator.".to_owned())],
+                        };
+                        allow_err!(stream.send(&Data::Config((name, Some(crate::settings_file::report_to_json(&refused))))).await);
+                        return;
+                    }
+                    let chk = CheckIfRestart::new().await;
+                    let report = crate::settings_file::apply_in_service(&value);
+                    chk.check().await;
+                    allow_err!(stream.send(&Data::Config((name, Some(crate::settings_file::report_to_json(&report))))).await);
+                    return;
+                }
                 if name == "id" {
                     Config::set_key_confirmed(false);
                     Config::set_id(&value);
@@ -1126,6 +1140,16 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
         Data::TestRendezvousServer => {
             crate::test_rendezvous_server();
         }
+        Data::SiteSwitch(change) => {
+            if let Some(off) = change {
+                crate::site_switch::apply(off);
+            }
+            allow_err!(
+                stream
+                    .send(&Data::SiteSwitch(Some(crate::site_switch::is_off())))
+                    .await
+            );
+        }
         Data::SwitchSidesRequest(id) => {
             let uuid = uuid::Uuid::new_v4();
             crate::server::insert_switch_sides_uuid(id, uuid.clone(), crate::server::SwitchKind::Control);
@@ -1170,9 +1194,6 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                     .await
             );
         }
-        #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        Data::Plugin(plugin) => crate::plugin::ipc::handle_plugin(plugin, stream).await,
         #[cfg(windows)]
         Data::ControlledSessionCount(_) => {
             allow_err!(
@@ -1468,7 +1489,7 @@ fn write_pid(postfix: &str) {
         .create_new(true)
         .open(&staged)
     {
-        file.set_permissions(std::fs::Permissions::from_mode(0o0777))
+        file.set_permissions(std::fs::Permissions::from_mode(0o0644))
             .ok();
         if file
             .write_all(std::process::id().to_string().as_bytes())
