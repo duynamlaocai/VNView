@@ -21,7 +21,7 @@ pub fn create_capturer(
             let mut ok = false;
             let check_begin = Instant::now();
             while check_begin.elapsed().as_secs() < 5 {
-                match c1.exclude("", PRIVACY_WINDOW_NAME) {
+                match c1.exclude("", &hbb_common::brand::text(PRIVACY_WINDOW_NAME)) {
                     Ok(false) => {
                         ok = false;
                         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -30,7 +30,7 @@ pub fn create_capturer(
                         bail!(
                             "Failed to exclude privacy window {} - {}, err: {}",
                             "",
-                            PRIVACY_WINDOW_NAME,
+                            hbb_common::brand::text(PRIVACY_WINDOW_NAME),
                             e
                         );
                     }
@@ -44,7 +44,7 @@ pub fn create_capturer(
                 bail!(
                     "Failed to exclude privacy window {} - {} ",
                     "",
-                    PRIVACY_WINDOW_NAME
+                    hbb_common::brand::text(PRIVACY_WINDOW_NAME)
                 );
             }
             log::debug!("Create magnifier capture for {}", privacy_mode_id);

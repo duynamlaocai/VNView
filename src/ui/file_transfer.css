@@ -31,7 +31,6 @@ div.ft-panes {
     border-spacing: 10px;
 }
 
-/* -- Tables --------------------------------------- */
 
 table
 {
@@ -158,7 +157,6 @@ table td:nth-child(4) {
   text-align: right;
 }
 
-/* -- Sections (file panels) ----------------------- */
 
 section {
   size: *;
@@ -174,7 +172,6 @@ div#file-transfer svg {
   size: 16px;
 }
 
-/* -- Title (Local / Remote Computer) -------------- */
 
 div.title {
   flow: horizontal;
@@ -189,7 +186,6 @@ div.title {
   color: color(lighter-text);
 }
 
-/* -- Toolbar -------------------------------------- */
 
 div.toolbar {
   flow: horizontal;
@@ -353,7 +349,6 @@ div.toolbar > div.trash.noselection:active {
   color: color(border);
 }
 
-/* -- File list ------------------------------------ */
 
 div.table-wrap {
   size: *;
@@ -452,7 +447,6 @@ div.pane-footer {
   border-top: color(gray-bg) 1px solid;
 }
 
-/* -- Transfers strip ------------------------------ */
 
 div.transfers {
   height: max-content;
@@ -576,7 +570,6 @@ div.job-toolbar-bottom > div.clear-finished:hover {
   background: color(gray-bg);
 }
 
-/* -- Port forward table --------------------------- */
 
 table#port-forward thead tr th {
   padding-left: 1em;
@@ -637,14 +630,12 @@ td.status-cell {
   width: 3em;
 }
 
-/* -- RDP Mode Layout Override ---------------------- */
 
 div#file-transfer.rdp-mode {
   flow: vertical;
   padding: 16px;
 }
 
-/* -- RDP Toolbar UI -------------------------------- */
 
 .rdp-status {
   padding: 12px 16px;
@@ -766,7 +757,6 @@ div#file-transfer.rdp-mode {
   vertical-align: middle;
 }
 
-/* -- RDP Settings Panel --------------------------- */
 
 .rdp-settings {
   border: 1px solid color(border);

@@ -132,7 +132,52 @@ pub fn translate_locale(name: String, locale: &str) -> String {
 }
 
 fn translate_lang(name: String, lang: &str) -> String {
-    let m = match lang {
+    if !hbb_common::brand::is_set() {
+        return lookup(&name, lang).map(str::to_owned).unwrap_or(name);
+    }
+    if let Some(key) = branded_key(&name) {
+        return lookup(key, lang)
+            .map(|found| hbb_common::brand::lang(found.to_owned()))
+            .unwrap_or(name);
+    }
+    if hbb_common::brand::mentions_default_name(&name) {
+        return name;
+    }
+    lookup(&name, lang)
+        .map(|found| hbb_common::brand::lang(found.to_owned()))
+        .unwrap_or(name)
+}
+
+fn branded_key(name: &str) -> Option<&'static str> {
+    static KEYS: std::sync::OnceLock<std::collections::HashMap<String, &'static str>> =
+        std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        let mut keys = std::collections::HashMap::new();
+        let codes = LANGS.as_array().cloned().unwrap_or_default();
+        for code in codes.iter().filter_map(|pair| pair.get(0).and_then(|c| c.as_str())) {
+            for key in table(code).keys() {
+                let branded = hbb_common::brand::lang(key.to_string());
+                if branded != *key {
+                    keys.insert(branded, *key);
+                }
+            }
+        }
+        keys
+    })
+    .get(name)
+    .copied()
+}
+
+fn lookup(name: &str, lang: &str) -> Option<&'static str> {
+    match table(lang).get(name) {
+        Some(v) if !v.is_empty() => Some(*v),
+        _ if lang != "en" => en::T.get(name).copied().filter(|v| !v.is_empty()),
+        _ => None,
+    }
+}
+
+fn table(lang: &str) -> &'static std::collections::HashMap<&'static str, &'static str> {
+    match lang {
         "fr" => fr::T.deref(),
         "zh-cn" => cn::T.deref(),
         "it" => it::T.deref(),
@@ -178,20 +223,7 @@ fn translate_lang(name: String, lang: &str) -> String {
         "he" => he::T.deref(),
         "hr" => hr::T.deref(),
         _ => en::T.deref(),
-    };
-    match m.get(&name as &str) {
-        Some(v) if !v.is_empty() => return v.to_string(),
-        _ => {
-            if lang != "en" {
-                if let Some(v) = en::T.get(&name as &str) {
-                    if !v.is_empty() {
-                        return v.to_string();
-                    }
-                }
-            }
-        }
     }
-    name
 }
 
 #[cfg(test)]

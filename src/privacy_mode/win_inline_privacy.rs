@@ -37,7 +37,7 @@ struct BitmapData {
 
 fn decode_privacy_image() -> Option<BitmapData> {
     use image::GenericImageView;
-    let img = image::load_from_memory(PRIVACY_PNG).ok()?;
+    let img = image::load_from_memory(hbb_common::brand::file("res/PrivacyMode.png").unwrap_or(PRIVACY_PNG)).ok()?;
     let (w, h) = img.dimensions();
     let rgba = img.to_rgba8();
 
@@ -173,7 +173,7 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData, layered_only: bool)
         hCursor: NULL as _,
         hbrBackground: NULL as _,
         lpszMenuName: NULL as _,
-        lpszClassName: PRIVACY_WINDOW_CLASS.as_ptr() as _,
+        lpszClassName: hbb_common::brand::text_static(PRIVACY_WINDOW_CLASS).as_ptr() as _,
         hIconSm: NULL as _,
     };
 
@@ -195,8 +195,8 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData, layered_only: bool)
 
     let hwnd = CreateWindowExA(
         ex_style,
-        PRIVACY_WINDOW_CLASS.as_ptr() as _,
-        PRIVACY_WINDOW_TITLE.as_ptr() as _,
+        hbb_common::brand::text_static(PRIVACY_WINDOW_CLASS).as_ptr() as _,
+        hbb_common::brand::text_static(PRIVACY_WINDOW_TITLE).as_ptr() as _,
         style,
         x,
         y,
@@ -209,7 +209,7 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData, layered_only: bool)
     );
 
     if hwnd.is_null() {
-        UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance);
+        UnregisterClassA(hbb_common::brand::text_static(PRIVACY_WINDOW_CLASS).as_ptr() as _, hinstance);
         bail!(
             "Failed to create privacy window: {}",
             std::io::Error::last_os_error()
@@ -227,7 +227,7 @@ unsafe fn create_privacy_window(bmp_data: *const BitmapData, layered_only: bool)
         if let Err(e) = set_display_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
             log::error!("set_display_affinity failed: {}", e);
             DestroyWindow(hwnd);
-            UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance);
+            UnregisterClassA(hbb_common::brand::text_static(PRIVACY_WINDOW_CLASS).as_ptr() as _, hinstance);
             bail!("SetWindowDisplayAffinity failed: {}", e);
         }
     }
@@ -361,7 +361,7 @@ impl PrivacyMode for PrivacyModeImpl {
                         scrap::dxgi::gdi::set_capture_layered_windows(true);
                     }
                     let hinstance = GetModuleHandleA(NULL as _);
-                    UnregisterClassA(PRIVACY_WINDOW_CLASS.as_ptr() as _, hinstance as _);
+                    UnregisterClassA(hbb_common::brand::text_static(PRIVACY_WINDOW_CLASS).as_ptr() as _, hinstance as _);
 
                     drop(bmp_box);
                 }

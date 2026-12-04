@@ -25,7 +25,7 @@ rand = "0.8.5"
 ring = "0.17"
 md-5 = "0.10.1"
 thiserror = "1.0"
-tokio-rustls = "0.24"
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
 tokio-socks = { git = "https://github.com/rustdesk-org/tokio-socks" }
 
 [dev-dependencies]

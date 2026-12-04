@@ -48,6 +48,11 @@ mod ipc_auth;
 mod ipc_windows;
 
 #[cfg(windows)]
+pub fn dir_is_private(path: &std::path::Path) -> bool {
+    ipc_windows::dir_is_private(path)
+}
+
+#[cfg(windows)]
 #[path = "ipc/signed_build.rs"]
 mod ipc_signed_build;
 
@@ -226,6 +231,28 @@ pub enum DataPortableService {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
+pub enum DataSessionAgent {
+    Start(u32),
+    Hello { sid: u32, displays: usize },
+    Snapshot(usize),
+    SnapshotPng { width: usize, height: usize, png: Vec<u8> },
+    Mouse(Vec<u8>),
+    Key(Vec<u8>),
+    Failed(String),
+    Bind {
+        conn_id: i32,
+        display: usize,
+        #[serde(default)]
+        technician_id: String,
+        #[serde(default)]
+        technician_name: String,
+        #[serde(default)]
+        record: bool,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "t", content = "c")]
 pub enum Data {
     Login {
         id: i32,
@@ -321,6 +348,7 @@ pub enum Data {
     Empty,
     Disconnected,
     DataPortableService(DataPortableService),
+    SessionAgent(DataSessionAgent),
     SwitchSidesRequest(String),
     ShowMyScreenRequest(String),
     SwitchSidesReturn(String),
@@ -538,11 +566,9 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
                     ) {
                         continue;
                     }
-                    #[cfg(any(
-                        target_os = "windows",
-                        target_os = "linux",
-                        target_os = "macos"
-                    ))]
+                    #[cfg(windows)]
+                    let standing = stream.peer_standing();
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     let trusted = stream.peer_is_trusted();
                     #[cfg(not(any(
                         target_os = "windows",
@@ -576,6 +602,10 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
                                         &data,
                                         Data::PrivacyBacklight { blank: true, .. }
                                     );
+                                    #[cfg(windows)]
+                                    let trusted = standing.trusted_now()
+                                        || (standing.shares_session
+                                            && matches!(data, Data::ControlledSessionCount(_)));
                                     handle(data, &mut stream, trusted).await;
                                     #[cfg(target_os = "linux")]
                                     if is_blank_request {
@@ -724,7 +754,7 @@ const PUBLIC_CONFIG: [&str; 7] = [
 ];
 
 #[cfg(not(target_os = "ios"))]
-const SECRET_OPTIONS: [&str; 11] = [
+pub(crate) const SECRET_OPTIONS: [&str; 11] = [
     "dashboard-device-key",
     "dashboard-log-token",
     "dashboard_user_id",
@@ -737,6 +767,26 @@ const SECRET_OPTIONS: [&str; 11] = [
     "invite_code",
     "last_enrolled_invite_code",
 ];
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct PeerStanding {
+    elevated: bool,
+    shares_session: bool,
+}
+
+#[cfg(windows)]
+impl PeerStanding {
+    fn trusted_now(&self) -> bool {
+        self.elevated
+            || (self.shares_session
+                && !(crate::platform::is_root()
+                    && crate::platform::windows::multi_session_enabled()))
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub(crate) const OPTIONS_WITHOUT_SECRETS: &str = "options-without-secrets";
 
 #[cfg(not(target_os = "ios"))]
 fn open_to_any_peer(data: &Data) -> bool {
@@ -761,16 +811,36 @@ fn open_to_any_peer(data: &Data) -> bool {
 }
 
 #[cfg(not(target_os = "ios"))]
+fn first_refusal(kind: &str, pid: Option<u32>) -> bool {
+    static LOGGED: std::sync::Mutex<Vec<(String, Option<u32>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let who = (kind.to_owned(), pid);
+    let mut logged = LOGGED.lock().unwrap();
+    if logged.contains(&who) {
+        return false;
+    }
+    if logged.len() >= 256 {
+        logged.clear();
+    }
+    logged.push(who);
+    true
+}
+
+#[cfg(not(target_os = "ios"))]
 async fn refuse(data: Data, stream: &mut Connection) {
     if let Data::Config((name, None)) = data {
         allow_err!(stream.send(&Data::Config((name, None))).await);
         return;
     }
     let request = format!("{:?}", data);
-    log::warn!(
-        "IPC: refused {} from a peer outside this session",
-        request.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default()
-    );
+    let kind = request.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    let pid = stream.peer_pid();
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let pid = None;
+    if first_refusal(kind, pid) {
+        log::warn!("IPC: refused {} from a process that may not change this device", kind);
+    }
     match data {
         Data::Options(Some(_)) => allow_err!(stream.send(&Data::Options(None)).await),
         Data::SiteSwitch(_) => allow_err!(stream.send(&Data::SiteSwitch(None)).await),
@@ -996,8 +1066,13 @@ async fn handle(data: Data, stream: &mut Connection, trusted: bool) {
                 let mut v: HashMap<String, String> = Config::get_options();
                 if !trusted {
                     v.retain(|key, _| !SECRET_OPTIONS.contains(&key.as_str()));
+                    v.insert(OPTIONS_WITHOUT_SECRETS.to_owned(), "Y".to_owned());
                 }
                 allow_err!(stream.send(&Data::Options(Some(v))).await);
+            }
+            Some(value) if value.contains_key(OPTIONS_WITHOUT_SECRETS) => {
+                log::warn!("IPC: refused an options map that was read without its secrets");
+                allow_err!(stream.send(&Data::Options(None)).await);
             }
             Some(value) => {
                 let chk = CheckIfRestart::new().await;
@@ -1325,6 +1400,46 @@ pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmp
     Ok(ConnectionTmpl::new(client))
 }
 
+#[cfg(windows)]
+pub fn session_agent_postfix(sid: u32) -> String {
+    format!("_session_agent_{}", sid)
+}
+
+#[cfg(windows)]
+pub async fn new_session_agent_listener(sid: u32) -> ResultType<Incoming> {
+    let path = Config::ipc_path(&session_agent_postfix(sid));
+    let mut endpoint = Endpoint::new(path.clone());
+    endpoint.set_security_attributes(ipc_windows::session_agent_security_attributes()?);
+    let incoming = endpoint.incoming()?;
+    log::info!("Started session agent ipc server at path: {}", path);
+    Ok(incoming)
+}
+
+#[cfg(windows)]
+pub fn session_cm_postfix(sid: u32) -> String {
+    ipc_windows::session_cm_postfix(sid)
+}
+
+#[cfg(windows)]
+pub async fn connect_session_cm(
+    ms_timeout: u64,
+    sid: u32,
+) -> ResultType<ConnectionTmpl<ConnClient>> {
+    let path = Config::ipc_path(&session_cm_postfix(sid));
+    let client = timeout(ms_timeout, ipc_windows::connect_session_cm(&path, sid)).await??;
+    Ok(ConnectionTmpl::new(client))
+}
+
+#[cfg(windows)]
+pub async fn connect_session_agent(
+    ms_timeout: u64,
+    sid: u32,
+) -> ResultType<ConnectionTmpl<ConnClient>> {
+    let path = Config::ipc_path(&session_agent_postfix(sid));
+    let client = timeout(ms_timeout, ipc_windows::connect_session_agent(&path, sid)).await??;
+    Ok(ConnectionTmpl::new(client))
+}
+
 #[cfg(not(target_os = "ios"))]
 pub async fn connect_for_close(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
     #[cfg(windows)]
@@ -1437,6 +1552,24 @@ fn get_pid_file(postfix: &str) -> String {
     format!("{}.pid", path)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn url_listener_pid() -> Option<u32> {
+    use hbb_common::libc;
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(get_pid_file("_url"))
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    Read::take(&mut file, 32).read_to_string(&mut text).ok()?;
+    text.trim().parse().ok()
+}
+
 #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
 const IPC_PATH_LOCK_TRIES: usize = 50;
 
@@ -1537,17 +1670,24 @@ impl Connection {
         }
     }
 
+    #[cfg(windows)]
+    fn peer_standing(&self) -> PeerStanding {
+        use std::os::windows::io::AsRawHandle;
+        PeerStanding {
+            elevated: self.peer_is_elevated(),
+            shares_session: ipc_auth::peer_shares_session(self.inner.get_ref().as_raw_handle()),
+        }
+    }
+
+    #[cfg(not(windows))]
     fn peer_is_trusted(&self) -> bool {
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            ipc_auth::peer_shares_session(self.inner.get_ref().as_raw_handle())
-                || self.peer_is_elevated()
-        }
-        #[cfg(not(windows))]
-        {
-            ipc_auth::peer_is_trusted(self.peer_uid())
-        }
+        ipc_auth::peer_is_trusted(self.peer_uid())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn peer_is_own_app(&self, postfix: &str) -> bool {
+        !ipc_auth::peer_is_another_executable(self.peer_pid(), self.peer_uid(), postfix)
+            && self.peer_is_trusted()
     }
 
     #[cfg(windows)]
@@ -1820,7 +1960,9 @@ async fn get_options_(ms_timeout: u64) -> ResultType<HashMap<String, String>> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::Options(None)).await?;
     if let Some(Data::Options(Some(value))) = c.next_timeout(ms_timeout).await? {
-        Config::set_options(value.clone());
+        let mut stored = value.clone();
+        stored.remove(OPTIONS_WITHOUT_SECRETS);
+        Config::set_options(stored);
         Ok(value)
     } else {
         Ok(Config::get_options())
@@ -1871,6 +2013,8 @@ pub async fn set_options_async(value: HashMap<String, String>) -> ResultType<()>
         // do not put below before connect, because we need to check should_exit
         c.next_timeout(1000).await.ok();
     }
+    let mut value = value;
+    value.remove(OPTIONS_WITHOUT_SECRETS);
     Config::set_options(value);
     Ok(())
 }

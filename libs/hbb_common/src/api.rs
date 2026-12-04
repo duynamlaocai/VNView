@@ -161,6 +161,11 @@ pub async fn call_public_api() -> Result<serde_json::Value, ApiError> {
     fetch_api_json(API_URI.trim()).await
 }
 
+pub async fn call_public_network_api(network: &str) -> Result<serde_json::Value, ApiError> {
+    crate::proxy::resolve_configured_proxy().await;
+    fetch_api_json(&format!("{}?net={}", API_URI.trim(), network)).await
+}
+
 pub async fn fetch_fresh() -> Result<serde_json::Value, ApiError> {
     if let Some((_, local)) = read_local_api_json() {
         return Ok(local);
@@ -183,6 +188,62 @@ struct OnceAPI {
     force_refresh: AtomicBool,
     from_local: AtomicBool,
     last_forced_refresh: Arc<Mutex<Option<Instant>>>,
+    relay_check_refresh: Arc<Mutex<Option<(Instant, Duration)>>>,
+}
+
+const RELAY_CHECK_REFRESH_AFTER_SUCCESS: Duration = Duration::from_secs(3600);
+const RELAY_CHECK_REFRESH_AFTER_FAILURE: Duration = Duration::from_secs(300);
+
+fn claim_relay_check_refresh(slot: &mut Option<(Instant, Duration)>, now: Instant) -> bool {
+    if let Some((since, wait)) = *slot {
+        if now.saturating_duration_since(since) < wait {
+            return false;
+        }
+    }
+    *slot = Some((now, RELAY_CHECK_REFRESH_AFTER_FAILURE));
+    true
+}
+
+fn store_persistent_cache(json: &serde_json::Value) {
+    if !json.is_object() {
+        return;
+    }
+    let cache_value = base64::encode(serde_json::to_string(json).unwrap_or_default(), base64::Variant::Original);
+    if cache_value.is_empty() {
+        return;
+    }
+    Config::set_option("api-cache".to_owned(), cache_value);
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Config::set_option("api-cache-time".to_owned(), now_secs.to_string());
+}
+
+fn current_api_uri() -> String {
+    Config2::get().options.get("custom-api-url")
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| API_URI.trim().to_owned())
+}
+
+fn run_on_own_thread<F>(name: &str, task: F) -> bool
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            warn!("Background task could not start its runtime: {}", e);
+            return false;
+        }
+    };
+    match std::thread::Builder::new().name(name.to_owned()).spawn(move || runtime.block_on(task)) {
+        Ok(_) => true,
+        Err(e) => {
+            warn!("Background task thread could not start: {}", e);
+            false
+        }
+    }
 }
 
 impl OnceAPI {
@@ -231,19 +292,12 @@ impl OnceAPI {
                 {
                     let mut r = self.response.lock().await;
                     *r = Some(json_data.clone());
+                    if self.from_local.load(Ordering::SeqCst) || read_local_api_json().is_some() || current_api_uri() != api_uri {
+                        info!("Server list from {} not saved: the network setting changed during the fetch", api_uri);
+                    } else {
+                        store_persistent_cache(&json_data);
+                    }
                 }
-                let json_clone = json_data.clone();
-                tokio::spawn(async move {
-					let cache_value = base64::encode(serde_json::to_string(&json_clone).unwrap_or_default(), base64::Variant::Original);
-					if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() {
-						Config::set_option("api-cache".to_owned(), cache_value);
-						let now_secs = std::time::SystemTime::now()
-							.duration_since(std::time::UNIX_EPOCH)
-							.map(|d| d.as_secs())
-							.unwrap_or(0);
-						Config::set_option("api-cache-time".to_owned(), now_secs.to_string());
-					}
-                });
                 self.start_background_refresh(api_uri_trim);
 
                 Ok(json_data)
@@ -269,6 +323,26 @@ impl OnceAPI {
             *last = Some(Instant::now());
         }
 
+        self.fetch_and_store_forced("connect failure").await
+    }
+
+    async fn refresh_after_relay_check_failed(&self) -> bool {
+        if self.from_local.load(Ordering::SeqCst) {
+            return false;
+        }
+
+        if !claim_relay_check_refresh(&mut *self.relay_check_refresh.lock().await, Instant::now()) {
+            return false;
+        }
+
+        let refreshed = self.fetch_and_store_forced("failed relay check").await;
+        if refreshed {
+            *self.relay_check_refresh.lock().await = Some((Instant::now(), RELAY_CHECK_REFRESH_AFTER_SUCCESS));
+        }
+        refreshed
+    }
+
+    async fn fetch_and_store_forced(&self, reason: &str) -> bool {
         let api_uri = Config2::get().options.get("custom-api-url")
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| API_URI.trim().to_owned());
@@ -276,32 +350,28 @@ impl OnceAPI {
         let json_data = match self.fetch_no_ratelimit(&api_uri).await {
             Ok(json) => json,
             Err(e) => {
-                warn!("Forced API refresh on connect failure failed: {:?}", e);
+                warn!("Forced API refresh on {} failed: {:?}", reason, e);
                 return false;
             }
         };
 
         {
             let mut r = self.response.lock().await;
+            if self.from_local.load(Ordering::SeqCst) || read_local_api_json().is_some() {
+                info!("Forced API refresh on {} dropped: a local api.json now sets the network", reason);
+                return false;
+            }
+            if current_api_uri() != api_uri {
+                info!("Forced API refresh on {} dropped: the network setting changed during the fetch", reason);
+                return false;
+            }
             *r = Some(json_data.clone());
+            store_persistent_cache(&json_data);
         }
         {
             let mut last_calls = self.last_calls.lock().await;
             last_calls.insert(api_uri, Instant::now());
         }
-
-        let json_clone = json_data.clone();
-        tokio::spawn(async move {
-            let cache_value = base64::encode(serde_json::to_string(&json_clone).unwrap_or_default(), base64::Variant::Original);
-            if !json_clone.is_null() && !cache_value.is_empty() && json_clone.is_object() {
-                Config::set_option("api-cache".to_owned(), cache_value);
-                let now_secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                Config::set_option("api-cache-time".to_owned(), now_secs.to_string());
-            }
-        });
 
         true
     }
@@ -374,15 +444,17 @@ impl OnceAPI {
             return;
         }
 
-        tokio::spawn(async move {
+        let started = run_on_own_thread("server-list-refresh", async move {
             loop {
                 if !ONCE.persistent_cache_is_fresh() {
-                    ONCE.erase().await;
-                    let _ = ONCE.call().await;
+                    ONCE.fetch_and_store_forced("scheduled refresh").await;
                 }
                 tokio::time::sleep(TokioDuration::from_secs(43200)).await;
             }
         });
+        if !started {
+            self.refresh_started.store(false, Ordering::SeqCst);
+        }
     }
 
     fn persistent_cache_is_fresh(&self) -> bool {
@@ -472,6 +544,42 @@ pub async fn reset_local_pin() {
 
 pub async fn force_refresh_on_connect_failure() -> bool {
     (*ONCE).force_refresh_on_connect_failure().await
+}
+
+pub async fn refresh_after_relay_check_failed() -> bool {
+    (*ONCE).refresh_after_relay_check_failed().await
+}
+
+#[cfg(test)]
+mod relay_check_refresh_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_failed_check_may_refresh() {
+        let mut slot = None;
+        let now = Instant::now();
+        assert!(claim_relay_check_refresh(&mut slot, now));
+        assert_eq!(slot, Some((now, RELAY_CHECK_REFRESH_AFTER_FAILURE)));
+    }
+
+    #[test]
+    fn a_refresh_in_flight_or_failed_waits_five_minutes() {
+        let mut slot = None;
+        let start = Instant::now();
+        assert!(claim_relay_check_refresh(&mut slot, start));
+        assert!(!claim_relay_check_refresh(&mut slot, start + Duration::from_secs(18)));
+        assert!(!claim_relay_check_refresh(&mut slot, start + Duration::from_secs(299)));
+        assert!(claim_relay_check_refresh(&mut slot, start + Duration::from_secs(300)));
+    }
+
+    #[test]
+    fn a_successful_refresh_waits_an_hour() {
+        let start = Instant::now();
+        let mut slot = Some((start, RELAY_CHECK_REFRESH_AFTER_SUCCESS));
+        assert!(!claim_relay_check_refresh(&mut slot, start + Duration::from_secs(300)));
+        assert!(!claim_relay_check_refresh(&mut slot, start + Duration::from_secs(3599)));
+        assert!(claim_relay_check_refresh(&mut slot, start + Duration::from_secs(3600)));
+    }
 }
 
 #[cfg(test)]
@@ -567,3 +675,23 @@ mod fetch_failure_code_tests {
     }
 }
 
+#[cfg(test)]
+mod background_task_tests {
+    use super::*;
+
+    #[test]
+    fn a_task_started_from_a_short_lived_runtime_keeps_running() {
+        let (done, finished) = std::sync::mpsc::channel();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async move {
+                run_on_own_thread("test-task", async move {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    let _ = done.send(());
+                });
+            });
+        assert!(finished.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
+}

@@ -8,11 +8,7 @@ pub const OUTSIDE_EU_AGREED: &str = "outside-eu-agreed";
 pub const LINK_MARKER: &str = "sessionnetworkeu";
 
 const EU_SIGNAL_HOST: &str = "signal-euonly.hoptodesk.com";
-const EU_SIGNAL_PORT: &str = "443";
-const EU_RELAY_HOST: &str = "turn-eu.hoptodesk.com";
-const EU_RELAY_PORT: &str = "443";
-const EU_RELAY_USER: &str = "hoptodesk";
-const EU_RELAY_PASSWORD: &str = "3eyEifY4LVY2eHtJSie8";
+const EU_CACHE_FILE: &str = "api-cache-eu.json";
 const OUTSIDE_FLAG: &str = "outside_connections_after_warning";
 
 const OWN_NETWORK: u8 = 0;
@@ -24,6 +20,7 @@ static OUTSIDE_AGREED: AtomicBool = AtomicBool::new(false);
 static OUTSIDE_DECLINED: AtomicBool = AtomicBool::new(false);
 static OUTSIDE_RECORDED: AtomicBool = AtomicBool::new(false);
 static STANDARD_DOCUMENT: AsyncMutex<Option<serde_json::Value>> = AsyncMutex::const_new(None);
+static EU_DOCUMENT: AsyncMutex<Option<serde_json::Value>> = AsyncMutex::const_new(None);
 
 fn app_has_own_network() -> bool {
     !hbb_common::api::local_network_host().is_empty()
@@ -108,7 +105,10 @@ pub fn go_outside() -> bool {
         return false;
     }
     MODE.store(STANDARD_NETWORK, Ordering::SeqCst);
-    log::info!("This session leaves the EU only network and uses the standard HopToDesk Network");
+    log::info!(
+        "{}",
+        hbb_common::brand::text("This session leaves the EU only network and uses the standard HopToDesk Network")
+    );
     true
 }
 
@@ -143,9 +143,52 @@ async fn standard_document() -> Option<serde_json::Value> {
     cached.clone()
 }
 
+async fn eu_document() -> Option<serde_json::Value> {
+    let mut cached = EU_DOCUMENT.lock().await;
+    if cached.is_none() {
+        *cached = match hbb_common::api::call_public_network_api(EU).await {
+            Ok(document) if names_eu_signal(&document) => {
+                save_eu_copy(&document);
+                Some(document)
+            }
+            Ok(_) => {
+                log::warn!("The EU only network settings do not name the EU only signal server");
+                saved_eu_copy()
+            }
+            Err(err) => {
+                log::warn!("Cannot load the EU only network settings: {}", err.0);
+                saved_eu_copy()
+            }
+        };
+    }
+    cached.clone()
+}
+
+fn names_eu_signal(document: &serde_json::Value) -> bool {
+    document["rendezvousssl"]["host"].as_str() == Some(EU_SIGNAL_HOST)
+}
+
+fn save_eu_copy(document: &serde_json::Value) {
+    if let Err(err) = std::fs::write(Config::path(EU_CACHE_FILE), document.to_string()) {
+        log::warn!("Cannot save the EU only network settings: {}", err);
+    }
+}
+
+fn saved_eu_copy() -> Option<serde_json::Value> {
+    let saved = std::fs::read_to_string(Config::path(EU_CACHE_FILE)).ok()?;
+    let document = serde_json::from_str(&saved).ok().filter(names_eu_signal)?;
+    log::info!("Using the saved EU only network settings");
+    Some(document)
+}
+
 pub async fn signal_server() -> Option<String> {
     match mode() {
-        EU_NETWORK => Some(format!("wss://{}:{}", EU_SIGNAL_HOST, EU_SIGNAL_PORT)),
+        EU_NETWORK => Some(
+            eu_document()
+                .await
+                .map(|document| Config::signal_list(&document))
+                .unwrap_or_default(),
+        ),
         STANDARD_NETWORK => Some(
             standard_document()
                 .await
@@ -158,16 +201,7 @@ pub async fn signal_server() -> Option<String> {
 
 pub async fn api_json() -> Option<serde_json::Value> {
     match mode() {
-        EU_NETWORK => Some(serde_json::json!({
-            "rendezvousssl": { "host": EU_SIGNAL_HOST, "port": EU_SIGNAL_PORT },
-            "turnservers": [{
-                "protocol": "turn",
-                "host": EU_RELAY_HOST,
-                "port": EU_RELAY_PORT,
-                "username": EU_RELAY_USER,
-                "password": EU_RELAY_PASSWORD,
-            }],
-        })),
+        EU_NETWORK => Some(eu_document().await.unwrap_or_else(|| serde_json::json!({}))),
         STANDARD_NETWORK => Some(standard_document().await.unwrap_or_else(|| serde_json::json!({}))),
         _ => None,
     }

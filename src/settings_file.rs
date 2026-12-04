@@ -149,14 +149,14 @@ fn normalize(kind: Kind, value: &Value) -> Option<String> {
 
 pub fn parse(text: &str) -> Result<Parsed, String> {
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| "This is not a HopToDesk settings file.".to_owned())?;
+        .map_err(|_| hbb_common::brand::text("This is not a HopToDesk settings file.").into_owned())?;
     let version = root.get(FORMAT_KEY).and_then(Value::as_u64);
     let settings = root.get("settings").and_then(Value::as_object);
     let (Some(version), Some(settings)) = (version, settings) else {
-        return Err("This is not a HopToDesk settings file.".to_owned());
+        return Err(hbb_common::brand::text("This is not a HopToDesk settings file.").into_owned());
     };
     if version > FORMAT_VERSION {
-        return Err("This settings file needs a newer version of HopToDesk.".to_owned());
+        return Err(hbb_common::brand::text("This settings file needs a newer version of HopToDesk.").into_owned());
     }
     let mut parsed = Parsed::default();
     for (key, value) in settings {
@@ -198,7 +198,7 @@ pub fn read_file(path: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(path)
         .map_err(|e| format!("Cannot read {}: {}", path.display(), e))?;
     if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-        return Err("This is not a HopToDesk settings file.".to_owned());
+        return Err(hbb_common::brand::text("This is not a HopToDesk settings file.").into_owned());
     }
     std::fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {}", path.display(), e))
 }
@@ -323,11 +323,11 @@ mod desktop {
     async fn service_options() -> Result<HashMap<String, String>, String> {
         let mut c = ipc::connect(1000, "")
             .await
-            .map_err(|_| "HopToDesk is not running.".to_owned())?;
+            .map_err(|_| hbb_common::brand::text("HopToDesk is not running.").into_owned())?;
         c.send(&Data::Options(None)).await.map_err(|e| e.to_string())?;
         match c.next_timeout(2000).await {
             Ok(Some(Data::Options(Some(v)))) => Ok(v),
-            _ => Err("HopToDesk did not answer.".to_owned()),
+            _ => Err(hbb_common::brand::text("HopToDesk did not answer.").into_owned()),
         }
     }
 
@@ -335,7 +335,7 @@ mod desktop {
     async fn send_to_service(text: String) -> Result<Report, String> {
         let mut c = ipc::connect(1000, "")
             .await
-            .map_err(|_| "HopToDesk is not running.".to_owned())?;
+            .map_err(|_| hbb_common::brand::text("HopToDesk is not running.").into_owned())?;
         c.send(&Data::Config((IPC_NAME.to_owned(), Some(text))))
             .await
             .map_err(|e| e.to_string())?;
@@ -347,7 +347,7 @@ mod desktop {
                     None => Ok(report),
                 }
             }
-            _ => Err("HopToDesk did not answer. The installed app may be older than this one.".to_owned()),
+            _ => Err(hbb_common::brand::text("HopToDesk did not answer. The installed app may be older than this one.").into_owned()),
         }
     }
 
@@ -360,7 +360,7 @@ mod desktop {
         std::fs::write(path, text).map_err(|e| format!("Cannot write {}: {}", path.display(), e))
     }
 
-    pub fn export_to_desktop() -> Result<PathBuf, String> {
+    pub fn desktop_file(kind: &str) -> PathBuf {
         let dir = hbb_common::directories_next::UserDirs::new()
             .and_then(|u| {
                 u.desktop_dir()
@@ -368,11 +368,16 @@ mod desktop {
                     .or_else(|| Some(u.home_dir().to_path_buf()))
             })
             .unwrap_or_else(std::env::temp_dir);
-        let path = dir.join(format!(
-            "{}-settings-{}.json",
+        dir.join(format!(
+            "{}-{}-{}.json",
             crate::get_app_name(),
+            kind,
             hbb_common::chrono::Local::now().format("%Y%m%d-%H%M%S")
-        ));
+        ))
+    }
+
+    pub fn export_to_desktop() -> Result<PathBuf, String> {
+        let path = desktop_file("settings");
         export_to(&path)?;
         Ok(path)
     }

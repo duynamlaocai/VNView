@@ -59,6 +59,7 @@ extern "C" {
         numModes: *mut u32,
     ) -> BOOL;
     fn majorVersion() -> u32;
+    fn DisableWindowRestoration();
     fn MacGetMode(display: u32, width: *mut u32, height: *mut u32) -> BOOL;
     fn MacSetMode(display: u32, width: u32, height: u32, tryHiDPI: bool) -> BOOL;
     fn MacSetBlockInput(on: bool) -> bool;
@@ -72,6 +73,10 @@ pub fn precise_sleep(duration: std::time::Duration) {
 
 pub fn major_version() -> u32 {
     unsafe { majorVersion() }
+}
+
+pub fn disable_window_restoration() {
+    unsafe { DisableWindowRestoration() }
 }
 
 pub fn is_process_trusted(prompt: bool) -> bool {
@@ -236,14 +241,18 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
         return false;
     };
-    let Some(install_script_body) = install_script.contents_utf8().map(correct_app_name) else {
+    let Some(install_script_body) = install_script
+        .contents_utf8()
+        .map(|body| correct_app_name("install.scpt", body)) else {
         return false;
     };
 
     let Some(agent_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("agent.plist") else {
         return false;
     };
-    let Some(agent_plist_body) = agent_plist.contents_utf8().map(correct_app_name) else {
+    let Some(agent_plist_body) = agent_plist
+        .contents_utf8()
+        .map(|body| correct_app_name("agent.plist", body)) else {
         return false;
     };
 
@@ -273,7 +282,10 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     false
 }
 
-fn correct_app_name(s: &str) -> String {
+fn correct_app_name(file: &str, s: &str) -> String {
+    if let Some(branded) = hbb_common::brand::script_file(file, s) {
+        return branded;
+    }
     let s = s.replace("hoptodesk", &crate::get_app_name_lower());
     let s = s.replace("HopToDesk", &crate::get_app_name().replace(' ', ""));
     s
@@ -288,7 +300,9 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
     let Some(script_file) = PRIVILEGES_SCRIPTS_DIR.get_file("uninstall.scpt") else {
         return false;
     };
-    let Some(script_body) = script_file.contents_utf8().map(correct_app_name) else {
+    let Some(script_body) = script_file
+        .contents_utf8()
+        .map(|body| correct_app_name("uninstall.scpt", body)) else {
         return false;
     };
 
@@ -612,12 +626,23 @@ pub fn is_installed() -> bool {
 }
 
 pub fn quit_gui() {
-    unsafe {
-        let app = cocoa::appkit::NSApp();
-        let () = msg_send![app, hide: nil];
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let () = msg_send![app, terminate: nil];
+    if unsafe { hbb_common::libc::pthread_main_np() } != 0 {
+        unsafe { hide_and_terminate() };
+        return;
     }
+    dispatch::Queue::main().exec_async(|| unsafe { hide_and_terminate() });
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        log::warn!("Quit: the main thread did not end the app within 3 s, exiting");
+        std::process::exit(0);
+    });
+}
+
+unsafe fn hide_and_terminate() {
+    let app = cocoa::appkit::NSApp();
+    let () = msg_send![app, hide: nil];
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let () = msg_send![app, terminate: nil];
 }
 
 pub fn get_double_click_time() -> u32 {
@@ -634,7 +659,7 @@ pub fn hide_dock() {
 pub fn disable_app_nap() {
     unsafe {
         let process_info: id = msg_send![class!(NSProcessInfo), processInfo];
-        let reason = NSString::alloc(nil).init_str("HopToDesk session active");
+        let reason = NSString::alloc(nil).init_str(&hbb_common::brand::text("HopToDesk session active"));
         let activity: id =
             msg_send![process_info, beginActivityWithOptions: 0x00EFFFFFu64 reason: reason];
         let _: id = msg_send![activity, retain];
@@ -849,7 +874,7 @@ fn cups_backend_path() -> String {
 
 fn cups_backend_script() -> String {
     let scheme = crate::get_app_name_lower();
-    format!(
+    hbb_common::brand::text(&format!(
         r#"#!/bin/sh
 # HopToDesk virtual printer backend — pipes print data to Unix socket
 if [ $# -eq 0 ]; then
@@ -869,7 +894,8 @@ else
 fi
 exit 0
 "#
-    )
+    ))
+    .into_owned()
 }
 
 const CUPS_PPD_CONTENT: &str = r#"*PPD-Adobe: "4.3"
@@ -942,7 +968,7 @@ pub fn get_default_printer() -> Option<String> {
 
 /// Send print data (PDF) to a local printer
 pub fn send_raw_data_to_printer(printer: Option<String>, data: Vec<u8>) -> ResultType<Option<String>> {
-    let tmp_path = hbb_common::fs::write_private_temp_file("HopToDesk_Print", "pdf", &data)?;
+    let tmp_path = hbb_common::fs::write_private_temp_file(&hbb_common::brand::text("HopToDesk_Print"), "pdf", &data)?;
 
     let mut cmd = std::process::Command::new("lp");
     if let Some(ref name) = printer {
@@ -994,7 +1020,7 @@ pub fn install_virtual_printer() -> ResultType<()> {
     let tmp_ppd = hbb_common::fs::write_private_temp_file(
         "hoptodesk-cups",
         "ppd",
-        CUPS_PPD_CONTENT.as_bytes(),
+        hbb_common::brand::text(CUPS_PPD_CONTENT).as_bytes(),
     )?;
 
     let install_cmd = format!(

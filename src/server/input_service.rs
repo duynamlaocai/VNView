@@ -235,12 +235,9 @@ impl LockModesHandler {
     #[cfg(target_os = "macos")]
     fn new(key_event: &KeyEvent) -> Self {
         let event_caps_enabled = Self::is_modifier_enabled(key_event, ControlKey::CapsLock);
-        let local_caps_enabled = unsafe {
-            let _lock = VIRTUAL_INPUT_MTX.lock();
-            VIRTUAL_INPUT_STATE
-                .as_ref()
-                .map_or(false, |input| input.capslock_down)
-        };
+        let local_caps_enabled = virtual_input_state()
+            .as_ref()
+            .map_or(false, |input| input.capslock_down);
         if event_caps_enabled && !local_caps_enabled {
             press_capslock();
         } else if !event_caps_enabled && local_caps_enabled {
@@ -570,9 +567,17 @@ impl VirtualInputState {
 }
 
 #[cfg(target_os = "macos")]
-static mut VIRTUAL_INPUT_MTX: Mutex<()> = Mutex::new(());
+unsafe impl Send for VirtualInputState {}
+
 #[cfg(target_os = "macos")]
-static mut VIRTUAL_INPUT_STATE: Option<VirtualInputState> = None;
+static VIRTUAL_INPUT_STATE: Mutex<Option<VirtualInputState>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn virtual_input_state() -> std::sync::MutexGuard<'static, Option<VirtualInputState>> {
+    VIRTUAL_INPUT_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 // First call set_uinput() will create keyboard and mouse clients.
 // The clients are ipc connections that must live shorter than tokio runtime.
@@ -1042,7 +1047,7 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
         #[cfg(target_os = "macos")]
         en.reset_flag();
 		for ref ck in evt.modifiers.iter() {
-			if let Some(key) = KEY_MAP.get(&ck.value()) {
+			if let Some(key) = MODIFIER_MAP.get(&ck.value()) {
 				#[cfg(target_os = "macos")]
                 en.add_flag(key);
                 #[cfg(not(target_os = "macos"))]
@@ -1220,14 +1225,44 @@ fn handle_scale(scale: i32) {
     }
 }
 
-pub fn is_enter(evt: &KeyEvent) -> bool {
-    if let Some(key_event::Union::ControlKey(ck)) = evt.union {
-        if ck.value() == ControlKey::Return.value() || ck.value() == ControlKey::NumpadEnter.value()
-        {
-            return true;
-        }
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn is_activation_key(evt: &KeyEvent) -> bool {
+    fn is_activation_char(c: u32) -> bool {
+        matches!(c, 0x0A | 0x0D | 0x20)
     }
-    return false;
+    fn is_activation_vk(vk: u32) -> bool {
+        matches!(vk, 0x0D | 0x20)
+    }
+    fn is_activation_rdev_key(key: RdevKey) -> bool {
+        matches!(key, RdevKey::Space | RdevKey::Return | RdevKey::KpReturn)
+    }
+    match &evt.union {
+        Some(key_event::Union::ControlKey(ck)) => [
+            ControlKey::Return,
+            ControlKey::NumpadEnter,
+            ControlKey::Space,
+        ]
+        .iter()
+        .any(|k| ck.value() == k.value()),
+        Some(key_event::Union::Unicode(c)) => is_activation_char(*c),
+        Some(key_event::Union::Seq(seq)) => seq.chars().any(|c| is_activation_char(c as u32)),
+        Some(key_event::Union::Chr(code)) => match evt.mode.enum_value() {
+            Ok(KeyboardMode::Map) => {
+                is_activation_rdev_key(crate::keyboard::keycode_to_rdev_key(*code))
+            }
+            Ok(KeyboardMode::Translate) => {
+                is_activation_vk(*code >> 16)
+                    || is_activation_rdev_key(crate::keyboard::keycode_to_rdev_key(
+                        *code & 0x0000FFFF,
+                    ))
+            }
+            _ => is_activation_char(*code),
+        },
+        Some(key_event::Union::Win2winHotkey(code)) => {
+            is_activation_vk(*code >> 16) || is_activation_char(*code & 0x0000FFFF)
+        }
+        _ => true,
+    }
 }
 
 pub async fn lock_screen() {
@@ -1298,10 +1333,8 @@ pub fn handle_key(evt: &KeyEvent) {
 #[cfg(target_os = "macos")]
 #[inline]
 fn reset_input() {
-    unsafe {
-        let _lock = VIRTUAL_INPUT_MTX.lock();
-        VIRTUAL_INPUT_STATE = VirtualInputState::new();
-    }
+    let mut state = virtual_input_state();
+    *state = VirtualInputState::new();
 }
 
 #[cfg(target_os = "macos")]
@@ -1358,11 +1391,9 @@ fn simulate_(event_type: &EventType) {
         }
         return;
     }
-    unsafe {
-        let _lock = VIRTUAL_INPUT_MTX.lock();
-        if let Some(input) = &VIRTUAL_INPUT_STATE {
-            let _ = input.simulate(&event_type);
-        }
+    let state = virtual_input_state();
+    if let Some(input) = state.as_ref() {
+        let _ = input.simulate(&event_type);
     }
 }
 
@@ -1370,13 +1401,11 @@ fn simulate_(event_type: &EventType) {
 #[cfg(target_os = "macos")]
 fn press_capslock() {
     let caps_key = RdevKey::RawKey(rdev::RawKey::MacVirtualKeycode(rdev::kVK_CapsLock));
-    unsafe {
-        let _lock = VIRTUAL_INPUT_MTX.lock();
-        if let Some(input) = VIRTUAL_INPUT_STATE.as_mut() {
-            if input.simulate(&EventType::KeyPress(caps_key)).is_ok() {
-                input.capslock_down = true;
-                key_sleep();
-            }
+    let mut state = virtual_input_state();
+    if let Some(input) = state.as_mut() {
+        if input.simulate(&EventType::KeyPress(caps_key)).is_ok() {
+            input.capslock_down = true;
+            key_sleep();
         }
     }
 }
@@ -1385,13 +1414,11 @@ fn press_capslock() {
 #[inline]
 fn release_capslock() {
     let caps_key = RdevKey::RawKey(rdev::RawKey::MacVirtualKeycode(rdev::kVK_CapsLock));
-    unsafe {
-        let _lock = VIRTUAL_INPUT_MTX.lock();
-        if let Some(input) = VIRTUAL_INPUT_STATE.as_mut() {
-            if input.simulate(&EventType::KeyRelease(caps_key)).is_ok() {
-                input.capslock_down = false;
-                key_sleep();
-            }
+    let mut state = virtual_input_state();
+    if let Some(input) = state.as_mut() {
+        if input.simulate(&EventType::KeyRelease(caps_key)).is_ok() {
+            input.capslock_down = false;
+            key_sleep();
         }
     }
 }
@@ -2240,6 +2267,8 @@ impl Drop for TemporaryMouseMoveHandle {
 lazy_static::lazy_static! {
     static ref MODIFIER_MAP: HashMap<i32, Key> = [
         (ControlKey::Alt, Key::Alt),
+        (ControlKey::Menu, Key::Alt),
+        (ControlKey::Option, Key::Option),
         (ControlKey::RAlt, Key::RightAlt),
         (ControlKey::Control, Key::Control),
         (ControlKey::RControl, Key::RightControl),

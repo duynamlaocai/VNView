@@ -61,6 +61,26 @@ pub fn state_dir() -> std::path::PathBuf {
     STATE_DIR.get().cloned().unwrap_or_else(std::env::temp_dir)
 }
 
+static APP_TITLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_app_title(title: &str) {
+    let _ = APP_TITLE.set(title.to_owned());
+}
+
+pub(crate) fn app_title() -> String {
+    APP_TITLE.get().cloned().unwrap_or_else(|| "HopToDesk".to_string())
+}
+
+static APP_ICON_PNG: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
+
+pub fn set_app_icon_png(png: &'static [u8]) {
+    let _ = APP_ICON_PNG.set(png);
+}
+
+pub(crate) fn app_icon_png() -> Option<&'static [u8]> {
+    APP_ICON_PNG.get().copied()
+}
+
 static CPU_BACKEND_FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn force_cpu_backend() {

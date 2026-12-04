@@ -7,7 +7,8 @@ use winapi;
 use crate::win::keycodes::*;
 use crate::{Key, KeyboardControllable, MouseButton, MouseControllable};
 use std::mem::*;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 extern "system" {
     pub fn GetLastError() -> DWORD;
@@ -22,6 +23,14 @@ static mut LAYOUT: HKL = std::ptr::null_mut();
 pub const ENIGO_INPUT_EXTRA_VALUE: ULONG_PTR = 100;
 
 const KEY_SEQUENCE_CHAR_GAP: Duration = Duration::from_millis(25);
+static LAST_SEQUENCE_CHAR: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn wait_for_sequence_char_gap() {
+    let last = *LAST_SEQUENCE_CHAR.lock().unwrap();
+    if let Some(rest) = last.and_then(|typed| KEY_SEQUENCE_CHAR_GAP.checked_sub(typed.elapsed())) {
+        std::thread::sleep(rest);
+    }
+}
 
 fn mouse_event(flags: u32, data: u32, dx: i32, dy: i32) -> DWORD {
     let mut u = INPUT_u::default();
@@ -266,10 +275,8 @@ impl KeyboardControllable for Enigo {
     fn key_sequence(&mut self, sequence: &str) {
         let mut buffer = [0; 2];
 
-        for (i, c) in sequence.chars().enumerate() {
-            if i > 0 {
-                std::thread::sleep(KEY_SEQUENCE_CHAR_GAP);
-            }
+        for c in sequence.chars() {
+            wait_for_sequence_char_gap();
             // Windows uses uft-16 encoding. We need to check
             // for variable length characters. As such some
             // characters can be 32 bit long and those are
@@ -287,6 +294,7 @@ impl KeyboardControllable for Enigo {
                 // do i need to produce a keyup?
                 // self.unicode_key_up(0);
             }
+            *LAST_SEQUENCE_CHAR.lock().unwrap() = Some(Instant::now());
         }
     }
 

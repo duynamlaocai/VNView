@@ -15,6 +15,7 @@ function isNarrowWindow() {
 }
 
 var msgboxTimerFunc = function() {}
+var MSGBOX_ICON_COLUMN = 82;
 function closeMsgbox() {
     releaseMsgbox();
     self.timer(0, msgboxTimerFunc);
@@ -34,36 +35,72 @@ class MsgboxComponent: Reactor.Component {
         this.hasRetry = params.hasRetry;
 		this.autoLogin = params.autoLogin;
         this.contentStyle = params.contentStyle;
+        this.icon = params.icon || this.messageIcon();
         try { this.content = translate_text(this.content); } catch (e) {}
     }
 
+    function messageIcon() {
+        var t = this.type;
+        if (t == "info" || t == "custom-info" || t == "nook-nocancel-hasclose") return "info";
+        if (t == "on-uac" || t == "on-foreground-elevated") return "elevation";
+        return "";
+    }
+
+    function hasRoomForIcon() {
+        var available = 0;
+        try { available = $(body).box(#width, #border) - 16; } catch (e) {}
+        return available <= 0 || available >= this.width + MSGBOX_ICON_COLUMN;
+    }
+
+    function getIconName() {
+        var t = this.type;
+        if (this.icon) return this.icon;
+        if (t == "input-password" || t == "session-login" || t == "session-login-password" || t == "input-2fa" || t == "custom-os-password" || t == "windows-user" || t == "windows-user-password") return "key";
+        if (t == "connecting") return "connecting";
+        if (t == "success" || t == "custom-nocancel-success") return "success";
+        if (t.indexOf("error") >= 0 || t == "re-input-password" || t == "session-re-login" || t == "session-login-re-password") return "error";
+        if (t == "custom-nocancel-nook-hasyes-hasno") return "download";
+        if (t == "custom-elevation") return "elevation";
+        if (t == "custom-skip" && this.title == "Confirm Delete") return "delete";
+        if (t == "custom-nocancel" && this.title == "Privacy Mode") return "privacy";
+        if (t == "Switch sides confirmation") return "switch";
+        return "";
+    }
+
     function getIcon(color) {
-        if (this.type == "input-password" || this.type == "session-login" || this.type == "session-login-password" || this.type == "input-2fa" || this.type == "custom-os-password") {
+        var name = this.getIconName();
+        if (name == "key") {
             return <svg viewBox="0 0 505 505"><circle cx="252.5" cy="252.5" r="252.5" fill={color}/><path d="M271.9 246.1c29.2 17.5 67.6 13.6 92.7-11.5 29.7-29.7 29.7-77.8 0-107.4s-77.8-29.7-107.4 0c-25.1 25.1-29 63.5-11.5 92.7L118.1 347.4l26.2 26.2 26.4 26.4 10.6-10.6-10.1-10.1 9.7-9.7 10.1 10.1 10.6-10.6-10.1-10 9.7-9.7 10.1 10.1 10.6-10.6-26.4-26.3 76.4-76.5z" fill="#fff"/><circle cx="337.4" cy="154.4" r="17.7" fill={color}/></svg>;
         }
-        if (this.type == "connecting") {
+        if (name == "connecting") {
             return <svg viewBox="0 0 300 300"><g fill={color}><path d="m221.76 89.414h-143.51c-1.432 0-2.594 1.162-2.594 2.594v95.963c0 1.432 1.162 2.594 2.594 2.594h143.51c1.432 0 2.594-1.162 2.594-2.594v-95.964c0-1.431-1.162-2.593-2.594-2.593z"/><path d="m150 0c-82.839 0-150 67.161-150 150s67.156 150 150 150 150-67.163 150-150-67.164-150-150-150zm92.508 187.97c0 11.458-9.29 20.749-20.749 20.749h-47.144v11.588h23.801c4.298 0 7.781 3.483 7.781 7.781s-3.483 7.781-7.781 7.781h-96.826c-4.298 0-7.781-3.483-7.781-7.781s3.483-7.781 7.781-7.781h23.801v-11.588h-47.145c-11.458 0-20.749-9.29-20.749-20.749v-95.963c0-11.458 9.29-20.749 20.749-20.749h143.51c11.458 0 20.749 9.29 20.749 20.749v95.963z"/></g><path d="m169.62 154.35c-5.0276-5.0336-11.97-8.1508-19.624-8.1508-7.6551 0-14.597 3.1172-19.624 8.1508l-11.077-11.091c7.8656-7.8752 18.725-12.754 30.701-12.754s22.835 4.8788 30.701 12.754l-11.077 11.091zm-32.184 7.0728 12.56 12.576 12.56-12.576c-3.2147-3.2172-7.6555-5.208-12.56-5.208-4.9054 0-9.3457 1.9908-12.56 5.208zm12.56-39.731c14.403 0 27.464 5.8656 36.923 15.338l11.078-11.091c-12.298-12.314-29.276-19.94-48-19.94-18.724 0-35.703 7.626-48 19.94l11.077 11.091c9.4592-9.4728 22.52-15.338 36.923-15.338z" fill="#fff"/></svg>;
         }
-        if (this.type == "success" || this.type == "custom-nocancel-success") {
+        if (name == "success") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color} /><path fill="#fff" d="M235.472 392.08l-121.04-94.296 34.416-44.168 74.328 57.904 122.672-177.016 46.032 31.888z"/></svg>;
         }
-        if (this.type.indexOf("error") >= 0 || this.type == "re-input-password" || this.type == "input-2fa" || this.type == "session-re-login" || this.type == "session-login-re-password") {
+        if (name == "error") {
             return <svg viewBox="0 0 512 512"><ellipse cx="256" cy="256" rx="256" ry="255.832" fill={color}/><g fill="#fff"><path d="M376.812 337.18l-39.592 39.593-201.998-201.999 39.592-39.592z"/><path d="M376.818 174.825L174.819 376.824l-39.592-39.592 201.999-201.999z"/></g></svg>;
         }
-        if (this.type == "custom-nocancel-nook-hasyes-hasno") {
+        if (name == "download") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><g fill="#fff"><path d="M226 104h60v130h66L256 342 160 234h66z"/><path d="M148 370h216v40H148z"/></g></svg>;
         }
-        if (this.type == "custom-elevation") {
+        if (name == "elevation") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><path fill="#fff" d="M256 96 L388 148 L388 268 C388 340 330 396 256 418 C182 396 124 340 124 268 L124 148 Z"/><path fill={color} d="M256 168 L300 210 L272 210 L272 300 L240 300 L240 210 L212 210 Z"/></svg>;
         }
-        if (this.type == "custom-skip" && this.title == "Confirm Delete") {
+        if (name == "delete") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><g fill="#fff"><path d="M216 104h80v26h-80z"/><path d="M140 138h232v34H140z"/><path d="M176 188 L336 188 L320 420 L192 420 Z"/></g><g fill={color}><path d="M224 224h14v150h-14z"/><path d="M270 224h14v150h-14z"/></g></svg>;
         }
-        if (this.type == "custom-nocancel" && this.title == "Privacy Mode") {
+        if (name == "privacy") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><path fill="#fff" fill-rule="evenodd" d="M256 156C168 156 92 214 56 256 92 298 168 356 256 356 344 356 420 298 456 256 420 214 344 156 256 156ZM256 196C289 196 316 223 316 256 316 289 289 316 256 316 223 316 196 289 196 256 196 223 223 196 256 196Z"/><circle cx="256" cy="256" r="30" fill="#fff"/></svg>;
         }
-        if (this.type == "Switch sides confirmation") {
+        if (name == "switch") {
             return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><g fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"><path d="M328 94l72 72-72 72"/><path d="M400 166H112"/><path d="M184 418l-72-72 72-72"/><path d="M112 346h288"/></g></svg>;
+        }
+        if (name == "question") {
+            return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><path fill="none" stroke="#fff" stroke-width="48" d="M184 196C184 150 216 118 258 118 302 118 332 148 332 188 332 226 306 242 284 256 264 268 256 282 256 306V318"/><circle cx="256" cy="394" r="30" fill="#fff"/></svg>;
+        }
+        if (name == "info") {
+            return <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="256" fill={color}/><circle cx="256" cy="146" r="34" fill="#fff"/><path fill="#fff" d="M224 216h64v190h-64z"/></svg>;
         }
         return null;
     }
@@ -108,23 +145,44 @@ class MsgboxComponent: Reactor.Component {
         </div>;
     }
 
+    function getWindowsUserContent() {
+        return <div .form>
+            <div>{translate("Windows user to ask for approval")}</div>
+            <div .username><input name='winuser' type='text' .outline-focus /></div>
+        </div>;
+    }
+
+    function getWindowsUserPasswordContent() {
+        var ts = this.remember ? { checked: true } : {};
+        return <div .form>
+            <div>{translate('Please enter your password')}</div>
+            <PasswordComponent />
+            <div><button|checkbox(remember) {ts}>{translate('Remember password')}</button></div>
+            <div>{translate("Windows user to ask for approval")}</div>
+            <div .username><input name='winuser' type='text' /></div>
+        </div>;
+    }
+
     function getPrinterSelectContent() {
-        // Get list of printers from handler (returns Value array directly)
         var printers = [];
         var defaultPrinter = "";
+        var savedPrinter = "";
+        var alwaysUse = false;
         try {
             printers = handler.get_printer_names();
             defaultPrinter = handler.get_default_printer();
         } catch(e) {
             stdout.println("Failed to get printers: " + e);
         }
+        try {
+            var saved = handler.get_saved_printer();
+            savedPrinter = saved[0] || "";
+            alwaysUse = saved[1] ? true : false;
+        } catch(e) {}
 
-        // Filter out HopToDesk Printer (virtual printer used for remote printing)
-        // and move default printer to front of list
         var sortedPrinters = [];
         for (var i = 0; i < printers.length; i++) {
             var name = printers[i];
-            // Skip the virtual printer
             if (name == "HopToDesk Printer") continue;
 
             if (name == defaultPrinter) {
@@ -134,9 +192,14 @@ class MsgboxComponent: Reactor.Component {
             }
         }
 
+        var preselected = sortedPrinters.indexOf(savedPrinter) >= 0 ? savedPrinter : (sortedPrinters[0] || "");
+        if (preselected != savedPrinter) alwaysUse = false;
+
         var options = sortedPrinters.map(function(name) {
-            return <option value={name}>{name}</option>;
+            var attrs = name == preselected ? { selected: true } : {};
+            return <option value={name} {attrs}>{name}</option>;
         });
+        var ts = alwaysUse ? { checked: true } : {};
 
         return <div .form>
             <div style="margin-bottom: 8px;">{translate('Select printer for remote print job')}</div>
@@ -146,7 +209,7 @@ class MsgboxComponent: Reactor.Component {
                 </select>
             </div>
             <div>
-                <button|checkbox(always_use_printer)>{translate('Always use this printer')}</button>
+                <button|checkbox(always_use_printer) {ts}>{translate('Always use this printer')}</button>
             </div>
         </div>;
     }
@@ -160,31 +223,26 @@ class MsgboxComponent: Reactor.Component {
             return this.getInputUserPasswordContent();
         } else if (this.type == "session-login-password") {
             return this.getXsessionPasswordContent();
+        } else if (this.type == "windows-user") {
+            return this.getWindowsUserContent();
+        } else if (this.type == "windows-user-password") {
+            return this.getWindowsUserPasswordContent();
         } else if (this.type == "custom-os-password") {
             var ts = this.autoLogin ? { checked: true } : {};
             return <div .form>
               <PasswordComponent value={this.content} />
               <div><button|checkbox(autoLogin) {ts} style="width: *; word-wrap: break-word; overflow-wrap: break-word; white-space: normal; height: auto; overflow: hidden;">{translate('Auto Login')}</button></div>
               </div>;
-        } else if (this.type == "select-printer") {
+        } else if (this.type == "select-printer" || this.type == "set-printer") {
             return this.getPrinterSelectContent();
         }
         return this.content;
     }
 
     function getColor() {
-        if (this.type == "input-password" || this.type == "input-2fa" || this.type == "custom-os-password" || this.type == "session-login" || this.type == "session-login-password") {
-            return "#2C8CFF";
-        }
-        if (this.type == "success" || this.type == "custom-nocancel-success") {
-            return "#32bea6";
-        }
-        if (this.type.indexOf("error") >= 0 || this.type == "re-input-password" || this.type == "session-re-login" || this.type == "session-login-re-password") {
-            return "#e04f5f";
-        }
-        if (this.type == "custom-skip" && this.title == "Confirm Delete") {
-            return "#e04f5f";
-        }
+        var name = this.getIconName();
+        if (name == "success") return "#32bea6";
+        if (name == "error" || name == "delete") return "#e04f5f";
         return "#2C8CFF";
     }
 
@@ -207,6 +265,11 @@ class MsgboxComponent: Reactor.Component {
         this.set_outline_focus();
         var color = this.getColor();
         var icon = this.getIcon(color);
+        var width = this.width;
+        if (this.icon) {
+            if (this.hasRoomForIcon()) width += MSGBOX_ICON_COLUMN;
+            else icon = null;
+        }
         var content = this.getContent();
         var hasCancel = this.type.indexOf("error") < 0 && this.type.indexOf("nocancel") < 0 && this.type != "restarting";
         var hasOk = this.type != "connecting" && this.type != "success" && this.type.indexOf("nook") < 0;
@@ -227,7 +290,7 @@ class MsgboxComponent: Reactor.Component {
         var min_height = this.fittedHeight();
         return (<div><div style="position: absolute; size:*; background:black; opacity:0.5;" />
         <div #msgbox-overlay style="size: *; position: absolute; padding: 8px;">
-            <div style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + (this.width) + "px; max-width:100%; min-height:" + min_height + "px; max-height:100%"}>
+            <div role="dialog" aria-label={translate(this.title)} style={"border: none; border-radius: 10px; overflow: hidden; background: color(bg); margin: *; box-shadow: 0 8px 32px rgba(0,0,0,0.18); flow: vertical; width:" + width + "px; max-width:100%; min-height:" + min_height + "px; max-height:100%"}>
             <div .caption style={"background: linear-gradient(135deg, #4a4f57, #2f3338)"}>
                 {translate(this.title)}
             </div>
@@ -242,7 +305,7 @@ class MsgboxComponent: Reactor.Component {
                     {hasLink ? <button .button #jumplink>{translate(this.type.indexOf("dashboard") >= 0 ? 'Dashboard' : 'Upgrade')}</button> : ""}
                     {hasCancel || this.hasRetry ? <button .button #cancel .outline>{translate(this.hasRetry ? "OK" : "Cancel")}</button> : ""}
                     {this.hasSkip() ? <button .button #skip .outline title={translate('Skip')}>{translate('Skip')}</button> : ""}
-                    {hasOk || this.hasRetry ? <button .button #submit>{translate(this.hasRetry ? "Retry" : (this.type == "select-printer" ? "Print" : "OK"))}</button> : ""}
+                    {hasOk || this.hasRetry ? <button .button #submit>{translate(this.hasRetry ? "Retry" : (this.type == "select-printer" ? "Print" : (this.type == "set-printer" ? "Save" : "OK")))}</button> : ""}
                     {hasClose ? <button .button #cancel .outline title={translate('Close')}>{translate('Close')}</button> : ""}
 					{hasNo ? <button .button #cancel .outline title={translate('No')}>{translate('No')}</button> : ""}
                     {hasYes ? <button .button #submit title={translate('Yes')}>{translate("Yes")}</button> : ""}
@@ -451,6 +514,10 @@ class MsgboxComponent: Reactor.Component {
                 return;
             }
         }
+        if (this.type == "windows-user" || this.type == "windows-user-password") {
+            values.winuser = (values.winuser || "").trim();
+            values.password = (values.password || "").trim();
+        }
         if (this.type == "multiple-sessions-nocancel") {
             values.sid = (this.$$(select))[0].value;
         }        
@@ -475,6 +542,7 @@ class MsgboxComponent: Reactor.Component {
             }
             else {
                 el = me.$(#submit);
+                if (!el && me.type.indexOf("hasclose") >= 0) el = me.$(button#cancel);
                 if (el) {
                     view.focus = el;
                 }

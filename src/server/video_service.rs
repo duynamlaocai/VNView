@@ -948,13 +948,22 @@ fn get_recorder(
     let recorder = if record_incoming {
         let tx = None;
         let (technician_id, technician_name) = crate::server::connection::recording_technician();
+        let dir = crate::ui_interface::video_save_directory(root);
+        #[cfg(windows)]
+        if root
+            && (crate::platform::multi_session_enabled() || crate::common::is_session_agent())
+            && !crate::ui_interface::video_save_directory_locked()
+            && !crate::platform::recording_dir_ready(&dir)
+        {
+            return Default::default();
+        }
         Recorder::new(RecorderContext {
             server: true,
             id: Config::get_id(),
-            dir: crate::ui_interface::video_save_directory(root),
+            dir,
             display_idx,
             camera,
-            label: crate::common::hostname(),
+            label: recording_label(),
             technician_id,
             technician_name,
             tx,
@@ -965,6 +974,18 @@ fn get_recorder(
     };
 
     recorder
+}
+
+fn recording_label() -> String {
+    #[cfg(windows)]
+    if crate::common::is_session_agent() {
+        if let Some(user) = crate::platform::windows::get_current_session_username()
+            .filter(|user| !user.is_empty())
+        {
+            return format!("{} {}", crate::common::hostname(), user);
+        }
+    }
+    crate::common::hostname()
 }
 
 const AI_RECORD_FPS: u64 = 4;

@@ -62,7 +62,6 @@ class AddressBook: Reactor.Component
     }
     
     event click $(#retry) (_, __) {
-        //refreshCurrentUser();
     }
 
     event click $(#login-link) (_, __) {
@@ -166,7 +165,6 @@ class AddressBook: Reactor.Component
         if (tags.length != this.selectedTags.length) {
             this.selectedTags = tags;
             handler.set_local_option("selected-tags", tags.join(","));
-            //stdout.println("updated selected tags");
         }
         if (tags.length == 0) return ab.peers;
         var peers = [];
@@ -519,7 +517,6 @@ class SessionList: Reactor.Component {
                 }
             } else if (this.type == "lan") {
                 handler.remove_discovered(id);
-                // Also remove from favorites if present
                 var favs = handler.get_fav();
                 var fi = favs.indexOf(id);
                 if (fi >= 0) {
@@ -529,7 +526,6 @@ class SessionList: Reactor.Component {
                 app.update();
             } else {
                 handler.remove_peer(id);
-                // Also remove from favorites if present
                 var favs = handler.get_fav();
                 var fi = favs.indexOf(id);
                 if (fi >= 0) {
@@ -642,7 +638,6 @@ class MultipleSessions: Reactor.Component {
     }
 
     function stupidUpdate() {
-        /* toggling hidden is what makes the update take effect */
         this.hidden = true;
         this.update();
         var me = this;
@@ -713,56 +708,8 @@ class LanPeers: Reactor.Component {
 
 view.on("size", function() { if (app && app.multipleSessions) app.multipleSessions.onSize(); });
 
-/*
-{
-    peers: [{id: "abcd", username: "", hostname: "", platform: "", alias: "", tags: ["", "", ...]}, ...],
-    tags: [],
-}
-
-function handleAbError(err) {
-    abLoading = false;
-    err = translate(err);
-    stderr.println(err);
-    abError = err;
-    app.update();
-}
-
-function getAb() {
-    abLoading = true;
-    abError = "";
-    app.update();
-    httpRequest(handler.get_api_server() + "/api/ab/get", #post, {}, function(data) {
-        if (data) {
-            if (data.error) {
-                handleAbError(data.error);
-                return;
-            }
-            var tm = data.updated_at;
-            ab = JSON.parse(data.data);
-            if (!ab.tags) ab.tags = [];
-            if (!ab.peers) ab.peers = [];
-        }
-        abLoading = false;
-        app.update();
-    }, function(err, status) {
-        handleAbError(err);
-    }, getHttpHeaders());
-}
-
-function updateAb() {
-    httpRequest(handler.get_api_server() + "/api/ab", #post, { data: JSON.stringify(ab) }, function(data) {
-    }, function(err, status) {
-    }, getHttpHeaders());
-}
-
-function resetAb() {
-    ab = { tags: [], peers: [] };
-    app.update();
-}
-*/
 function updateAbPeer() {
     if (ab.peers.length == 0) return;
-    // to-do: inefficient
     var sessions = handler.get_recent_sessions();
     if (sessions.length == 0) return;
     var s = sessions[0];
@@ -799,7 +746,6 @@ function updateAbPeer() {
     }
     if (updated) {
         updateAb();
-        //stdout.println("Ab peer updated");
     }
 }
 

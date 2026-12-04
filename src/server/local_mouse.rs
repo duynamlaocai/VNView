@@ -170,7 +170,7 @@ fn local_user_in_control(click_to_take: bool) -> bool {
 
 unsafe fn listen(id: u32) {
     let module = GetModuleHandleW(null());
-    let class = crate::platform::windows::wide_string("HopToDeskLocalMouse");
+    let class = crate::platform::windows::wide_string(&hbb_common::brand::text("HopToDeskLocalMouse"));
     let mut wc: WNDCLASSEXW = mem::zeroed();
     wc.cbSize = mem::size_of::<WNDCLASSEXW>() as UINT;
     wc.lpfnWndProc = Some(window_proc);

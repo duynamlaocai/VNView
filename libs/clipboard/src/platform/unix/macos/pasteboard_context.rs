@@ -318,11 +318,14 @@ impl PasteboardContext {
         }
 
         let mut task_lock = self.paste_task.lock().unwrap();
-        let target_dir = PASTE_OBSERVER_INFO
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|task| task.target_path.clone());
+        let target_dir = {
+            let mut asked = PASTE_OBSERVER_INFO.lock().unwrap();
+            if asked.as_ref().is_some_and(|task| task.conn_id == conn_id) {
+                asked.take().map(|task| task.target_path)
+            } else {
+                None
+            }
+        };
         // unreachable in normal case
         let Some(target_dir) = target_dir.as_ref().map(|d| Path::new(d).parent()).flatten() else {
             return Err(CliprdrError::CommonError {
@@ -338,16 +341,19 @@ impl PasteboardContext {
         let target_dir = target_dir.to_owned();
         match FileDescription::parse_file_descriptors(format_data, conn_id) {
             Ok(files) => {
+                if let Some(file) = files.iter().find(|f| !f.name_stays_in_folder()) {
+                    log::warn!(
+                        "Refused a pasted file list: {:?} leaves the paste folder",
+                        file.name
+                    );
+                    return Err(CliprdrError::InvalidRequest {
+                        description: "file name leaves the paste folder".to_string(),
+                    });
+                }
                 task_lock.start(target_dir, files);
                 Ok(())
             }
-            Err(e) => {
-                PASTE_OBSERVER_INFO
-                    .lock()
-                    .unwrap()
-                    .replace(PasteObserverInfo::default());
-                Err(e)
-            }
+            Err(e) => Err(e),
         }
     }
 

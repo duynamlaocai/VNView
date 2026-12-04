@@ -71,6 +71,7 @@ use crate::ui::{get_dllpm_bytes, get_dllph_bytes};
 pub const FLUTTER_RUNNER_WIN32_WINDOW_CLASS: &'static str = "FLUTTER_RUNNER_WIN32_WINDOW"; // main window, install window
 pub const EXPLORER_EXE: &'static str = "explorer.exe";
 pub const ELEVATED_CHILD_ARG: &str = "--elevated-child";
+pub const WAITING_PID_ARG: &str = "--waiting-pid";
 pub const SET_FOREGROUND_WINDOW: &'static str = "SET_FOREGROUND_WINDOW";
 
 const REG_NAME_INSTALL_DESKTOPSHORTCUTS: &str = "DESKTOPSHORTCUTS";
@@ -464,6 +465,45 @@ pub fn start_os_service() {
     }
 }
 
+define_windows_service!(ffi_finished_service_main, finished_service_main);
+
+fn finished_service_main(arguments: Vec<OsString>) {
+    let name = arguments
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| OsString::from(crate::get_app_name()));
+    let status_handle =
+        match service_control_handler::register(name, |_| ServiceControlHandlerResult::NoError) {
+            Ok(handle) => handle,
+            Err(e) => {
+                log::warn!("Could not reach the service manager: {}", e);
+                return;
+            }
+        };
+    if let Err(e) = status_handle.set_service_status(ServiceStatus {
+        service_type: SERVICE_TYPE,
+        current_state: ServiceState::Stopped,
+        controls_accepted: ServiceControlAccept::empty(),
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 0,
+        wait_hint: Duration::default(),
+        process_id: None,
+    }) {
+        log::warn!("Could not report the stopped state: {}", e);
+    }
+}
+
+pub fn report_stopped_to_service_manager() {
+    if !is_root() {
+        return;
+    }
+    if let Err(e) =
+        windows_service::service_dispatcher::start(crate::get_app_name(), ffi_finished_service_main)
+    {
+        log::debug!("Not started by the service manager: {}", e);
+    }
+}
+
 const SERVICE_TYPE: ServiceType = ServiceType::OWN_PROCESS;
 
 extern "C" {
@@ -573,6 +613,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     let mut stored_usid = None;
     let mut viewer_seen_at = None;
     loop {
+        start_requested_tray(session_id);
         let sids: Vec<_> = get_available_sessions(false)
             .iter()
             .map(|e| e.sid)
@@ -597,6 +638,17 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
                             }
                             ipc::Data::SAS => {
                                 send_sas();
+                            }
+                            ipc::Data::SessionAgent(ipc::DataSessionAgent::Start(sid)) => {
+                                if !stream.peer_is_elevated() {
+                                    log::warn!("Refused a session agent for {} to a peer that is not elevated", sid);
+                                } else if !multi_session_enabled() {
+                                    log::warn!("Refused a session agent for {}: multi_session is off", sid);
+                                } else if !get_available_sessions(false).iter().any(|s| s.sid == sid) {
+                                    log::warn!("Refused a session agent for {}: no such active session", sid);
+                                } else if let Err(e) = launch_session_agent(sid) {
+                                    log::error!("Failed to launch the session agent for {}: {}", sid, e);
+                                }
                             }
                             ipc::Data::UserSid(Some(usid)) if !stream.peer_is_elevated() => {
                                 log::warn!("Refused a session change to {} from a peer that is not elevated", usid);
@@ -730,6 +782,40 @@ async fn launch_server(session_id: DWORD, close_first: bool) -> ResultType<HANDL
     Ok(h)
 }
 
+pub fn multi_session_enabled() -> bool {
+    get_reg("multi_session") == "true"
+}
+
+pub fn set_multi_session(enable: bool) {
+    let (subkey, _, _, _) = get_install_info();
+    let cmd = if enable {
+        format!("chcp 65001>nul\nreg add \"{subkey}\" /f /v multi_session /t REG_SZ /d \"true\"")
+    } else {
+        format!("chcp 65001>nul\nreg delete \"{subkey}\" /f /v multi_session")
+    };
+    run_cmds(cmd, false, "multi_session").ok();
+}
+
+fn launch_session_agent(session_id: DWORD) -> ResultType<()> {
+    let cmd = format!(
+        "\"{}\" --session-agent",
+        std::env::current_exe()?.to_str().unwrap_or("")
+    );
+    use std::os::windows::ffi::OsStrExt;
+    let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd)
+        .encode_wide()
+        .chain(Some(0).into_iter())
+        .collect();
+    let mut token_pid = 0;
+    let h = unsafe { LaunchProcessWin(wstr.as_ptr(), session_id, FALSE, &mut token_pid) };
+    if h.is_null() {
+        bail!("{}", io::Error::last_os_error());
+    }
+    unsafe { CloseHandle(h) };
+    log::info!("Started the session agent in session {}", session_id);
+    Ok(())
+}
+
 pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
     let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
     run_as_user_exe(&exe, arg)
@@ -752,6 +838,11 @@ pub fn active_console_session_id() -> Option<u32> {
     } else {
         Some(id)
     }
+}
+
+pub fn run_as_session_user(arg: Vec<&str>, session_id: u32) -> ResultType<Option<std::process::Child>> {
+    let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    run_exe_in_session(&exe, arg, session_id)
 }
 
 fn run_exe_in_session(exe: &str, arg: Vec<&str>, session_id: u32) -> ResultType<Option<std::process::Child>> {
@@ -1017,6 +1108,20 @@ pub fn set_share_rdp(enable: bool) {
     run_cmds(cmd, false, "share_rdp").ok();
 }
 
+pub fn has_other_signed_in_session() -> bool {
+    if !is_installed() || !is_share_rdp() {
+        return false;
+    }
+    let own = get_current_process_session_id();
+    get_available_sessions(false)
+        .iter()
+        .any(|s| Some(s.sid) != own && session_has_user(s.sid))
+}
+
+pub fn session_has_user(sid: u32) -> bool {
+    !get_session_username(sid).is_empty()
+}
+
 pub fn get_current_process_session_id() -> Option<u32> {
     let mut sid = 0;
     if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut sid) == TRUE } {
@@ -1051,11 +1156,32 @@ pub fn dns_domain() -> String {
     String::from_utf16_lossy(&buf[..size as usize])
 }
 
+fn native_current_version_key() -> std::io::Result<RegKey> {
+    RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
+        "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+        KEY_READ | KEY_WOW64_64KEY,
+    )
+}
+
 pub fn display_version() -> String {
-    RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+    native_current_version_key()
         .and_then(|key| key.get_value::<String, _>("DisplayVersion"))
         .unwrap_or_default()
+}
+
+pub fn product_name() -> Option<String> {
+    let key = native_current_version_key().ok()?;
+    let name: String = key.get_value("ProductName").ok()?;
+    let build: u32 = key
+        .get_value::<String, _>("CurrentBuildNumber")
+        .ok()
+        .and_then(|build| build.trim().parse().ok())
+        .unwrap_or(0);
+    if build >= 22000 {
+        Some(name.replacen("Windows 10 ", "Windows 11 ", 1))
+    } else {
+        Some(name)
+    }
 }
 
 pub fn get_active_username() -> String {
@@ -1111,11 +1237,29 @@ fn get_session_username(session_id: u32) -> String {
         .to_owned()
 }
 
+pub fn session_of_windows_user(user: &str) -> Option<u32> {
+    let user = user.trim();
+    let user = user.rsplit('\\').next().unwrap_or(user);
+    let wanted = user.split('@').next().unwrap_or(user).trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut matches = get_available_sessions(false)
+        .into_iter()
+        .map(|s| s.sid)
+        .filter(|sid| get_session_username(*sid).to_lowercase() == wanted);
+    let sid = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(sid)
+}
+
 pub fn get_available_sessions(name: bool) -> Vec<WindowsSession> {
     extern "C" {
         fn get_available_session_ids(buf: *mut wchar_t, buf_size: c_int, include_rdp: bool);
     }
-    const BUF_SIZE: c_int = 1024;
+    const BUF_SIZE: c_int = 8192;
     let mut buf: Vec<wchar_t> = vec![0; BUF_SIZE as usize];
 
     let station_session_id_array = unsafe {
@@ -1525,6 +1669,29 @@ fn copy_if_exists(src: &Path, dst: &Path) -> bool {
             false
         }
     }
+}
+
+pub fn is_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::symlink_metadata(path).map_or(false, |m| m.file_attributes() & 0x0400 != 0)
+}
+
+pub fn private_recording_directory() -> PathBuf {
+    let windows_dir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
+    PathBuf::from(format!(
+        "{}\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{}\\recordings",
+        windows_dir,
+        crate::get_app_name()
+    ))
+}
+
+pub fn recording_dir_ready(dir: &str) -> bool {
+    let path = Path::new(dir);
+    let ready = std::fs::create_dir_all(path).is_ok() && crate::ipc::dir_is_private(path);
+    if !ready {
+        log::error!("The recording folder is missing or not private");
+    }
+    ready
 }
 
 fn helper_command(program: &str) -> std::process::Command {
@@ -1954,8 +2121,20 @@ fn netsh_add_firewall_rule(rule_name: &str, exe: &str, direction: &str) {
 }
 
 fn taskkill_force(image_name: &str, exclude_current_pid: bool) {
-    let keep = if exclude_current_pid { vec![get_current_pid()] } else { Vec::new() };
+    let mut keep = Vec::new();
+    if exclude_current_pid {
+        keep.push(get_current_pid());
+        keep.extend(waiting_pid());
+    }
     taskkill_except(image_name, &keep);
+}
+
+fn waiting_pid() -> Option<u32> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter()
+        .position(|a| a == WAITING_PID_ARG)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|pid| pid.parse().ok())
 }
 
 fn taskkill_except(image_name: &str, keep_pids: &[u32]) {
@@ -2295,7 +2474,7 @@ fn roll_back_install(
     anyhow!("install failed: {}", reason)
 }
 
-fn install_log(msg: &str) {
+pub(crate) fn install_log(msg: &str) {
     let log_path = Config::shared_path("install.log");
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -3033,6 +3212,8 @@ pub fn relaunch_install_elevated(args: &[String]) -> i32 {
     };
     let mut forwarded: Vec<String> = args.iter().map(|a| cli_quote(a)).collect();
     forwarded.push(ELEVATED_CHILD_ARG.to_owned());
+    forwarded.push(WAITING_PID_ARG.to_owned());
+    forwarded.push(get_current_pid().to_string());
     match run_uac_wait(&exe, &forwarded.join(" ")) {
         Ok(code) => code,
         Err(e) => {
@@ -3279,6 +3460,10 @@ pub fn process_args(pid: u32) -> Vec<String> {
     args
 }
 
+fn tray_request_path() -> PathBuf {
+    Config::shared_path("StartTray.toml")
+}
+
 pub fn start_tray_after_install(exe: &str) {
     let launched = if is_root() {
         let session = match get_current_process_session_id() {
@@ -3286,19 +3471,38 @@ pub fn start_tray_after_install(exe: &str) {
             _ => active_console_session_id(),
         };
         match session {
-            Some(id) => run_exe_in_session(exe, vec!["--tray", REFRESH_ICONS_ARG], id).map(|_| ()),
+            Some(id) => run_exe_in_session(exe, vec!["--tray", REFRESH_ICONS_ARG], id)
+                .map(|_| "tray started"),
             None => Err(anyhow!("no interactive session")),
         }
+    } else if get_current_process_session_id() == Some(0) {
+        fs::write(tray_request_path(), "")
+            .map(|_| "tray start handed to the service")
+            .map_err(|e| e.into())
     } else {
         std::process::Command::new(exe)
             .args(["--tray", REFRESH_ICONS_ARG])
             .spawn()
-            .map(|_| ())
+            .map(|_| "tray started")
             .map_err(|e| e.into())
     };
     match launched {
-        Ok(()) => install_log("tray started"),
+        Ok(message) => install_log(message),
         Err(e) => install_log(&format!("tray start failed: {}", e)),
+    }
+}
+
+fn start_requested_tray(session_id: DWORD) {
+    let request = tray_request_path();
+    if fs::remove_file(&request).is_err() {
+        return;
+    }
+    let launched: ResultType<_> = std::env::current_exe()
+        .map_err(|e| e.into())
+        .and_then(|exe| run_exe_in_session(&exe.to_string_lossy(), vec!["--tray", REFRESH_ICONS_ARG], session_id));
+    match launched {
+        Ok(_) => install_log("tray started by the service"),
+        Err(e) => install_log(&format!("tray start by the service failed: {}", e)),
     }
 }
 
@@ -3577,6 +3781,26 @@ pub fn wide_string(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(Some(0).into_iter())
         .collect()
+}
+
+pub fn own_resource(name: &str) -> Option<Vec<u8>> {
+    use winapi::um::libloaderapi::{
+        FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
+    };
+    let name = wide_string(name);
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let found = FindResourceW(module, name.as_ptr(), RT_RCDATA);
+        if found.is_null() {
+            return None;
+        }
+        let size = SizeofResource(module, found) as usize;
+        let data = LockResource(LoadResource(module, found)) as *const u8;
+        if data.is_null() || size == 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(data, size).to_vec())
+    }
 }
 
 pub unsafe fn register_raw_mouse(hwnd: HWND, flags: DWORD) -> bool {
@@ -5043,8 +5267,26 @@ pub fn rbexe() -> String {
 // Remote Printing Support
 // ============================================================================
 
-/// Get list of available printers on this Windows machine
 pub fn get_printers() -> Vec<String> {
+    printers_with_ports()
+        .into_iter()
+        .filter(|(_, port)| !is_print_relay_port(port))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+fn is_print_relay_port(port: &str) -> bool {
+    let port = port.to_ascii_lowercase();
+    port.starts_with(r"\\.\pipe\") && port.ends_with("printer")
+}
+
+fn is_print_relay(printer_name: &str) -> bool {
+    printers_with_ports()
+        .iter()
+        .any(|(name, port)| name == printer_name && is_print_relay_port(port))
+}
+
+fn printers_with_ports() -> Vec<(String, String)> {
     use std::ptr;
 
     #[repr(C)]
@@ -5134,7 +5376,12 @@ pub fn get_printers() -> Vec<String> {
             if !info.pPrinterName.is_null() {
                 let name = wide_string_to_string(info.pPrinterName);
                 if !name.is_empty() {
-                    printers.push(name);
+                    let port = if info.pPortName.is_null() {
+                        String::new()
+                    } else {
+                        wide_string_to_string(info.pPortName)
+                    };
+                    printers.push((name, port));
                 }
             }
         }
@@ -5216,8 +5463,17 @@ pub fn is_printer_online(printer_name: &str) -> bool {
 pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> ResultType<Option<String>> {
     let target_printer = match printer_name {
         Some(name) if !name.is_empty() => name,
-        _ => get_default_printer().ok_or_else(|| anyhow!("No default printer found"))?,
+        _ => {
+            let printers = get_printers();
+            get_default_printer()
+                .filter(|name| printers.contains(name))
+                .or_else(|| printers.into_iter().next())
+                .ok_or_else(|| anyhow!("No printer found on this computer"))?
+        }
     };
+    if is_print_relay(&target_printer) {
+        bail!("{} cannot print on paper. Choose another printer.", target_printer);
+    }
 
     log::info!("Sending {} bytes to printer: {}", data.len(), target_printer);
 
@@ -5232,7 +5488,12 @@ pub fn send_raw_data_to_printer(printer_name: Option<String>, data: Vec<u8>) -> 
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let path = format!("{}\\Documents\\HopToDesk_Print_{}.pdf", docs, ts);
+            let path = format!(
+                "{}\\Documents\\{}{}.pdf",
+                docs,
+                hbb_common::brand::text("HopToDesk_Print_"),
+                ts
+            );
             log::info!("Writing PDF directly to: {}", path);
             std::fs::write(&path, &data)?;
             log::info!("Successfully saved PDF ({} bytes) to {}", data.len(), path);
@@ -5280,7 +5541,11 @@ fn print_pdf_via_shell(data: &[u8], printer_name: &str) -> ResultType<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let temp_path = temp_dir.join(format!("HopToDesk_Print_{}.pdf", ts));
+    let temp_path = temp_dir.join(format!(
+        "{}{}.pdf",
+        hbb_common::brand::text("HopToDesk_Print_"),
+        ts
+    ));
     std::fs::write(&temp_path, data)?;
     log::info!("Saved temp PDF to: {}", temp_path.display());
 
@@ -5337,7 +5602,7 @@ fn send_raw_data_to_printer_spooler(target_printer: &str, data: &[u8]) -> Result
     }
 
     let printer_name_wide = wide_string(target_printer);
-    let doc_name = wide_string("HopToDesk Remote Print Job");
+    let doc_name = wide_string(&hbb_common::brand::text("HopToDesk Remote Print Job"));
     let datatype = wide_string("RAW");
 
     unsafe {
@@ -5422,8 +5687,13 @@ fn wide_string_to_string(ptr: *const u16) -> String {
 // Named Pipe Print Server (for capturing print jobs on remote machine)
 // ============================================================================
 
-pub const PRINTER_PIPE_NAME: &str = r"\\.\pipe\HopToDeskPrinter";
-pub const VIRTUAL_PRINTER_NAME: &str = "HopToDesk Printer";
+pub fn printer_pipe_name() -> String {
+    hbb_common::brand::text(r"\\.\pipe\HopToDeskPrinter").into_owned()
+}
+
+pub fn virtual_printer_name() -> String {
+    hbb_common::brand::text("HopToDesk Printer").into_owned()
+}
 
 /// Callback type for when a print job is received
 pub type PrintJobCallback = Box<dyn Fn(Vec<u8>) + Send + Sync>;
@@ -5467,7 +5737,7 @@ where
     let callback = std::sync::Arc::new(callback);
 
     std::thread::spawn(move || {
-        let pipe_name = wide_string(PRINTER_PIPE_NAME);
+        let pipe_name = wide_string(&printer_pipe_name());
         let mut create_failures = 0u32;
 
         loop {
@@ -5572,7 +5842,7 @@ pub fn is_print_pipe_alive() -> bool {
         fn WaitNamedPipeW(lpNamedPipeName: *const u16, nTimeOut: u32) -> i32;
     }
     const ERROR_SEM_TIMEOUT: i32 = 121;
-    let name = wide_string(PRINTER_PIPE_NAME);
+    let name = wide_string(&printer_pipe_name());
     unsafe {
         if WaitNamedPipeW(name.as_ptr(), 1) != 0 {
             return true;
@@ -5611,7 +5881,7 @@ pub fn drop_queued_print_jobs() -> ResultType<u32> {
     const PRINTER_CONTROL_PURGE: u32 = 3;
     const ERROR_INVALID_PRINTER_NAME: i32 = 1801;
 
-    let name = wide_string(VIRTUAL_PRINTER_NAME);
+    let name = wide_string(&virtual_printer_name());
     let defaults = PRINTER_DEFAULTSW {
         pDatatype: null_mut(),
         pDevMode: null_mut(),
@@ -5624,7 +5894,7 @@ pub fn drop_queued_print_jobs() -> ResultType<u32> {
             if err.raw_os_error() == Some(ERROR_INVALID_PRINTER_NAME) {
                 return Ok(0);
             }
-            bail!("Failed to open {}: {}", VIRTUAL_PRINTER_NAME, err);
+            bail!("Failed to open {}: {}", virtual_printer_name(), err);
         }
 
         let mut needed: u32 = 0;
@@ -5651,7 +5921,7 @@ pub fn drop_queued_print_jobs() -> ResultType<u32> {
         } else {
             Err(anyhow!(
                 "Failed to clear the {} queue: {}",
-                VIRTUAL_PRINTER_NAME,
+                virtual_printer_name(),
                 io::Error::last_os_error()
             ))
         };
@@ -5662,7 +5932,8 @@ pub fn drop_queued_print_jobs() -> ResultType<u32> {
 
 /// Check if the HopToDesk virtual printer is installed
 pub fn is_virtual_printer_installed() -> bool {
-    get_printers().iter().any(|p| p == VIRTUAL_PRINTER_NAME)
+    let own = virtual_printer_name();
+    printers_with_ports().iter().any(|(name, _)| *name == own)
 }
 
 /// Get list of available printer drivers
@@ -5857,7 +6128,7 @@ pub fn install_virtual_printer() -> ResultType<()> {
             // Fall back to using existing port or FILE: port
         } else {
             // Add the port using XcvData
-            let port_name = wide_string(PRINTER_PIPE_NAME);
+            let port_name = wide_string(&printer_pipe_name());
             let port_data: Vec<u8> = port_name.iter()
                 .flat_map(|&w| w.to_le_bytes())
                 .collect();
@@ -5885,8 +6156,8 @@ pub fn install_virtual_printer() -> ResultType<()> {
         }
 
         // Now add the printer
-        let mut printer_name = wide_string(VIRTUAL_PRINTER_NAME);
-        let mut port_name = wide_string(PRINTER_PIPE_NAME);
+        let mut printer_name = wide_string(&virtual_printer_name());
+        let mut port_name = wide_string(&printer_pipe_name());
         let mut driver_name = wide_string(&driver);
         let mut print_processor = wide_string("winprint");
         let mut datatype = wide_string("RAW");
@@ -5968,11 +6239,11 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
 
     match drop_queued_print_jobs() {
         Ok(0) => {}
-        Ok(n) => log::info!("Dropped {} print job(s) before removing {}", n, VIRTUAL_PRINTER_NAME),
+        Ok(n) => log::info!("Dropped {} print job(s) before removing {}", n, virtual_printer_name()),
         Err(e) => log::warn!("{}", e),
     }
 
-    let printer_name = wide_string(VIRTUAL_PRINTER_NAME);
+    let printer_name = wide_string(&virtual_printer_name());
     let defaults = PRINTER_DEFAULTSW {
         pDatatype: null_mut(),
         pDevMode: null_mut(),
@@ -5989,7 +6260,7 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
         {
             bail!(
                 "Failed to open {} for removal: {}",
-                VIRTUAL_PRINTER_NAME,
+                virtual_printer_name(),
                 io::Error::last_os_error()
             );
         }
@@ -5998,7 +6269,7 @@ pub fn uninstall_virtual_printer() -> ResultType<()> {
         let error = io::Error::last_os_error();
         ClosePrinter(printer_handle);
         if !deleted {
-            bail!("Failed to remove {}: {}", VIRTUAL_PRINTER_NAME, error);
+            bail!("Failed to remove {}: {}", virtual_printer_name(), error);
         }
     }
 

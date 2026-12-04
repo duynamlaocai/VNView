@@ -392,6 +392,10 @@ impl Decoder {
                 0
             };
         }
+        #[cfg(all(windows, feature = "nativecodec"))]
+        {
+            decoding.h264_shows_first_frame = true;
+        }
         #[cfg(feature = "mediacodec")]
         if enable_hwcodec_option() {
             decoding.ability_h264 =

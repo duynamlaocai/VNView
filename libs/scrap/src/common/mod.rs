@@ -48,6 +48,8 @@ pub mod codec;
 pub mod convert;
 #[cfg(feature = "nativecodec")]
 pub mod hwcodec;
+#[cfg(all(any(windows, target_os = "macos"), feature = "nativecodec"))]
+pub mod h264_sps;
 #[cfg(all(windows, feature = "nativecodec"))]
 pub mod mediafoundation;
 #[cfg(all(target_os = "macos", feature = "nativecodec"))]

@@ -68,6 +68,20 @@ fn cache_key(filename: &str, is_dir: bool) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
+fn is_local_drive_path(filename: &str) -> bool {
+    let b = filename.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+#[cfg(any(windows, test))]
+fn bare_name(filename: &str) -> &str {
+    filename
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or(filename)
+}
+
 fn resize_to_target(w: u32, h: u32, rgba: Vec<u8>, target: u32) -> (u32, u32, Vec<u8>) {
     if (w == target && h == target) || w == 0 || h == 0 {
         return (w, h, rgba);
@@ -96,6 +110,10 @@ fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
+    let bare_wide: Vec<u16> = std::ffi::OsStr::new(bare_name(filename))
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let size_flag = if target_px <= 20 {
         SHGFI_SMALLICON
     } else {
@@ -104,8 +122,7 @@ fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u
     unsafe {
         let cb = std::mem::size_of::<SHFILEINFOW>() as u32;
         let mut sfi: SHFILEINFOW = std::mem::zeroed();
-        let has_path = filename.contains(|c| c == '/' || c == '\\');
-        let mut got = if has_path {
+        let mut got = if is_local_drive_path(filename) {
             SHGetFileInfoW(wide.as_ptr(), 0, &mut sfi, cb, SHGFI_ICON | size_flag)
         } else {
             0
@@ -118,7 +135,7 @@ fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u
             };
             sfi = std::mem::zeroed();
             got = SHGetFileInfoW(
-                wide.as_ptr(),
+                bare_wide.as_ptr(),
                 attrs,
                 &mut sfi,
                 cb,
@@ -338,4 +355,27 @@ fn fetch_os_icon(filename: &str, is_dir: bool, target_px: u32) -> Option<(u32, u
 #[cfg(not(any(windows, target_os = "macos")))]
 fn fetch_os_icon(_filename: &str, _is_dir: bool, _target_px: u32) -> Option<(u32, u32, Vec<u8>)> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bare_name, is_local_drive_path};
+
+    #[test]
+    fn only_drive_letter_paths_reach_the_disk() {
+        assert!(is_local_drive_path("C:\\Users\\example\\a.txt"));
+        assert!(is_local_drive_path("d:/data/a.txt"));
+        assert!(!is_local_drive_path("\\\\server.example\\share\\a.txt"));
+        assert!(!is_local_drive_path("//server.example/share/a.txt"));
+        assert!(!is_local_drive_path("\\\\?\\UNC\\server.example\\share\\a.txt"));
+        assert!(!is_local_drive_path("a.txt"));
+        assert!(!is_local_drive_path("C:"));
+    }
+
+    #[test]
+    fn the_generic_icon_lookup_gets_the_name_only() {
+        assert_eq!(bare_name("\\\\server.example\\share\\a.txt"), "a.txt");
+        assert_eq!(bare_name("//server.example/share/b.pdf"), "b.pdf");
+        assert_eq!(bare_name("c.png"), "c.png");
+    }
 }

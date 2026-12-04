@@ -1,10 +1,8 @@
-// Connection state constants
 var PF_STATE_INITIALIZING = "initializing";
 var PF_STATE_WAITING = "waiting";
 var PF_STATE_CONNECTED = "connected";
 var PF_STATE_ERROR = "error";
 
-// Global connection state for port forward / RDP
 var pf_conn_state = PF_STATE_INITIALIZING;
 var pf_conn_error = "";
 var pf_conn_start_time = null;
@@ -47,7 +45,6 @@ class PortForward: Reactor.Component {
             return this.renderRdp();
         }
 
-        // --- Generic Port Forward (unchanged logic) ---
         if (args.length) {
             this.pfs = [args];
         } else {
@@ -192,7 +189,6 @@ class PortForward: Reactor.Component {
         </div>;
     }
 
-    // --- Event handlers ---
 
     event click $(#add) () {
         var port = ($(#port).value || "").toInteger() || 0;
@@ -271,17 +267,14 @@ function initializePortForward()
 
     var is_rdp = handler.is_rdp();
     if (is_rdp) {
-        // Set initial state
         setPfState(PF_STATE_INITIALIZING);
 
-        // Transition to "waiting" after a short delay (tunnel listener is starting)
         self.timer(1500ms, function() {
             if (pf_conn_state == PF_STATE_INITIALIZING) {
                 setPfState(PF_STATE_WAITING);
             }
         });
 
-        // Start duration update timer
         pf_duration_timer = self.timer(1000ms, function() {
             if (pf_conn_state == PF_STATE_CONNECTED) {
                 var el = $(#file-transfer);
@@ -293,13 +286,11 @@ function initializePortForward()
         });
     }
 
-    // Hook into updatePi to detect successful connection
     var origUpdatePi = handler.updatePi;
     handler.updatePi = function(v) {
         if (is_rdp && (pf_conn_state == PF_STATE_INITIALIZING || pf_conn_state == PF_STATE_WAITING || pf_conn_state == PF_STATE_ERROR)) {
             setPfState(PF_STATE_CONNECTED);
         }
-        // Call original handler (header update, minimize, etc.)
         if (origUpdatePi) origUpdatePi.call(handler, v);
     };
 
@@ -312,6 +303,9 @@ function initializePortForward()
                 pf_tunnel_status[port] = { state: "connected", error: "" };
                 var el = $(#file-transfer);
                 if (el && el.parent) el.parent.content(<PortForward />);
+            }
+            if (is_rdp && pf_conn_state == PF_STATE_ERROR) {
+                setPfState(PF_STATE_CONNECTED);
             }
             return; // don't show a visible msgbox
         }

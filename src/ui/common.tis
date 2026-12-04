@@ -21,7 +21,6 @@ var scaleFactor = 1;
 function scaleIt(x) {
     return (x * scaleFactor).toInteger();
 }
-//stdout.println("scaleFactor", scaleFactor);
 
 function translate(name) {
     try {
@@ -83,7 +82,6 @@ function getTime() {
 
 function platformSvg(platform, color) {
     platform = (platform || "").toLowerCase();
-	//#2C8CFF
     if (platform == "linux" || platform == "freebsd") {
         return <svg viewBox="0 0 256 256">
                     <g transform="translate(0 256) scale(.1 -.1)" fill="#FFFFFF">
@@ -182,6 +180,7 @@ var svg_send = <svg viewBox="0 0 448 448">
 </svg>;
 var svg_chat = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
 var svg_close = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
+var svg_ctrl_alt_del = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="8" width="6" height="8" rx="1.5" ry="1.5"/><rect x="9" y="8" width="6" height="8" rx="1.5" ry="1.5"/><rect x="16.5" y="8" width="6" height="8" rx="1.5" ry="1.5"/></svg>;
 var svg_keyboard = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 16h8"/></svg>;
 
 function scrollToBottom(el) {
@@ -194,7 +193,6 @@ function getNowStr() {
     return String.printf("%02d:%02d:%02d", now.hour, now.minute, now.second);
 }
 
-/******************** start of chatbox ****************************************/
 class ChatBox: Reactor.Component {
   this var msgs = [];
   this var callback;
@@ -255,9 +253,7 @@ class ChatBox: Reactor.Component {
       view.focus = $(input);
   }
 }
-/******************** end of chatbox ****************************************/
 
-/******************** start of msgbox ****************************************/
 var remember_password = false;
 var last_msgbox_tag = "";
 var last_msgbox_type = "";
@@ -274,6 +270,9 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
         closeMsgbox();
         return;
     }
+    var typeAndIcon = type.split("|");
+    type = typeAndIcon[0];
+    var icon = typeAndIcon.length > 1 ? typeAndIcon[1] : "";
     var remember = false;
     try { remember = handler.get_remember(); } catch(e) {}
     var autoLogin = false;
@@ -289,10 +288,6 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
             }
             handler.login("", "", res.password, res.remember); 
             if (!is_port_forward) {
-              // Specially handling file transfer for no permission hanging issue (including 60ms
-              // timer in setPermission.
-              // For wrong password input hanging issue, we can not use handler.msgbox.
-              // But how about wrong password for file transfer?
               if (is_file_transfer) handler.msgbox("connecting", "Connecting...", "Logging in...");
               else msgbox("connecting", "Connecting...", "Logging in...");
             }
@@ -304,6 +299,21 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
                 return;
             }
             handler.send2fa(res.code, res.trust_this_device || false);
+            msgbox("connecting", "Connecting...", "Logging in...");
+        };
+    } else if (type == "windows-user" || type == "windows-user-password") {
+        callback = function (res) {
+            if (!res) {
+                view.close();
+                return;
+            }
+            if (res.password) {
+                handler.login("", "", res.password, res.remember || false);
+            } else if (res.winuser) {
+                handler.login_windows_user(res.winuser);
+            } else {
+                return " ";
+            }
             msgbox("connecting", "Connecting...", "Logging in...");
         };
     } else if (type.indexOf("input-insecure") >= 0) {
@@ -359,13 +369,14 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
 	
     if (type.indexOf("custom") < 0) {
         var needs_local_typing = type.indexOf("input-password") >= 0 || type.indexOf("input-2fa") >= 0
-            || type.indexOf("session-login") >= 0 || type == "session-re-login";
+            || type.indexOf("session-login") >= 0 || type == "session-re-login"
+            || type.indexOf("windows-user") >= 0;
         try { handler.set_dialog_key_pause(needs_local_typing); } catch (e) {}
     }
 
     last_msgbox_type = type;
     last_msgbox_tag = type + "-" + title + "-" + content + "-" + link;
-    $(#msgbox).content(<MsgboxComponent width={width} height={height} autoLogin={autoLogin} type={type} title={title} content={content} link={link} remember={remember} callback={callback} contentStyle={contentStyle} hasRetry={hasRetry} />);
+    $(#msgbox).content(<MsgboxComponent width={width} height={height} autoLogin={autoLogin} type={type} icon={icon} title={title} content={content} link={link} remember={remember} callback={callback} contentStyle={contentStyle} hasRetry={hasRetry} />);
 }
 
 function connecting() {
@@ -376,8 +387,8 @@ handler.msgbox = function(type, title, text, link = "", hasRetry=false) {
     if (type == "connecting" && (title == "Connecting..." || title == "Reconnecting")) {
         multi_monitor_preference_applied = false;
     }
-    // crash somehow (when input wrong password), even with small time, for example, 1ms
-    self.timer(60ms, function() { msgbox(type, title, text, link, null, 180, 500, hasRetry); });
+    var height = type == "windows-user-password" ? 260 : 180;
+    self.timer(60ms, function() { msgbox(type, title, text, link, null, height, 500, hasRetry); });
 }
 
 handler.cancel_msgbox = function(tag) {
@@ -408,7 +419,6 @@ function retryConnect(cancelTimer=false) {
     if (!is_port_forward) connecting();
 	handler.reconnect();
 }
-/******************** end of msgbox ****************************************/
 
 function Progress()
 {
@@ -492,7 +502,6 @@ class PasswordComponent: Reactor.Component {
     }
 }
 
-// type: #post, #get, #delete, #put
 function httpGetRequest(url, type, params, _onSuccess, _onError, headers="") {
     if (type != #get) {
         stderr.println("only get ok");
@@ -547,7 +556,6 @@ class MultipleSessionComponent extends Reactor.Component {
     }
 }
 
-/******************** start of popup menu overlay ************************/
 var _activePopup = null;
 var _popupAnchor = null;
 

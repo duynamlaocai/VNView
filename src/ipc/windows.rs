@@ -23,7 +23,8 @@ use windows::{
         Security::{
             Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT},
             EqualSid, GetAce, GetTokenInformation, IsWellKnownSid, TokenUser,
-            WinBuiltinAdministratorsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
+            WinBuiltinAdministratorsSid, WinLocalServiceSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE,
+            ACE_HEADER, ACL,
             DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
             TOKEN_QUERY, TOKEN_USER,
         },
@@ -70,7 +71,29 @@ pub(super) fn is_protected(postfix: &str) -> bool {
 }
 
 pub(super) fn has_private_listener(postfix: &str) -> bool {
-    postfix == CM_POSTFIX
+    postfix == CM_POSTFIX || postfix.starts_with(SESSION_CM_PREFIX)
+}
+
+const SESSION_CM_PREFIX: &str = "_cm_s";
+
+pub(super) fn session_cm_postfix(sid: u32) -> String {
+    format!("{SESSION_CM_PREFIX}{sid}")
+}
+
+pub(super) async fn connect_session_cm(path: &str, sid: u32) -> ResultType<ConnectionClient> {
+    let client = open_pipe_waiting(path).await?;
+    let pipe = HANDLE(client.as_raw_handle());
+    let pid = server_pid(pipe)?;
+    let mut session = 0;
+    unsafe { GetNamedPipeServerSessionId(pipe, &mut session) }
+        .context("Failed to resolve session connection manager session")?;
+    if session != sid {
+        bail!("Session connection manager runs in session {} instead of {}", session, sid);
+    }
+    if super::ipc_auth::peer_is_another_executable(Some(pid), None, SESSION_CM_PREFIX) {
+        bail!("Session connection manager runs another executable");
+    }
+    Ok(client)
 }
 
 pub(super) fn secure_main_path(main_path: &str) -> String {
@@ -91,6 +114,34 @@ fn owner_only_attributes(extra: &str) -> io::Result<SecurityAttributes> {
     SecurityAttributes::from_sddl(&format!(
         "O:{owner}D:P(A;;GA;;;SY)(A;;GA;;;{owner}){extra}"
     ))
+}
+
+pub(super) fn session_agent_security_attributes() -> io::Result<SecurityAttributes> {
+    SecurityAttributes::from_sddl("O:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)")
+}
+
+pub(super) async fn connect_session_agent(path: &str, sid: u32) -> ResultType<ConnectionClient> {
+    let client = open_pipe_waiting(path).await?;
+    ensure_session_agent_server(&client, sid)?;
+    Ok(client)
+}
+
+fn ensure_session_agent_server(client: &ConnectionClient, sid: u32) -> ResultType<()> {
+    let pipe = HANDLE(client.as_raw_handle());
+    let pid = server_pid(pipe)?;
+    if !owned_by_system(pipe)? {
+        bail!("Session agent pipe is not owned by SYSTEM");
+    }
+    let mut session = 0;
+    unsafe { GetNamedPipeServerSessionId(pipe, &mut session) }
+        .context("Failed to resolve session agent session")?;
+    if session != sid {
+        bail!("Session agent runs in session {} instead of {}", session, sid);
+    }
+    if super::ipc_auth::peer_is_another_executable(Some(pid), None, "_session_agent") {
+        bail!("Session agent runs another executable");
+    }
+    Ok(())
 }
 
 fn open_pipe(path: &str) -> io::Result<ConnectionClient> {
@@ -262,7 +313,70 @@ fn ensure_restricted_dacl(dacl: *const ACL, owner: PSID) -> ResultType<()> {
     Ok(())
 }
 
-fn owned_by_system_or_admins(pipe: HANDLE) -> ResultType<bool> {
+pub(super) fn dir_is_private(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const READ_CONTROL: u32 = 0x0002_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    let Ok(dir) = OpenOptions::new()
+        .access_mode(READ_CONTROL)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+    else {
+        return false;
+    };
+    match dir.metadata() {
+        Ok(meta) if meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 => {}
+        _ => return false,
+    }
+    let mut owner = PSID::default();
+    let mut dacl = std::ptr::null_mut();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let read = unsafe {
+        GetSecurityInfo(
+            HANDLE(dir.as_raw_handle()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            Some(&mut dacl),
+            None,
+            Some(&mut descriptor),
+        )
+    };
+    if read.ok().is_err() {
+        return false;
+    }
+    let _descriptor = LocalAllocation(descriptor.0);
+    let trusted = |sid: PSID| unsafe {
+        IsWellKnownSid(sid, WinLocalSystemSid).as_bool()
+            || IsWellKnownSid(sid, WinBuiltinAdministratorsSid).as_bool()
+            || IsWellKnownSid(sid, WinLocalServiceSid).as_bool()
+    };
+    if owner.0.is_null() || dacl.is_null() || !trusted(owner) {
+        return false;
+    }
+    for index in 0..unsafe { (*dacl).AceCount } {
+        let mut ace = std::ptr::null_mut();
+        if unsafe { GetAce(dacl, index.into(), &mut ace) }.is_err() {
+            return false;
+        }
+        let header = unsafe { &*(ace as *const ACE_HEADER) };
+        if header.AceType != ACCESS_ALLOWED_ACE_TYPE
+            || usize::from(header.AceSize) < std::mem::size_of::<ACCESS_ALLOWED_ACE>()
+        {
+            return false;
+        }
+        let ace = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
+        if !trusted(PSID(std::ptr::addr_of!(ace.SidStart) as *mut c_void)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn pipe_owner_is(pipe: HANDLE, admins_too: bool) -> ResultType<bool> {
     let mut owner = PSID::default();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     unsafe {
@@ -285,8 +399,16 @@ fn owned_by_system_or_admins(pipe: HANDLE) -> ResultType<bool> {
     }
     Ok(unsafe {
         IsWellKnownSid(owner, WinLocalSystemSid).as_bool()
-            || IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool()
+            || (admins_too && IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool())
     })
+}
+
+fn owned_by_system_or_admins(pipe: HANDLE) -> ResultType<bool> {
+    pipe_owner_is(pipe, true)
+}
+
+fn owned_by_system(pipe: HANDLE) -> ResultType<bool> {
+    pipe_owner_is(pipe, false)
 }
 
 fn sid_string(sid: PSID) -> ResultType<String> {

@@ -99,6 +99,12 @@ pub struct Engine {
     // (layout epoch, answer) for has_active_progress, which the window loop asks
     // once per iteration and which otherwise walks the whole document.
     progress_scan: std::cell::Cell<(u64, bool)>,
+    pub open_dialogs: Vec<crate::engine::dialog::OpenDialog>,
+    pub focus_seen: Option<NodeKey>,
+    pub focus_seen_id: Option<String>,
+    pub reveal_focus: bool,
+    pub dialog_sync_key: Option<(u64, Option<NodeKey>)>,
+    pub last_input_was_key: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -156,6 +162,12 @@ impl Engine {
             mouse_capture: None,
             repaint_requested: false,
             progress_scan: std::cell::Cell::new((0, false)),
+            open_dialogs: Vec::new(),
+            focus_seen: None,
+            focus_seen_id: None,
+            reveal_focus: false,
+            dialog_sync_key: None,
+            last_input_was_key: false,
         }))
     }
 
@@ -741,13 +753,9 @@ impl NativeObj for ImageGlobal {
                 let Some(bytes) = bytes else {
                     return Some(Ok(SV::Null));
                 };
-                match image::load_from_memory(&bytes) {
-                    Ok(img) => {
-                        let rgba = img.to_rgba8();
-                        let (w, h) = rgba.dimensions();
-                        Some(Ok(image_sv(w, h, std::sync::Arc::new(rgba.into_raw()))))
-                    }
-                    Err(_) => Some(Ok(SV::Null)),
+                match crate::engine::paint::decode_image(&bytes) {
+                    Some((w, h, rgba)) => Some(Ok(image_sv(w, h, std::sync::Arc::new(rgba)))),
+                    None => Some(Ok(SV::Null)),
                 }
             }
             "new" => {
@@ -884,6 +892,8 @@ impl NativeObj for StateNative {
                         node.states.focus = k == self.key;
                     }
                 }
+                engine.reveal_focus = true;
+                engine.repaint_requested = true;
             } else if let Some(node) = engine.doc.arena.get_mut(self.key) {
                 node.states.focus = false;
             }
@@ -2387,7 +2397,7 @@ fn make_view_mock(engine: &EngineRef, handler: Option<crate::bridge::SharedHandl
         fn set(&self, _interp: &mut Interp, name: &str, value: SV) -> bool {
             if name == "focus" {
                 let target = node_from_sv(&self.engine, &value);
-                set_focus(&self.engine, target);
+                focus_element(&self.engine, target);
                 return true;
             }
             let as_int = |v: &SV| match v {
@@ -5260,9 +5270,10 @@ pub fn activatable_focus(e: &Engine) -> Option<NodeKey> {
 pub fn focus_move(engine: &EngineRef, backwards: bool) -> bool {
     let mut e = engine.borrow_mut();
     let root = e.doc.root;
+    let scope = crate::engine::dialog::active(&e).unwrap_or(root);
     let order: Vec<NodeKey> = e
         .doc
-        .descendants(root)
+        .descendants(scope)
         .into_iter()
         .filter(|k| e.doc.arena.get(*k).map_or(false, is_focusable))
         .filter(|k| {
@@ -5313,6 +5324,7 @@ pub fn focus_move(engine: &EngineRef, backwards: bool) -> bool {
             }
         }
     }
+    e.reveal_focus = true;
     true
 }
 
@@ -6148,6 +6160,32 @@ pub fn finish_text_drag(engine: &EngineRef, key: NodeKey) {
 }
 
 pub fn set_focus(engine: &EngineRef, target: Option<NodeKey>) -> bool {
+    move_focus(engine, target, takes_pointer_focus)
+}
+
+pub fn focus_element(engine: &EngineRef, target: Option<NodeKey>) -> bool {
+    let changed = move_focus(engine, target, takes_script_focus);
+    let mut e = engine.borrow_mut();
+    e.reveal_focus = true;
+    e.repaint_requested = true;
+    changed
+}
+
+fn takes_pointer_focus(n: &crate::engine::dom::Node) -> bool {
+    matches!(n.tag.as_str(), "input" | "textarea" | "button" | "select")
+}
+
+fn takes_script_focus(n: &crate::engine::dom::Node) -> bool {
+    takes_pointer_focus(n)
+        || (!n.is_text() && n.attr("tabindex").is_some())
+        || crate::engine::dialog::is_dialog(n)
+}
+
+fn move_focus(
+    engine: &EngineRef,
+    target: Option<NodeKey>,
+    accepts: fn(&crate::engine::dom::Node) -> bool,
+) -> bool {
     let mut e = engine.borrow_mut();
     let all = e.doc.descendants(e.doc.root);
     for k in all.iter() {
@@ -6159,10 +6197,7 @@ pub fn set_focus(engine: &EngineRef, target: Option<NodeKey>) -> bool {
     }
     let mut changed = false;
     for k in all {
-        let want = Some(k) == target
-            && e.doc.arena.get(k).map_or(false, |n| {
-                matches!(n.tag.as_str(), "input" | "textarea" | "button" | "select")
-            });
+        let want = Some(k) == target && e.doc.arena.get(k).map_or(false, accepts);
         if let Some(node) = e.doc.arena.get_mut(k) {
             if node.states.focus != want {
                 node.states.focus = want;
@@ -6445,13 +6480,14 @@ pub fn scroll_at(
     false
 }
 
-pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) {
+pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) -> bool {
     let styles = cached_computed_styles(engine);
     let mut e = engine.borrow_mut();
     let row = match e.last_rects.get(&key).copied() {
         Some(r) => r,
-        None => return,
+        None => return false,
     };
+    let mut moved = false;
     let mut cur = e.doc.arena.get(key).and_then(|n| n.parent);
     while let Some(k) = cur {
         if styles.get(&k).map_or(false, |s| s.scroll_y) {
@@ -6473,12 +6509,14 @@ pub fn scroll_into_view(engine: &EngineRef, key: NodeKey) {
                 if new_scroll != cur_scroll {
                     node.scroll_target = new_scroll;
                     node.scroll_top = new_scroll;
+                    moved = true;
                 }
             }
             break;
         }
         cur = e.doc.arena.get(k).and_then(|n| n.parent);
     }
+    moved
 }
 
 /// Ease every scroll container's scroll_top toward its scroll_target. Returns true

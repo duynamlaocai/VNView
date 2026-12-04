@@ -63,10 +63,15 @@ impl TextSystem {
     // system_fonts=false skips the OS font-collection scan, leaving only the
     // embedded @font-face fonts: Latin-only, so any other script shapes blank.
     pub fn new_with(system_fonts: bool) -> TextSystem {
-        let collection = parley::fontique::Collection::new(parley::fontique::CollectionOptions {
+        #[allow(unused_mut)]
+        let mut collection = parley::fontique::Collection::new(parley::fontique::CollectionOptions {
             system_fonts,
             shared: false,
         });
+        #[cfg(target_os = "macos")]
+        if system_fonts {
+            prefer_opentype_thai_fonts(&mut collection);
+        }
         let font_cx = parley::FontContext {
             collection,
             source_cache: parley::fontique::SourceCache::default(),
@@ -146,7 +151,7 @@ impl TextSystem {
         if let Some(hit) = self.measure_cache.get(&key) {
             return *hit;
         }
-        let layout = self.build_layout(
+        let layout = self.build_text_layout(
             text,
             font_size,
             font_weight,
@@ -182,15 +187,7 @@ impl TextSystem {
         letter_spacing: f32,
         nowrap: bool,
     ) -> parley::Layout<ColorBrush> {
-        // Substitute symbol codepoints the UI fonts lack (parley fallback doesn't
-        // cover them) with visually-equivalent ones the fonts DO have, so they
-        // don't render as tofu: e.g. the settings/modal close glyph ✕ (U+2715)
-        // shows as a box, while × (U+00D7) renders.
-        let sub = if text.contains('\u{2715}') {
-            text.replace('\u{2715}', "\u{00D7}")
-        } else {
-            text.to_string()
-        };
+        let sub = with_font_substitutes(text);
         let text: &str = &sub;
         let stack = self.font_stack_source(families);
         let mut builder = self.layout_cx.ranged_builder(&mut self.font_cx, text, scale);
@@ -219,6 +216,164 @@ impl TextSystem {
         layout.align(max_width, align);
         layout
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_text_layout(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        font_weight: u16,
+        families: &[String],
+        color: [f32; 4],
+        max_width: Option<f32>,
+        align: parley::layout::Alignment,
+        scale: f32,
+        line_height: Option<f32>,
+        letter_spacing: f32,
+        nowrap: bool,
+    ) -> parley::Layout<ColorBrush> {
+        let mut text = with_font_substitutes(text);
+        let mut layout = self.build_layout(
+            &text,
+            font_size,
+            font_weight,
+            families,
+            color,
+            max_width,
+            align,
+            scale,
+            line_height,
+            letter_spacing,
+            nowrap,
+        );
+        let Some(width) = max_width.filter(|_| !nowrap && text.chars().any(is_thai_letter)) else {
+            return layout;
+        };
+        for may_break in [
+            thai_syllable_start as fn(char, char) -> bool,
+            thai_cluster_edge,
+        ] {
+            let too_wide = lines_wider_than(&layout, width);
+            if too_wide.is_empty() {
+                break;
+            }
+            if let Some(broken) = with_line_breaks(&text, &too_wide, may_break) {
+                layout = self.build_layout(
+                    &broken,
+                    font_size,
+                    font_weight,
+                    families,
+                    color,
+                    max_width,
+                    align,
+                    scale,
+                    line_height,
+                    letter_spacing,
+                    nowrap,
+                );
+                text = std::borrow::Cow::Owned(broken);
+            }
+        }
+        layout
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub const MAC_OPENTYPE_THAI_FONTS: [&str; 3] = ["Sukhumvit Set", "Tahoma", "Ayuthaya"];
+
+#[cfg(target_os = "macos")]
+fn prefer_opentype_thai_fonts(collection: &mut parley::fontique::Collection) {
+    let families: Vec<_> = MAC_OPENTYPE_THAI_FONTS
+        .iter()
+        .filter_map(|name| collection.family_id(name))
+        .collect();
+    if !families.is_empty() {
+        collection.set_fallbacks(parley::fontique::Script(*b"Thai"), families.into_iter());
+    }
+}
+
+// Substitute symbol codepoints the UI fonts lack (parley fallback doesn't
+// cover them) with visually-equivalent ones the fonts DO have, so they
+// don't render as tofu: e.g. the settings/modal close glyph ✕ (U+2715)
+// shows as a box, while × (U+00D7) renders.
+fn with_font_substitutes(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\u{2715}') {
+        std::borrow::Cow::Owned(text.replace('\u{2715}', "\u{00D7}"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
+pub fn line_ink_width(line: &parley::layout::Line<'_, ColorBrush>) -> f32 {
+    let clusters: Vec<(bool, f32)> = line
+        .runs()
+        .flat_map(|run| {
+            run.clusters()
+                .map(|c| (c.is_space_or_nbsp(), c.advance()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let trailing: f32 = clusters
+        .iter()
+        .rev()
+        .take_while(|(space, _)| *space)
+        .map(|(_, advance)| advance)
+        .sum();
+    line.metrics().advance - trailing
+}
+
+fn lines_wider_than(
+    layout: &parley::Layout<ColorBrush>,
+    width: f32,
+) -> Vec<std::ops::Range<usize>> {
+    layout
+        .lines()
+        .filter(|line| line_ink_width(line) > width + 0.5)
+        .map(|line| line.text_range())
+        .collect()
+}
+
+fn with_line_breaks(
+    text: &str,
+    ranges: &[std::ops::Range<usize>],
+    may_break: fn(char, char) -> bool,
+) -> Option<String> {
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut before = None;
+    let mut added = false;
+    for (i, c) in text.char_indices() {
+        if let Some(b) = before {
+            if may_break(b, c) && ranges.iter().any(|r| r.start < i && i < r.end) {
+                out.push('\u{200B}');
+                added = true;
+            }
+        }
+        out.push(c);
+        before = Some(c);
+    }
+    added.then_some(out)
+}
+
+fn is_thai_letter(c: char) -> bool {
+    ('\u{0E01}'..='\u{0E4F}').contains(&c)
+}
+
+fn is_thai_leading_vowel(c: char) -> bool {
+    ('\u{0E40}'..='\u{0E44}').contains(&c)
+}
+
+fn thai_cluster_edge(before: char, after: char) -> bool {
+    is_thai_letter(before)
+        && is_thai_letter(after)
+        && !is_thai_leading_vowel(before)
+        && !matches!(before, '\u{0E31}' | '\u{0E47}')
+        && !matches!(after, '\u{0E2F}'..='\u{0E3A}' | '\u{0E45}'..='\u{0E4E}')
+}
+
+fn thai_syllable_start(before: char, after: char) -> bool {
+    thai_cluster_edge(before, after)
+        && (is_thai_leading_vowel(after)
+            || matches!(before, '\u{0E2F}' | '\u{0E30}' | '\u{0E33}' | '\u{0E46}'))
 }
 
 pub fn layout_document(
@@ -335,7 +490,7 @@ pub fn layout_document(
             let style = styles.get(&dom_key).cloned().unwrap_or_default();
             let transformed = style.text_transform.apply(text);
             let mut ts = ts.borrow_mut();
-            let layout = ts.build_layout(
+            let layout = ts.build_text_layout(
                 &transformed,
                 style.font_size,
                 style.font_weight,
@@ -835,6 +990,18 @@ fn build_node(
     {
         ts.min_size.height = Dimension::Length(0.0);
     }
+    let main_margin = if parent_row {
+        px(style.margin[1]) + px(style.margin[3])
+    } else {
+        px(style.margin[0]) + px(style.margin[2])
+    };
+    if !is_absolute && main_definite && ts.flex_shrink == 0.0 && main_margin != 0.0 {
+        let min_main = if parent_row { &mut ts.min_size.width } else { &mut ts.min_size.height };
+        if matches!(min_main, Dimension::Auto) {
+            *min_main = if parent_row { ts.size.width } else { ts.size.height };
+            ts.flex_shrink = 1.0;
+        }
+    }
     ts.max_size = Size {
         width: to_dimension_simple(style.max_width),
         height: to_dimension_simple(style.max_height),
@@ -1106,5 +1273,46 @@ fn collect_rects(
     let children = tree.children(id).unwrap_or_default();
     for child in children {
         collect_rects(tree, styles, child, abs, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn marked(text: &str, may_break: fn(char, char) -> bool) -> String {
+        with_line_breaks(text, &[0..text.len()], may_break)
+            .unwrap_or_else(|| text.to_string())
+            .replace('\u{200B}', "|")
+    }
+
+    #[test]
+    fn thai_syllable_breaks_fall_before_leading_vowels() {
+        assert_eq!(
+            marked("การเชื่อมต่อโดยตรงอาจเป็นไปไม่ได้", thai_syllable_start),
+            "การ|เชื่อมต่อ|โดยตรงอาจ|เป็น|ไป|ไม่|ได้"
+        );
+        assert_eq!(marked("ทำงานและเล่น", thai_syllable_start), "ทำ|งาน|และ|เล่น");
+        assert_eq!(
+            marked("HopToDesk 1.46", thai_syllable_start),
+            "HopToDesk 1.46"
+        );
+    }
+
+    #[test]
+    fn thai_cluster_breaks_keep_marks_and_vowels_on_their_letter() {
+        assert_eq!(marked("เป็นกันเอง", thai_cluster_edge), "เป็น|กัน|เอ|ง");
+        assert_eq!(marked("ไม่ได้", thai_cluster_edge), "ไม่|ได้");
+        assert_eq!(marked("๑๒๓ ก๑", thai_cluster_edge), "๑๒๓ ก๑");
+        let thai = std::fs::read_to_string("../src/lang/th.rs").unwrap();
+        let attached = |c: char| matches!(c, '\u{0E2F}'..='\u{0E3A}' | '\u{0E45}'..='\u{0E4E}');
+        let holds_next = |c: char| matches!(c, '\u{0E31}' | '\u{0E40}'..='\u{0E44}' | '\u{0E47}');
+        for line in thai.lines() {
+            let broken: Vec<char> = marked(line, thai_cluster_edge).chars().collect();
+            for w in broken.windows(3).filter(|w| w[1] == '|') {
+                assert!(is_thai_letter(w[0]) && is_thai_letter(w[2]), "{line}");
+                assert!(!attached(w[2]) && !holds_next(w[0]), "{line}");
+            }
+        }
     }
 }

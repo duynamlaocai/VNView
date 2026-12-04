@@ -57,6 +57,14 @@ impl Archive {
         out
     }
 
+    pub fn map_entries<F: Fn(&str, &[u8]) -> Option<Vec<u8>>>(&mut self, f: F) {
+        for (name, data) in self.entries.iter_mut() {
+            if let Some(replaced) = f(name, data) {
+                *data = replaced;
+            }
+        }
+    }
+
     pub fn get(&self, name: &str) -> Option<&[u8]> {
         self.entries.get(&normalize(name)).map(|v| v.as_slice())
     }

@@ -709,6 +709,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     .handle_login_from_ui(os_username, os_password, password, remember, peer)
                     .await;
             }
+            Data::LoginWindowsUser(windows_user) => {
+                crate::client::send_windows_user_login(self.handler.lc.clone(), windows_user, peer)
+                    .await;
+            }
             #[cfg(all(target_os = "windows", not(feature = "flutter")))]
             Data::ToggleClipboardFile => {
                 self.check_clipboard_file_context();
@@ -1859,14 +1863,15 @@ impl<T: InvokeUiSession> Remote<T> {
                                                 keys::OPTION_PRINTER_SELECTED_NAME
                                             );
 
+                                            let printer_usable = auto_print
+                                                && !saved_printer.is_empty()
+                                                && crate::platform::get_printers().contains(&saved_printer);
                                             #[cfg(target_os = "windows")]
-                                            let printer_usable = !saved_printer.is_empty()
+                                            let printer_usable = printer_usable
                                                 && crate::platform::is_printer_online(&saved_printer);
-                                            #[cfg(not(target_os = "windows"))]
-                                            let printer_usable = !saved_printer.is_empty();
                                             if auto_print && !printer_usable && !saved_printer.is_empty() {
                                                 log::warn!(
-                                                    "Auto-print target '{}' is offline; showing the printer dialog instead",
+                                                    "Auto-print target '{}' is not available; showing the printer dialog instead",
                                                     saved_printer
                                                 );
                                             }

@@ -281,7 +281,6 @@ function enterAllDisplays() {
     handler.switch_display_set(indices);
 }
 
-// in case toolbar not shown correctly
 view.windowMinSize = (400, 250);
 
 function adaptDisplay() {
@@ -388,7 +387,6 @@ handler.toggleZoom = function() {
 }
 
 
-// Map engine VK codes to KEY_MAP name strings (for Wayland keyboard fallback)
 var vk_keymap = {};
 for (var (k, v) in Event) {
     k = k + "";
@@ -442,9 +440,7 @@ if (!is_file_transfer && !is_port_forward && !is_view_camera && !is_terminal) {
             return true;
         }
         if (!entered) return false;
-        // On X11/Windows/Mac, rdev grab handles keyboard — just consume event
         if (!handler.is_wayland_no_grab()) return true;
-        // On Wayland, rdev grab doesn't work — send via UI key events
         if (!keyboard_enabled) return true;
         var shortcut = localShortcutName(evt);
         if (shortcut) {
@@ -523,7 +519,9 @@ function annotationV2() {
 }
 
 function toRemote(v, size) {
-    if (size > 0 && v >= size * display_scale - 1) return size - 1;
+    var edge = size * display_scale;
+    var draggedPastEdge = dragging && v >= edge;
+    if (size > 0 && v >= edge - 1 && !draggedPastEdge) return size - 1;
     return (v / display_scale).toInteger();
 }
 
@@ -919,7 +917,6 @@ function handler.onMouse(evt)
         checkAutoPan(evt.x, evt.y);
 		break;
       case Event.MOUSE_WHEEL:
-        // mouseWheelDistance = 8 * [currentUserDefs floatForKey:@"com.apple.scrollwheel.scaling"];
         if (evt.ctrlKey || evt.metaKey || evt.shiftKey) {
             var (zdx, zdy) = evt.wheelDeltas;
             var zdelta = zdy != 0 ? zdy : zdx;
@@ -960,7 +957,6 @@ function handler.onMouse(evt)
             var now_ms = getTime();
             var ms_since_last = last_wheel_time > 0 ? (now_ms - last_wheel_time) : 999;
 
-            // Detect precision touchpad: fractional deltas or rapid-fire events
             var is_fractional = (dy != 0 && dy != dy.toInteger()) || (dx != 0 && dx != dx.toInteger());
             if (ms_since_last < 50) {
                 rapid_wheel_count++;
@@ -1015,7 +1011,6 @@ function handler.onMouse(evt)
         break;
       case Event.MOUSE_ENTER:
         entered = true;
-        //stdout.println("enter");
         if (window_focused) {
             handler.enter(handler.get_keyboard_mode());
         }
@@ -1023,7 +1018,6 @@ function handler.onMouse(evt)
         return keyboard_enabled;
       case Event.MOUSE_LEAVE:
         entered = false;
-        //stdout.println("leave");
         if (!window_focused) {
             handler.leave(handler.get_keyboard_mode());
         }
@@ -1041,7 +1035,6 @@ function handler.onMouse(evt)
     var x = evt.x;
     var y = evt.y;
     if (mask != 0) {
-        // to gain control of the mouse, user must move mouse
         if (cur_x != x || cur_y != y) {
             return keyboard_enabled;
         }
@@ -1055,7 +1048,6 @@ function handler.onMouse(evt)
     if (!keyboard_enabled) return false;
     x = toRemoteX(x);
     y = toRemoteY(y);
-    // insert down between two up, osx has this behavior for triple click
     if (last_mouse_mask == 2 && mask == 2) {
         handler.send_mouse((evt.buttons << 3) | 1, 0, 0, evt.altKey,
                 evt.ctrlKey, evt.shiftKey, evt.commandKey);
@@ -1068,7 +1060,6 @@ function handler.onMouse(evt)
             is_left_down = false;
         }
     }
-    // to-do: altKey, ctrlKey etc
     handler.send_mouse((evt.buttons << 3) | mask,
                 (mask == 3 || mask == 4) ? wheel_delta_x : (mask == 0 ? x : 0),
                 (mask == 3 || mask == 4) ? wheel_delta_y : (mask == 0 ? y : 0),
@@ -1128,7 +1119,6 @@ function scaleCursorImage(img) {
 
 var useSystemCursor = true;
 function updateCursor(system=false) {
-    //stdout.println("Update cursor, system: " + system);
     useSystemCursor = true; //system;
     if (system) {
         handler.style#cursor = undefined;
@@ -1245,15 +1235,16 @@ handler.adaptSize = function() {
             view.move(r[0], r[1], r[2], r[3]);
         }
     } else {
-        // Use original remote display dimensions so that shrink mode
-        // does not prevent the window from being maximized.
+        if (handler.get_view_style() == "stretch") {
+            view.windowState = View.WINDOW_MAXIMIZED;
+            return;
+        }
         var w = display_width || handler.box(#width, #border);
         var h = display_height || handler.box(#height, #border);
         if (w >= sw || h >= sh) {
             view.windowState = View.WINDOW_MAXIMIZED;
             return;
         }
-        // extra for border
         var extra = 2;
         centerize(w + extra, h + extra);
     }
@@ -1313,7 +1304,7 @@ function shouldConfirmClose() {
 }
 
 function showCloseConfirm() {
-    msgbox("custom-confirm-close", "Close", <div .form>
+    msgbox("custom-confirm-close|question", "Close", <div .form>
         <div>{translate("Are you sure to close the connection?")}</div>
         {handler.is_confirm_session_close_fixed() ? "" : <div style="margin-top: 10px;"><button|checkbox(dont_ask) #dont-ask>{translate("Don't ask again")}</button></div>}
         </div>, "", function(res=null) {
@@ -1470,7 +1461,6 @@ handler.updateQualityStatus = function(speed, fps, delay, bitrate, codec_format)
     bitrate ? qualityMonitorData[3] = bitrate:null;
     codec_format ? qualityMonitorData[4] = codec_format:null;
     qualityMonitor.update();
-    // Update codec menu selection without full header re-render (avoids menu flicker)
     if (codec_format) self.timer(1ms, toggleMenuState);
 }
 
@@ -1489,7 +1479,6 @@ handler.setPermission = function(name, enabled) {
 
 handler.closeSuccess = function() {
     if (close_confirm_open) return;
-    // handler.msgbox("success", "Successful", "Ready to go.");
 	handler.msgbox("", "", "");
 }
 
@@ -1515,7 +1504,7 @@ var waitingPrintResult = null;
 function showPrintResult(kind, detail) {
     var saved = kind == "saved";
     var lead = translate(saved ? "The print job was saved as a PDF file:" : "The print job could not be printed:");
-    msgbox(saved ? "custom-nocancel" : "custom-error-nocancel", translate("Remote Print Job"),
+    msgbox(saved ? "custom-nocancel|info" : "custom-error-nocancel", translate("Remote Print Job"),
         <div>{lead}<br />{detail}</div>, "", function() {}, 180, 500);
 }
 

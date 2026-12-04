@@ -153,6 +153,12 @@ impl Capturer {
                 (*duplication).GetDesc(&mut desc);
             }
         }
+        if !duplication.is_null() {
+            hbb_common::log::info!(
+                "dxgi duplication ready, desktop image in system memory: {}",
+                desc.DesktopImageInSystemMemory == TRUE
+            );
+        }
         let rotate = Self::create_rotations(device.0, context.0, &display);
 
         Ok(Capturer {
@@ -569,10 +575,11 @@ impl Capturer {
 
     fn unmap(&self) {
         unsafe {
-            (*self.duplication.0).ReleaseFrame();
             if self.fastlane {
                 (*self.duplication.0).UnMapDesktopSurface();
+                (*self.duplication.0).ReleaseFrame();
             } else {
+                (*self.duplication.0).ReleaseFrame();
                 if !self.surface.is_null() {
                     (*self.surface.0).Unmap();
                 }

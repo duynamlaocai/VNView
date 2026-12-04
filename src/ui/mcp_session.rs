@@ -1,5 +1,5 @@
 use std::sync::{
-    atomic::{AtomicI32, Ordering},
+    atomic::{AtomicBool, AtomicI32, Ordering},
     Mutex,
 };
 
@@ -21,8 +21,10 @@ lazy_static::lazy_static! {
     static ref DISPLAY_ORIGINS: Mutex<Vec<(i32, i32)>> = Default::default();
     static ref DISPLAY_SCALES: Mutex<Vec<f64>> = Default::default();
     static ref RESOLUTION: Mutex<RemoteResolution> = Default::default();
+    static ref VIRTUAL_DISPLAY: Mutex<VirtualDisplay> = Default::default();
 }
 static CURRENT_DISPLAY: AtomicI32 = AtomicI32::new(0);
+static VIRTUAL_DISPLAY_AWAITING_HOST: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Default)]
 pub struct RemoteResolution {
@@ -121,6 +123,86 @@ pub fn request_resolution(
     }
     session.change_resolution(r.display, width, height);
     Ok(r)
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct VirtualDisplay {
+    pub supported: bool,
+    pub on: bool,
+}
+
+impl VirtualDisplay {
+    pub fn to_json(&self) -> Value {
+        json!({ "supported": self.supported, "on": self.on })
+    }
+}
+
+fn htd_virtual_display_count(additions: &Value) -> Option<bool> {
+    (additions["idd_impl"].as_str() == Some("htd_idd"))
+        .then(|| additions["htd_virtual_displays"].as_u64().unwrap_or(0) > 0)
+}
+
+pub fn set_virtual_display_from_peer_info(platform: &str, additions: &Value) -> VirtualDisplay {
+    let on = htd_virtual_display_count(additions);
+    let state = VirtualDisplay {
+        supported: platform == "Windows"
+            && additions["is_installed"].as_bool() == Some(true)
+            && on.is_some(),
+        on: on.unwrap_or(false),
+    };
+    *VIRTUAL_DISPLAY.lock().unwrap() = state;
+    state
+}
+
+pub fn set_virtual_display_from_display_change(additions: &Value) -> VirtualDisplay {
+    let mut state = VIRTUAL_DISPLAY.lock().unwrap();
+    if let Some(on) = htd_virtual_display_count(additions) {
+        state.on = on;
+    }
+    *state
+}
+
+pub fn virtual_display() -> VirtualDisplay {
+    *VIRTUAL_DISPLAY.lock().unwrap()
+}
+
+pub fn request_virtual_display(
+    session: &Session<RemoteUiHandler>,
+    on: bool,
+) -> Result<VirtualDisplay, String> {
+    let before = virtual_display();
+    if !before.supported {
+        return Err("The remote PC does not offer a virtual display. It needs the installed HopToDesk app on Windows 10 version 1809 or later".into());
+    }
+    require_input(session)?;
+    if session.get_toggle_option("privacy-mode".to_string()) {
+        return Err("Turn off privacy mode first".into());
+    }
+    session.toggle_virtual_display(0, on);
+    if on {
+        VIRTUAL_DISPLAY_AWAITING_HOST.store(true, Ordering::SeqCst);
+    } else {
+        save_virtual_display_choice(session, false);
+    }
+    Ok(before)
+}
+
+pub fn save_virtual_display_choice_when_host_confirms(state: VirtualDisplay) {
+    if !state.on || !VIRTUAL_DISPLAY_AWAITING_HOST.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let session = SESSION.lock().unwrap().clone();
+    if let Some(session) = session {
+        save_virtual_display_choice(&session, true);
+    }
+}
+
+fn save_virtual_display_choice(session: &Session<RemoteUiHandler>, on: bool) {
+    VIRTUAL_DISPLAY_AWAITING_HOST.store(false, Ordering::SeqCst);
+    session.set_option(
+        "virtual-display".to_string(),
+        if on { "0" } else { "" }.to_string(),
+    );
 }
 
 fn logical_size(display: i32, (w, h): (i32, i32)) -> (i32, i32) {
@@ -281,6 +363,13 @@ fn run(session: &Session<RemoteUiHandler>, id: &str, v: &Value) -> Result<Option
                 })))
             }
             _ => Err("Give both width and height, or neither".into()),
+        },
+        "virtual_display" => match v["on"].as_bool() {
+            None => Ok(Some(virtual_display().to_json())),
+            Some(on) => {
+                let before = request_virtual_display(session, on)?;
+                Ok(Some(json!({ "previous": before.on, "requested": on })))
+            }
         },
         op => Err(format!("Unknown session operation {op}")),
     }

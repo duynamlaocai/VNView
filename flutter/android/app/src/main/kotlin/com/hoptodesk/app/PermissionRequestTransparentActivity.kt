@@ -19,6 +19,13 @@ class PermissionRequestTransparentActivity: Activity() {
 
         when (intent.action) {
             ACT_REQUEST_MEDIA_PROJECTION -> {
+                if (SystemCapture.isAvailable(this)) {
+                    MainService.mediaProjectionRequestInFlight.set(false)
+                    launchService(null)
+                    setResult(RESULT_OK)
+                    finish()
+                    return
+                }
                 val mediaProjectionManager =
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -49,11 +56,13 @@ class PermissionRequestTransparentActivity: Activity() {
         Handler(Looper.getMainLooper()).post { finish() }
     }
 
-    private fun launchService(mediaProjectionResultIntent: Intent) {
+    private fun launchService(mediaProjectionResultIntent: Intent?) {
         Log.d(logTag, "Launch MainService")
         val serviceIntent = Intent(this, MainService::class.java)
         serviceIntent.action = ACT_INIT_MEDIA_PROJECTION_AND_SERVICE
-        serviceIntent.putExtra(EXT_MEDIA_PROJECTION_RES_INTENT, mediaProjectionResultIntent)
+        mediaProjectionResultIntent?.let {
+            serviceIntent.putExtra(EXT_MEDIA_PROJECTION_RES_INTENT, it)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)

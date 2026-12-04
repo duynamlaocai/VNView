@@ -297,7 +297,12 @@ impl<T: InvokeUiSession> Session<T> {
     }
     
     pub fn get_view_style(&self) -> String {
-        self.lc.read().unwrap().view_style.clone()
+        let lc = self.lc.read().unwrap();
+        crate::view_style::effective(
+            &lc.view_style,
+            lc.get_option(crate::view_style::OPTION_VIEW_STYLE_PICKED) == "Y",
+            &hbb_common::config::LocalConfig::get_option(crate::view_style::OPTION_DEFAULT_VIEW_STYLE),
+        )
     }
 
     pub fn get_scroll_style(&self) -> String {
@@ -418,6 +423,10 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn save_view_style(&self, value: String) {
         self.lc.write().unwrap().save_view_style(value);
+    }
+
+    pub fn pick_view_style(&self, value: String) {
+        self.lc.write().unwrap().pick_view_style(value);
     }
 
     pub fn save_scroll_style(&self, value: String) {
@@ -1482,9 +1491,18 @@ impl<T: InvokeUiSession> Session<T> {
         // And the previous thread will not change important states.
         *lock = Some(std::thread::spawn(move || {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if is_this_computer(&cloned.id) {
-                cloned.on_error(OWN_ID_ERROR);
-                return;
+            {
+                let own_server_session = if is_this_computer(&cloned.id) {
+                    let default_conn = cloned.lc.read().unwrap().conn_type.eq(&ConnType::DEFAULT_CONN);
+                    if !own_id_reaches_other_session(default_conn) {
+                        cloned.on_error(OWN_ID_ERROR);
+                        return;
+                    }
+                    true
+                } else {
+                    false
+                };
+                cloned.lc.write().unwrap().own_server_session = own_server_session;
             }
             io_loop(cloned, round);
         }));
@@ -1508,7 +1526,7 @@ impl<T: InvokeUiSession> Session<T> {
         self.msgbox(
             "input-outside-eu-nocancel-nook-hasyes-hasno",
             crate::client::OUTSIDE_EU_TITLE,
-            crate::client::OUTSIDE_EU_QUESTION,
+            &hbb_common::brand::text(crate::client::OUTSIDE_EU_QUESTION),
             "",
         );
         true
@@ -1586,6 +1604,10 @@ impl<T: InvokeUiSession> Session<T> {
     ) {
 		
         self.send(Data::Login((os_username, os_password, password, remember)));
+    }
+
+    pub fn login_windows_user(&self, windows_user: String) {
+        self.send(Data::LoginWindowsUser(windows_user));
     }
 
     pub fn send2fa(&self, code: String, trust_this_device: bool) {
@@ -2098,7 +2120,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
-        if text == crate::client::RESTART_FAILED_TIP {
+        if text == hbb_common::brand::text(crate::client::RESTART_FAILED_TIP) {
             self.lc.write().unwrap().restarting_remote_device = false;
         }
         let (ever_connected, ever_logged_in, closed, connected) = {
@@ -2205,6 +2227,27 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     
     fn handle_peer_info(&self, mut pi: PeerInfo) {
         log::debug!("handle_peer_info :{:?}", pi);
+        #[cfg(windows)]
+        if self.lc.read().unwrap().own_server_session {
+            let own_sid = crate::platform::get_current_process_session_id();
+            let other_user_session =
+                |sid: u32| Some(sid) != own_sid && crate::platform::session_has_user(sid);
+            let list_offered = !pi.windows_sessions.sessions.is_empty();
+            pi.windows_sessions
+                .mut_or_insert_default()
+                .sessions
+                .retain(|s| other_user_session(s.sid));
+            let reaches_other_user = if list_offered {
+                !pi.windows_sessions.sessions.is_empty()
+            } else {
+                shown_windows_session(&pi.platform_additions).map_or(false, other_user_session)
+            };
+            if !reaches_other_user {
+                self.on_error(OWN_ID_ERROR);
+                self.close();
+                return;
+            }
+        }
         self.reconnect_count.store(0, Ordering::SeqCst);
         if let Some(watch) = self.drop_watch.lock().unwrap().take() {
             let side = watch.side;
@@ -2395,6 +2438,25 @@ pub(crate) fn is_own_id(peer_id: &str, own_id: &str) -> bool {
     peer_id.chars().filter(|c| !c.is_whitespace()).eq(own_id.chars())
 }
 
+#[cfg(windows)]
+fn shown_windows_session(platform_additions: &str) -> Option<u32> {
+    serde_json::from_str::<serde_json::Value>(platform_additions)
+        .ok()?
+        .get("windows_session_id")?
+        .as_u64()
+        .and_then(|sid| u32::try_from(sid).ok())
+}
+
+#[cfg(windows)]
+pub(crate) fn own_id_reaches_other_session(default_conn: bool) -> bool {
+    default_conn && crate::platform::has_other_signed_in_session()
+}
+
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
+pub(crate) fn own_id_reaches_other_session(_default_conn: bool) -> bool {
+    false
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn is_this_computer(peer_id: &str) -> bool {
     match crate::ipc::get_config("id") {
@@ -2494,6 +2556,7 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                 || port <= 0
             {
                 handler.on_error("Invalid arguments, usage:<br><br> hoptodesk --port-forward remote-id listen-port remote-host remote-port");
+                return;
             }
             let remote_host = handler.args[1].clone();
             let remote_port = handler.args[2].parse::<i32>().unwrap_or(0);

@@ -157,8 +157,108 @@ pub enum AuthConnType {
     Terminal,
 }
 
+#[cfg(windows)]
+struct SessionAgentLink {
+    tx: mpsc::UnboundedSender<hbb_common::bytes::Bytes>,
+    clipboard: Arc<AtomicBool>,
+    audio: Arc<AtomicBool>,
+}
+
+#[cfg(windows)]
+struct BoundRecord {
+    sid: u32,
+    conn_id: i32,
+    peer_id: String,
+    signed_in_with_password: bool,
+}
+
+#[cfg(windows)]
+static BOUND_SESSIONS: std::sync::Mutex<Vec<BoundRecord>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(windows)]
+struct BoundSession(u32);
+
+#[cfg(windows)]
+impl BoundSession {
+    fn claim(
+        sid: u32,
+        conn_id: i32,
+        peer_id: &str,
+        signed_in_with_password: bool,
+    ) -> Option<Self> {
+        let mut bound = BOUND_SESSIONS.lock().unwrap();
+        if bound.iter().any(|b| b.sid == sid) {
+            return None;
+        }
+        bound.push(BoundRecord {
+            sid,
+            conn_id,
+            peer_id: peer_id.to_owned(),
+            signed_in_with_password,
+        });
+        Some(Self(sid))
+    }
+
+    fn of_password_peer(peer_id: &str) -> Option<u32> {
+        BOUND_SESSIONS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|b| b.signed_in_with_password && b.peer_id == peer_id)
+            .map(|b| b.sid)
+    }
+
+    fn is_taken(sid: u32) -> bool {
+        BOUND_SESSIONS.lock().unwrap().iter().any(|b| b.sid == sid)
+    }
+
+    fn conn_ids() -> Vec<i32> {
+        BOUND_SESSIONS.lock().unwrap().iter().map(|b| b.conn_id).collect()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BoundSession {
+    fn drop(&mut self) {
+        BOUND_SESSIONS.lock().unwrap().retain(|b| b.sid != self.0);
+    }
+}
+
+#[cfg(windows)]
+impl SessionAgentLink {
+    fn forward(&self, msg: Message) {
+        if let Ok(v) = hbb_common::protobuf::Message::write_to_bytes(&msg) {
+            self.tx.send(v.into()).ok();
+        }
+    }
+}
+
 pub struct Connection {
     inner: ConnInner,
+    #[cfg(windows)]
+    password_login: bool,
+    #[cfg(windows)]
+    tfa_prompt_open: bool,
+    #[cfg(windows)]
+    session_agent: Option<SessionAgentLink>,
+    #[cfg(windows)]
+    cm_tx_from: mpsc::UnboundedSender<ipc::Data>,
+    #[cfg(windows)]
+    offered_sessions: Vec<u32>,
+    #[cfg(windows)]
+    hold_cm_login: bool,
+    #[cfg(windows)]
+    files_routed: bool,
+    #[cfg(windows)]
+    cm_login_sent: bool,
+    #[cfg(windows)]
+    windows_user_asked: bool,
+    #[cfg(windows)]
+    asked_session: Option<u32>,
+    #[cfg(windows)]
+    asked_window_accepted: bool,
+    #[cfg(windows)]
+    held_cm_login: Option<(String, String, String, bool)>,
     display_idx: usize,
     stream: super::Stream,
     server: super::ServerPtrWeak,
@@ -174,6 +274,8 @@ pub struct Connection {
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
     port_forward_address: String,
     port_forward_rdp: bool,
+    tunnel_streams: bool,
+    tunnel_framed: bool,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
     easy_access_verified: Option<String>,
@@ -361,6 +463,10 @@ async fn drm_can_serve_login_screen() -> bool {
 }
 
 pub fn recording_forced_or_enabled() -> bool {
+    #[cfg(windows)]
+    if crate::common::is_session_agent() {
+        return AGENT_RECORD.load(Ordering::SeqCst);
+    }
     #[cfg(not(target_os = "ios"))]
     if crate::dashboard::policy_forces_recording() {
         return true;
@@ -371,13 +477,51 @@ pub fn recording_forced_or_enabled() -> bool {
     )
 }
 
+#[cfg(windows)]
+static AGENT_TECHNICIAN: std::sync::Mutex<(String, String)> =
+    std::sync::Mutex::new((String::new(), String::new()));
+
+#[cfg(windows)]
+static AGENT_RECORD: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn recording_ready_if_needed() -> bool {
+    if !crate::platform::is_root()
+        || !crate::platform::multi_session_enabled()
+        || !recording_forced_or_enabled()
+        || crate::ui_interface::video_save_directory_locked()
+    {
+        return true;
+    }
+    let ready =
+        crate::platform::recording_dir_ready(&crate::ui_interface::video_save_directory(true));
+    if !ready {
+        log::error!("Recording is on but the recording folder is not private; no bound session");
+    }
+    ready
+}
+
+#[cfg(windows)]
+pub fn set_agent_session(technician_id: String, technician_name: String, record: bool) {
+    *AGENT_TECHNICIAN.lock().unwrap() = (technician_id, technician_name);
+    AGENT_RECORD.store(record, Ordering::SeqCst);
+}
+
 pub fn recording_technician() -> (String, String) {
+    #[cfg(windows)]
+    if crate::common::is_session_agent() {
+        return AGENT_TECHNICIAN.lock().unwrap().clone();
+    }
+    #[cfg(windows)]
+    let bound = BoundSession::conn_ids();
+    #[cfg(not(windows))]
+    let bound: Vec<i32> = Vec::new();
     AUTHED_CONNS
         .lock()
         .unwrap()
         .iter()
         .rev()
-        .find(|c| c.1 == AuthConnType::Remote)
+        .find(|c| c.1 == AuthConnType::Remote && !bound.contains(&c.0))
         .map(|c| (c.2.peer_id.clone(), c.2.name.clone()))
         .unwrap_or_default()
 }
@@ -470,6 +614,7 @@ impl Connection {
         let hash = Hash {
             salt: Config::get_salt(),
             challenge: Config::get_auto_password(6),
+            tunnel_framed: true,
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -500,6 +645,30 @@ impl Connection {
                 tx: Some(tx),
                 tx_video: Some(tx_video),
             },
+            #[cfg(windows)]
+            password_login: false,
+            #[cfg(windows)]
+            tfa_prompt_open: false,
+            #[cfg(windows)]
+            session_agent: None,
+            #[cfg(windows)]
+            cm_tx_from: tx_from_cm_holder.clone(),
+            #[cfg(windows)]
+            offered_sessions: Vec::new(),
+            #[cfg(windows)]
+            hold_cm_login: false,
+            #[cfg(windows)]
+            files_routed: false,
+            #[cfg(windows)]
+            cm_login_sent: false,
+            #[cfg(windows)]
+            windows_user_asked: false,
+            #[cfg(windows)]
+            asked_session: None,
+            #[cfg(windows)]
+            asked_window_accepted: false,
+            #[cfg(windows)]
+            held_cm_login: None,
             require_2fa: crate::auth_2fa::get_2fa(None),
             display_idx: *display_service::PRIMARY_DISPLAY_IDX,
             stream,
@@ -516,6 +685,8 @@ impl Connection {
             port_forward_socket: None,
             port_forward_address: "".to_owned(),
             port_forward_rdp: false,
+            tunnel_streams: false,
+            tunnel_framed: false,
             tx_to_cm,
             authorized: false,
             easy_access_verified: None,
@@ -660,12 +831,33 @@ impl Connection {
                 // biased; // video has higher priority // causing test_delay_timer failed while transferring big file
 
                 Some(data) = rx_from_cm.recv() => {
+                    if !conn.port_forward_address.is_empty() && Self::window_message_for_viewer(&data) {
+                        continue;
+                    }
+                    #[cfg(windows)]
+                    if (conn.is_bound_to_agent() && !Self::bound_cm_allows(&data))
+                        || (conn.files_routed && !Self::routed_files_cm_allows(&data))
+                        || (conn.asked_session.is_some()
+                            && !conn.authorized
+                            && !Self::asking_window_allows(&data))
+                    {
+                        log::warn!("#{} dropped a window message a bound session does not handle", conn.inner.id());
+                        continue;
+                    }
                     match data {
                         ipc::Data::SessionIssue(v) => {
                             conn.session_issue = v;
                         }
                         ipc::Data::Authorize => {
-                            conn.require_2fa.take();
+                            #[cfg(windows)]
+                            if conn.asked_session.is_some() {
+                                conn.asked_window_accepted = true;
+                            }
+                            let _second_factor_was_open = conn.require_2fa.take().is_some();
+                            #[cfg(windows)]
+                            if _second_factor_was_open && conn.tfa_prompt_open {
+                                conn.password_login = false;
+                            }
                             conn.insecure_accepted = true;
                             conn.approval_deadline = None;
                             if !conn.send_logon_response().await {
@@ -772,7 +964,7 @@ impl Connection {
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
                                 conn.send_permission(Permission::Keyboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized && !conn.is_bound_to_agent()) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -789,7 +981,7 @@ impl Connection {
                             } else if &name == "clipboard" {
                                 conn.clipboard = enabled;
                                 conn.send_permission(Permission::Clipboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized && !conn.is_bound_to_agent()) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -797,7 +989,7 @@ impl Connection {
                             } else if &name == "audio" {
                                 conn.audio = enabled;
                                 conn.send_permission(Permission::Audio, enabled).await;
-                                if conn.authorized {
+                                if conn.authorized && !conn.is_bound_to_agent() {
                                     if let Some(s) = conn.server.upgrade() {
                                         if conn.is_authed_view_camera_conn() {
                                             if conn.voice_calling || !conn.audio_enabled() {
@@ -820,7 +1012,7 @@ impl Connection {
                                     conn.try_empty_file_clipboard();
                                 }
                                 #[cfg(feature = "unix-file-copy-paste")]
-                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
+                                if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized && !conn.is_bound_to_agent()) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::FILE_NAME,
                                         conn.inner.clone(),
@@ -853,6 +1045,8 @@ impl Connection {
                                     }
                                 }
                             }
+                            #[cfg(windows)]
+                            conn.sync_bound_services();
                         }
                         ipc::Data::RawMessage(bytes) => {
                             allow_err!(conn.stream.send_raw(bytes).await);
@@ -945,6 +1139,9 @@ impl Connection {
                                             break;
                                         }
                                     }
+                                    if conn.tunnel_streams_ready() {
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -1009,14 +1206,14 @@ impl Connection {
                                 _ => {},
                             }
                         }
-                        Some(message::Union::PeerInfo(_pi)) => {
+                        Some(message::Union::PeerInfo(_pi)) if !conn.is_bound_to_agent() => {
                             conn.refresh_video_display(None);
                             #[cfg(target_os = "macos")]
                             conn.retina.set_displays(&_pi.displays);
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             conn.leave_missing_displays(&_pi.displays).await;
                         }
-                        Some(message::Union::CursorPosition(_pos)) => {
+                        Some(message::Union::CursorPosition(_pos)) if !conn.is_bound_to_agent() => {
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             {
                                 if conn.follow_remote_cursor {
@@ -1144,7 +1341,7 @@ impl Connection {
                         break;
                     }
                     // The control end will jump out of the loop after receiving LoginResponse and will not reply to the TestDelay
-                    if conn.last_test_delay.is_none() && !(conn.port_forward_socket.is_some() && conn.authorized) {
+                    if conn.last_test_delay.is_none() && !(conn.is_tunnel() && conn.authorized) {
                         conn.last_test_delay = Some(Instant::now());
                         let mut msg_out = Message::new();
                         msg_out.set_test_delay(TestDelay{
@@ -1256,6 +1453,9 @@ impl Connection {
                         if press {
                             msg.down = true;
                         }
+                        if is_activation_key(&msg) {
+                            CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                        }
                         handle_key(&msg);
                         if press {
                             msg.down = false;
@@ -1323,12 +1523,22 @@ impl Connection {
         &mut self,
         rx_from_cm: &mut mpsc::UnboundedReceiver<Data>,
     ) -> ResultType<()> {
+        if self.tunnel_streams_ready() {
+            return self.tunnel_streams_loop(rx_from_cm).await;
+        }
         let mut last_recv_time = Instant::now();
         if let Some(mut forward) = self.port_forward_socket.take() {
-            log::info!("Running port forwarding loop");
-            self.stream.set_raw();
+            let framed = self.tunnel_framed;
+            log::info!("Running port forwarding loop, framed: {}", framed);
+            crate::tunnel_mux::settle(&mut self.stream, framed);
+            let mut host_rules = time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
+                    _ = host_rules.tick() => {
+                        if let Some(reason) = Self::tunnel_switched_off() {
+                            bail!(reason);
+                        }
+                    }
                                     Some(data) = rx_from_cm.recv() => {
                         match data {
                             ipc::Data::Close => {
@@ -1344,7 +1554,7 @@ impl Connection {
                                     res = forward.next() => {
                                         if let Some(res) = res {
                                             last_recv_time = Instant::now();
-                                            self.stream.send_bytes(res?.into()).await?;
+                                            crate::tunnel_mux::forward_data(&mut self.stream, res?.into(), framed).await?;
                                         } else {
                                             bail!("Forward reset by the peer");
                                         }
@@ -1377,6 +1587,92 @@ impl Connection {
             }
         }
         Ok(())
+    }
+
+    async fn tunnel_streams_loop(
+        &mut self,
+        rx_from_cm: &mut mpsc::UnboundedReceiver<Data>,
+    ) -> ResultType<()> {
+        log::info!("Running tunnel stream loop");
+        self.stream
+            .set_max_packet_length(crate::tunnel_mux::MAX_FRAME_BYTES);
+        let target_label = if self.port_forward_rdp {
+            "RDP".to_owned()
+        } else {
+            self.port_forward_address.clone()
+        };
+        let mut tunnel = crate::tunnel_mux::Tunnel::new(
+            crate::tunnel_mux::Role::Host {
+                target: self.port_forward_address.clone(),
+                target_label,
+            },
+            crate::tunnel_mux::Limits::from_options(),
+        );
+        let mut host_rules = time::interval(Duration::from_secs(2));
+        loop {
+            tokio::select! {
+                Some(data) = rx_from_cm.recv() => {
+                    match data {
+                        ipc::Data::Close => {
+                            self.tell_tunnel_viewer_why("The remote partner has closed the session.").await;
+                            bail!("Close requested from connection manager");
+                        }
+                        ipc::Data::CloseWithReason(reason) => {
+                            self.tell_tunnel_viewer_why(&reason).await;
+                            bail!("{reason}");
+                        }
+                        ipc::Data::CmErr(e) => {
+                            log::error!("Connection manager error: {e}");
+                            bail!("{e}");
+                        }
+                        _ => {}
+                    }
+                }
+                event = tunnel.next(&mut self.stream) => {
+                    if let Err(err) = event {
+                        if tunnel.closed_by_peer() {
+                            bail!("Peer close");
+                        }
+                        return Err(err);
+                    }
+                }
+                _ = self.timer.tick() => {
+                    if self.easy_access_revoked() {
+                        bail!("Easy Access no longer allowed");
+                    }
+                }
+                _ = host_rules.tick() => {
+                    if !Connection::permission("enable-tunnel") {
+                        self.tell_tunnel_viewer_why("TCP Tunneling is not enabled on the remote machine").await;
+                    } else if crate::site_switch::is_off() {
+                        self.tell_tunnel_viewer_why(crate::site_switch::CLOSE_REASON).await;
+                    }
+                    if let Some(reason) = Self::tunnel_switched_off() {
+                        bail!(reason);
+                    }
+                }
+            }
+        }
+    }
+
+    fn tunnel_switched_off() -> Option<&'static str> {
+        if !Connection::permission("enable-tunnel") {
+            Some("TCP Tunneling switched off at the device")
+        } else if crate::site_switch::is_off() {
+            Some("remote support switched off at the device")
+        } else {
+            None
+        }
+    }
+
+    async fn tell_tunnel_viewer_why(&mut self, reason: &str) {
+        let mut misc = Misc::new();
+        misc.set_close_reason(reason.to_owned());
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        if let Ok(Ok(())) = timeout(3000, self.send(msg_out)).await {
+            self.close_reason_sent = true;
+        }
     }
 
     async fn send_permission(&mut self, permission: Permission, enabled: bool) {
@@ -1481,6 +1777,10 @@ impl Connection {
                     });
                 }
             });
+            #[cfg(windows)]
+            {
+                self.tfa_prompt_open = true;
+            }
             self.send_login_error(crate::client::REQUIRE_2FA).await;
             return true;
         }
@@ -1493,7 +1793,20 @@ impl Connection {
         if !self.stream.is_secured() && !self.insecure_accepted && !self.from_switch {
             return true;
         }
-        if !self.port_forward_address.is_empty() && self.port_forward_socket.is_none() {
+        #[cfg(windows)]
+        if self.file_transfer.is_none()
+            && self.port_forward_address.is_empty()
+            && !self.terminal
+            && !recording_ready_if_needed()
+        {
+            log::error!("#{} refused: recording is on and the recordings folder is not private", self.inner.id());
+            self.send_login_error(RECORDING_NOT_READY).await;
+            return false;
+        }
+        if !self.port_forward_address.is_empty()
+            && self.port_forward_socket.is_none()
+            && !self.tunnel_streams
+        {
             match timeout(3000, TcpStream::connect(&self.port_forward_address)).await {
                 Ok(Ok(sock)) => {
                     self.port_forward_socket = Some(Framed::new(sock, BytesCodec::new()));
@@ -1518,7 +1831,7 @@ impl Connection {
             .set_max_packet_length(hbb_common::bytes_codec::MAX_PACKET_LENGTH);
         let (conn_type, auth_conn_type) = if self.file_transfer.is_some() {
             (1, AuthConnType::FileTransfer)
-        } else if self.port_forward_socket.is_some() {
+        } else if self.is_tunnel() {
             (2, AuthConnType::PortForward)
         } else if self.view_camera {
             (3, AuthConnType::ViewCamera)
@@ -1649,12 +1962,28 @@ impl Connection {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
 
+        #[cfg(windows)]
+        if let Some(sid) = self
+            .asked_session
+            .or_else(crate::platform::get_current_process_session_id)
+        {
+            platform_additions.insert("windows_session_id".into(), json!(sid));
+        }
+
         #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows", target_os = "macos", target_os = "android"))]
         if !platform_additions.is_empty() {
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());
         }
 
-        if self.port_forward_socket.is_some() {
+        if self.is_tunnel() {
+            if self.tunnel_streams || self.tunnel_framed {
+                pi.features = Some(Features {
+                    tunnel_streams: self.tunnel_streams,
+                    tunnel_framed: self.tunnel_framed,
+                    ..Default::default()
+                })
+                .into();
+            }
             let mut msg_out = Message::new();
             res.set_peer_info(pi);
             msg_out.set_login_response(res);
@@ -1838,10 +2167,24 @@ impl Connection {
             log::error!("Failed to send final logon response: {:?}", e);
         }
 
-        if let Some(o) = self.options_in_login.take().and_then(|o| self.scoped_options(o)) {
-            self.update_options(&o).await; // Assuming update_options handles its own send errors if any
+        #[cfg(windows)]
+        let defer_login_options = self.hold_cm_login || self.asked_session.is_some();
+        #[cfg(not(windows))]
+        let defer_login_options = false;
+        if !defer_login_options {
+            if let Some(o) = self.options_in_login.take().and_then(|o| self.scoped_options(o)) {
+                self.update_options(&o).await; // Assuming update_options handles its own send errors if any
+            }
         }
 
+        #[cfg(windows)]
+        if let Some(sid) = self.asked_session {
+            return self.bind_asked_session(sid).await;
+        }
+        #[cfg(windows)]
+        if self.file_transfer.is_some() && self.authorized {
+            self.route_files_to_bound_session();
+        }
         if let Some((dir, show_hidden)) = self.file_transfer.clone() {
             let dir = if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 &dir
@@ -1933,16 +2276,24 @@ impl Connection {
         pi: &mut PeerInfo,
         wait_session_id_confirm: &mut bool,
     ) {
+        if self.windows_user_asked {
+            return;
+        }
         let sessions = crate::platform::get_available_sessions(true);
         if let Some(current_sid) = crate::platform::get_current_process_session_id() {
             if crate::platform::is_installed()
                 && crate::platform::is_share_rdp()
-                && raii::AuthedConnID::non_port_forward_conn_count() == 1
+                && (raii::AuthedConnID::non_port_forward_conn_count() == 1
+                    || self.may_bind_session_agent())
+                && (self.password_login || !crate::platform::multi_session_enabled())
                 && sessions.len() > 1
                 && sessions.iter().any(|e| e.sid == current_sid)
+                && self.pending_invite_password_to_connect_to_inviter.is_none()
                 && self.lr.option.support_windows_specific_session.enum_value()
                     == Ok(BoolOption::Yes)
             {
+                self.offered_sessions = sessions.iter().map(|s| s.sid).collect();
+                self.hold_cm_login = crate::platform::multi_session_enabled();
                 pi.windows_sessions = Some(WindowsSessions {
                     sessions,
                     current_sid,
@@ -2030,12 +2381,32 @@ impl Connection {
     }
     
     fn try_start_cm(&mut self, peer_id: String, name: String, avatar_image: String, authorized: bool) {
+        #[cfg(windows)]
+        if self.asked_session.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        if self.hold_cm_login {
+            self.held_cm_login = Some((peer_id, name, avatar_image, authorized));
+            return;
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.try_start_cm_ipc();
         let is_invite = self.pending_invite_password_to_connect_to_inviter.is_some();
-        let password_to_connect_to_inviter = self.pending_invite_password_to_connect_to_inviter.clone().unwrap_or_default();
+        let login_data = self.cm_login_data(peer_id, name, avatar_image, authorized);
+        log::info!("#{} Sending login to CM: is_invite={}, authorized={}", self.inner.id(), is_invite, authorized);
+        self.send_to_cm(login_data);
+        #[cfg(windows)]
+        {
+            self.cm_login_sent = true;
+        }
+        self.send_avatar_identity_to_cm();
+    }
 
-        let login_data = ipc::Data::Login {
+    fn cm_login_data(&self, peer_id: String, name: String, avatar_image: String, authorized: bool) -> ipc::Data {
+        let is_invite = self.pending_invite_password_to_connect_to_inviter.is_some();
+        let password_to_connect_to_inviter = self.pending_invite_password_to_connect_to_inviter.clone().unwrap_or_default();
+        ipc::Data::Login {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
             is_view_camera: self.view_camera,
@@ -2061,10 +2432,10 @@ impl Connection {
             guest_timeout: if self.guest { password::guest_accept_timeout_secs() } else { self.policy_countdown },
             guest_auto_accept: !self.guest || password::guest_auto_accept(),
             countdown_by_policy: !self.guest && self.policy_countdown > 0,
-        };
-        log::info!("#{} Sending login to CM: is_invite={}, authorized={}", self.inner.id(), is_invite, authorized);
-        self.send_to_cm(login_data);
+        }
+    }
 
+    fn send_avatar_identity_to_cm(&self) {
         #[cfg(not(target_os = "ios"))]
         {
         let avatar_token = self.lr.avatar_token.clone();
@@ -2137,6 +2508,11 @@ impl Connection {
 
     #[inline]
     fn send_fs(&mut self, data: ipc::FS) {
+        #[cfg(windows)]
+        if self.files_routed {
+            self.send_to_cm(ipc::Data::FS(data));
+            return;
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if *self.fs_prelogin.get_or_insert_with(crate::platform::is_prelogin) {
             let _ = self.local_fs_tx().send(data);
@@ -2182,6 +2558,537 @@ impl Connection {
         blocker.as_ref().unwrap_or(&self.tx_input).send(msg).ok();
     }
 
+    fn is_bound_to_agent(&self) -> bool {
+        #[cfg(windows)]
+        return self.session_agent.is_some();
+        #[cfg(not(windows))]
+        return false;
+    }
+
+    #[cfg(windows)]
+    fn may_bind_session_agent(&self) -> bool {
+        crate::platform::multi_session_enabled()
+            && crate::platform::is_installed()
+            && crate::platform::is_share_rdp()
+            && self.password_login
+            && !Self::click_approval_required()
+            && !self.guest
+            && self.policy_countdown == 0
+            && self.session_agent.is_none()
+            && self.file_transfer.is_none()
+            && !self.view_camera
+            && !self.terminal
+            && recording_ready_if_needed()
+    }
+
+    #[cfg(windows)]
+    fn allowed_before_session_pick(msg: &Message) -> bool {
+        matches!(
+            &msg.union,
+            Some(message::Union::Misc(misc)) if matches!(misc.union, Some(misc::Union::SelectedSid(_)))
+        )
+    }
+
+    #[cfg(windows)]
+    fn bound_session_allows(msg: &Message) -> bool {
+        match &msg.union {
+            Some(message::Union::MouseEvent(_))
+            | Some(message::Union::PointerDeviceEvent(_))
+            | Some(message::Union::KeyEvent(_))
+            | Some(message::Union::TestDelay(_))
+            | Some(message::Union::Clipboard(_))
+            | Some(message::Union::MultiClipboards(_))
+            | Some(message::Union::Cliprdr(_))
+            | Some(message::Union::ScreenshotRequest(_)) => true,
+            Some(message::Union::Misc(misc)) => matches!(
+                misc.union,
+                Some(misc::Union::ChatMessage(_))
+                    | Some(misc::Union::VideoReceived(_))
+                    | Some(misc::Union::Option(_))
+                    | Some(misc::Union::SwitchDisplay(_))
+                    | Some(misc::Union::CaptureDisplays(_))
+                    | Some(misc::Union::RefreshVideo(_))
+                    | Some(misc::Union::RefreshVideoDisplay(_))
+                    | Some(misc::Union::ClientRecordStatus(_))
+            ),
+            _ => false,
+        }
+    }
+
+    #[cfg(windows)]
+    fn handle_bound_message(&mut self, msg: &Message) -> bool {
+        match &msg.union {
+            Some(message::Union::Clipboard(_)) | Some(message::Union::MultiClipboards(_)) => {
+                if self.clipboard && self.is_authed_remote_conn() {
+                    if let Some(link) = &self.session_agent {
+                        link.forward(msg.clone());
+                    }
+                }
+                true
+            }
+            Some(message::Union::Cliprdr(c)) => {
+                if let Some(clip) = msg_2_clip(c.clone()) {
+                    self.send_to_cm(ipc::Data::ClipboardFile(clip));
+                }
+                true
+            }
+            Some(message::Union::ScreenshotRequest(_)) => {
+                if let Some(link) = &self.session_agent {
+                    link.forward(msg.clone());
+                }
+                true
+            }
+            Some(message::Union::Misc(misc)) => match &misc.union {
+                Some(misc::Union::Option(o)) => {
+                    self.apply_bound_option_flags(o);
+                    self.sync_bound_services();
+                    self.forward_view_options(o);
+                    true
+                }
+                Some(misc::Union::SwitchDisplay(_))
+                | Some(misc::Union::CaptureDisplays(_))
+                | Some(misc::Union::RefreshVideo(_))
+                | Some(misc::Union::RefreshVideoDisplay(_))
+                | Some(misc::Union::ClientRecordStatus(_)) => {
+                    if let Some(link) = &self.session_agent {
+                        link.forward(msg.clone());
+                    }
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    #[cfg(windows)]
+    fn apply_bound_option_flags(&mut self, o: &OptionMessage) {
+        if let Ok(q) = o.disable_clipboard.enum_value() {
+            if q != BoolOption::NotSet {
+                self.disable_clipboard = q == BoolOption::Yes;
+            }
+        }
+        if let Ok(q) = o.disable_keyboard.enum_value() {
+            if q != BoolOption::NotSet {
+                self.disable_keyboard = q == BoolOption::Yes;
+            }
+        }
+        if let Ok(q) = o.disable_audio.enum_value() {
+            if q != BoolOption::NotSet {
+                self.disable_audio = q == BoolOption::Yes;
+            }
+        }
+        if let Ok(q) = o.enable_file_transfer.enum_value() {
+            if q != BoolOption::NotSet {
+                self.enable_file_transfer = q == BoolOption::Yes;
+                self.send_to_cm(ipc::Data::ClipboardFileEnabled(self.file_transfer_enabled()));
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn forward_view_options(&self, o: &OptionMessage) {
+        let Some(link) = &self.session_agent else {
+            return;
+        };
+        let mut view = OptionMessage {
+            image_quality: o.image_quality,
+            custom_image_quality: o.custom_image_quality,
+            custom_fps: o.custom_fps,
+            supported_decoding: o.supported_decoding.clone(),
+            ..Default::default()
+        };
+        if let Some(decoding) = view.supported_decoding.as_mut() {
+            self.clamp_decoding(decoding);
+        }
+        if view == OptionMessage::default() {
+            return;
+        }
+        let mut misc = Misc::new();
+        misc.set_option(view);
+        let mut msg = Message::new();
+        msg.set_misc(misc);
+        link.forward(msg);
+    }
+
+    #[cfg(windows)]
+    fn sync_bound_services(&self) {
+        let Some(link) = &self.session_agent else {
+            return;
+        };
+        let clipboard = self.can_sub_clipboard_service();
+        let audio = self.audio && !self.disable_audio;
+        link.clipboard.store(clipboard, Ordering::SeqCst);
+        link.audio.store(audio, Ordering::SeqCst);
+        for (permission, enabled) in [(Permission::Clipboard, clipboard), (Permission::Audio, audio)] {
+            let mut misc = Misc::new();
+            misc.set_permission_info(PermissionInfo {
+                permission: permission.into(),
+                enabled,
+                ..Default::default()
+            });
+            let mut msg = Message::new();
+            msg.set_misc(misc);
+            link.forward(msg);
+        }
+    }
+
+    #[cfg(windows)]
+    fn bound_cm_allows(data: &ipc::Data) -> bool {
+        matches!(
+            data,
+            ipc::Data::Close
+                | ipc::Data::CloseWithReason(_)
+                | ipc::Data::CmErr(_)
+                | ipc::Data::ChatMessage { .. }
+                | ipc::Data::SwitchPermission { .. }
+                | ipc::Data::SessionIssue(_)
+                | ipc::Data::ClipboardFile(_)
+        )
+    }
+
+    #[cfg(windows)]
+    fn agent_may_send(msg: &Message, clipboard: bool, audio: bool) -> bool {
+        match &msg.union {
+            Some(message::Union::Clipboard(_)) | Some(message::Union::MultiClipboards(_)) => clipboard,
+            Some(message::Union::AudioFrame(_)) => audio,
+            Some(message::Union::VideoFrame(_))
+            | Some(message::Union::CursorData(_))
+            | Some(message::Union::CursorId(_))
+            | Some(message::Union::CursorPosition(_))
+            | Some(message::Union::PeerInfo(_))
+            | Some(message::Union::ScreenshotResponse(_)) => true,
+            Some(message::Union::Misc(misc)) => match misc.union {
+                Some(misc::Union::SwitchDisplay(_)) | Some(misc::Union::FollowCurrentDisplay(_)) => true,
+                Some(misc::Union::AudioFormat(_)) => audio,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    #[cfg(windows)]
+    fn bind_session_agent(&mut self, sid: u32, bound: BoundSession, window_open: bool) {
+        if let Some(server) = self.server.upgrade() {
+            server.write().unwrap().unsubscribe_all(self.inner.id());
+        }
+        self.auto_disconnect_timer = Self::get_auto_disconenct_timer();
+        scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Remove(self.inner.id()));
+        video_service::VIDEO_QOS
+            .lock()
+            .unwrap()
+            .on_connection_close(self.inner.id());
+        let (tx, mut rx) = mpsc::unbounded_channel::<hbb_common::bytes::Bytes>();
+        let clipboard = Arc::new(AtomicBool::new(false));
+        let clipboard_live = clipboard.clone();
+        let audio = Arc::new(AtomicBool::new(false));
+        let audio_live = audio.clone();
+        let (cm_ready_tx, cm_ready_rx) = tokio::sync::oneshot::channel::<()>();
+        let mut inner = self.inner.clone();
+        let window = self.cm_tx_from.clone();
+        let conn_id = inner.id();
+        let technician_id = self.lr.my_id.clone();
+        let technician_name = self.lr.my_name.clone();
+        let record = recording_forced_or_enabled();
+        tokio::spawn(async move {
+            let _bound = bound;
+            match ipc::connect(1000, crate::POSTFIX_SERVICE).await {
+                Ok(mut service) => {
+                    if let Err(e) = service
+                        .send(&ipc::Data::SessionAgent(ipc::DataSessionAgent::Start(sid)))
+                        .await
+                    {
+                        log::error!("#{} could not ask for a session agent: {}", conn_id, e);
+                        close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                        return;
+                    }
+                }
+                Err(e) => {
+                    log::error!("#{} could not reach the service: {}", conn_id, e);
+                    close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                    return;
+                }
+            }
+            let started = std::time::Instant::now();
+            let mut agent = loop {
+                match ipc::connect_session_agent(1000, sid).await {
+                    Ok(agent) => break agent,
+                    Err(e) if started.elapsed() > std::time::Duration::from_secs(15) => {
+                        log::error!("#{} could not reach the session agent for {}: {}", conn_id, sid, e);
+                        close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                        return;
+                    }
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(300)).await,
+                }
+            };
+            match agent.next_timeout(5000).await {
+                Ok(Some(ipc::Data::SessionAgent(ipc::DataSessionAgent::Hello { sid: agent_sid, .. })))
+                    if agent_sid == sid => {}
+                _ => {
+                    log::error!("#{} session agent for {} did not say hello", conn_id, sid);
+                    close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                    return;
+                }
+            }
+            if !matches!(
+                tokio::time::timeout(std::time::Duration::from_secs(15), cm_ready_rx).await,
+                Ok(Ok(()))
+            ) {
+                log::error!("#{} the connection window in session {} did not open", conn_id, sid);
+                close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                return;
+            }
+            if agent
+                .send(&ipc::Data::SessionAgent(ipc::DataSessionAgent::Bind {
+                    conn_id,
+                    display: 0,
+                    technician_id,
+                    technician_name,
+                    record,
+                }))
+                .await
+                .is_err()
+            {
+                close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+                return;
+            }
+            log::info!("#{} bound to the session agent in session {}", conn_id, sid);
+            let (mut video_frames, mut audio_frames) = (0u64, 0u64);
+            loop {
+                tokio::select! {
+                    res = agent.next_raw() => match res {
+                        Ok(raw) => {
+                            if let Ok(msg) = <Message as hbb_common::protobuf::Message>::parse_from_bytes(&raw) {
+                                if Connection::agent_may_send(
+                                    &msg,
+                                    clipboard_live.load(Ordering::SeqCst),
+                                    audio_live.load(Ordering::SeqCst),
+                                ) {
+                                    match &msg.union {
+                                        Some(message::Union::VideoFrame(_)) => video_frames += 1,
+                                        Some(message::Union::AudioFrame(_)) => audio_frames += 1,
+                                        _ => {}
+                                    }
+                                    inner.send(Arc::new(msg));
+                                } else {
+                                    log::debug!("#{} dropped an agent message the link does not carry", conn_id);
+                                }
+                            }
+                        }
+                        Err(_) => break,
+                    },
+                    bytes = rx.recv() => match bytes {
+                        Some(bytes) => {
+                            if agent.send_raw(bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => break,
+                    },
+                }
+            }
+            log::info!(
+                "#{} session agent link for session {} ended after {} video and {} audio frames",
+                conn_id,
+                sid,
+                video_frames,
+                audio_frames
+            );
+            close_bound_client(&mut inner, &window, SESSION_AGENT_FAILED);
+        });
+        self.session_agent = Some(SessionAgentLink { tx, clipboard, audio });
+        let new_window = if window_open {
+            cm_ready_tx.send(()).ok();
+            None
+        } else {
+            let (tx_to_cm, rx_to_cm) = mpsc::unbounded_channel::<ipc::Data>();
+            self.tx_to_cm = tx_to_cm;
+            let login = self.cm_login_data(
+                self.lr.my_id.clone(),
+                self.lr.my_name.clone(),
+                self.lr.avatar_image.clone(),
+                true,
+            );
+            self.send_to_cm(login);
+            self.send_avatar_identity_to_cm();
+            Some((rx_to_cm, cm_ready_tx))
+        };
+        if let Some(o) = self.options_in_login.take() {
+            self.apply_bound_option_flags(&o);
+            self.forward_view_options(&o);
+        }
+        self.sync_bound_services();
+        if let Some((rx_to_cm, cm_ready_tx)) = new_window {
+            tokio::spawn(start_session_cm_ipc(
+                sid,
+                rx_to_cm,
+                self.cm_tx_from.clone(),
+                cm_ready_tx,
+                self.fs_write_backlog.clone(),
+                true,
+            ));
+        }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn main_window_waits_for_login(&self) -> bool {
+        #[cfg(windows)]
+        return self.is_remote() && crate::platform::multi_session_enabled();
+        #[cfg(not(windows))]
+        return false;
+    }
+
+    #[cfg(windows)]
+    fn may_ask_windows_user(&self) -> bool {
+        crate::platform::multi_session_enabled()
+            && crate::platform::is_installed()
+            && crate::platform::is_share_rdp()
+            && password::approve_mode() != ApproveMode::Password
+            && self.lr.windows_user_approval
+            && !self.cm_login_sent
+            && self.is_remote()
+            && self.require_2fa.is_none()
+            && !self.guest
+            && self.policy_countdown == 0
+            && self.pending_invite_password_to_connect_to_inviter.is_none()
+            && crate::platform::get_available_sessions(false).len() > 1
+            && recording_ready_if_needed()
+    }
+
+    #[cfg(windows)]
+    async fn ask_windows_user(&mut self, password_allowed: bool) {
+        let user = self.lr.windows_user.trim().to_owned();
+        if user.is_empty() {
+            self.send_login_error(if password_allowed {
+                crate::client::LOGIN_MSG_WINDOWS_USER_OR_PASSWORD
+            } else {
+                crate::client::LOGIN_MSG_WINDOWS_USER
+            })
+            .await;
+            return;
+        }
+        if !self.windows_user_asked {
+            self.windows_user_asked = true;
+            let main_sid = crate::platform::get_current_process_session_id();
+            match crate::platform::session_of_windows_user(&user) {
+                Some(sid) if Some(sid) == main_sid => self.try_start_cm(
+                    self.lr.my_id.clone(),
+                    self.lr.my_name.clone(),
+                    self.lr.avatar_image.clone(),
+                    false,
+                ),
+                Some(sid) if !BoundSession::is_taken(sid) => self.open_asking_window(sid),
+                _ => log::info!("#{} no window to ask for the named Windows user", self.inner.id()),
+            }
+        }
+        self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS).await;
+    }
+
+    #[cfg(windows)]
+    fn open_asking_window(&mut self, sid: u32) {
+        self.asked_session = Some(sid);
+        self.start_cm_ipc_para = None;
+        let (tx_to_cm, rx_to_cm) = mpsc::unbounded_channel::<ipc::Data>();
+        self.tx_to_cm = tx_to_cm;
+        let login = self.cm_login_data(
+            self.lr.my_id.clone(),
+            self.lr.my_name.clone(),
+            self.lr.avatar_image.clone(),
+            false,
+        );
+        self.send_to_cm(login);
+        self.send_avatar_identity_to_cm();
+        let (ready_tx, _ready_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(start_session_cm_ipc(
+            sid,
+            rx_to_cm,
+            self.cm_tx_from.clone(),
+            ready_tx,
+            self.fs_write_backlog.clone(),
+            false,
+        ));
+        log::info!("#{} asking the Windows user in session {}", self.inner.id(), sid);
+    }
+
+    #[cfg(windows)]
+    async fn bind_asked_session(&mut self, sid: u32) -> bool {
+        let bound = if crate::platform::multi_session_enabled()
+            && crate::platform::is_share_rdp()
+            && password::approve_mode() != ApproveMode::Password
+            && self.asked_window_accepted
+            && !self.guest
+            && self.policy_countdown == 0
+            && crate::platform::get_available_sessions(false).iter().any(|e| e.sid == sid)
+            && recording_ready_if_needed()
+        {
+            BoundSession::claim(sid, self.inner.id(), &self.lr.my_id, false)
+        } else {
+            None
+        };
+        match bound {
+            Some(bound) => {
+                self.bind_session_agent(sid, bound, true);
+                true
+            }
+            None => {
+                log::info!("#{} could not bind the approved session {}", self.inner.id(), sid);
+                self.send_close_reason_no_retry(SESSION_AGENT_FAILED).await;
+                false
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn asking_window_allows(data: &ipc::Data) -> bool {
+        matches!(
+            data,
+            ipc::Data::Authorize | ipc::Data::Close | ipc::Data::CloseWithReason(_)
+        )
+    }
+
+    #[cfg(windows)]
+    fn route_files_to_bound_session(&mut self) {
+        if self.files_routed || self.cm_login_sent {
+            return;
+        }
+        if !(self.password_login
+            && !Self::click_approval_required()
+            && !self.guest
+            && self.policy_countdown == 0
+            && crate::platform::multi_session_enabled()
+            && crate::platform::is_installed()
+            && crate::platform::is_share_rdp())
+        {
+            return;
+        }
+        let Some(sid) = BoundSession::of_password_peer(&self.lr.my_id) else {
+            return;
+        };
+        if crate::platform::get_current_process_session_id() == Some(sid) {
+            return;
+        }
+        self.files_routed = true;
+        self.fs_prelogin = Some(false);
+        self.start_cm_ipc_para = None;
+        let (tx_to_cm, rx_to_cm) = mpsc::unbounded_channel::<ipc::Data>();
+        self.tx_to_cm = tx_to_cm;
+        let (ready_tx, _ready_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(start_session_cm_ipc(
+            sid,
+            rx_to_cm,
+            self.cm_tx_from.clone(),
+            ready_tx,
+            self.fs_write_backlog.clone(),
+            true,
+        ));
+        log::info!("#{} file transfer goes to session {}", self.inner.id(), sid);
+    }
+
+    #[cfg(windows)]
+    fn routed_files_cm_allows(data: &ipc::Data) -> bool {
+        Self::bound_cm_allows(data) || matches!(data, ipc::Data::RawMessage(_))
+    }
+
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_mouse(
@@ -2193,6 +3100,15 @@ impl Connection {
         simulate: bool,
         show_cursor: bool,
     ) {
+        #[cfg(windows)]
+        if let Some(link) = &self.session_agent {
+            if simulate {
+                let mut m = Message::new();
+                m.set_mouse_event(msg);
+                link.forward(m);
+            }
+            return;
+        }
         self.send_input(MessageInput::Mouse(InputMouse {
             msg,
             conn_id,
@@ -2206,12 +3122,31 @@ impl Connection {
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_pointer(&self, msg: PointerDeviceEvent, conn_id: i32) {
+        #[cfg(windows)]
+        if let Some(link) = &self.session_agent {
+            let mut m = Message::new();
+            m.set_pointer_device_event(msg);
+            link.forward(m);
+            return;
+        }
         self.send_input(MessageInput::Pointer((msg, conn_id)));
     }
 
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_key(&self, msg: KeyEvent, press: bool) {
+        #[cfg(windows)]
+        if let Some(link) = &self.session_agent {
+            if is_activation_key(&msg) {
+                CLICK_TIME.store(get_time(), Ordering::SeqCst);
+            }
+            let mut msg = msg;
+            msg.press = press;
+            let mut m = Message::new();
+            m.set_key_event(msg);
+            link.forward(m);
+            return;
+        }
         // to-do: if is the legacy mode, and the key is function key "LockScreen".
         // Switch to the primary display.
         self.send_input(MessageInput::Key((msg, press)));
@@ -2300,7 +3235,11 @@ impl Connection {
 					let user_profile = std::env::var("USERPROFILE").unwrap_or_default();
 					format!("{}\\AppData\\Local", user_profile)
 				});
-			format!("{}\\HopToDesk\\hoptodesk-service.exe", local_app_data)
+			format!(
+				"{}{}",
+				local_app_data,
+				hbb_common::brand::text("\\HopToDesk\\hoptodesk-service.exe")
+			)
 		};
 		
 		#[cfg(not(target_os = "windows"))]
@@ -2469,8 +3408,38 @@ impl Connection {
         Some("not supported")
     }
 
+    fn window_message_for_viewer(data: &ipc::Data) -> bool {
+        match data {
+            ipc::Data::ChatMessage { .. }
+            | ipc::Data::FileOffer { .. }
+            | ipc::Data::SwitchPermission { .. }
+            | ipc::Data::RawMessage(_)
+            | ipc::Data::PrivacyModeState(_)
+            | ipc::Data::SwitchSidesBack
+            | ipc::Data::VoiceCallResponse(_)
+            | ipc::Data::CloseVoiceCall(_)
+            | ipc::Data::LinkDashboardResponse(_) => true,
+            #[cfg(windows)]
+            ipc::Data::ClipboardFile(_) => true,
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+            ipc::Data::PrinterData(_) => true,
+            _ => false,
+        }
+    }
+
     fn port_forward_ready(&self) -> bool {
-        self.port_forward_socket.is_some() && self.authorized && self.last_test_delay.is_none()
+        self.tunnel_streams_ready()
+            || (self.port_forward_socket.is_some()
+                && self.authorized
+                && self.last_test_delay.is_none())
+    }
+
+    fn tunnel_streams_ready(&self) -> bool {
+        self.tunnel_streams && self.authorized
+    }
+
+    fn is_tunnel(&self) -> bool {
+        self.tunnel_streams || self.port_forward_socket.is_some()
     }
 
     fn policy_approval_countdown(logon_screen_exempt: impl FnOnce() -> bool) -> Option<u32> {
@@ -2495,7 +3464,7 @@ impl Connection {
         }
     }
 
-    fn click_approval_required() -> bool {
+    pub(crate) fn click_approval_required() -> bool {
         #[cfg(not(target_os = "ios"))]
         if crate::dashboard::policy_requires_approval() {
             return true;
@@ -2606,13 +3575,36 @@ impl Connection {
         use scrap::codec::{Encoder, EncodingUpdate::*};
         if let Some(o) = self.lr.clone().option.as_ref() {
             if let Some(mut q) = o.supported_decoding.clone().take() {
-                Self::clamp_decoding_for_auto_record(&mut q);
+                self.clamp_decoding(&mut q);
                 Encoder::update(Update(self.inner.id(), q));
             } else {
                 Encoder::update(NewOnlyVP9(self.inner.id()));
             }
         } else {
             Encoder::update(NewOnlyVP9(self.inner.id()));
+        }
+    }
+
+    fn clamp_decoding(&self, q: &mut hbb_common::message_proto::SupportedDecoding) {
+        Self::clamp_decoding_for_auto_record(q);
+        #[cfg(target_os = "macos")]
+        Self::clamp_h264_for_windows_viewer_that_waits(&self.lr.my_platform, q);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn clamp_h264_for_windows_viewer_that_waits(
+        viewer_platform: &str,
+        q: &mut hbb_common::message_proto::SupportedDecoding,
+    ) {
+        use hbb_common::message_proto::supported_decoding::PreferCodec;
+        if viewer_platform != hbb_common::whoami::Platform::Windows.to_string()
+            || q.h264_shows_first_frame
+        {
+            return;
+        }
+        q.ability_h264 = 0;
+        if q.prefer.enum_value_or_default() == PreferCodec::H264 {
+            q.prefer = PreferCodec::Auto.into();
         }
     }
 
@@ -2699,7 +3691,29 @@ impl Connection {
     }
 
     async fn on_message(&mut self, msg: Message) -> bool {
+        #[cfg(windows)]
+        if self.session_agent.is_some() {
+            if !Self::bound_session_allows(&msg) {
+                log::debug!("#{} dropped a message a bound session does not handle", self.inner.id());
+                return true;
+            }
+            if self.authorized && self.handle_bound_message(&msg) {
+                return true;
+            }
+        }
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            if self.lr.my_id != lr.my_id {
+                log::info!(
+                    "#{} Login from ID {:?}",
+                    self.inner.id(),
+                    lr.my_id.chars().take(64).collect::<String>()
+                );
+            }
+            #[cfg(windows)]
+            if self.windows_user_asked && !self.authorized {
+                self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS).await;
+                return true;
+            }
             self.handle_login_request_without_validation(&lr).await;
             if self.authorized {
                 return true;
@@ -2757,6 +3771,17 @@ impl Connection {
                             pf.host = "localhost".to_owned();
                         }
                         self.port_forward_address = format!("{}:{}", pf.host, pf.port);
+                        self.tunnel_streams = pf.streams && crate::tunnel_mux::enabled();
+                        self.tunnel_framed = pf.framed;
+                        if let Some(refusal) = crate::tunnel_mux::refusal(
+                            self.stream.is_secured(),
+                            self.tunnel_streams,
+                            self.tunnel_framed,
+                        ) {
+                            self.send_login_error(refusal.from_host()).await;
+                            sleep(1.).await;
+                            return false;
+                        }
                     }
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(login_request::Union::Terminal(t)) => {
@@ -2799,7 +3824,9 @@ impl Connection {
             );
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            self.try_start_cm_ipc();
+            if !self.main_window_waits_for_login() {
+                self.try_start_cm_ipc();
+            }
             
 			#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
             let err_msg = "".to_owned();
@@ -2896,6 +3923,11 @@ impl Connection {
                         && is_logon()))
                     || password::approve_mode() == ApproveMode::Both && !password::has_valid_password())
             {
+                #[cfg(windows)]
+                if self.may_ask_windows_user() {
+                    self.ask_windows_user(false).await;
+                    return true;
+                }
                 self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
                 if hbb_common::get_version_number(&lr.version)
                     >= hbb_common::get_version_number("1.2.0")
@@ -2913,6 +3945,10 @@ impl Connection {
                         self.wait_for_approval(secs).await;
                         return true;
                     }
+                    #[cfg(windows)]
+                    {
+                        self.password_login = true;
+                    }
                     if !self.send_logon_response().await {
                         return false;
                     }
@@ -2921,6 +3957,11 @@ impl Connection {
                     self.send_login_error(err_msg).await;
                 }
             } else if lr.password.is_empty() && !ticket_only {
+                #[cfg(windows)]
+                if err_msg.is_empty() && self.may_ask_windows_user() {
+                    self.ask_windows_user(true).await;
+                    return true;
+                }
                 if err_msg.is_empty() {
                     self.try_start_cm(lr.my_id, lr.my_name, lr.avatar_image, false);
                 } else {
@@ -2963,6 +4004,10 @@ impl Connection {
                             self.policy_countdown = secs;
                             self.wait_for_approval(secs).await;
                             return true;
+                        }
+                        #[cfg(windows)]
+                        {
+                            self.password_login = true;
                         }
                         if !self.send_logon_response().await {
                             return false;
@@ -3010,6 +4055,10 @@ impl Connection {
                 }
             }
         } else if let Some(message::Union::InviteRequest(invite_req)) = msg.union {
+            if self.authorized {
+                log::warn!("#{} ignored an invite on a signed-in connection", self.inner.id());
+                return true;
+            }
             log::info!("[Connection] Received InviteRequest on server from_id={}, from_name='{}'",
                 invite_req.from_id,
                 invite_req.from_name
@@ -3095,11 +4144,16 @@ impl Connection {
             }
 
         } else if self.authorized {
-            if self.port_forward_socket.is_some() {
+            if self.is_tunnel() {
                 return true;
             }
             if !self.message_in_session_scope(&msg) {
                 log::debug!("#{} dropped a message outside the session type", self.inner.id());
+                return true;
+            }
+            #[cfg(windows)]
+            if self.hold_cm_login && !Self::allowed_before_session_pick(&msg) {
+                log::debug!("#{} dropped a message before the session pick", self.inner.id());
                 return true;
             }
             match msg.union {
@@ -3258,9 +4312,6 @@ impl Connection {
                         return true;
                     }
                     if self.peer_keyboard_enabled() {
-                        if is_enter(&me) {
-                            CLICK_TIME.store(get_time(), Ordering::SeqCst);
-                        }
                         // https://github.com/rustdesk/rustdesk/issues/8633
                         MOUSE_MOVE_TIME.store(get_time(), Ordering::SeqCst);
 
@@ -3897,7 +4948,9 @@ impl Connection {
                                         inner.send(Arc::new(message_box(
                                             "custom-error-nocancel-nook-hasclose",
                                             "Restart Remote Device",
-                                            crate::client::RESTART_FAILED_TIP,
+                                            &hbb_common::brand::text(
+                                                crate::client::RESTART_FAILED_TIP,
+                                            ),
                                         )));
                                     }
                                 }
@@ -3984,12 +5037,49 @@ impl Connection {
                         .user_record(self.inner.id(), status),
                     #[cfg(windows)]
                     Some(misc::Union::SelectedSid(sid)) => {
+                        if self.pending_invite_password_to_connect_to_inviter.is_some() {
+                            return true;
+                        }
                         if let Some(current_process_sid) =
                             crate::platform::get_current_process_session_id()
                         {
                             let sessions = crate::platform::get_available_sessions(false);
+                            let held_cm_login = if self.hold_cm_login {
+                                self.hold_cm_login = false;
+                                self.held_cm_login.take()
+                            } else {
+                                None
+                            };
+                            if self.may_bind_session_agent()
+                                && !self.services_subed
+                                && current_process_sid != sid
+                                && self.offered_sessions.contains(&sid)
+                                && sessions.iter().any(|e| e.sid == sid)
+                            {
+                                match BoundSession::claim(sid, self.inner.id(), &self.lr.my_id, true) {
+                                    Some(bound) => {
+                                        self.bind_session_agent(sid, bound, false);
+                                        return true;
+                                    }
+                                    None => {
+                                        log::info!("#{} session {} already has a technician", self.inner.id(), sid);
+                                        self.send_close_reason_no_retry(SESSION_TAKEN).await;
+                                        return false;
+                                    }
+                                }
+                            }
+                            if current_process_sid != sid && !recording_ready_if_needed() {
+                                log::warn!(
+                                    "#{} cannot record session {} privately, closing",
+                                    self.inner.id(),
+                                    sid
+                                );
+                                self.send_close_reason_no_retry(RECORDING_NOT_READY).await;
+                                return false;
+                            }
                             if crate::platform::is_installed()
                                 && crate::platform::is_share_rdp()
+                                && !crate::platform::multi_session_enabled()
                                 && raii::AuthedConnID::non_port_forward_conn_count() == 1
                                 && sessions.len() > 1
                                 && current_process_sid != sid
@@ -3999,6 +5089,17 @@ impl Connection {
                                     let _ = ipc::connect_to_user_session(Some(sid));
                                 });
                                 return false;
+                            }
+                            if crate::platform::multi_session_enabled() && current_process_sid != sid {
+                                log::warn!("#{} could not open session {}, closing", self.inner.id(), sid);
+                                self.send_close_reason_no_retry(SESSION_AGENT_FAILED).await;
+                                return false;
+                            }
+                            if let Some((peer_id, name, avatar_image, authorized)) = held_cm_login {
+                                self.try_start_cm(peer_id, name, avatar_image, authorized);
+                            }
+                            if let Some(o) = self.options_in_login.take().and_then(|o| self.scoped_options(o)) {
+                                self.update_options(&o).await;
                             }
                             if self.file_transfer.is_some() {
                                 if let Some((dir, show_hidden)) = self.delayed_read_dir.take() {
@@ -4374,7 +5475,9 @@ impl Connection {
                     .await;
                 }
             }
-        } else {
+        } else if !crate::privacy_mode::is_in_privacy_mode()
+            && !virtual_display_manager::htd_idd::is_only_display()
+        {
             if let Err(e) = virtual_display_manager::plug_out_monitor(t.display, false, true) {
                 log::error!("Failed to plug out virtual display {}: {}", t.display, e);
                 let _ = self.send(make_msg(format!(
@@ -4495,6 +5598,12 @@ impl Connection {
 
     #[cfg(not(target_os = "ios"))]
     async fn handle_link_dashboard_request(&mut self, invite_code: String) {
+        #[cfg(windows)]
+        if crate::platform::is_root() && crate::platform::multi_session_enabled() {
+            log::warn!("#{} dashboard link request refused in multi-user server mode", self.inner.id());
+            self.send_link_dashboard_response(false, "not_supported").await;
+            return;
+        }
         let trimmed = invite_code.trim().to_string();
         if trimmed.is_empty() {
             self.send_link_dashboard_response(false, "invalid_invite").await;
@@ -4620,7 +5729,7 @@ impl Connection {
                 .user_custom_fps(self.inner.id(), o.custom_fps as _);
         }
         if let Some(mut q) = o.supported_decoding.clone().take() {
-            Self::clamp_decoding_for_auto_record(&mut q);
+            self.clamp_decoding(&mut q);
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
@@ -5110,6 +6219,7 @@ impl Connection {
         let data = ipc::Data::Close;
         self.tx_to_cm.send(data).ok();
         self.port_forward_socket.take();
+        self.tunnel_streams = false;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if self.terminal && !self.terminal_service_id.is_empty() {
             crate::terminal_service::TerminalServiceProxy::new(
@@ -5716,6 +6826,116 @@ async fn start_ipc(
                 }
             }
         }
+    }
+}
+
+#[cfg(windows)]
+const SESSION_AGENT_FAILED: &str = "Connection failed";
+
+#[cfg(windows)]
+const SESSION_TAKEN: &str = "Another technician is already connected to this user";
+
+#[cfg(windows)]
+const RECORDING_NOT_READY: &str = "The recordings folder on this server is not ready";
+
+#[cfg(windows)]
+fn close_bound_client(
+    inner: &mut ConnInner,
+    window: &mpsc::UnboundedSender<ipc::Data>,
+    reason: &str,
+) {
+    let mut misc = Misc::new();
+    misc.set_close_reason(reason.to_owned());
+    let mut msg = Message::new();
+    msg.set_misc(misc);
+    inner.send(Arc::new(msg));
+    let window = window.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        window.send(ipc::Data::Close).ok();
+    });
+}
+
+#[cfg(windows)]
+async fn start_session_cm_ipc(
+    sid: u32,
+    mut rx_to_cm: mpsc::UnboundedReceiver<ipc::Data>,
+    tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
+    ready: tokio::sync::oneshot::Sender<()>,
+    fs_write_backlog: Arc<AtomicUsize>,
+    close_when_unreachable: bool,
+) {
+    let mut stream = ipc::connect_session_cm(1000, sid).await.ok();
+    if stream.is_none() {
+        match crate::platform::run_as_session_user(vec!["--cm", "--session-cm"], sid) {
+            Ok(Some(child)) => super::CHILD_PROCESS.lock().unwrap().push(child),
+            Ok(None) => {}
+            Err(e) => {
+                log::error!("Could not start the connection manager in session {}: {}", sid, e);
+                if close_when_unreachable {
+                    tx_from_cm.send(ipc::Data::Close).ok();
+                }
+                return;
+            }
+        }
+        for _ in 0..30 {
+            sleep(0.3).await;
+            if let Ok(s) = ipc::connect_session_cm(1000, sid).await {
+                stream = Some(s);
+                break;
+            }
+        }
+    }
+    let Some(mut stream) = stream else {
+        log::error!("Could not reach the connection manager in session {}", sid);
+        if close_when_unreachable {
+            tx_from_cm.send(ipc::Data::Close).ok();
+        }
+        return;
+    };
+    ready.send(()).ok();
+    let mut connection_gone = false;
+    loop {
+        tokio::select! {
+            res = stream.next() => match res {
+                Ok(Some(ipc::Data::ClickTime(_))) => {
+                    let ct = CLICK_TIME.load(Ordering::SeqCst);
+                    if stream.send(&ipc::Data::ClickTime(ct)).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(Some(data)) => {
+                    if tx_from_cm.send(data).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => break,
+            },
+            res = rx_to_cm.recv() => match res {
+                Some(ipc::Data::FS(ipc::FS::WriteBlock { id, file_num, data, compressed })) => {
+                    let block_len = data.len();
+                    let header = ipc::Data::FS(ipc::FS::WriteBlock { id, file_num, data: Bytes::new(), compressed });
+                    if stream.send(&header).await.is_err() || stream.send_raw(data).await.is_err() {
+                        break;
+                    }
+                    fs_write_backlog.fetch_sub(block_len, Ordering::SeqCst);
+                }
+                Some(data) => {
+                    if stream.send(&data).await.is_err() {
+                        break;
+                    }
+                }
+                None => {
+                    connection_gone = true;
+                    break;
+                }
+            },
+        }
+    }
+    if !connection_gone {
+        log::info!("The connection manager in session {} went away, closing the bound connection", sid);
+        tx_from_cm.send(ipc::Data::Close).ok();
     }
 }
 
@@ -6375,4 +7595,35 @@ fn message_box(msgtype: &str, title: &str, text: &str) -> Message {
         ..Default::default()
     });
     msg_out
+}
+
+#[cfg(test)]
+mod tunnel_window_message_tests {
+    use super::*;
+
+    #[test]
+    fn messages_for_the_viewer_are_kept_out_of_a_tunnel() {
+        for data in [
+            ipc::Data::ChatMessage { text: String::new() },
+            ipc::Data::RawMessage(Vec::new()),
+            ipc::Data::SwitchSidesBack,
+            ipc::Data::VoiceCallResponse(true),
+            ipc::Data::CloseVoiceCall(String::new()),
+            ipc::Data::LinkDashboardResponse(true),
+        ] {
+            assert!(Connection::window_message_for_viewer(&data));
+        }
+    }
+
+    #[test]
+    fn control_messages_still_reach_a_tunnel_connection() {
+        for data in [
+            ipc::Data::Authorize,
+            ipc::Data::Close,
+            ipc::Data::CmErr(String::new()),
+            ipc::Data::InviteResponse { id: 0, accepted: false },
+        ] {
+            assert!(!Connection::window_message_for_viewer(&data));
+        }
+    }
 }

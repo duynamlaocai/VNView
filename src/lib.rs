@@ -69,15 +69,19 @@ mod turn_client;
 pub mod session_network;
 mod direct_probe;
 mod direct_rate;
+mod tunnel_mux;
 mod port_map;
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;
+mod view_style;
 pub mod drop_history;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod support_logs;
 #[cfg(not(target_os = "ios"))]
 pub mod settings_file;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod connections_file;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub mod clipboard_file;

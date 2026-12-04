@@ -239,13 +239,11 @@ class JobTable: Reactor.Component {
         job.confirmed = true;
         return;
       }else if (job.type == "del-dir"){
-        // TODO: include_hidden is always true
         handler.remove_dir_all(job.id, job.path, job.is_remote, true);
         job.confirmed = true;
         return;
       }
     }
-    // polling finish 
     if (is_remote) file_transfer.remote_folder_view.table.resetCurrent();
     else file_transfer.local_folder_view.table.resetCurrent();
   }
@@ -256,7 +254,6 @@ class JobTable: Reactor.Component {
       if(job.confirmed){
         continue;
       }
-      // set confirmed true, prevent other polling action
       if(job.type == "del-file" || job.type == "del-dir"){
         job.confirmed = true;
         job.err = "cancel"
@@ -304,7 +301,6 @@ class JobTable: Reactor.Component {
       if (s) s += " / ";
       res += ", " + s + getSize(0, job.total_size);
     }
-    // below has problem if some file skipped
     var percent = job.total_size == 0 ? 100 : (100. * job.finished_size / job.total_size).toInteger(); // (100. * i / (n || 1)).toInteger();
     if (job.finished) percent = '100';
     if (percent) res += ", " + percent + "%";
@@ -385,7 +381,6 @@ class JobTable: Reactor.Component {
   }
 }
 
-// Drag-and-drop helpers
 function getDropTargetView(xView, yView, sourceView) {
   if (!file_transfer) return null;
   var views = [file_transfer.local_folder_view, file_transfer.remote_folder_view];
@@ -438,7 +433,6 @@ class FolderView : Reactor.Component {
       }
     }
 
-    // sort predicate
     function foldersFirst(a, b) {
       if (a.type <= 3 && b.type > 3) return -1;
       if (a.type > 3 && b.type <= 3) return +1;
@@ -723,9 +717,6 @@ class FolderView : Reactor.Component {
       this.setupDragDrop();
     }
 
-    // Drag detection via document-level mouse subscription (ddm2.tis pattern).
-    // Uses the sinking phase so events are seen BEFORE tbody's select-multiple
-    // behavior can consume them.
     function setupDragDrop() {
       var me = this;
       var startX = 0, startY = 0;
@@ -734,7 +725,6 @@ class FolderView : Reactor.Component {
       var _SINKING = Event.SINKING || 0x8000;
 
       self.subscribe(function(evt) {
-        // Sinking phase of MOUSE_DOWN - record start position
         if (evt.type == (Event.MOUSE_DOWN | _SINKING)) {
           var row = evt.target.$p(tbody>tr);
           if (!row) return;
@@ -746,7 +736,6 @@ class FolderView : Reactor.Component {
           pending = true;
           return;
         }
-        // Sinking phase of MOUSE_MOVE - check drag threshold
         if (evt.type == (Event.MOUSE_MOVE | _SINKING)) {
           if (!pending) return;
           var dx = evt.xView - startX;
@@ -757,7 +746,6 @@ class FolderView : Reactor.Component {
           }
           return;
         }
-        // Sinking phase of MOUSE_UP - cancel pending
         if (evt.type == (Event.MOUSE_UP | _SINKING)) {
           pending = false;
           if (evt.target.$p(table) === me.table) {
@@ -768,7 +756,6 @@ class FolderView : Reactor.Component {
       }, Event.MOUSE);
     }
 
-    // Execute the drag operation: capture mouse, run modal loop, process drop.
     function doDragDrop(mouseX, mouseY) {
       var me = this;
       var rows = this.getCurrentRows();
@@ -778,7 +765,6 @@ class FolderView : Reactor.Component {
       var dropTarget = null;
       var _SINKING = Event.SINKING || 0x8000;
 
-      // Create ghost image from the current row
       var currentRow = me.table.getCurrentRow();
       var ghostImage = null;
       var ghostW = 0, ghostH = 0;
@@ -790,36 +776,30 @@ class FolderView : Reactor.Component {
       if (currentRow) {
         ghostW = currentRow.box(#width, #border);
         ghostH = currentRow.box(#height, #border);
-        // Limit ghost width to reasonable size
         if (ghostW > 300) ghostW = 300;
         try {
           ghostImage = new Image(ghostW, ghostH, currentRow);
         } catch(e) {
           ghostImage = null;
         }
-        // Offset so ghost appears near cursor
         var (rl, rt, rr, rb) = currentRow.box(#rect, #border, #view);
         offsetX = mouseX - rl;
         offsetY = mouseY - rt;
       }
 
-      // Set up ghost painting overlay
       if (ghostImage) {
         container.paintForeground = function(gfx) {
           var x = dragX - offsetX;
           var y = dragY - offsetY;
-          // Draw stacked effect for multiple files
           if (fileCount > 1) {
             gfx.blendImage(ghostImage, x + 4, y + 4, ghostW, ghostH, 0.3);
             gfx.blendImage(ghostImage, x + 2, y + 2, ghostW, ghostH, 0.45);
           }
-          // Draw main ghost
           gfx.blendImage(ghostImage, x, y, ghostW, ghostH, 0.7);
         };
         container.refresh();
       }
 
-      // Track mouse position during the modal drag loop
       var dragMoveHandler = function(evt) {
         if (evt.type == Event.MOUSE_MOVE
             || evt.type == (Event.MOUSE_MOVE | _SINKING)) {
@@ -835,18 +815,15 @@ class FolderView : Reactor.Component {
       };
       self.subscribe(dragMoveHandler, Event.MOUSE);
 
-      // Capture all mouse events and block until mouse button is released
       me.table.capture(#strict);
       view.doEvent(#untilMouseUp);
       me.table.capture(false);
 
       self.unsubscribe(dragMoveHandler);
 
-      // Clean up ghost image
       container.paintForeground = undefined;
       container.refresh();
 
-      // Process the drop
       if (dropTarget) {
         for (var i = 0; i < rows.length; i++) {
           file_transfer.job_table.send(rows[i][0], me.is_remote);
@@ -857,8 +834,6 @@ class FolderView : Reactor.Component {
       file_drag = null;
     }
 
-    // OS file drop: accept files dragged from the OS file manager
-    // onto the remote panel to upload them (per shell-file-drop.htm).
     event dragaccept $(table.folder-view) (evt) {
       if (evt.draggingDataType == #file && this.is_remote)
         return true;
@@ -890,7 +865,6 @@ class FolderView : Reactor.Component {
     }
 
     function goto(path, push) {
-      //stdout.println("update folder files:");
       if (!path) return;
       if (this.sep() == "\\" && path.length == 2) { // windows drive
         path += "\\";
@@ -1298,7 +1272,6 @@ handler.updateSearchResults = function(res) {
 }
 
 handler.updateFolderFiles = function(fd) {
-  //stdout.println("update folder files: " + JSON.stringify(fd));
   fd.entries = fd.entries || [];
   if (fd.id > 0) {
     var jt = file_transfer.job_table;
@@ -1379,7 +1352,6 @@ handler.clearAllJobs = function() {
 }
 
 handler.addJob = function (id, path, to, file_num, show_hidden, is_remote, auto_start) { // load last job
-  // stdout.println("restore job: " + is_remote);
   file_transfer.job_table.addJob(id,path,to,file_num,show_hidden,is_remote,auto_start);
 }
 
@@ -1458,7 +1430,7 @@ handler.confirmDeleteFiles = function(id, i, name) {
 handler.overrideFileConfirm = function(id, file_num, to, is_upload, is_identical) {
   var jt = file_transfer.job_table;
   var identical_msg = is_identical ? translate("identical_file_tip"): "";
-  msgbox("custom-skip", "Confirm Write Strategy", "<div .form> \
+  msgbox("custom-skip|question", "Confirm Write Strategy", "<div .form> \
         <div>" + translate('Overwrite') + " " + translate('files') + ".</div> \
         <div>" + translate('This file exists, skip or overwrite this file?') + "</div> \
         <div.ellipsis style=\"font-weight: bold;\" .text>" + to + "</div> \

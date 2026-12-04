@@ -3,6 +3,7 @@ pub mod a11y;
 pub mod archive;
 pub mod cpu_raster;
 pub mod css;
+pub mod dialog;
 pub mod dom;
 pub mod host;
 pub mod html;

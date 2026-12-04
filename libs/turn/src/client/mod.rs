@@ -11,7 +11,7 @@ pub mod tcp;
 use self::tcp::{TcpTurn, MaybeTlsStream, ConnectionID};
 use tokio::net::TcpStream;
 use tokio_rustls::rustls::ClientConfig as TlsClientConfig;
-use tokio_rustls::rustls::ServerName;
+use tokio_rustls::rustls::pki_types::ServerName;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_socks::tcp::Socks5Stream;
 
@@ -65,7 +65,7 @@ const MAX_READ_QUEUE_SIZE: usize = 1024;
 #[derive(Debug, Clone)]
 pub struct TlsConfig {
     pub client_config: Arc<TlsClientConfig>,
-    pub domain: ServerName,
+    pub domain: ServerName<'static>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,6 +208,18 @@ async fn resolve_server_addr(
     }
 }
 
+async fn server_addr_for(config: &ClientConfig, address: &str) -> Result<String> {
+    if address.is_empty() {
+        return Ok(String::new());
+    }
+    if config.socks5_proxy.is_some() {
+        let proxied = config.conn.remote_addr().ok_or(util::Error::ErrNoRemAddr)?;
+        return Ok(proxied.to_string());
+    }
+    let local_addr = config.conn.local_addr()?;
+    Ok(resolve_server_addr(&config.vnet, local_addr.is_ipv4(), address).await?.to_string())
+}
+
 impl ClientInternal {
     // new returns a new Client instance. listeningAddress is the address and port to listen on, default "0.0.0.0:0"
     async fn new(config: ClientConfig) -> Result<Self> {
@@ -217,25 +229,13 @@ impl ClientInternal {
             }
         }
 
-        let stun_serv_addr = if config.stun_serv_addr.is_empty() {
-            String::new()
-        } else {
-            let local_addr = config.conn.local_addr()?;
-            resolve_server_addr(&config.vnet, local_addr.is_ipv4(), &config.stun_serv_addr)
-                .await?
-                .to_string()
-        };
+        let stun_serv_addr = server_addr_for(&config, &config.stun_serv_addr).await?;
 
         let turn_serv_name = config.turn_serv_addr.clone();
-        let turn_serv_addr = if config.turn_serv_addr.is_empty() {
-            String::new()
-        } else if config.turn_serv_addr == config.stun_serv_addr {
+        let turn_serv_addr = if config.turn_serv_addr == config.stun_serv_addr {
             stun_serv_addr.clone()
         } else {
-            let local_addr = config.conn.local_addr()?;
-            resolve_server_addr(&config.vnet, local_addr.is_ipv4(), &config.turn_serv_addr)
-                .await?
-                .to_string()
+            server_addr_for(&config, &config.turn_serv_addr).await?
         };
 
         Ok(ClientInternal {

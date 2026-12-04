@@ -8,6 +8,7 @@ use std::time::Duration;
 pub fn start_tray() {
     #[cfg(target_os = "macos")]
     if crate::platform::is_prelogin() {
+        log::info!("Login window session, running without the tray");
         run_main_loop_for_input();
         return;
     }
@@ -24,7 +25,10 @@ pub fn start_tray() {
     if let Err(e) = make_tray() {
         log::error!("Failed to start the tray icon: {}", e);
         #[cfg(target_os = "macos")]
-        run_main_loop_for_input();
+        {
+            crate::platform::macos::hide_dock();
+            run_main_loop_for_input();
+        }
     }
 }
 
@@ -57,15 +61,13 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     {
         icon = include_bytes!("../res/tray-icon.ico");
     }
+    #[cfg(target_os = "macos")]
+    let icon = hbb_common::brand::file("res/mac-tray-light-x2.png").unwrap_or(icon);
+    #[cfg(not(target_os = "macos"))]
+    let icon = hbb_common::brand::file("res/tray-icon.ico").unwrap_or(icon);
 
-    let (icon_rgba, icon_width, icon_height) = {
-        let image = image::load_from_memory(icon)
-            .context("Failed to open icon path")?
-            .into_rgba8();
-        let (width, height) = image.dimensions();
-        let rgba = image.into_raw();
-        (rgba, width, height)
-    };
+    let (icon_width, icon_height, icon_rgba) =
+        wireui::engine::paint::decode_image(icon).context("Failed to open icon path")?;
     let icon = tray_icon::Icon::from_rgba(icon_rgba, icon_width, icon_height)
         .context("Failed to open icon")?;
 
@@ -87,7 +89,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         None
     };
-    let site_i = if crate::site_switch::offered() {
+    let site_i = if crate::site_switch::offered() && !crate::ui_interface::server_settings_locked() {
         Some(MenuItem::new(translate(site_switch_label(false)), true, None))
     } else {
         None
@@ -150,6 +152,12 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
 
     let open_func = move || {
         if cfg!(not(feature = "flutter")) {
+            #[cfg(target_os = "macos")]
+            {
+                crate::platform::delegate::activate_main_window_process();
+                std::thread::spawn(|| crate::handle_url_scheme(String::new()));
+            }
+            #[cfg(not(target_os = "macos"))]
             crate::run_me::<&str>(vec![]).ok();
             return;
         }
@@ -211,6 +219,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
         );
 
         if let tao::event::Event::NewEvents(tao::event::StartCause::Init) = event {
+            log::info!("Tray event loop started");
             if crate::ui_interface::get_builtin_option(hbb_common::config::keys::OPTION_HIDE_TRAY) == "Y" {
                 return;
             }
@@ -245,6 +254,10 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                     *control_flow = ControlFlow::Exit;
             } else if event.id == open_i.id() {
 				open_func();
+            } else if site_i.as_ref().map_or(false, |si| event.id == si.id())
+                && crate::ui_interface::server_settings_locked()
+            {
+                open_func();
             } else if site_i.as_ref().map_or(false, |si| event.id == si.id()) {
                 let sender = site_sender.clone();
                 let wanted = !site_off;
@@ -530,7 +543,7 @@ mod tests {
     #[test]
     fn tray_icon_decodes() {
         let ico = include_bytes!("../res/tray-icon.ico");
-        image::load_from_memory(ico)
+        wireui::engine::paint::decode_image(ico)
             .expect("tray-icon.ico must decode; the tray silently vanishes if it cannot");
     }
 }

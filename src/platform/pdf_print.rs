@@ -56,7 +56,7 @@ fn print_document(data: &[u8], printer: &str) -> ResultType<()> {
     }
     let dc = PrinterDc::open(&name, devmode.as_ref())
         .ok_or_else(|| anyhow!("Could not open the printer '{printer}': {}", io::Error::last_os_error()))?;
-    let doc_name = HSTRING::from("HopToDesk Remote Print Job");
+    let doc_name = HSTRING::from(&*hbb_common::brand::text("HopToDesk Remote Print Job"));
     let info = DOCINFOW {
         cbSize: std::mem::size_of::<DOCINFOW>() as i32,
         lpszDocName: PCWSTR(doc_name.as_ptr()),

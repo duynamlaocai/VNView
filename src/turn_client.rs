@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio_rustls::rustls::{self, ClientConfig as TlsClientConfig, OwnedTrustAnchor};
+use tokio_rustls::rustls::{self, pki_types::ServerName, ClientConfig as TlsClientConfig};
 use hbb_common::proxy;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use turn::client::{tcp::TcpTurn, ClientConfig, TlsConfig};
@@ -71,19 +71,13 @@ pub struct ServerConfigs {
 }
 
 async fn get_server_configs() -> Option<ServerConfigs> {
-    let mut root_cert_store = rustls::RootCertStore::empty();
-    root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
-        OwnedTrustAnchor::from_subject_spki_name_constraints(
-            ta.subject.as_ref().to_vec(),
-            ta.subject_public_key_info.as_ref().to_vec(),
-            ta.name_constraints
-                .as_ref()
-                .map(|nc| nc.as_ref().to_vec()),
-        )
-    }));
+    let root_cert_store = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
     let tls_config = Arc::new(
-        TlsClientConfig::builder()
-            .with_safe_defaults()
+        TlsClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .ok()?
             .with_root_certificates(root_cert_store)
             .with_no_client_auth(),
     );
@@ -127,7 +121,7 @@ async fn get_server_configs() -> Option<ServerConfigs> {
                     password: server["password"].as_str()?.to_string(),
                     tls_config: Some(TlsConfig {
                         client_config: tls_config.clone(),
-                        domain: server["host"].as_str()?.try_into().unwrap(),
+                        domain: ServerName::try_from(server["host"].as_str()?.to_string()).unwrap(),
                     }),
                 });
             }
@@ -149,6 +143,13 @@ async fn get_server_configs() -> Option<ServerConfigs> {
 
 pub(crate) fn forget_servers() {
     *TURN_SERVERS_CACHE.lock().unwrap() = None;
+}
+
+pub async fn reload_after_failed_relay_check() {
+    if hbb_common::api::refresh_after_relay_check_failed().await {
+        forget_servers();
+        log::info!("[turn] no relay answered the address check, reloaded the server list");
+    }
 }
 
 async fn get_turn_servers() -> Option<Vec<TurnConfig>> {
@@ -568,25 +569,11 @@ impl TurnClient {
         };
         stream.set_nodelay(true).ok();
         let local_addr = stream.local_addr()?;
-        // Resolve the TURN server address to fix peer_addr when proxied
-        // (into_inner() makes peer_addr point to the SOCKS proxy, not the target)
-        let proxied_turn_server_addr: Option<SocketAddr> = if Config::get_socks().is_some() {
-            Some(config.addr.parse().or_else(|_| {
-                use std::net::ToSocketAddrs;
-                config.addr.to_socket_addrs()
-                    .map(|mut addrs| addrs.next().unwrap())
-            })?)
-        } else {
-            None
-        };
-        let mut tcp_turn = if let Some(tls) = config.tls_config.as_ref() {
+        let tcp_turn = if let Some(tls) = config.tls_config.as_ref() {
             TcpTurn::new_tls(tls.client_config.clone(), stream, tls.domain.clone()).await?
         } else {
             TcpTurn::from(stream)
         };
-        if let Some(turn_server_addr) = proxied_turn_server_addr {
-            tcp_turn.set_peer_addr(turn_server_addr);
-        }
         let socks5_proxy = Config::get_socks().map(|conf| {
             let resolved_type = match conf.proxy_type {
                 hbb_common::config::ProxyType::Http => turn::client::ProxyType::Http,

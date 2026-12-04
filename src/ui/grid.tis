@@ -56,7 +56,6 @@ class Grid: Behavior {
   function setCurrentRow(row, reason = #by_code, doubleClick = false)
     {
       if (!row) return;
-      // get previously selected row:
       var prev = this.getCurrentRow();
       if (prev)
       {
@@ -76,7 +75,6 @@ class Grid: Behavior {
   
   function setCurrentColumn(col)
     {
-      // get previously selected column:
       var prev = this.getCurrentColumn();
       if (prev)
       {
@@ -137,10 +135,8 @@ class Grid: Behavior {
       if (!evt.mainButton)
           return false;
 
-      // auxiliary function, returns row this target element belongs to
       function targetRow(target) { return target.$p(tbody>tr); }
 
-      // auxiliary function, returns row this target element belongs to
       function targetHeaderCell(target) { return target.$p(thead>tr>th); }
 
       if (var row = targetRow(evt.target)) // click on the row
@@ -154,7 +150,6 @@ class Grid: Behavior {
         }
       }
 
-      //return true; // as it is always ours then stop event bubbling
     }
 
   function onFocus(evt)
@@ -195,7 +190,6 @@ class Grid: Behavior {
                  var pr = r; r = this.body[i];
                  if (r.box(#top, #inner, #content) < y) 
                  {
-                    // this row is further than scroll pos - height of scroll area 
                     this.setCurrentRow(pr? pr: r,#by_key); // to last fully visible
                     return true;
                  }
@@ -213,7 +207,6 @@ class Grid: Behavior {
                  var pr = r; r = this.body[i];
                  if (r.box(#bottom, #inner, #content) > y)
                  {                               
-                    // this row is further than scroll pos - height of scroll area
                     this.setCurrentRow(pr? pr: r,#by_key); // to last fully visible
                     return true;
                  }         

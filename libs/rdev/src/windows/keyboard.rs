@@ -108,6 +108,15 @@ impl Keyboard {
         let code = get_code(lpdata);
         let scan_code = get_scan_code(lpdata);
 
+        if code == winuser::VK_PACKET as u32 {
+            let unicode = vec![scan_code as u16];
+            return Some(UnicodeInfo {
+                name: String::from_utf16(&unicode).ok(),
+                unicode,
+                is_dead: false,
+            });
+        }
+
         self.set_global_state()?;
         self.get_code_name_unicode(code, scan_code)
     }

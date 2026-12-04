@@ -126,6 +126,8 @@ pub const LOGIN_MSG_PASSWORD_WRONG: &str = "Wrong Password";
 pub const LOGIN_MSG_2FA_WRONG: &str = "Wrong 2FA Code";
 pub const REQUIRE_2FA: &'static str = "2FA Required";
 pub const LOGIN_MSG_NO_PASSWORD_ACCESS: &str = "No Password Access";
+pub const LOGIN_MSG_WINDOWS_USER: &str = "Windows User Required";
+pub const LOGIN_MSG_WINDOWS_USER_OR_PASSWORD: &str = "Windows User Or Password Required";
 pub const LOGIN_MSG_ACCESS_LOCKED: &str = "Connection not allowed";
 pub const LOGIN_MSG_OUTGOING_ONLY: &str = "This device does not accept incoming connections";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
@@ -933,7 +935,10 @@ async fn _connect_both(
             });
         match first_message {
             Some(Ok(true)) => Ok(conn),
-            Some(Ok(false)) => bail!("the address answered but is not a HopToDesk host"),
+            Some(Ok(false)) => bail!(
+                "{}",
+                hbb_common::brand::text("the address answered but is not a HopToDesk host")
+            ),
             Some(Err(err)) => Err(err.into()),
             None => bail!("peer closed the connection before sending anything"),
         }
@@ -1923,6 +1928,8 @@ pub struct VideoHandler {
     _display: usize, // useful for debug
     fail_counter: usize,
     first_frame: bool,
+    #[cfg(all(windows, feature = "nativecodec"))]
+    add_no_reorder_note_to_h264: bool,
 }
 
 impl VideoHandler {
@@ -1955,6 +1962,16 @@ impl VideoHandler {
             _display,
             fail_counter: 0,
             first_frame: true,
+            #[cfg(all(windows, feature = "nativecodec"))]
+            add_no_reorder_note_to_h264: false,
+        }
+    }
+
+    pub fn set_peer_platform(&mut self, _platform: &str) {
+        #[cfg(all(windows, feature = "nativecodec"))]
+        {
+            self.add_no_reorder_note_to_h264 =
+                _platform == hbb_common::whoami::Platform::MacOS.to_string();
         }
     }
 
@@ -1962,10 +1979,20 @@ impl VideoHandler {
     #[inline]
     pub fn handle_frame(
         &mut self,
-        vf: VideoFrame,
+        #[allow(unused_mut)] mut vf: VideoFrame,
         pixelbuffer: &mut bool,
         chroma: &mut Option<Chroma>,
     ) -> ResultType<bool> {
+        #[cfg(all(windows, feature = "nativecodec"))]
+        if self.add_no_reorder_note_to_h264 {
+            if let Some(video_frame::Union::H264s(h264s)) = vf.union.as_mut() {
+                for frame in h264s.frames.iter_mut() {
+                    if let Some(data) = scrap::h264_sps::annexb_without_reordering(&frame.data) {
+                        frame.data = data.into();
+                    }
+                }
+            }
+        }
         let format = CodecFormat::from(&vf);
         if format != self.decoder.format() {
             self.reset(Some(format));
@@ -2117,6 +2144,7 @@ pub struct LoginConfigHandler {
     password: Vec<u8>, // remember password for reconnect
     tokenex: String,
     pub avatar_token: String,
+    pub windows_user: String,
     pub remember: bool,
     config: PeerConfig,
     pub port_forward: (String, i32),
@@ -2138,6 +2166,7 @@ pub struct LoginConfigHandler {
     pub adapter_luid: Option<i64>,
     pub mark_unsupported: Vec<CodecFormat>,
     pub selected_windows_session_id: Option<u32>,
+    pub own_server_session: bool,
     pub peer_info: Option<PeerInfo>,
     password_source: PasswordSource, // where the sent password comes from
     shared_password: Option<String>, // Store the shared password
@@ -2295,6 +2324,16 @@ impl LoginConfigHandler {
     pub fn save_view_style(&mut self, value: String) {
         let mut config = self.load_config();
         config.view_style = value;
+        self.save_config(config);
+    }
+
+    pub fn pick_view_style(&mut self, value: String) {
+        let mut config = self.load_config();
+        config.view_style = value;
+        config.options.insert(
+            crate::view_style::OPTION_VIEW_STYLE_PICKED.to_owned(),
+            "Y".to_owned(),
+        );
         self.save_config(config);
     }
 
@@ -3068,6 +3107,12 @@ impl LoginConfigHandler {
             my_name: display_name,
             my_platform,
             cross_platform_file_clipboard: crate::common::has_cross_platform_file_clipboard(),
+            windows_user: self.windows_user.clone(),
+            windows_user_approval: cfg!(not(any(
+                feature = "flutter",
+                target_os = "android",
+                target_os = "ios"
+            ))),
             option: self.get_option_message(true).into(),
             session_id: self.session_id,
 			version: "1.40.7".to_string(),
@@ -3092,6 +3137,9 @@ impl LoginConfigHandler {
             ConnType::PORT_FORWARD | ConnType::RDP => lr.set_port_forward(PortForward {
                 host: self.port_forward.0.clone(),
                 port: self.port_forward.1,
+                streams: cfg!(not(any(target_os = "android", target_os = "ios")))
+                    && crate::tunnel_mux::enabled(),
+                framed: true,
                 ..Default::default()
             }),
             ConnType::TERMINAL => lr.set_terminal(Terminal {
@@ -3283,6 +3331,7 @@ pub fn start_video_thread<F, T>(
                         }
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
+                            handler.set_peer_platform(&session.peer_platform());
                             let (record_state, record_permission, id, label) = {
                                 let lc = session.lc.read().unwrap();
                                 let alias = lc.get_option("alias");
@@ -3727,6 +3776,18 @@ lazy_static::lazy_static! {
             text: "Please wait for the remote side to accept your session request...",
             link: "",
             try_again: true,
+        }), (LOGIN_MSG_WINDOWS_USER, LoginErrorMsgBox{
+            msgtype: "windows-user",
+            title: "Prompt",
+            text: "",
+            link: "",
+            try_again: true,
+        }), (LOGIN_MSG_WINDOWS_USER_OR_PASSWORD, LoginErrorMsgBox{
+            msgtype: "windows-user-password",
+            title: "Password Required",
+            text: "",
+            link: "",
+            try_again: true,
         })]);
         Arc::new(map)
     };
@@ -3956,6 +4017,15 @@ async fn send_login(
     allow_err!(peer.send(&msg_out).await);
 }
 
+pub async fn send_windows_user_login(
+    lc: Arc<RwLock<LoginConfigHandler>>,
+    windows_user: String,
+    peer: &mut Stream,
+) {
+    lc.write().unwrap().windows_user = windows_user;
+    send_login(lc, String::new(), String::new(), Vec::new(), peer).await;
+}
+
 /// Handle login request made from ui.
 ///
 /// # Arguments
@@ -4097,6 +4167,7 @@ pub enum Data {
     Close,
     CloseID(String),
     Login((String, String, String, bool)),
+    LoginWindowsUser(String),
     Message(Message),
     SendFiles((i32, JobType, String, String, i32, bool, bool)),
     RemoveDirAll((i32, String, bool, bool)),
@@ -4325,12 +4396,11 @@ pub fn is_transient_disconnect(text: &str) -> bool {
 pub fn is_remote_session_change(title: &str, text: &str) -> bool {
     match title {
         "Connection Error" => text.contains(PEER_UNREACHABLE),
-        "Login Error" => [
-            LOGIN_SCREEN_WAYLAND,
-            LOGIN_SCREEN_WAYLAND_SWITCH_OFF,
-            SCRAP_XDP_PORTAL_UNAVAILABLE,
-        ]
-        .contains(&text),
+        "Login Error" => {
+            text == LOGIN_SCREEN_WAYLAND
+                || text == hbb_common::brand::text(LOGIN_SCREEN_WAYLAND_SWITCH_OFF)
+                || text == SCRAP_XDP_PORTAL_UNAVAILABLE
+        }
         _ => false,
     }
 }

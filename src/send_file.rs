@@ -53,6 +53,19 @@ const MENU_FILES: Option<(&[u8], &[u8], &str)> = Some((
 #[cfg(not(feature = "send-menu"))]
 const MENU_FILES: Option<(&[u8], &[u8], &str)> = None;
 
+fn menu_files() -> Option<(&'static [u8], &'static [u8], &'static str)> {
+    let (dll, package, full_name) = MENU_FILES?;
+    let package = hbb_common::brand::file("send-menu/send-menu.msix").unwrap_or(package);
+    let full_name = hbb_common::brand::file("send-menu/package-full-name.txt")
+        .and_then(|name| std::str::from_utf8(name).ok())
+        .unwrap_or(full_name);
+    Some((dll, package, full_name))
+}
+
+fn menu_clsid() -> &'static str {
+    hbb_common::brand::send_menu_clsid().unwrap_or(MENU_CLSID)
+}
+
 #[derive(PartialEq)]
 pub enum Delivery {
     Sent,
@@ -102,13 +115,13 @@ pub fn stop_menu_host() {
 }
 
 pub fn is_own_menu_dll(path: &Path) -> bool {
-    MENU_FILES.map_or(false, |(dll, _, _)| {
+    menu_files().map_or(false, |(dll, _, _)| {
         std::fs::read(path).map_or(false, |on_disk| on_disk == dll)
     })
 }
 
 pub fn top_menu_registered(exe: &str) -> bool {
-    let (Some((_, _, full_name)), Some(dir)) = (MENU_FILES, Path::new(exe).parent()) else {
+    let (Some((_, _, full_name)), Some(dir)) = (menu_files(), Path::new(exe).parent()) else {
         return false;
     };
     is_windows_11()
@@ -118,7 +131,7 @@ pub fn top_menu_registered(exe: &str) -> bool {
 }
 
 pub fn install_top_menu(exe: &str, title: &str) -> bool {
-    let Some((dll, package, full_name)) = MENU_FILES else {
+    let Some((dll, package, full_name)) = menu_files() else {
         return false;
     };
     if !is_windows_11() || std::env::var("PROCESSOR_ARCHITEW6432").as_deref() == Ok("ARM64") {
@@ -254,11 +267,11 @@ fn remove_packages(manager: &PackageManager, name: &str) -> windows::core::Resul
 }
 
 fn menu_key_path() -> String {
-    format!("{}\\{}", MENU_KEY, MENU_CLSID)
+    format!("{}\\{}", MENU_KEY, menu_clsid())
 }
 
 pub fn remove_top_menu() -> hbb_common::ResultType<()> {
-    let Some((_, _, full_name)) = MENU_FILES else {
+    let Some((_, _, full_name)) = menu_files() else {
         return Ok(());
     };
     let name = full_name.trim().split('_').next().unwrap_or_default();
@@ -276,7 +289,7 @@ pub fn remove_top_menu() -> hbb_common::ResultType<()> {
 }
 
 pub fn top_menu_remove_cmds() -> String {
-    if MENU_FILES.is_none() || !is_windows_11() {
+    if menu_files().is_none() || !is_windows_11() {
         return String::new();
     }
     std::env::current_exe().map_or(String::new(), |exe| {

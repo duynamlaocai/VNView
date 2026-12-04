@@ -108,6 +108,18 @@ var recording_failed = false;
 var privacyon = handler.get_toggle_option("privacy-mode") || false;
 var portable_service_running = false;
 var voice_call_state = "off";
+var bound_session = false;
+var BOUND_SESSION_HIDDEN = ["voice-call", "annotate", "switch-sides", "privacy-mode", "resolution", "request-elevation", "restart_remote_device", "restart_remote_device_safe_mode", "block-input", "virtual-display"];
+
+function hiddenInBoundSession(id) {
+    return bound_session && BOUND_SESSION_HIDDEN.indexOf(id) >= 0;
+}
+
+handler.setBoundSession = function(on) {
+    if (bound_session == on) return;
+    bound_session = on;
+    header.update();
+}
 var kvm_on = false;
 var kvm_notice = null;
 var kvm_missed_chat = false;
@@ -237,9 +249,10 @@ class Header: Reactor.Component {
             </div>
             <span .toolbar-sep />
             {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
-            {!is_view_camera && !is_file_transfer && !handler.is_port_forward() && !is_terminal && handler.is_voice_call_supported() ? <button #voice-call title={translate(voice_call_state == "off" ? "Voice call" : "Stop voice call")}>{voice_call_state == "on" ? svg_voice_call_on : (voice_call_state == "waiting" ? svg_voice_call_waiting : svg_voice_call)}</button> : ""}
+            {!is_view_camera && !is_file_transfer && !handler.is_port_forward() && !is_terminal && handler.is_voice_call_supported() && !bound_session ? <button #voice-call title={translate(voice_call_state == "off" ? "Voice call" : "Stop voice call")}>{voice_call_state == "on" ? svg_voice_call_on : (voice_call_state == "waiting" ? svg_voice_call_waiting : svg_voice_call)}</button> : ""}
             {!is_view_camera && handler.has_dashboard_link() && !is_file_transfer && !handler.is_port_forward() && !is_terminal && !pi.dashboard_linked && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD" || pi.platform == "Android") ? <button #add-to-dashboard title={translate("Add remote device to my dashboard")}>{svg_add_to_dashboard}</button> : ""}
             {is_view_camera ? "" : <button #action title={translate("Control Actions")}>{svg_action}</button>}
+            {!is_view_camera && keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <button #ctrl-alt-del-btn title={translate('Insert Ctrl + Alt + Del')}>{svg_ctrl_alt_del}</button> : ""}
             <button #display title={translate("Display Settings")}>{svg_display}</button>
             {kvm_ok ? <button #kvm title={translate("KVM mode")}>{svg_kvm}</button> : ""}
             {is_view_camera || !keyboard_enabled ? "" : <button #keyboard title={translate("Keyboard mode")}>{svg_keyboard}</button>}
@@ -249,10 +262,10 @@ class Header: Reactor.Component {
 			{is_view_camera || !file_enabled ? "" : <button #transfer-file title={translate('Transfer File')}>{svg_filetransfer}</button>}
             {!is_view_camera && handler.is_remote_printing_supported() ? <button #remote-print title={translate('Remote Print')}>{svg_printer}</button> : ""}
             {handler.is_screenshot_supported() ? <button #screenshot title={translate('Screenshot')}>{svg_screenshot}</button> : ""}
-            {!is_view_camera && keyboard_enabled && handler.is_annotation_supported() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
-			{can_switch ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
+            {!is_view_camera && keyboard_enabled && handler.is_annotation_supported() && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <button #annotate class={draw_mode ? "active" : ""} style={draw_mode ? "color: #" + DRAW_COLORS[draw_color_idx][0] : ""} title={translate('Draw on screen')}>{svg_annotate}</button> : ""}
+			{can_switch && !bound_session ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
 			{can_switch ? <button #show-my-screen style="display:block" title={translate('Show my screen')}>{svg_showscreen}</button> : ""}
-			{!is_view_camera && keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
+			{!is_view_camera && keyboard_enabled && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
             {kvm_ok ? this.renderKvmPop() : ""}
@@ -283,7 +296,7 @@ class Header: Reactor.Component {
 
         var menu = <menu.context #display-options>
                 <li #adjust-window title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
-                {remoteResolutionShown() ? <li #resolution title={translate("Resolution")}>{translate("Resolution")}</li> : ""}
+                {remoteResolutionShown() && !bound_session ? <li #resolution title={translate("Resolution")}>{translate("Resolution")}</li> : ""}
                 <div .separator />
                 <li #original type="view-style" title={translate("Original")}>{translate('Original')}</li>
                 <li #shrink type="view-style" title={translate("Shrink")}>{translate('Shrink')}</li>
@@ -321,12 +334,14 @@ class Header: Reactor.Component {
                 </div> : ""}
                 <div .separator />
                 {keyboard_enabled ? <li #view-only .toggle-option title={translate("View only")}><span .toggle-track><span .toggle-knob /></span>{translate('View only')}</li> : ""}
+                {virtualDisplayShown() ? <li #virtual-display .toggle-option title={translate("Virtual display")}><span .toggle-track><span .toggle-knob /></span>{translate('Virtual display')}</li> : ""}
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option title={translate("Show remote cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show remote cursor')}</li>}
                 <li #show-quality-monitor .toggle-option title={translate("Show quality monitor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show quality monitor')}</li>
                 {handler.version_cmp(pi.version, '1.46.6') >= 0 && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") ? <li #show-my-cursor .toggle-option title={translate("Show my cursor")}><span .toggle-track><span .toggle-knob /></span>{translate('Show my cursor')}</li> : ""}
                 {audio_enabled ? <li #disable-audio .toggle-option title={translate("Mute")}><span .toggle-track><span .toggle-knob /></span>{translate('Mute')}</li> : ""}
                 {((is_win && pi.platform == "Windows") || (pi.has_file_clipboard && handler.has_file_clipboard())) && file_enabled ? <li #enable-file-copy-paste .toggle-option title={translate("Enable file copy and paste")}><span .toggle-track><span .toggle-knob /></span>{translate('Enable file copy and paste')}</li> : ""}
                 {keyboard_enabled && clipboard_enabled ? <li #disable-clipboard .toggle-option title={translate("Disable clipboard")}><span .toggle-track><span .toggle-knob /></span>{translate('Disable clipboard')}</li> : ""}
+                {keyboard_enabled ? <li #swap-left-right-mouse .toggle-option title={translate("swap-left-right-mouse")}><span .toggle-track><span .toggle-knob /></span>{translate('swap-left-right-mouse')}</li> : ""}
                 {keyboard_enabled ? <li #lock-after-session-end .toggle-option title={translate("Lock after session end")}><span .toggle-track><span .toggle-knob /></span>{translate('Lock after session end')}</li> : ""}
                 {keyboard_enabled && ((is_osx && pi.platform != "Mac OS") || (!is_osx && pi.platform == "Mac OS")) ? <li #allow_swap_key .toggle-option title={translate("Swap control-command key")}><span .toggle-track><span .toggle-knob /></span>{translate('Swap control-command key')}</li> : ""}
                 {handler.version_cmp(pi.version, '1.2.4') >= 0 ? <li #i444 .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('True color (4:4:4)')}</li> : ""}
@@ -347,15 +362,15 @@ class Header: Reactor.Component {
         var show_request_elevation = keyboard_enabled && pi.platform == "Windows" && !pi.sas_enabled && !portable_service_running && !is_file_transfer && !handler.is_port_forward() && !handler.is_view_camera() && !is_terminal;
         var menu = <menu.context #action-options>
                 {keyboard_enabled && (pi.platform == "Linux" || (pi.platform == "Windows" && pi.sas_enabled)) ? <li #ctrl-alt-del>{translate('Insert Ctrl + Alt + Del')}</li> : ""}
-                {show_request_elevation ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
+                {show_request_elevation && !bound_session ? <li #request-elevation>{translate('Request Elevation')}</li> : ""}
                 {keyboard_enabled ? <li #os-password>{translate('OS Password')}</li> : ""}
                 {keyboard_enabled ? <li #type-clipboard>{translate('Type clipboard')}</li> : ""}
                 <li #tunnel>{translate('TCP Tunneling')}</li>
                 <div .separator />
-                {restart_enabled && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
-                {restart_enabled && handler.is_safe_mode_restart_supported() ? <li #restart_remote_device_safe_mode>{translate('Restart in Safe Mode')}</li> : ""}
+                {restart_enabled && !bound_session && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
+                {restart_enabled && !bound_session && handler.is_safe_mode_restart_supported() ? <li #restart_remote_device_safe_mode>{translate('Restart in Safe Mode')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
-                {keyboard_enabled && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
+                {keyboard_enabled && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
                 <li #note>{translate('Note')}</li>
                 <li #connection-history>{translate('Connection History')}</li>
                 <li #refresh>{translate('Refresh')}</li>
@@ -575,9 +590,13 @@ class Header: Reactor.Component {
         handler.ctrl_alt_del();
     }
 
+    event click $(button#ctrl-alt-del-btn) {
+        handler.ctrl_alt_del();
+    }
+
     event click $(#restart_remote_device) {
         msgbox(
-            "restart-confirmation",
+            "restart-confirmation|question",
             translate("Restart remote device"),
             translate("Are you sure you want to restart") + " " + pi.username + "@" + pi.hostname + "(" + get_id() + ") ?",
             "",
@@ -589,7 +608,7 @@ class Header: Reactor.Component {
 
     event click $(#restart_remote_device_safe_mode) {
         msgbox(
-            "restart-confirmation",
+            "restart-confirmation|question",
             translate("Restart in Safe Mode"),
             <div .form>
                 <div>{translate("safe_mode_restart_tip")}</div>
@@ -638,6 +657,8 @@ class Header: Reactor.Component {
             toggleQualityMonitor(me.id);
         } else if (me.id == "i444") {
             toggleI444(me.id);
+        } else if (me.id == "virtual-display") {
+            toggleVirtualDisplay();
         } else if (me.attributes.hasClass("toggle-option")) {
             handler.toggle_option(me.id);
             toggleMenuState();
@@ -647,7 +668,7 @@ class Header: Reactor.Component {
             if (type == "image-quality") {
                 handler.save_image_quality(me.id);
             } else if (type == "view-style") {
-                handler.save_view_style(me.id);
+                handler.pick_view_style(me.id);
                 adaptDisplay();
             } else if (type == "zoom") {
                 if (me.id == "zoom-in") handler.applyZoomDelta(1.25);
@@ -685,17 +706,17 @@ function showPrinterDialog() {
     var printers = [];
     try { printers = handler.get_printer_names(); } catch(e) {}
     if (printers.length == 0) {
-        msgbox("nocancel", translate("Remote Print"),
+        msgbox("nocancel|info", translate("Remote Print"),
             translate("No printers found on this computer."), "", null);
         return;
     }
-    msgbox("select-printer", translate("Remote Print"),
+    msgbox("set-printer", translate("Remote Print"),
         "", "", function(res=null) {
             if (!res) return;
             var name = res.printer || defaultPrinter;
             if (name) {
                 handler.save_printer_selection(name, res.always_use_printer || false);
-                msgbox("nocancel", translate("Remote Print"),
+                msgbox("nocancel|success", translate("Remote Print"),
                     translate("Printer set to: {}").replace("{}", name), "", function() {});
             }
         }, 240);
@@ -732,6 +753,40 @@ function handle_frame_rate() {
         if (!res || !res.fps) return;
         handler.set_custom_fps(res.fps);
       });
+}
+
+var virtual_display_host_on = false;
+var virtual_display_wait = 0;
+
+function virtualDisplayShown() {
+    return keyboard_enabled && !is_view_camera && !privacyon && !bound_session && pi.virtual_display && !handler.get_toggle_option("view-only");
+}
+
+function showVirtualDisplayState(on) {
+    pi.virtual_display_on = on;
+    var el = $(#virtual-display);
+    if (el && el.attributes.hasClass("selected") != on) el.attributes.toggleClass("selected", on);
+}
+
+function toggleVirtualDisplay() {
+    var on = !pi.virtual_display_on;
+    var err = handler.set_virtual_display(on);
+    if (err) {
+        msgbox("custom-nook-nocancel-hasclose|error", "Virtual display", err, "", function() {});
+        return;
+    }
+    showVirtualDisplayState(on);
+    virtual_display_wait += 1;
+    var wait = virtual_display_wait;
+    self.timer(8000ms, function() {
+        if (wait == virtual_display_wait) showVirtualDisplayState(virtual_display_host_on);
+    });
+}
+
+handler.setVirtualDisplayOn = function(on) {
+    virtual_display_host_on = on;
+    virtual_display_wait += 1;
+    showVirtualDisplayState(on);
 }
 
 function remoteResolutionShown() {
@@ -781,7 +836,7 @@ function toggleMenuState() {
         if (el.attributes.hasClass("selected") != want)
             el.attributes.toggleClass("selected", want);
     }
-    for (var id in ["view-only", "show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "allow_swap_key", "i444"]) {
+    for (var id in ["view-only", "show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "swap-left-right-mouse", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
@@ -789,6 +844,7 @@ function toggleMenuState() {
                 el.attributes.toggleClass("selected", value);
         }
     }
+    showVirtualDisplayState(pi.virtual_display_on ? true : false);
 }
 
 if (is_osx) {
@@ -848,12 +904,10 @@ function checkMcpCommands() {
 }
 self.timer(300ms, checkMcpCommands);
 
-// Gather full UI state and write to temp file for parent process
 function gatherAndWriteMcpState() {
     try {
         var peerId = handler.get_id();
 
-        // Connection quality from qualityMonitorData (updated by updateQualityStatus)
         var quality = {
             speed: qualityMonitorData[0] || null,
             fps: qualityMonitorData[1] || null,
@@ -862,7 +916,6 @@ function gatherAndWriteMcpState() {
             codec: qualityMonitorData[4] || null,
         };
 
-        // Display info from peer info
         var displays = [];
         if (pi && pi.displays) {
             for (var i = 0; i < pi.displays.length; i++) {
@@ -878,7 +931,6 @@ function gatherAndWriteMcpState() {
             }
         }
 
-        // Dialog/popup state
         var dialogVisible = false;
         var dialogType = "";
         if ($(#msgbox-overlay)) {
@@ -887,17 +939,14 @@ function gatherAndWriteMcpState() {
         }
         var popupOpen = _activePopup ? true : false;
 
-        // Settings
         var viewStyle = handler.get_view_style();
         var imageQuality = handler.get_image_quality();
         var codecPref = handler.get_option("codec-preference");
         var keyboardMode = handler.get_raw_keyboard_mode();
 
-        // Connection type
         var isSecure = header ? (header.secure_connection || false) : false;
         var isDirect = header ? (header.direct_connection || false) : false;
 
-        // Window state
         var winState = "normal";
         if (view.windowState == View.WINDOW_FULL_SCREEN) winState = "fullscreen";
         else if (view.windowState == View.WINDOW_MINIMIZED) winState = "minimized";
@@ -927,8 +976,11 @@ function gatherAndWriteMcpState() {
                 window_state: winState,
                 recording: recording,
                 privacy_mode: privacyon,
+                bound_session: bound_session,
                 dialog_open: dialogVisible,
                 dialog_type: dialogType,
+                waiting_for_picture: !picture_seen,
+                no_picture: noPictureState(),
                 windows_sessions: windowsSessionChoices(),
                 popup_open: popupOpen,
                 view_style: viewStyle,
@@ -968,19 +1020,18 @@ function gatherAndWriteMcpState() {
     }
 }
 
-// Programmatically click a toolbar button or submenu item by ID
-// Supports "button_id" for top-level buttons and "menu:item_id" for submenu items
 function clickToolbarButton(btnId) {
     if (close_confirm_open) closeMsgbox();
-    // Handle submenu items: "display:shrink", "action:ctrl-alt-del", "keyboard:map"
     var colonIdx = btnId.indexOf(":");
     if (colonIdx > 0) {
         var menuId = btnId.substr(0, colonIdx);
         var itemId = btnId.substr(colonIdx + 1);
         if (menuId == "windows-session") { chooseWindowsSession(itemId); return; }
+        if (menuId == "windows-user") { chooseWindowsUser(itemId); return; }
         clickSubmenuItem(menuId, itemId);
         return;
     }
+    if (hiddenInBoundSession(btnId)) { stdout.println("MCP: button '" + btnId + "' is not available in this session"); return; }
     stdout.println("MCP: clicking button '" + btnId + "'");
     if (btnId == "screenshot") { screenshot_auto_clipboard = true; handler.take_screenshot(screenshotDisplay(), ""); return; }
     if (btnId == "chat") { startChat(); return; }
@@ -999,10 +1050,9 @@ function clickToolbarButton(btnId) {
     else { el.sendEvent("click"); }
 }
 
-// Execute a submenu item action directly without opening the popup
 function clickSubmenuItem(menuId, itemId) {
+    if (hiddenInBoundSession(itemId) || hiddenInBoundSession(menuId)) return;
     if (menuId == "action") {
-        // Action menu items - each has its own click handler
         if (itemId == "request-elevation") { handler.elevate_direct(); }
         else if (itemId == "os-password") {
             var p = handler.get_option("os-password");
@@ -1017,10 +1067,8 @@ function clickSubmenuItem(menuId, itemId) {
         else if (itemId == "block-input") { toggleBlockInput(); }
         else if (itemId == "refresh") { handler.refresh_video(0); }
         else if (itemId == "connection-history") { showConnectionHistory(); }
-        // unknown action items are silently ignored (validated by MCP server)
     }
     else if (menuId == "display") {
-        // Display menu items
         if (itemId == "custom") { handle_custom_image_quality(); }
         else if (itemId == "privacy-mode") { togglePrivacyMode(itemId); }
         else if (itemId == "show-quality-monitor") { toggleQualityMonitor(itemId); }
@@ -1030,7 +1078,7 @@ function clickSubmenuItem(menuId, itemId) {
             toggleMenuState();
         }
         else if (itemId == "original" || itemId == "shrink" || itemId == "stretch" || itemId == "adaptive") {
-            handler.save_view_style(itemId);
+            handler.pick_view_style(itemId);
             adaptDisplay();
             toggleMenuState();
         }
@@ -1038,7 +1086,6 @@ function clickSubmenuItem(menuId, itemId) {
             handler.save_image_quality(itemId);
             toggleMenuState();
         }
-        // unknown display items are silently ignored (validated by MCP server)
     }
     else if (menuId == "keyboard") {
         if (itemId == "auto" || itemId == "map" || itemId == "translate") {
@@ -1053,7 +1100,6 @@ function clickSubmenuItem(menuId, itemId) {
         if (itemId == "stop") stopKvm();
         else startKvm(itemId);
     }
-    // unknown menus are silently ignored (validated by MCP server)
 }
 
 function annotateMenuAction(itemId) {
@@ -1071,6 +1117,9 @@ function annotateMenuAction(itemId) {
 
 handler.updatePi = function(v) {
     pi = v;
+    bound_session = false;
+    virtual_display_host_on = pi.virtual_display_on;
+    virtual_display_wait += 1;
     forgetWindowsSessions();
     recording = handler.is_recording();
     drawResumeAfterReconnect();
@@ -1160,7 +1209,6 @@ var windows_session_dialog_shown = false;
 handler.setMultipleWindowsSession = function(sessions) {
     pending_windows_sessions = sessions;
     windows_session_dialog_shown = false;
-    // It will be covered by other message box if the timer is not used,
     self.timer(1000ms, function() {
         if (pending_windows_sessions !== sessions) return;
         windows_session_dialog_shown = true;
@@ -1176,6 +1224,16 @@ handler.setMultipleWindowsSession = function(sessions) {
 function forgetWindowsSessions() {
     pending_windows_sessions = null;
     windows_session_dialog_shown = false;
+}
+
+function chooseWindowsUser(name) {
+    if (!$(#msgbox-overlay) || last_msgbox_type.indexOf("windows-user") != 0) {
+        stdout.println("MCP: the remote PC is not asking for a Windows user");
+        return;
+    }
+    handler.login_windows_user(name);
+    closeMsgbox();
+    msgbox("connecting", "Connecting...", "Logging in...");
 }
 
 function chooseWindowsSession(sid) {
@@ -1288,7 +1346,7 @@ handler.updatePrivacyMode = updatePrivacyMode;
 function togglePrivacyMode(privacy_id) {
     var supported = handler.is_privacy_mode_supported();
     if (!supported) {
-        msgbox("nocancel", translate("Privacy mode"), translate("Unsupported"), "", function() { });
+        msgbox("nocancel|info", translate("Privacy mode"), translate("Unsupported"), "", function() { });
     } else {
         handler.toggle_option(privacy_id);
     }
@@ -1300,7 +1358,7 @@ function canBlockInput() {
 
 function toggleBlockInput() {
     if (!canBlockInput()) {
-        msgbox("nocancel", translate("Block user input"), translate("Install or update the app on the remote computer to use this."), "", function() { });
+        msgbox("nocancel|info", translate("Block user input"), translate("Install or update the app on the remote computer to use this."), "", function() { });
         return;
     }
     input_blocked = !input_blocked;
@@ -1351,7 +1409,6 @@ function updateWindowToolbarPosition() {
 }
 
 view.on("size", function() {
-    // ensure size is done, so add timer
     self.timer(1ms, function() {
         updateWindowToolbarPosition();
         adaptDisplay();
@@ -1370,7 +1427,7 @@ handler.fileOffer = function(path, name, size) {
     file_offer_open = true;
     var label = size > 0 ? name + " (" + getSize(4, size) + ")" : name;
     var text = translate("The remote device wants to send you {}.").replace("{}", label);
-    msgbox("custom", "File Transfer", <div>{text}</div>, "", function(res) {
+    msgbox("custom|question", "File Transfer", <div>{text}</div>, "", function(res) {
         file_offer_open = false;
         if (res) handler.accept_file_offer(path, name);
     });
@@ -1423,6 +1480,51 @@ handler.msgbox_retry = function(type, title, text, link, hasRetry) {
         chatbox.windowState = View.WINDOW_HIDDEN;
     }
     _base_msgbox_retry(type, title, text, link, hasRetry);
+    if (type == "success" && text == WAITING_FOR_PICTURE) {
+        picture_seen = false;
+        if (!is_view_camera) {
+            waiting_for_picture_tag = type + "-" + title + "-" + text + "-" + link;
+            self.timer(NO_PICTURE_AFTER, showNoPicture);
+        }
+    }
+}
+
+var picture_seen = false;
+var _base_close_success = handler.closeSuccess;
+handler.closeSuccess = function() {
+    picture_seen = true;
+    _base_close_success();
+}
+
+const WAITING_FOR_PICTURE = "Connected, waiting for image...";
+const NO_PICTURE_TEXT = "Connected, but no picture from the remote device yet.";
+const NO_PICTURE_AFTER = 12s;
+var waiting_for_picture_tag = "";
+var no_picture_tag = "";
+
+function noPictureHint(platform) {
+    if (platform == "Mac OS") return "On the Mac, allow HopToDesk in System Settings, Privacy & Security, Screen Recording. Then click Retry.";
+    if (platform == "Android") return "On the phone or tablet, accept the request to share the screen and keep the screen on. Then click Retry.";
+    if (platform == "Linux") return "On the Linux computer, accept the screen sharing request if one shows, and check that the screen is on. Then click Retry.";
+    return "Check that the screen of the remote device is on and not asleep. Then click Retry.";
+}
+
+function isMsgboxShowing(tag) {
+    return tag != "" && last_msgbox_tag == tag && ($(#msgbox-overlay) ? true : false);
+}
+
+function showNoPicture() {
+    if (!isMsgboxShowing(waiting_for_picture_tag)) return;
+    msgbox("error", "No picture", <div>
+        <div>{translate(NO_PICTURE_TEXT)}</div>
+        <div style="margin-top: 0.8em">{translate(noPictureHint(pi.platform))}</div>
+    </div>, "", null, 220, 500, true);
+    no_picture_tag = last_msgbox_tag;
+}
+
+function noPictureState() {
+    if (!isMsgboxShowing(no_picture_tag)) return null;
+    return { message: NO_PICTURE_TEXT, hint: noPictureHint(pi.platform) };
 }
 
 handler.handleLocalShortcut = function(name) {
@@ -1478,13 +1580,13 @@ function startKvm(side) {
     if (kvm_on || !KVM_SIDES[side]) return;
     var res = handler.kvm_start(side, pi.current_display);
     if (res == "permission") {
-        msgbox("custom", translate("KVM mode"), translate("kvm_permission_tip"), "", function(r=null) {
+        msgbox("custom|info", translate("KVM mode"), translate("kvm_permission_tip"), "", function(r=null) {
             if (r != null) handler.kvm_open_settings();
         });
         return;
     }
     if (res == "taken") {
-        msgbox("nocancel", translate("KVM mode"), translate("This side is already in use by another session."), "", function() {});
+        msgbox("nocancel|info", translate("KVM mode"), translate("This side is already in use by another session."), "", function() {});
         return;
     }
     if (res) {
@@ -1600,7 +1702,7 @@ function relativeMouseShown() {
 
 function askRelativeMouse() {
     var hotkey = translate(is_osx ? "Control+Option+Esc" : "Ctrl+Alt+Esc");
-    msgbox("custom", translate("Relative mouse mode"), translate("Your mouse will move only on the remote computer, for games and 3D apps. Press {} to get it back.").replace("{}", hotkey), "", function(r=null) {
+    msgbox("custom|question", translate("Relative mouse mode"), translate("Your mouse will move only on the remote computer, for games and 3D apps. Press {} to get it back.").replace("{}", hotkey), "", function(r=null) {
         if (r != null) self.timer(150ms, startRelativeMouse);
     });
 }
@@ -1608,7 +1710,7 @@ function askRelativeMouse() {
 function startRelativeMouse() {
     if (kvm_on || kvm_link) return;
     if (handler.relative_mouse_start() == "permission") {
-        msgbox("custom", translate("Relative mouse mode"), translate("relative_mouse_permission_tip"), "", function(r=null) {
+        msgbox("custom|info", translate("Relative mouse mode"), translate("relative_mouse_permission_tip"), "", function(r=null) {
             if (r != null) handler.kvm_open_settings();
         });
     }

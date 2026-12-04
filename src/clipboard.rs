@@ -42,18 +42,25 @@ const CLIPBOARD_GET_MAX_RETRY: usize = 3;
 const CLIPBOARD_GET_RETRY_INTERVAL_DUR: Duration = Duration::from_millis(33);
 
 #[cfg(not(target_os = "android"))]
-const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
-    ClipboardFormat::Text,
-    ClipboardFormat::Html,
-    ClipboardFormat::Rtf,
-    ClipboardFormat::ImageRgba,
-    ClipboardFormat::ImagePng,
-    ClipboardFormat::ImageSvg,
-    #[cfg(feature = "unix-file-copy-paste")]
-    ClipboardFormat::FileUrl,
-    ClipboardFormat::Special(CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET),
-    ClipboardFormat::Special(HOPTODESK_CLIPBOARD_OWNER_FORMAT),
-];
+pub fn is_format_accepted_from_peer(special_name: &str) -> bool {
+    special_name == CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET
+}
+
+#[cfg(not(target_os = "android"))]
+fn supported_formats() -> Vec<ClipboardFormat<'static>> {
+    vec![
+        ClipboardFormat::Text,
+        ClipboardFormat::Html,
+        ClipboardFormat::Rtf,
+        ClipboardFormat::ImageRgba,
+        ClipboardFormat::ImagePng,
+        ClipboardFormat::ImageSvg,
+        #[cfg(feature = "unix-file-copy-paste")]
+        ClipboardFormat::FileUrl,
+        ClipboardFormat::Special(CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET),
+        ClipboardFormat::Special(hbb_common::brand::text_static(HOPTODESK_CLIPBOARD_OWNER_FORMAT)),
+    ]
+}
 
 #[cfg(target_os = "windows")]
 mod vm_clipboard_agent {
@@ -348,7 +355,7 @@ fn set_clipboard_data(data: &[ClipboardData]) -> bool {
 #[cfg(not(target_os = "android"))]
 fn append_owner_marker(mut data: Vec<ClipboardData>, side: ClipboardSide) -> Vec<ClipboardData> {
     let marker = ClipboardData::Special((
-        HOPTODESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
+        hbb_common::brand::text(HOPTODESK_CLIPBOARD_OWNER_FORMAT).into_owned(),
         side.get_owner_data(),
     ));
     #[cfg(target_os = "windows")]
@@ -454,7 +461,7 @@ impl ClipboardContext {
     }
 
     pub fn get(&mut self, side: ClipboardSide, force: bool) -> ResultType<Vec<ClipboardData>> {
-        let data = self.get_formats_filter(SUPPORTED_FORMATS, side, force)?;
+        let data = self.get_formats_filter(&supported_formats(), side, force)?;
         // We have a seperate service named `file-clipboard` to handle file copy-paste.
         // We need to read the file urls because file copy may set the other clipboard formats such as text.
         #[cfg(feature = "unix-file-copy-paste")]
@@ -480,7 +487,7 @@ impl ClipboardContext {
         if !force {
             for c in data.iter() {
                 if let ClipboardData::Special((s, d)) = c {
-                    if s == HOPTODESK_CLIPBOARD_OWNER_FORMAT && side.is_owner(d) {
+                    if s.as_str() == hbb_common::brand::text(HOPTODESK_CLIPBOARD_OWNER_FORMAT) && side.is_owner(d) {
                         return Ok(vec![]);
                     }
                 }
@@ -489,7 +496,9 @@ impl ClipboardContext {
         Ok(data
             .into_iter()
             .filter(|c| match c {
-                ClipboardData::Special((s, _)) => s != HOPTODESK_CLIPBOARD_OWNER_FORMAT,
+                ClipboardData::Special((s, _)) => {
+                    s.as_str() != hbb_common::brand::text(HOPTODESK_CLIPBOARD_OWNER_FORMAT)
+                }
                 // Skip synchronizing empty text to the remote clipboard
                 ClipboardData::Text(text) => !text.is_empty(),
                 _ => true,
@@ -506,7 +515,9 @@ impl ClipboardContext {
         let data = self.get_formats_filter(
             &[
                 ClipboardFormat::FileUrl,
-                ClipboardFormat::Special(HOPTODESK_CLIPBOARD_OWNER_FORMAT),
+                ClipboardFormat::Special(hbb_common::brand::text_static(
+                    HOPTODESK_CLIPBOARD_OWNER_FORMAT,
+                )),
             ],
             side,
             force,
@@ -618,7 +629,7 @@ impl ClipboardContext {
                     .set_formats(&[
                         ClipboardData::Text(clear_holder_text),
                         ClipboardData::Special((
-                            HOPTODESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
+                            hbb_common::brand::text(HOPTODESK_CLIPBOARD_OWNER_FORMAT).into_owned(),
                             side.get_owner_data(),
                         )),
                     ])
@@ -849,6 +860,10 @@ mod proto {
                 std::str::from_utf8(&data).unwrap_or_default(),
             ))),
             Ok(ClipboardFormat::Special) => {
+                if !super::is_format_accepted_from_peer(&clipboard.special_name) {
+                    hbb_common::log::warn!("Dropped a clipboard entry with an unknown format name from the peer");
+                    return None;
+                }
                 Some(ClipboardData::Special((clipboard.special_name, data)))
             }
             _ => None,
@@ -1073,5 +1088,36 @@ pub mod clipboard_listener {
             }
         });
         h
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_cannot_name_a_clipboard_format() {
+        assert!(is_format_accepted_from_peer(CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET));
+        assert!(!is_format_accepted_from_peer("text/uri-list"));
+        assert!(!is_format_accepted_from_peer(HOPTODESK_CLIPBOARD_OWNER_FORMAT));
+        assert!(!is_format_accepted_from_peer(""));
+    }
+
+    #[test]
+    fn a_named_entry_from_the_peer_is_dropped_unless_known() {
+        use hbb_common::message_proto::Clipboard;
+        let planted = Clipboard {
+            format: hbb_common::message_proto::ClipboardFormat::Special.into(),
+            special_name: "text/uri-list".to_owned(),
+            content: b"file:///Users/example/secret".to_vec().into(),
+            ..Default::default()
+        };
+        let known = Clipboard {
+            format: hbb_common::message_proto::ClipboardFormat::Special.into(),
+            special_name: CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET.to_owned(),
+            content: b"<xml/>".to_vec().into(),
+            ..Default::default()
+        };
+        assert_eq!(proto::from_multi_clipbards(vec![planted, known]).len(), 1);
     }
 }

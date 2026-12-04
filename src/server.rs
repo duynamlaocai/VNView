@@ -99,6 +99,8 @@ mod connection;
 pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
+#[cfg(windows)]
+pub mod session_agent;
 #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub mod printer_service;
 mod service;
@@ -537,6 +539,12 @@ impl Server {
         *CONN_COUNT.lock().unwrap() = self.connections.len();
     }
 
+    pub fn unsubscribe_all(&mut self, conn_id: i32) {
+        for s in self.services.values() {
+            s.on_unsubscribe(conn_id);
+        }
+    }
+
     pub fn remove_connection(&mut self, conn: &ConnInner) {
         for s in self.services.values() {
             s.on_unsubscribe(conn.id());
@@ -859,6 +867,9 @@ pub async fn start_ipc_url_server() {
         Ok(mut incoming) => {
             while let Some(Ok(conn)) = incoming.next().await {
                 let mut conn = crate::ipc::Connection::new(conn);
+                if !conn.peer_is_own_app("_url") {
+                    continue;
+                }
                 match conn.next_timeout(1000).await {
                     Ok(Some(data)) => match data {
                         #[cfg(feature = "flutter")]
@@ -875,6 +886,8 @@ pub async fn start_ipc_url_server() {
                                 Some(..) => {}
                             }
                         }
+                        #[cfg(not(feature = "flutter"))]
+                        Data::UrlLink(url) => crate::platform::delegate::open_in_main_window(url),
                         _ => {
                             log::warn!("An unexpected data was sent to the ipc url server.")
                         }

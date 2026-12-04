@@ -52,18 +52,13 @@ unsafe fn send_native(event_type: &EventType, display: *mut xlib::Display) -> Op
             }
         },
         EventType::MouseMove { x, y } => {
-            //TODO: replace with clamp if it is stabalized
             let x = if x.is_finite() {
-                x.min(c_int::max_value().into())
-                    .max(c_int::min_value().into())
-                    .round() as c_int
+                x.clamp(c_int::MIN.into(), c_int::MAX.into()).round() as c_int
             } else {
                 0
             };
             let y = if y.is_finite() {
-                y.min(c_int::max_value().into())
-                    .max(c_int::min_value().into())
-                    .round() as c_int
+                y.clamp(c_int::MIN.into(), c_int::MAX.into()).round() as c_int
             } else {
                 0
             };

@@ -25,6 +25,12 @@ extern "C" uint32_t majorVersion() {
     return version.majorVersion;
 }
 
+extern "C" void DisableWindowRestoration() {
+    @autoreleasepool {
+        [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePersistence": @NO}];
+    }
+}
+
 extern "C" bool PostEventAuthStatus() {
     #ifdef NO_InputMonitoringAuthStatus
     return true;
@@ -165,7 +171,10 @@ extern "C" bool Elevate(char* process, char** args) {
 
     if (process != NULL) {
         FILE *pipe = NULL;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         status = AuthorizationExecuteWithPrivileges(authRef, process, kAuthorizationFlagDefaults, args, &pipe);
+#pragma clang diagnostic pop
         if (status != errAuthorizationSuccess) {
             printf("Failed to run as root\n");
             AuthorizationFree(authRef, kAuthorizationFlagDefaults);
@@ -228,7 +237,10 @@ size_t bitDepth(CGDisplayModeRef mode) {
     // Deprecated, same display same bpp? 
     // https://stackoverflow.com/questions/8210824/how-to-avoid-cgdisplaymodecopypixelencoding-to-get-bpp
     // https://github.com/libsdl-org/SDL/pull/6628
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 	CFStringRef pixelEncoding = CGDisplayModeCopyPixelEncoding(mode);	
+#pragma clang diagnostic pop
     // my numerical representation for kIO16BitFloatPixels and kIO32bitFloatPixels	
     // are made up and possibly non-sensical	
     if (kCFCompareEqualTo == CFStringCompare(pixelEncoding, CFSTR(kIO32BitFloatPixels), kCFCompareCaseInsensitive)) {	
@@ -477,7 +489,9 @@ static CGDirectDisplayID FindDisplayIdByUUID(const std::string& targetUuid) {
 // Note: This function does NOT clear g_originalGammas - caller should do that if needed.
 static bool RestoreAllGammas() {
     bool allSuccess = true;
-    for (auto const& [uuid, gamma] : g_originalGammas) {
+    for (auto const& entry : g_originalGammas) {
+        const std::string& uuid = entry.first;
+        const std::vector<CGGammaValue>& gamma = entry.second;
         CGDirectDisplayID d = FindDisplayIdByUUID(uuid);
         if (d == kCGNullDirectDisplay) {
             NSLog(@"Display with UUID %s no longer online, skipping gamma restore", uuid.c_str());

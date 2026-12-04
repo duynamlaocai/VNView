@@ -184,3 +184,18 @@ pub fn proxy_url(conf: &Socks5Server) -> String {
         format!("{}://{}", scheme, conf.proxy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socks5_url_lets_the_proxy_look_up_names() {
+        let conf = Socks5Server {
+            proxy: "127.0.0.1:1080".to_owned(),
+            proxy_type: ProxyType::Socks5,
+            ..Default::default()
+        };
+        assert_eq!(proxy_url(&conf), "socks5h://127.0.0.1:1080");
+    }
+}

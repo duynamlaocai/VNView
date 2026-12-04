@@ -371,7 +371,6 @@ header .window-toolbar button {
 }
 }
 
-/* Hide menus by default - shown via osx-popup-active class overlay */
 menu.context {
   display: none;
 }
@@ -621,7 +620,6 @@ button.button#connect{
 	color: color(text);
 }
 
-/* macOS in-window popup overlay (a native <popup> is unreliable on ARM64) */
 menu.context.osx-popup-active {
     display: block;
     position: fixed;

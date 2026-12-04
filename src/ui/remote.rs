@@ -337,14 +337,8 @@ impl RemoteUiHandler {
 
 impl InvokeUiSession for RemoteUiHandler {
     fn set_cursor_data(&self, cd: CursorData) {
-        let mut colors = cd.colors.to_vec();
-        if colors.iter().filter(|x| **x != 0).next().is_none() {
-            log::info!("Fix transparent");
-            // somehow all 0 images shows black rect, here is a workaround
-            colors[3] = 1;
-        }
         let mut png = Vec::new();
-        if let Ok(()) = repng::encode(&mut png, cd.width as _, cd.height as _, &colors) {
+        if let Ok(()) = repng::encode(&mut png, cd.width as _, cd.height as _, &cd.colors[..]) {
             self.call(
                 "setCursorData",
                 &make_args!(
@@ -562,7 +556,13 @@ impl InvokeUiSession for RemoteUiHandler {
                 &pi.resolutions.resolutions,
             );
         }
+        let additions = serde_json::from_str::<serde_json::Value>(&pi.platform_additions)
+            .unwrap_or_default();
+        let virtual_display =
+            super::mcp_session::set_virtual_display_from_peer_info(&pi.platform, &additions);
         let mut pi_value = Value::map();
+        pi_value.set_item("virtual_display", virtual_display.supported);
+        pi_value.set_item("virtual_display_on", virtual_display.on);
         pi_value.set_item("username", pi.username.clone());
         pi_value.set_item("hostname", pi.hostname.clone());
         pi_value.set_item("platform", pi.platform.clone());
@@ -600,8 +600,14 @@ impl InvokeUiSession for RemoteUiHandler {
         );
     }
 
-    fn set_platform_additions(&self, _data: &str) {
-        // Ignore for the desktop version.
+    fn set_platform_additions(&self, data: &str) {
+        let additions = serde_json::from_str::<serde_json::Value>(data).unwrap_or_default();
+        if additions["bound_session"].as_bool() == Some(true) {
+            self.call("setBoundSession", &make_args!(true));
+        }
+        let virtual_display = super::mcp_session::set_virtual_display_from_display_change(&additions);
+        super::mcp_session::save_virtual_display_choice_when_host_confirms(virtual_display);
+        self.call("setVirtualDisplayOn", &make_args!(virtual_display.on));
     }
     
     fn set_current_display(&self, _disp_idx: i32) {
@@ -631,7 +637,7 @@ impl InvokeUiSession for RemoteUiHandler {
                         self.msgbox(
                             "custom-error-nocancel-nook-hasclose",
                             "Keyboard Permission Required",
-                            "HopToDesk needs Input Monitoring permission for keyboard input. Please grant it in System Settings > Privacy & Security > Input Monitoring, then reconnect.",
+                            &hbb_common::brand::text("HopToDesk needs Input Monitoring permission for keyboard input. Please grant it in System Settings > Privacy & Security > Input Monitoring, then reconnect."),
                             "",
                             false,
                         );
@@ -902,6 +908,7 @@ impl wireui::EventHandler for RemoteSession {
         fn send_terminal_resize(i32, i32, i32);
         fn view_terminal_scrollback(i32, i32);
         fn login(String, String, String, bool);
+        fn login_windows_user(String);
         fn send2fa(String, bool);
         fn get_enable_trusted_devices();
         fn new_rdp();
@@ -967,12 +974,14 @@ impl wireui::EventHandler for RemoteSession {
         fn get_image_quality();
         fn get_custom_image_quality();
         fn save_view_style(String);
+        fn pick_view_style(String);
         fn save_image_quality(String);
         fn save_custom_image_quality(i32);
         fn get_custom_fps();
         fn set_custom_fps(i32);
         fn get_remote_resolution();
         fn set_remote_resolution(String);
+        fn set_virtual_display(bool);
         fn refresh_video(i32);
         fn connection_history(i32);
         fn record_screen(bool);
@@ -1036,6 +1045,7 @@ impl wireui::EventHandler for RemoteSession {
         fn get_pending_printer_request();
         fn take_print_result();
         fn save_printer_selection(String, bool);
+        fn get_saved_printer();
         fn on_printer_selected(i32, String, String);
         fn check_mcp_dismiss();
         fn take_focus_request();
@@ -1241,6 +1251,12 @@ impl RemoteSession {
         v.set_item("original", if r.original.0 > 0 { label(r.original) } else { String::new() });
         v.set_item("list", list);
         v
+    }
+
+    fn set_virtual_display(&self, on: bool) -> String {
+        super::mcp_session::request_virtual_display(&self.session, on)
+            .err()
+            .unwrap_or_default()
     }
 
     fn set_remote_resolution(&self, value: String) -> String {
@@ -1911,7 +1927,11 @@ impl RemoteSession {
     fn get_default_printer(&self) -> String {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         {
-            crate::platform::get_default_printer().unwrap_or_default()
+            let printers = crate::platform::get_printers();
+            crate::platform::get_default_printer()
+                .filter(|name| printers.contains(name))
+                .or_else(|| printers.into_iter().next())
+                .unwrap_or_default()
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         {
@@ -1934,6 +1954,16 @@ impl RemoteSession {
             v.push(Value::from(id));
             v.push(Value::from(path));
         }
+        v
+    }
+
+    fn get_saved_printer(&self) -> Value {
+        use hbb_common::config::{keys, LocalConfig};
+        let mut v = Value::array(0);
+        v.push(Value::from(LocalConfig::get_option(keys::OPTION_PRINTER_SELECTED_NAME)));
+        v.push(Value::from(
+            LocalConfig::get_option(keys::OPTION_PRINTER_ALLOW_AUTO_PRINT) == "Y",
+        ));
         v
     }
 

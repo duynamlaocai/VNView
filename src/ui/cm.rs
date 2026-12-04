@@ -38,9 +38,9 @@ impl InvokeUiCM for CmUiHandler {
                 client.id,
                 client.is_file_transfer,
                 client.is_view_camera,
-                client.port_forward.clone(),
-                client.peer_id.clone(),
-                client.name.clone(),
+                crate::common::plain_ui_text(&client.port_forward, 255),
+                crate::common::plain_ui_text(&client.peer_id, 253),
+                crate::common::plain_ui_text(&client.name, 64),
                 client.authorized,
                 client.keyboard,
                 client.clipboard,
@@ -73,7 +73,13 @@ impl InvokeUiCM for CmUiHandler {
     ) {
         self.call(
             "updateTechIdentity",
-            &make_args!(id, verified, display_name, org_name, png),
+            &make_args!(
+                id,
+                verified,
+                crate::common::plain_ui_text(&display_name, 64),
+                crate::common::plain_ui_text(&org_name, 64),
+                png
+            ),
         );
     }
 
@@ -113,8 +119,8 @@ impl InvokeUiCM for CmUiHandler {
             &make_args!(
                 client.id,
                 client.incoming_link_dashboard,
-                client.link_dashboard_account_name.clone(),
-                client.link_dashboard_existing_account_name.clone()
+                crate::common::plain_ui_text(&client.link_dashboard_account_name, 128),
+                crate::common::plain_ui_text(&client.link_dashboard_existing_account_name, 128)
             ),
         );
     }

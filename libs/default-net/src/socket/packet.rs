@@ -2,7 +2,6 @@ use crate::gateway::Gateway;
 use crate::interface::MacAddr;
 use std::convert::TryInto;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::u16;
 
 pub const ETHER_TYPE_IPV4: [u8; 2] = [8, 0];
 pub const ETHER_TYPE_IPV6: [u8; 2] = [134, 221];

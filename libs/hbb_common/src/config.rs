@@ -1405,15 +1405,15 @@ impl Config {
     pub fn proxy_scheme(conf: &Socks5Server) -> &'static str {
         match conf.proxy_type {
             ProxyType::Http => "http",
-            ProxyType::Socks5 => "socks5",
+            ProxyType::Socks5 => "socks5h",
             ProxyType::Auto => {
                 if let Some(resolved) = crate::proxy::get_resolved_proxy_type() {
                     match resolved {
                         ProxyType::Http => "http",
-                        _ => "socks5",
+                        _ => "socks5h",
                     }
                 } else {
-                    "socks5"
+                    "socks5h"
                 }
             }
         }

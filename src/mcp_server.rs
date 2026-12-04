@@ -382,7 +382,8 @@ fn write_discovery_file(port: u16, token: &str, transport: &str) {
 
             let _ = writeln!(
                 std::io::stderr(),
-                "HopToDesk MCP {} on {} — discovery file: {}",
+                "{} {} on {} — discovery file: {}",
+                hbb_common::brand::text("HopToDesk MCP"),
                 transport,
                 url,
                 path.display()
@@ -490,25 +491,25 @@ fn handle_resources_list() -> Value {
         "result": {
             "resources": [
                 {
-                    "uri": "hoptodesk://device/info",
+                    "uri": hbb_common::brand::text("hoptodesk://device/info"),
                     "name": "Device Info",
                     "description": "Device ID, version, platform, hostname, and signal server status",
                     "mimeType": "application/json"
                 },
                 {
-                    "uri": "hoptodesk://device/config",
+                    "uri": hbb_common::brand::text("hoptodesk://device/config"),
                     "name": "Device Configuration",
-                    "description": "HopToDesk configuration: device ID, dashboard enrollment, options",
+                    "description": hbb_common::brand::text("HopToDesk configuration: device ID, dashboard enrollment, options"),
                     "mimeType": "application/json"
                 },
                 {
-                    "uri": "hoptodesk://device/peers",
+                    "uri": hbb_common::brand::text("hoptodesk://device/peers"),
                     "name": "Known Peers",
                     "description": "List of known peers from recent sessions, favorites, and LAN discovery",
                     "mimeType": "application/json"
                 },
                 {
-                    "uri": "hoptodesk://device/connections",
+                    "uri": hbb_common::brand::text("hoptodesk://device/connections"),
                     "name": "Active Connections",
                     "description": "Currently active remote desktop connections",
                     "mimeType": "application/json"
@@ -520,8 +521,11 @@ fn handle_resources_list() -> Value {
 
 fn handle_resources_read(request: &Value) -> Value {
     let uri = request["params"]["uri"].as_str().unwrap_or("");
-    let (content_text, mime) = match uri {
-        "hoptodesk://device/info" => {
+    let (content_text, mime) = match uri
+        .strip_prefix(&*hbb_common::brand::text("hoptodesk://"))
+        .unwrap_or("")
+    {
+        "device/info" => {
             let id = hbb_common::config::Config::get_id();
             let version = env!("CARGO_PKG_VERSION");
             let platform = std::env::consts::OS;
@@ -542,7 +546,7 @@ fn handle_resources_read(request: &Value) -> Value {
             });
             (serde_json::to_string_pretty(&info).unwrap_or_default(), "application/json")
         },
-        "hoptodesk://device/config" => {
+        "device/config" => {
             let id = hbb_common::config::Config::get_id();
             let dashboard_user_id = hbb_common::config::Config::get_option("dashboard_user_id");
             let config_dir = hbb_common::config::Config::path("").to_string_lossy().to_string();
@@ -555,7 +559,7 @@ fn handle_resources_read(request: &Value) -> Value {
             });
             (serde_json::to_string_pretty(&config).unwrap_or_default(), "application/json")
         },
-        "hoptodesk://device/peers" => {
+        "device/peers" => {
             let peers: Vec<Value> = PeerConfig::peers(None)
                 .into_iter()
                 .map(|(id, modified, config)| {
@@ -574,7 +578,7 @@ fn handle_resources_read(request: &Value) -> Value {
                 .collect();
             (serde_json::to_string_pretty(&peers).unwrap_or_default(), "application/json")
         },
-        "hoptodesk://device/connections" => {
+        "device/connections" => {
             match tool_list_active_connections() {
                 Ok(content) => {
                     let text = content.as_array()
@@ -620,7 +624,7 @@ fn handle_roots_list() -> Value {
     let config_dir = hbb_common::config::Config::path("");
     roots.push(json!({
         "uri": format!("file://{}", config_dir.to_string_lossy()),
-        "name": "HopToDesk Config"
+        "name": hbb_common::brand::text("HopToDesk Config")
     }));
 
     let tmp = std::env::temp_dir();
@@ -774,7 +778,7 @@ fn handle_tools_list() -> Value {
                             },
                             "outside_eu_network": {
                                 "type": "boolean",
-                                "description": "Optional. On an account on the EU only network that allows connections outside it after a warning: true answers yes to that warning, so when the peer is not found on the EU only network this session leaves it, uses the standard HopToDesk Network and is recorded in the account audit log. Ask the human first. Refused when the account does not allow it. If a window for this peer is already open, it is only focused and this option does not reach it: close it with disconnect_peer first."
+                                "description": hbb_common::brand::text("Optional. On an account on the EU only network that allows connections outside it after a warning: true answers yes to that warning, so when the peer is not found on the EU only network this session leaves it, uses the standard HopToDesk Network and is recorded in the account audit log. Ask the human first. Refused when the account does not allow it. If a window for this peer is already open, it is only focused and this option does not reach it: close it with disconnect_peer first.")
                             }
                         },
                         "required": ["peer_id"]
@@ -801,7 +805,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "get_ui_state",
-                    "description": "Get rich structured UI state for HopToDesk. Returns per-connection: toolbar buttons, connection quality (speed/fps/delay/codec), display info (resolution, current monitor), permissions (keyboard/clipboard/audio/file), dialog/popup state, Windows sessions waiting for a choice (windows_sessions), video dimensions, view settings, recording/privacy mode. No screenshot needed — use this to assess UI health programmatically.",
+                    "description": hbb_common::brand::text("Get rich structured UI state for HopToDesk. Returns per-connection: toolbar buttons, connection quality (speed/fps/delay/codec), display info (resolution, current monitor), permissions (keyboard/clipboard/audio/file), dialog/popup state, Windows sessions waiting for a choice (windows_sessions), video dimensions, view settings, recording/privacy mode. No screenshot needed — use this to assess UI health programmatically."),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -830,7 +834,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "click_toolbar_button",
-                    "description": "Click a toolbar button or submenu item on a remote connection window. Supports top-level buttons and submenu items using 'menu:item' format. Use get_ui_state to see available buttons and submenu items. When get_ui_state lists windows_sessions, the remote PC has several Windows sessions: pick one with its button_id, for example 'windows-session:3'.",
+                    "description": "Click a toolbar button or submenu item on a remote connection window. Supports top-level buttons and submenu items using 'menu:item' format. Use get_ui_state to see available buttons and submenu items. When get_ui_state lists windows_sessions, the remote PC has several Windows sessions: pick one with its button_id, for example 'windows-session:3'. When get_ui_state reports dialog_type 'windows-user' or 'windows-user-password', the remote PC asks which Windows user must approve the connection: send 'windows-user:<name>' with that user's Windows sign-in name, and that user then sees the request to accept.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -840,7 +844,7 @@ fn handle_tools_list() -> Value {
                             },
                             "button_id": {
                                 "type": "string",
-                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:view-only', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate', 'windows-session:<sid>'"
+                                "description": "Button ID or 'menu:item' for submenu. Top-level: fullscreen, chat, transfer-file, remote-print, recording, privacy-mode. Submenus: 'action:ctrl-alt-del', 'action:lock-screen', 'action:restart_remote_device', 'action:take-screenshot', 'action:refresh', 'action:block-input', 'action:tunnel', 'display:original', 'display:shrink', 'display:stretch', 'display:best', 'display:balanced', 'display:low', 'display:view-only', 'display:show-remote-cursor', 'display:disable-audio', 'display:disable-clipboard', 'display:lock-after-session-end', 'keyboard:legacy', 'keyboard:map', 'keyboard:translate', 'windows-session:<sid>', 'windows-user:<name>'"
                             }
                         },
                         "required": ["peer_id", "button_id"]
@@ -936,6 +940,19 @@ fn handle_tools_list() -> Value {
                     "annotations": { "readOnlyHint": false }
                 },
                 {
+                    "name": "session_virtual_display",
+                    "description": "Read or switch the virtual display of the remote PC of an open session. Without on it returns whether the remote PC offers a virtual display and whether it is on. With on true the remote PC adds a second screen that the session can show; with on false it removes it. The virtual display goes away when the session ends, and later connections from this PC to that peer turn it on again until it is switched off.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "peer_id": { "type": "string", "description": "Peer ID of the open session" },
+                            "on": { "type": "boolean", "description": "true adds the virtual display, false removes it. Leave out to read" }
+                        },
+                        "required": ["peer_id"]
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
                     "name": "transfer_file",
                     "description": "Transfer one file or folder over an open file-transfer window. Open the window first with connect_to_peer using connection_type 'file-transfer'. Use direction 'download' to pull from the remote machine, 'upload' to push from this machine. Returns once the job is queued; poll get_ui_state or the transfer window for progress.",
                     "inputSchema": {
@@ -973,7 +990,7 @@ fn handle_tools_list() -> Value {
                         "properties": {
                             "text": {
                                 "type": "string",
-                                "description": "Text content to print. Default: 'HopToDesk Remote Print Test'"
+                                "description": hbb_common::brand::text("Text content to print. Default: 'HopToDesk Remote Print Test'")
                             }
                         }
                     },
@@ -999,7 +1016,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "export_settings",
-                    "description": "Return this computer's HopToDesk settings as a settings file (JSON). Apply it to other computers with import_settings or the --import-settings command line option. The file holds only the shareable settings: never the device ID, keys, passwords, server addresses or dashboard link.",
+                    "description": hbb_common::brand::text("Return this computer's HopToDesk settings as a settings file (JSON). Apply it to other computers with import_settings or the --import-settings command line option. The file holds only the shareable settings: never the device ID, keys, passwords, server addresses or dashboard link."),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -1013,7 +1030,7 @@ fn handle_tools_list() -> Value {
                 },
                 {
                     "name": "import_settings",
-                    "description": "Apply a HopToDesk settings file to this computer, the same as the --import-settings command line option. Needs the installed app and administrator rights (root on macOS and Linux). Settings that a dashboard device policy sets, or that the app's build locks, are kept. Settings that are not allowed in a settings file are skipped. Returns which settings were applied and which were skipped.",
+                    "description": hbb_common::brand::text("Apply a HopToDesk settings file to this computer, the same as the --import-settings command line option. Needs the installed app and administrator rights (root on macOS and Linux). Settings that a dashboard device policy sets, or that the app's build locks, are kept. Settings that are not allowed in a settings file are skipped. Returns which settings were applied and which were skipped."),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -1030,8 +1047,40 @@ fn handle_tools_list() -> Value {
                     "annotations": { "readOnlyHint": false, "destructiveHint": true, "confirmationHint": true }
                 },
                 {
+                    "name": "export_connections",
+                    "description": "Return this computer's saved connections (recent sessions and favorites) as a connections file (JSON): ID, name, user, computer name, platform and favorite mark. It never holds saved passwords. Saved passwords leave a computer only when a person exports with a file password through Export Connections in the app's Settings.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Optional full path. When given, the connections file is also saved there."
+                            }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": false }
+                },
+                {
+                    "name": "import_connections",
+                    "description": "Add the connections in a connections file to this computer's saved connections, the same as Import Connections in the app's Settings. A connection already on this computer keeps its name and saved password; only missing details are filled in. Saved passwords in the file are not imported by this tool: a person imports them in the app with the file password. Returns how many connections were added, updated, unchanged and skipped.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Full path of a connections file made by export_connections or the Export Connections button."
+                            },
+                            "connections": {
+                                "type": "object",
+                                "description": "The connections file content, as returned by export_connections."
+                            }
+                        }
+                    },
+                    "annotations": { "readOnlyHint": false, "destructiveHint": false, "confirmationHint": true }
+                },
+                {
                     "name": "wait_for_event",
-                    "description": "Block until a specified event occurs or timeout. Eliminates polling — use this instead of looping get_ui_state. Events: 'connection_ready' (peer connects and video starts), 'connection_closed' (peer disconnects), 'dialog_appeared' (dialog/prompt shows up), 'dialog_dismissed' (dialog closes), 'quality_stable' (fps > 0 and delay < 500ms). Returns the current state when the event fires.",
+                    "description": "Block until a specified event occurs or timeout. Eliminates polling — use this instead of looping get_ui_state. Events: 'connection_ready' (peer connects and video starts; status 'no_picture' with a hint when the remote device logs in but sends no picture), 'connection_closed' (peer disconnects), 'dialog_appeared' (dialog/prompt shows up), 'dialog_dismissed' (dialog closes), 'quality_stable' (fps > 0 and delay < 500ms). Returns the current state when the event fires.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -1062,7 +1111,7 @@ fn handle_tools_list() -> Value {
                             "operation": {
                                 "type": "string",
                                 "enum": ["get_system_info", "disk_usage", "list_processes", "network_info", "get_service_logs", "ping_test", "installed_software", "get_security_posture", "restart_hoptodesk", "kill_process", "flush_dns", "reboot_device", "shutdown_device", "clear_temp_files", "run_update_check", "update_client", "list_services", "get_event_logs", "restart_service", "get_connection_history", "send_logs"],
-                                "description": "The operation to execute. get_connection_history lists recent dropped sessions with time, which side lost its connection and how long it took to come back. send_logs sends this device's recent logs, with names, keys, emails and the last part of each IP address removed, to HopToDesk support and returns a code for the support ticket."
+                                "description": hbb_common::brand::text("The operation to execute. get_connection_history lists recent dropped sessions with time, which side lost its connection and how long it took to come back. send_logs sends this device's recent logs, with names, keys, emails and the last part of each IP address removed, to HopToDesk support and returns a code for the support ticket.")
                             },
                             "sort_by": { "type": "string", "enum": ["cpu", "memory"], "description": "For list_processes: sort by cpu or memory" },
                             "limit": { "type": "integer", "description": "For list_processes: max number of processes" },
@@ -1445,6 +1494,7 @@ fn handle_tools_call(request: &Value) -> Value {
 
     let result = match tool_name {
         "screenshot" => tool_screenshot(arguments),
+        "screen_preview" => tool_screen_preview(arguments),
         "get_window_list" => tool_get_window_list(),
         "mouse_click" => tool_mouse_click(arguments),
         "type_text" => tool_type_text(arguments),
@@ -1464,11 +1514,14 @@ fn handle_tools_call(request: &Value) -> Value {
         "session_type" => tool_session_input("type", arguments),
         "session_clipboard" => tool_session_input("clipboard", arguments),
         "session_resolution" => tool_session_input("resolution", arguments),
+        "session_virtual_display" => tool_session_input("virtual_display", arguments),
         "transfer_file" => tool_transfer_file(arguments),
         "open_tunnel" => tool_open_tunnel(arguments),
         "set_remote_printer" => tool_set_remote_printer(arguments),
         "export_settings" => tool_export_settings(arguments),
         "import_settings" => tool_import_settings(arguments),
+        "export_connections" => tool_export_connections(arguments),
+        "import_connections" => tool_import_connections(arguments),
         "test_print" => tool_test_print(arguments),
         "wait_for_event" => tool_wait_for_event(arguments),
         "exec_operation" => tool_exec_operation(arguments),
@@ -1507,7 +1560,7 @@ fn handle_tools_call(request: &Value) -> Value {
         crate::local_activity::remote_input();
     }
 
-    if !matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow") {
+    if !matches!(tool_name, "start_recording" | "stop_recording" | "replay_workflow" | "screen_preview") {
         if let Ok(mut state) = WORKFLOW_STATE.lock() {
             if state.recording {
                 let elapsed = state.start_time
@@ -1538,14 +1591,91 @@ fn handle_tools_call(request: &Value) -> Value {
 }
 
 fn tool_screenshot(args: &Value) -> Result<Value, String> {
-
     #[cfg(windows)]
     {
-        if let Ok(result) = screenshot_gdi(args) {
-            return Ok(result);
-        }
+        let args = args.clone();
+        return on_input_desktop(move || screenshot_gdi(&args).or_else(|_| screenshot_scrap(&args)))?;
     }
+    #[cfg(not(windows))]
     screenshot_scrap(args)
+}
+
+#[cfg(windows)]
+fn on_input_desktop<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    type Job = Box<dyn FnOnce() + Send>;
+    lazy_static! {
+        static ref CAPTURE_WORKER: Mutex<std::sync::mpsc::Sender<Job>> = {
+            let (tx, rx) = std::sync::mpsc::channel::<Job>();
+            std::thread::spawn(move || {
+                for job in rx {
+                    crate::platform::windows::try_change_desktop();
+                    job();
+                }
+            });
+            Mutex::new(tx)
+        };
+    }
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    CAPTURE_WORKER
+        .lock()
+        .unwrap()
+        .send(Box::new(move || {
+            let _ = done_tx.send(job());
+        }))
+        .map_err(|_| "Screen capture is not available".to_string())?;
+    done_rx.recv().map_err(|_| "Screen capture failed".to_string())
+}
+
+pub const PREVIEW_NEEDS_APPROVAL: &str = "approval_required";
+pub const PREVIEW_SCREEN_BLANK: &str = "screen_blank";
+pub const PREVIEW_NOT_SUPPORTED: &str = "not_supported";
+const PREVIEW_DEFAULT_WIDTH: u64 = 480;
+const PREVIEW_JPEG_QUALITY: u8 = 60;
+
+fn tool_screen_preview(args: &Value) -> Result<Value, String> {
+    use hbb_common::base64::Engine;
+    if cfg!(target_os = "linux") {
+        return Err(PREVIEW_NOT_SUPPORTED.to_string());
+    }
+    #[cfg(target_os = "macos")]
+    if !crate::platform::macos::is_can_screen_recording(false) {
+        return Err(PREVIEW_NOT_SUPPORTED.to_string());
+    }
+    if crate::server::Connection::click_approval_required() {
+        return Err(PREVIEW_NEEDS_APPROVAL.to_string());
+    }
+    let max_width = args["max_width"].as_u64().unwrap_or(PREVIEW_DEFAULT_WIDTH).clamp(160, 1280) as u32;
+    #[cfg(windows)]
+    let (rgba, w, h) = on_input_desktop(|| capture_rgba_raw(None))??;
+    #[cfg(not(windows))]
+    let (rgba, w, h) = capture_rgba_raw(None)?;
+    if is_blank_capture(&rgba) {
+        return Err(PREVIEW_SCREEN_BLANK.to_string());
+    }
+    let (jpeg, out_w, out_h) = preview_jpeg(rgba, w, h, max_width)?;
+    Ok(json!([{
+        "type": "image",
+        "data": hbb_common::base64::engine::general_purpose::STANDARD.encode(&jpeg),
+        "mimeType": "image/jpeg",
+        "width": out_w,
+        "height": out_h
+    }]))
+}
+
+fn preview_jpeg(rgba: Vec<u8>, w: u32, h: u32, max_width: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    let full = image::RgbaImage::from_raw(w, h, rgba).ok_or("The captured frame has the wrong size")?;
+    let scaled = if w > max_width {
+        let out_h = ((h as u64 * max_width as u64) / w as u64).max(1) as u32;
+        image::imageops::resize(&full, max_width, out_h, image::imageops::FilterType::Triangle)
+    } else {
+        full
+    };
+    let rgb = image::DynamicImage::ImageRgba8(scaled).to_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, PREVIEW_JPEG_QUALITY)
+        .encode(rgb.as_raw(), rgb.width(), rgb.height(), image::ColorType::Rgb8)
+        .map_err(|e| format!("JPEG encode error: {}", e))?;
+    Ok((jpeg, rgb.width(), rgb.height()))
 }
 
 #[cfg(windows)]
@@ -1733,27 +1863,29 @@ fn screenshot_scrap(args: &Value) -> Result<Value, String> {
 }
 
 fn capture_rgba(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
-
-    #[cfg(windows)]
-    let check_blank = region.is_none();
     #[cfg(windows)]
     {
-        if let Ok(result) = capture_rgba_gdi(region) {
-            if check_blank && is_blank_capture(&result.0) {
-                return Err(blank_capture_error_message());
-            }
-            return Ok(result);
+        let result = on_input_desktop(move || capture_rgba_raw(region))??;
+        if region.is_none() && is_blank_capture(&result.0) {
+            return Err(blank_capture_error_message());
         }
+        return Ok(result);
     }
-    let result = capture_rgba_scrap(region)?;
-    #[cfg(windows)]
-    if check_blank && is_blank_capture(&result.0) {
-        return Err(blank_capture_error_message());
-    }
-    Ok(result)
+    #[cfg(not(windows))]
+    capture_rgba_raw(region)
 }
 
-#[cfg(windows)]
+fn capture_rgba_raw(region: Option<(i32, i32, i32, i32)>) -> Result<(Vec<u8>, u32, u32), String> {
+    #[cfg(windows)]
+    if let Ok(result) = capture_rgba_gdi(region) {
+        if !is_blank_capture(&result.0) {
+            return Ok(result);
+        }
+        return Ok(capture_rgba_scrap(region).unwrap_or(result));
+    }
+    capture_rgba_scrap(region)
+}
+
 fn is_blank_capture(rgba: &[u8]) -> bool {
     if rgba.len() < 4 {
         return false;
@@ -1772,11 +1904,14 @@ fn is_blank_capture(rgba: &[u8]) -> bool {
 
 #[cfg(windows)]
 fn blank_capture_error_message() -> String {
-    "Screen capture returned an empty (all-black) buffer. This usually means the \
+    hbb_common::brand::text(
+        "Screen capture returned an empty (all-black) buffer. This usually means the \
      process has no access to the interactive desktop — e.g. it was launched from \
      an SSH session, a Windows service (Session 0), or before a user logged in. \
      Run HopToDesk from the user's interactive session (double-click, scheduled \
-     task with the user's login token, or `psexec -i -s`).".to_string()
+     task with the user's login token, or `psexec -i -s`).",
+    )
+    .into_owned()
 }
 
 #[cfg(windows)]
@@ -2249,7 +2384,9 @@ fn tool_connect_to_peer(args: &Value) -> Result<Value, String> {
         "connect" | "file-transfer" | "port-forward" => {}
         _ => return Err(format!("Invalid connection_type: {}. Use: connect, file-transfer, port-forward", conn_type)),
     }
-    if crate::ui_session_interface::is_own_id(peer_id, &hbb_common::config::Config::get_id()) {
+    if crate::ui_session_interface::is_own_id(peer_id, &hbb_common::config::Config::get_id())
+        && !(conn_type == "connect" && crate::ui_session_interface::own_id_reaches_other_session(true))
+    {
         return Err(crate::ui_session_interface::OWN_ID_ERROR.to_string());
     }
     if let Some(always_relay) = args["always_relay"].as_bool() {
@@ -2332,7 +2469,7 @@ fn tool_get_ui_state(args: &Value) -> Result<Value, String> {
     let windows_arr = windows.as_array().cloned().unwrap_or_default();
 
     let main_win = windows_arr.iter().find(|w| {
-        w["title"].as_str() == Some("HopToDesk")
+        w["title"].as_str() == Some(&*hbb_common::brand::text("HopToDesk"))
     }).cloned();
 
     let mut state_files: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
@@ -2424,8 +2561,20 @@ fn tool_wait_for_event(args: &Value) -> Result<Value, String> {
                         if *alive {
 
                             if let Some(state) = query_child_state(peer_id) {
+                                if state["ui"]["no_picture"].is_object() {
+                                    return Ok(json!([{ "type": "text", "text": json!({
+                                        "event": "connection_ready",
+                                        "peer_id": peer_id,
+                                        "status": "no_picture",
+                                        "elapsed_ms": start.elapsed().as_millis() as u64,
+                                        "message": state["ui"]["no_picture"]["message"],
+                                        "hint": state["ui"]["no_picture"]["hint"],
+                                        "state": state,
+                                    }).to_string() }]));
+                                }
                                 let video_w = state["video"]["width"].as_i64().unwrap_or(0);
-                                if video_w > 0 {
+                                let waiting = state["ui"]["waiting_for_picture"].as_bool() == Some(true);
+                                if video_w > 0 && !waiting {
                                     return Ok(json!([{ "type": "text", "text": json!({
                                         "event": "connection_ready",
                                         "peer_id": peer_id,
@@ -2552,7 +2701,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
 
     let valid_buttons = ["fullscreen", "chat", "action", "display", "keyboard",
                          "recording", "securitycode", "transfer-file", "remote-print",
-                         "screenshot", "switch-sides", "privacy-mode", "annotate"];
+                         "screenshot", "switch-sides", "privacy-mode", "annotate", "ctrl-alt-del-btn"];
     let valid_action_items = ["request-elevation", "os-password", "tunnel", "ctrl-alt-del",
                               "restart_remote_device", "lock-screen", "block-input",
                               "take-screenshot", "refresh", "connection-history"];
@@ -2573,6 +2722,7 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
             "keyboard" => valid_keyboard_items.contains(&item),
             "annotate" => valid_annotate_items.contains(&item),
             "windows-session" => !item.is_empty() && item.bytes().all(|b| b.is_ascii_digit()),
+            "windows-user" => is_windows_user_name(item),
             _ => false,
         }
     } else {
@@ -2596,6 +2746,12 @@ fn tool_click_toolbar_button(args: &Value) -> Result<Value, String> {
     }
     #[cfg(feature = "flutter")]
     return Err("click_toolbar_button not available in this build".to_string());
+}
+
+fn is_windows_user_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.chars().count() <= 256
+        && !name.chars().any(|c| c.is_control())
 }
 
 pub fn is_session_request_id(id: &str) -> bool {
@@ -2719,6 +2875,11 @@ fn tool_session_input(op: &str, args: &Value) -> Result<Value, String> {
                 "Asked peer {} to switch display {} from {}x{} to {}x{}. Call session_resolution without width and height to check it.",
                 peer_id, out["display"], out["previous"]["width"], out["previous"]["height"], out["requested"]["width"], out["requested"]["height"]
             ),
+            "virtual_display" if args["on"].as_bool().is_none() => out.to_string(),
+            "virtual_display" => format!(
+                "Asked peer {} to turn the virtual display {}. Call session_virtual_display without on to check it.",
+                peer_id, if args["on"].as_bool() == Some(true) { "on" } else { "off" }
+            ),
             _ => format!("Remote clipboard set on peer {}", peer_id),
         };
         return Ok(json!([{ "type": "text", "text": text }]));
@@ -2783,10 +2944,14 @@ fn tool_test_print(args: &Value) -> Result<Value, String> {
     {
         use hbb_common::config::{keys, LocalConfig};
 
-        let text = args["text"].as_str().unwrap_or("HopToDesk Remote Print Test\n\nThis is a test page to verify remote printing works.\nTimestamp: ");
+        let default_text = hbb_common::brand::text("HopToDesk Remote Print Test\n\nThis is a test page to verify remote printing works.\nTimestamp: ");
+        let text = args["text"].as_str().unwrap_or(&default_text);
         let printer = LocalConfig::get_option(keys::OPTION_PRINTER_SELECTED_NAME);
         if printer.is_empty() {
             return Err("No printer configured. Use set_remote_printer first.".to_string());
+        }
+        if !crate::platform::get_printers().contains(&printer) {
+            return Err(format!("Printer '{}' is not available on this computer. Use set_remote_printer to choose another.", printer));
         }
 
         let result = print_text_to_printer(&printer, text);
@@ -2842,7 +3007,12 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        Some(format!("{}\\Documents\\HopToDesk_Print_{}.pdf", docs, ts))
+        Some(format!(
+            "{}\\Documents\\{}{}.pdf",
+            docs,
+            hbb_common::brand::text("HopToDesk_Print_"),
+            ts
+        ))
     } else {
         None
     };
@@ -2854,7 +3024,7 @@ fn print_text_to_printer(printer_name: &str, text: &str) -> Result<String, Strin
             return Err("Failed to create printer DC".to_string());
         }
 
-        let doc_name = to_wide("HopToDesk Test Print");
+        let doc_name = to_wide(&hbb_common::brand::text("HopToDesk Test Print"));
         let output_wide;
         let output_ptr = if let Some(ref path) = output_path {
             output_wide = to_wide(path);
@@ -2928,6 +3098,26 @@ fn tool_import_settings(args: &Value) -> Result<Value, String> {
     };
     let report = crate::settings_file::import_text(&text)?;
     Ok(json!([{ "type": "text", "text": crate::settings_file::report_to_json(&report) }]))
+}
+
+fn tool_export_connections(args: &Value) -> Result<Value, String> {
+    let (text, _, _) = crate::connections_file::export_text(None)?;
+    if let Some(path) = args["path"].as_str().filter(|p| !p.trim().is_empty()) {
+        crate::connections_file::write_private(std::path::Path::new(path), &text)?;
+    }
+    Ok(json!([{ "type": "text", "text": text }]))
+}
+
+fn tool_import_connections(args: &Value) -> Result<Value, String> {
+    let text = if let Some(path) = args["path"].as_str().filter(|p| !p.trim().is_empty()) {
+        crate::connections_file::read_file(std::path::Path::new(path))?
+    } else if args["connections"].is_object() {
+        args["connections"].to_string()
+    } else {
+        return Err("Give a path or the connections file content.".to_string());
+    };
+    let report = crate::connections_file::import_text(&text, None)?;
+    Ok(json!([{ "type": "text", "text": crate::connections_file::report_json(&report).to_string() }]))
 }
 
 fn tool_set_remote_printer(args: &Value) -> Result<Value, String> {
@@ -3566,7 +3756,7 @@ fn exec_send_logs() -> Result<String, String> {
     let code = std::thread::spawn(|| crate::support_logs::send_now(true).map_err(|e| e.to_string()))
         .join()
         .map_err(|_| "Sending logs failed".to_string())??;
-    Ok(json!({ "code": code, "next_step": "Give this code to HopToDesk support with the time the problem happened." }).to_string())
+    Ok(json!({ "code": code, "next_step": hbb_common::brand::text("Give this code to HopToDesk support with the time the problem happened.") }).to_string())
 }
 
 fn exec_ping_test(args: &Value) -> Result<String, String> {
@@ -3831,7 +4021,7 @@ fn exec_flush_dns() -> Result<String, String> {
 fn exec_reboot_device() -> Result<String, String> {
     eprintln!("[exec] REBOOT requested");
     #[cfg(windows)]
-    { run_command("shutdown", &["/r", "/t", "5", "/c", "Reboot requested from HopToDesk Dashboard"], 5) }
+    { run_command("shutdown", &["/r", "/t", "5", "/c", &*hbb_common::brand::text("Reboot requested from HopToDesk Dashboard")], 5) }
     #[cfg(target_os = "linux")]
     {
         std::thread::spawn(reboot_through_platform)
@@ -3867,7 +4057,7 @@ fn power_action(action: fn() -> system_shutdown::ShutdownResult, verb: &str) -> 
 fn exec_shutdown_device() -> Result<String, String> {
     eprintln!("[exec] SHUTDOWN requested");
     #[cfg(windows)]
-    { run_command("shutdown", &["/s", "/t", "60", "/c", "Shutdown requested from HopToDesk Dashboard"], 5) }
+    { run_command("shutdown", &["/s", "/t", "60", "/c", &*hbb_common::brand::text("Shutdown requested from HopToDesk Dashboard")], 5) }
     #[cfg(not(windows))]
     { power_action(system_shutdown::shutdown, "Shut down") }
 }
@@ -5436,5 +5626,41 @@ fn tool_wait_for_text(args: &Value) -> Result<Value, String> {
         }
 
         std::thread::sleep(Duration::from_millis(interval_ms));
+    }
+}
+
+#[cfg(test)]
+mod screen_preview_tests {
+    use super::*;
+
+    fn patterned_frame(w: u32, h: u32) -> Vec<u8> {
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for (i, px) in rgba.chunks_mut(4).enumerate() {
+            px[0] = (i % 251) as u8;
+            px[1] = 120;
+            px[2] = 30;
+            px[3] = 255;
+        }
+        rgba
+    }
+
+    #[test]
+    fn preview_shrinks_to_width_as_jpeg() {
+        let rgba = patterned_frame(1600, 900);
+        assert!(!is_blank_capture(&rgba));
+        let (jpeg, w, h) = preview_jpeg(rgba, 1600, 900, 480).unwrap();
+        assert_eq!((w, h), (480, 270));
+        assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+        let decoded = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (480, 270));
+    }
+
+    #[test]
+    fn preview_keeps_small_frames_and_spots_black_ones() {
+        let (_, w, h) = preview_jpeg(patterned_frame(320, 200), 320, 200, 480).unwrap();
+        assert_eq!((w, h), (320, 200));
+        let black: Vec<u8> = [0u8, 0, 0, 255].repeat(640 * 360);
+        assert!(is_blank_capture(&black));
+        assert!(preview_jpeg(vec![0u8; 10], 640, 360, 480).is_err());
     }
 }

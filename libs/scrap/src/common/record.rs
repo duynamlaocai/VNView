@@ -10,7 +10,7 @@ use std::{
     fs::{File, OpenOptions},
     io,
     ops::{Deref, DerefMut},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc::Sender,
@@ -298,6 +298,7 @@ struct WebmRecorder {
     key: bool,
     written: bool,
     start: Instant,
+    open_mark: Option<OpenMark>,
 }
 
 impl RecorderApi for WebmRecorder {
@@ -336,6 +337,7 @@ impl RecorderApi for WebmRecorder {
             }
         }*/
         OPEN_RECORDERS.fetch_add(1, Ordering::SeqCst);
+        let open_mark = OpenMark::create(&open_marks_dir(), &Listing::of(&ctx, &ctx2));
         Ok(WebmRecorder {
             vt,
             webm: Some(webm),
@@ -344,6 +346,7 @@ impl RecorderApi for WebmRecorder {
             key: false,
             written: false,
             start: Instant::now(),
+            open_mark,
         })
     }
 
@@ -370,11 +373,14 @@ impl Drop for WebmRecorder {
         let elapsed = self.start.elapsed().as_secs();
         let _ = std::mem::replace(&mut self.webm, None).map_or(false, |webm| webm.finalize(None));
         let mut state = RecordState::WriteTail;
-        if !self.written || elapsed < MIN_SECS {
+        if !self.written || (elapsed < MIN_SECS && !self.ctx.server) {
             std::fs::remove_file(&self.ctx2.filename).ok();
             state = RecordState::RemoveFile;
         } else {
             queue_recording_metadata(&self.ctx, &self.ctx2, elapsed);
+        }
+        if let Some(mark) = self.open_mark.take() {
+            mark.clear();
         }
         self.ctx.tx.as_ref().map(|tx| tx.send(state));
         OPEN_RECORDERS.fetch_sub(1, Ordering::SeqCst);
@@ -382,49 +388,237 @@ impl Drop for WebmRecorder {
 }
 
 pub fn recording_outbox_path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = tests::state_dir() {
+        return dir.join("recordings-outbox.jsonl");
+    }
     Config::path("recordings-outbox.jsonl")
 }
 
+fn open_marks_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = tests::state_dir() {
+        return dir.join("recordings-open");
+    }
+    Config::path("recordings-open")
+}
+
+#[cfg(windows)]
+const FILE_SHARE_DELETE: u32 = 4;
+
+fn open_unshared(path: &Path, create: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(create);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(FILE_SHARE_DELETE);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use hbb_common::libc::{flock, LOCK_EX, LOCK_NB};
+        use std::os::unix::io::AsRawFd;
+        if unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(file)
+}
+
+struct Listing {
+    server: bool,
+    file_path: String,
+    peer_id: String,
+    peer_name: String,
+    technician: String,
+}
+
+impl Listing {
+    fn of(ctx: &RecorderContext, ctx2: &RecorderContext2) -> Self {
+        Self {
+            server: ctx.server,
+            file_path: ctx2.filename.clone(),
+            peer_id: if ctx.server && !ctx.technician_id.is_empty() {
+                ctx.technician_id.clone()
+            } else {
+                ctx.id.clone()
+            },
+            peer_name: ctx.label.clone(),
+            technician: ctx.technician_name.clone(),
+        }
+    }
+
+    fn file_name(&self) -> String {
+        PathBuf::from(&self.file_path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default()
+    }
+
+    fn append_to(
+        &self,
+        outbox: &Path,
+        file_size: u64,
+        duration_secs: u64,
+        session_end: chrono::DateTime<chrono::Local>,
+    ) -> (String, String) {
+        let session_start =
+            (session_end - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339();
+        let session_end = session_end.to_rfc3339();
+        let line = format!(
+            "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"technician\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
+            if self.server { "incoming" } else { "outgoing" },
+            json_escape(&self.file_name()),
+            json_escape(&self.file_path),
+            file_size,
+            duration_secs,
+            json_escape(&self.peer_id),
+            json_escape(&self.peer_name),
+            json_escape(&self.technician),
+            session_start,
+            session_end,
+        );
+        match OpenOptions::new().create(true).append(true).open(outbox) {
+            Ok(mut f) => {
+                use std::io::Write;
+                if let Err(e) = f.write_all(line.as_bytes()) {
+                    log::warn!("failed to queue recording metadata: {}", e);
+                }
+            }
+            Err(e) => log::warn!("failed to open recording outbox: {}", e),
+        }
+        (session_start, session_end)
+    }
+}
+
+struct OpenMark {
+    path: PathBuf,
+    _held: File,
+}
+
+impl OpenMark {
+    fn create(dir: &Path, listing: &Listing) -> Option<Self> {
+        use std::io::Write;
+        std::fs::create_dir_all(dir).ok()?;
+        let path = dir.join(listing.file_name() + ".json");
+        let mut held = open_unshared(&path, true).ok()?;
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let text = hbb_common::serde_json::json!({
+            "server": listing.server,
+            "file_path": listing.file_path,
+            "peer_id": listing.peer_id,
+            "peer_name": listing.peer_name,
+            "technician": listing.technician,
+            "started": started,
+        })
+        .to_string();
+        if held.write_all(text.as_bytes()).and_then(|_| held.flush()).is_err() {
+            std::fs::remove_file(&path).ok();
+            return None;
+        }
+        Some(Self { path, _held: held })
+    }
+
+    fn clear(self) {
+        std::fs::remove_file(&self.path).ok();
+    }
+}
+
+fn interrupted_span(file_path: &str, started: u64) -> Option<(u64, u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(file_path).ok()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return None;
+    }
+    let last_write = meta.modified().ok()?;
+    let ended = last_write
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let duration = ended.checked_sub(started)?;
+    if duration < MIN_SECS {
+        return None;
+    }
+    Some((meta.len(), duration, last_write))
+}
+
+fn list_interrupted_in(marks: &Path, outbox: &Path) -> usize {
+    use std::io::Read;
+    let Ok(entries) = std::fs::read_dir(marks) else {
+        return 0;
+    };
+    let mut listed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().map_or(true, |e| e != "json") {
+            continue;
+        }
+        let Ok(mut held) = open_unshared(&path, false) else {
+            continue;
+        };
+        if !path.exists() {
+            continue;
+        }
+        let mut text = String::new();
+        held.read_to_string(&mut text).ok();
+        let mark: hbb_common::serde_json::Value =
+            hbb_common::serde_json::from_str(&text).unwrap_or_default();
+        let listing = Listing {
+            server: mark["server"].as_bool().unwrap_or(true),
+            file_path: mark["file_path"].as_str().unwrap_or_default().to_owned(),
+            peer_id: mark["peer_id"].as_str().unwrap_or_default().to_owned(),
+            peer_name: mark["peer_name"].as_str().unwrap_or_default().to_owned(),
+            technician: mark["technician"].as_str().unwrap_or_default().to_owned(),
+        };
+        let started = mark["started"].as_u64().unwrap_or(0);
+        if started > 0 && !listing.file_path.is_empty() {
+            if let Some((size, duration, last_write)) =
+                interrupted_span(&listing.file_path, started)
+            {
+                listing.append_to(outbox, size, duration, last_write.into());
+                log::info!(
+                    "listed an interrupted recording: {} ({} s)",
+                    listing.file_name(),
+                    duration
+                );
+                listed += 1;
+            }
+        }
+        std::fs::remove_file(&path).ok();
+    }
+    listed
+}
+
+pub fn list_interrupted_recordings() -> usize {
+    list_interrupted_in(&open_marks_dir(), &recording_outbox_path())
+}
+
 fn json_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, duration_secs: u64) {
-    let path = PathBuf::from(&ctx2.filename);
-    let file_name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let session_end = chrono::Local::now();
-    let session_start = (session_end - chrono::Duration::seconds(duration_secs as i64)).to_rfc3339();
-    let session_end = session_end.to_rfc3339();
-    let line = format!(
-        "{{\"direction\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"file_size\":{},\"duration_seconds\":{},\"peer_id\":\"{}\",\"peer_name\":\"{}\",\"technician\":\"{}\",\"session_start\":\"{}\",\"session_end\":\"{}\"}}\n",
-        if ctx.server { "incoming" } else { "outgoing" },
-        json_escape(&file_name),
-        json_escape(&ctx2.filename),
+    let listing = Listing::of(ctx, ctx2);
+    let file_name = listing.file_name();
+    let file_size = std::fs::metadata(&ctx2.filename).map(|m| m.len()).unwrap_or(0);
+    let (session_start, session_end) = listing.append_to(
+        &recording_outbox_path(),
         file_size,
         duration_secs,
-        json_escape(if ctx.server && !ctx.technician_id.is_empty() { &ctx.technician_id } else { &ctx.id }),
-        json_escape(&ctx.label),
-        json_escape(&ctx.technician_name),
-        session_start,
-        session_end,
+        chrono::Local::now(),
     );
-    match OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(recording_outbox_path())
-    {
-        Ok(mut f) => {
-            use std::io::Write;
-            if let Err(e) = f.write_all(line.as_bytes()) {
-                log::warn!("failed to queue recording metadata: {}", e);
-            }
-        }
-        Err(e) => log::warn!("failed to open recording outbox: {}", e),
-    }
     if !ctx.server {
         FINISHED_OUTGOING.lock().unwrap().push((
             ctx.id.clone(),
@@ -444,6 +638,185 @@ fn queue_recording_metadata(ctx: &RecorderContext, ctx2: &RecorderContext2, dura
 mod tests {
     use super::*;
     use hbb_common::message_proto::EncodedVideoFrames;
+
+    pub(super) fn state_dir() -> Option<PathBuf> {
+        let dir = std::env::temp_dir().join(format!("htd-record-state-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).ok();
+        Some(dir)
+    }
+
+    fn outbox_lines_naming(outbox: &Path, needle: &str) -> Vec<hbb_common::serde_json::Value> {
+        std::fs::read_to_string(outbox)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(needle))
+            .map(|l| hbb_common::serde_json::from_str(l).expect("every outbox line is valid JSON"))
+            .collect()
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("htd-record-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn listing_for(file: &Path) -> Listing {
+        Listing {
+            server: true,
+            file_path: file.to_string_lossy().to_string(),
+            peer_id: "100000001".to_owned(),
+            peer_name: "DESKTOP-EXAMPLE demo".to_owned(),
+            technician: "user@example".to_owned(),
+        }
+    }
+
+    fn backdate_mark(mark: &Path, secs: u64) {
+        let text = std::fs::read_to_string(mark).unwrap();
+        let mut v: hbb_common::serde_json::Value = hbb_common::serde_json::from_str(&text).unwrap();
+        v["started"] = (v["started"].as_u64().unwrap() - secs).into();
+        std::fs::write(mark, v.to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_clean_close_lists_once_and_leaves_no_mark() {
+        let dir = scratch("clean");
+        let mut r = recorder(&dir);
+        r.write_frame(&vp9(100, true), 1920, 1080).unwrap();
+        r.write_frame(&vp9(133, false), 1920, 1080).unwrap();
+        let file = PathBuf::from(r.ctx2.as_ref().unwrap().filename.clone());
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let mark = open_marks_dir().join(name.clone() + ".json");
+        assert!(mark.exists(), "an open recording leaves a mark");
+        assert_eq!(list_interrupted_recordings(), 0, "a live recording is not listed");
+        assert!(mark.exists(), "the sweep leaves a live recording's mark alone");
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        drop(r);
+        assert!(!mark.exists());
+        assert_eq!(outbox_lines_naming(&recording_outbox_path(), &name).len(), 1);
+        list_interrupted_recordings();
+        assert_eq!(outbox_lines_naming(&recording_outbox_path(), &name).len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_short_incoming_recording_with_frames_is_kept_and_listed() {
+        let dir = scratch("short");
+        let mut r = Recorder::new(RecorderContext {
+            server: true,
+            id: "100000001".to_owned(),
+            dir: dir.to_string_lossy().to_string(),
+            display_idx: 0,
+            camera: false,
+            label: "DESKTOP-EXAMPLE demo".to_owned(),
+            technician_id: "100000002".to_owned(),
+            technician_name: "user@example".to_owned(),
+            tx: None,
+        })
+        .unwrap();
+        r.write_frame(&vp9(100, true), 1920, 1080).unwrap();
+        let file = PathBuf::from(r.ctx2.as_ref().unwrap().filename.clone());
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        drop(r);
+        assert!(file.exists(), "an incoming recording with frames stays on disk");
+        let lines = outbox_lines_naming(&recording_outbox_path(), &name);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["direction"], "incoming");
+        assert_eq!(lines[0]["peer_id"], "100000002");
+
+        let mut outgoing = recorder(&dir);
+        outgoing.write_frame(&vp9(100, true), 1920, 1080).unwrap();
+        let short = PathBuf::from(outgoing.ctx2.as_ref().unwrap().filename.clone());
+        drop(outgoing);
+        assert!(!short.exists(), "a short outgoing recording is still removed");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_recording_whose_recorder_died_is_listed_once() {
+        let dir = scratch("died");
+        let marks = dir.join("marks");
+        let outbox = dir.join("outbox.jsonl");
+        let file = dir.join("incoming_100000001_died.webm");
+        std::fs::write(&file, vec![0u8; 4096]).unwrap();
+
+        let held = OpenMark::create(&marks, &listing_for(&file)).unwrap();
+        let mark = held.path.clone();
+        assert_eq!(list_interrupted_in(&marks, &outbox), 0);
+        drop(held);
+        backdate_mark(&mark, 30);
+
+        assert_eq!(list_interrupted_in(&marks, &outbox), 1);
+        assert!(!mark.exists());
+        let lines = outbox_lines_naming(&outbox, "died.webm");
+        assert_eq!(lines.len(), 1);
+        let line = &lines[0];
+        assert_eq!(line["direction"], "incoming");
+        assert_eq!(line["file_name"], "incoming_100000001_died.webm");
+        assert_eq!(line["file_size"], 4096);
+        assert_eq!(line["peer_id"], "100000001");
+        assert_eq!(line["peer_name"], "DESKTOP-EXAMPLE demo");
+        assert_eq!(line["technician"], "user@example");
+        let duration = line["duration_seconds"].as_u64().unwrap();
+        assert!((29..=32).contains(&duration), "duration was {}", duration);
+
+        assert_eq!(list_interrupted_in(&marks, &outbox), 0);
+        assert_eq!(outbox_lines_naming(&outbox, "died.webm").len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_mark_with_no_usable_file_is_dropped_without_a_line() {
+        let dir = scratch("nofile");
+        let marks = dir.join("marks");
+        let outbox = dir.join("outbox.jsonl");
+
+        let gone = dir.join("incoming_100000001_gone.webm");
+        let mark_gone = OpenMark::create(&marks, &listing_for(&gone)).unwrap().path.clone();
+        backdate_mark(&mark_gone, 30);
+
+        let empty = dir.join("incoming_100000001_empty.webm");
+        std::fs::write(&empty, b"").unwrap();
+        let mark_empty = OpenMark::create(&marks, &listing_for(&empty)).unwrap().path.clone();
+        backdate_mark(&mark_empty, 30);
+
+        let brief = dir.join("incoming_100000001_brief.webm");
+        std::fs::write(&brief, vec![0u8; 64]).unwrap();
+        let mark_brief = OpenMark::create(&marks, &listing_for(&brief)).unwrap().path.clone();
+
+        let half_written = marks.join("incoming_100000001_half.webm.json");
+        std::fs::write(&half_written, b"{\"server\":tr").unwrap();
+
+        assert_eq!(list_interrupted_in(&marks, &outbox), 0);
+        assert!(!outbox.exists());
+        for mark in [mark_gone, mark_empty, mark_brief, half_written] {
+            assert!(!mark.exists(), "{:?} must be removed", mark);
+        }
+        assert!(brief.exists(), "the sweep never deletes a recording");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_stays_on_one_line() {
+        let dir = scratch("forge");
+        let marks = dir.join("marks");
+        let outbox = dir.join("outbox.jsonl");
+        let file = dir.join("incoming_100000001_forge.webm");
+        std::fs::write(&file, vec![0u8; 64]).unwrap();
+        let mut listing = listing_for(&file);
+        listing.technician = "a\"}\n{\"direction\":\"incoming\",\"file_name\":\"forged.webm".to_owned();
+        let mark = OpenMark::create(&marks, &listing).unwrap().path.clone();
+        backdate_mark(&mark, 30);
+
+        assert_eq!(list_interrupted_in(&marks, &outbox), 1);
+        let text = std::fs::read_to_string(&outbox).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        let line: hbb_common::serde_json::Value = hbb_common::serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(line["file_name"], "incoming_100000001_forge.webm");
+        assert_eq!(line["technician"], listing.technician);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn recorder(dir: &std::path::Path) -> Recorder {
         Recorder::new(RecorderContext {

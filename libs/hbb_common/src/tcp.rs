@@ -35,7 +35,7 @@ pub struct DynTcpStream(
 
 #[cfg(not(feature = "fips"))]
 #[derive(Clone)]
-pub struct Encrypt(Key, Key, u64, u64);
+pub struct Encrypt(Key, Key, u64, u64, bool);
 
 #[cfg(feature = "fips")]
 pub trait SessionCipher: Send + Sync {
@@ -261,9 +261,24 @@ impl FramedStream {
     #[cfg(feature = "fips")]
     pub fn set_raw(&mut self) {}
 
+    #[cfg(not(feature = "fips"))]
+    pub fn take_cipher(&mut self) -> Option<Encrypt> {
+        self.2.take()
+    }
+
     pub fn is_secured(&self) -> bool {
         self.2.is_some()
     }
+
+    #[cfg(not(feature = "fips"))]
+    pub fn set_sealed_only(&mut self) {
+        if let Some(key) = self.2.as_mut() {
+            key.4 = true;
+        }
+    }
+
+    #[cfg(feature = "fips")]
+    pub fn set_sealed_only(&mut self) {}
 
     pub fn set_max_packet_length(&mut self, n: usize) {
         self.0.codec_mut().set_max_packet_length(n);
@@ -364,6 +379,72 @@ impl FramedStream {
         }
         res
     } 
+
+    pub async fn next_while_sending(
+        &mut self,
+        outgoing: &mut std::collections::VecDeque<Vec<u8>>,
+    ) -> Option<Result<BytesMut, Error>> {
+        if self.4.is_some() {
+            return Ok(self.4.take()).transpose();
+        }
+        std::future::poll_fn(|cx| self.poll_next_while_sending(cx, outgoing)).await
+    }
+
+    fn poll_next_while_sending(
+        &mut self,
+        cx: &mut Context<'_>,
+        outgoing: &mut std::collections::VecDeque<Vec<u8>>,
+    ) -> Poll<Option<Result<BytesMut, Error>>> {
+        while !outgoing.is_empty() {
+            match futures::Sink::<Bytes>::poll_ready(Pin::new(&mut self.0), cx) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(err)) => return Poll::Ready(Some(Err(err))),
+                Poll::Pending => break,
+            }
+            let Some(msg) = outgoing.pop_front() else {
+                break;
+            };
+            let frame = match self.sealed(msg) {
+                Ok(frame) => frame,
+                Err(err) => return Poll::Ready(Some(Err(err))),
+            };
+            if let Err(err) = futures::Sink::<Bytes>::start_send(Pin::new(&mut self.0), frame) {
+                return Poll::Ready(Some(Err(err)));
+            }
+        }
+        if let Poll::Ready(Err(err)) =
+            futures::Sink::<Bytes>::poll_flush(Pin::new(&mut self.0), cx)
+        {
+            return Poll::Ready(Some(Err(err)));
+        }
+        match futures::Stream::poll_next(Pin::new(&mut self.0), cx) {
+            Poll::Ready(Some(Ok(mut bytes))) => {
+                if let Some(key) = self.2.as_mut() {
+                    if let Err(err) = key.dec(&mut bytes) {
+                        return Poll::Ready(Some(Err(err)));
+                    }
+                }
+                Poll::Ready(Some(Ok(bytes)))
+            }
+            other => other,
+        }
+    }
+
+    fn sealed(&mut self, msg: Vec<u8>) -> Result<Bytes, Error> {
+        let Some(key) = self.2.as_mut() else {
+            return Ok(Bytes::from(msg));
+        };
+        #[cfg(not(feature = "fips"))]
+        {
+            Ok(Bytes::from(key.enc(&msg)))
+        }
+        #[cfg(feature = "fips")]
+        {
+            key.enc(&msg)
+                .map(Bytes::from)
+                .map_err(|err| Error::new(io::ErrorKind::Other, err.to_string()))
+        }
+    }
 
     #[inline]
     pub async fn next_timeout(&mut self, ms: u64) -> Option<Result<BytesMut, Error>> {
@@ -493,11 +574,14 @@ impl<R: AsyncRead + AsyncWrite + Unpin> TcpStreamTrait for R {}
 #[cfg(not(feature = "fips"))]
 impl Encrypt {
     pub fn new(tx_key: Key, rx_key: Key) -> Self {
-        Self(tx_key, rx_key, 0, 0)
+        Self(tx_key, rx_key, 0, 0, false)
     }
 
     pub fn dec(&mut self, bytes: &mut BytesMut) -> Result<(), Error> {
         if bytes.len() <= 1 {
+            if self.4 {
+                return Err(Error::new(ErrorKind::Other, "decryption error"));
+            }
             return Ok(());
         }
         self.3 += 1;
@@ -683,6 +767,71 @@ mod tests {
         let mut wire = BytesMut::from(&host.enc(&payload)[..]);
         viewer.dec(&mut wire).unwrap();
         assert_eq!(&wire[..], &payload[..]);
+    }
+
+    async fn swap_frames(mut stream: FramedStream, tag: u8) -> (FramedStream, Vec<BytesMut>) {
+        let mut outgoing: std::collections::VecDeque<Vec<u8>> = (0..200u32)
+            .map(|n| {
+                let mut frame = vec![tag; 6000];
+                frame[..4].copy_from_slice(&n.to_le_bytes());
+                frame
+            })
+            .collect();
+        let mut received = Vec::new();
+        while received.len() < 200 || !outgoing.is_empty() {
+            let step = tokio::time::timeout(
+                std::time::Duration::from_millis(20),
+                stream.next_while_sending(&mut outgoing),
+            );
+            match step.await {
+                Ok(Some(Ok(bytes))) => received.push(bytes),
+                Ok(_) => panic!("stream ended early"),
+                Err(_) => {}
+            }
+        }
+        SinkExt::<Bytes>::flush(&mut stream.0).await.unwrap();
+        (stream, received)
+    }
+
+    #[tokio::test]
+    async fn two_busy_peers_keep_reading_while_they_send() {
+        let (one, two) = tokio::io::duplex(1024);
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let (h2v, v2h) = derive_dual_keys(&Key([0x11u8; 32]));
+        let mut host = FramedStream::from(one, addr);
+        host.set_key(h2v.clone(), v2h.clone());
+        let mut viewer = FramedStream::from(two, addr);
+        viewer.set_key(v2h, h2v);
+
+        let both = async { tokio::join!(swap_frames(host, 1), swap_frames(viewer, 2)) };
+        let ((_host, from_viewer), (_viewer, from_host)) =
+            tokio::time::timeout(std::time::Duration::from_secs(20), both)
+                .await
+                .expect("peers blocked each other");
+        for (received, tag) in [(from_viewer, 2u8), (from_host, 1u8)] {
+            assert_eq!(received.len(), 200);
+            for (n, frame) in received.iter().enumerate() {
+                assert_eq!(frame.len(), 6000);
+                assert_eq!(&frame[..4], &(n as u32).to_le_bytes());
+                assert_eq!(frame[4], tag);
+            }
+        }
+    }
+
+    #[test]
+    fn a_sealed_only_cipher_refuses_a_frame_too_short_to_be_sealed() {
+        let (h2v, v2h) = derive_dual_keys(&Key([0x11u8; 32]));
+        let mut host = Encrypt::new(h2v.clone(), v2h.clone());
+        let mut viewer = Encrypt::new(v2h, h2v);
+        let mut short = BytesMut::from(&b"X"[..]);
+        viewer.dec(&mut short).unwrap();
+        assert_eq!(&short[..], b"X");
+        viewer.4 = true;
+        assert!(viewer.dec(&mut BytesMut::from(&b"X"[..])).is_err());
+        assert!(viewer.dec(&mut BytesMut::new()).is_err());
+        let mut wire = BytesMut::from(&host.enc(b"X")[..]);
+        viewer.dec(&mut wire).unwrap();
+        assert_eq!(&wire[..], b"X");
     }
 
     #[test]

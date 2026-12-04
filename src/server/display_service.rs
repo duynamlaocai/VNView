@@ -386,6 +386,15 @@ pub fn check_displays_changed() -> ResultType<()> {
     Ok(())
 }
 
+pub fn current_displays_msg() -> Option<Message> {
+    check_update_displays(&try_get_displays().ok()?);
+    let displays = SYNC_DISPLAYS.lock().unwrap().displays.clone();
+    if displays.is_empty() {
+        return None;
+    }
+    Some(displays_to_msg(displays))
+}
+
 fn get_displays_msg() -> Option<Message> {
     let displays = SYNC_DISPLAYS.lock().unwrap().get_update_sync_displays()?;
     Some(displays_to_msg(displays))

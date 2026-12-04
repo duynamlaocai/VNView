@@ -73,6 +73,7 @@ pub fn start(args: &mut [String]) {
     {
         let resources = include_bytes!("../target/resources.rc");
         frame.archive_handler(resources).expect("Invalid archive");
+        frame.map_archive(hbb_common::brand::ui_file);
     }
     #[cfg(windows)]
     allow_err!(wireui::set_options(wireui::RuntimeOptions::UxTheming(true)));
@@ -113,6 +114,8 @@ pub fn start(args: &mut [String]) {
 			.unwrap_or(false)) {
         std::thread::spawn(move || check_zombie());
         std::thread::spawn(set_version);
+        #[cfg(target_os = "macos")]
+        std::thread::spawn(crate::server::start_ipc_url_server);
         frame.event_handler(UI {});
         frame.set_host_handler(UIHostHandler {});
         page = "index.html";
@@ -144,7 +147,7 @@ pub fn start(args: &mut [String]) {
         #[cfg(target_os = "macos")]
         {
             crate::platform::delegate::set_no_activate_on_launch();
-            crate::platform::hide_dock();
+            crate::platform::delegate::keep_dock_hidden();
             crate::platform::set_cm_window_over_fullscreen(frame.get_host().get_hwnd() as _);
             crate::platform::disable_app_nap();
         }
@@ -271,7 +274,7 @@ pub fn start(args: &mut [String]) {
 			}
 		}
 
-		if id == "hoptodesk:///" || id.is_empty()  {
+		if id == hbb_common::brand::text("hoptodesk:///") || id.is_empty()  {
 			return;
 		}
 		if !tokenexp.is_empty() {
@@ -280,9 +283,9 @@ pub fn start(args: &mut [String]) {
 				
 		if args[0] == "--connect" { 
 			if let Some(full_arg) = args.get(1) {
-				if full_arg.starts_with("hoptodesk://sso-login/")
-					|| full_arg.starts_with("hoptodesk://file-transfer/")
-					|| full_arg.starts_with("hoptodesk://terminal/")
+				if full_arg.starts_with(&*hbb_common::brand::text("hoptodesk://sso-login/"))
+					|| full_arg.starts_with(&*hbb_common::brand::text("hoptodesk://file-transfer/"))
+					|| full_arg.starts_with(&*hbb_common::brand::text("hoptodesk://terminal/"))
 				{
 					let parts: Vec<&str> = full_arg.split('/').collect();
 
@@ -306,9 +309,17 @@ pub fn start(args: &mut [String]) {
 					}
 				}
 			}
-		} else if pass.is_empty() && args.get(1).map_or(false, |a| !a.starts_with("--")) {
+		} else if pass.is_empty()
+			&& args.get(1).map_or(false, |a| !a.starts_with("--"))
+			&& !(cmd == "--port-forward" && remaining_args_vec.len() == 3)
+		{
 			if let Some(positional_password) = args.get(2).filter(|p| !p.starts_with("--")) {
 				pass = positional_password.clone();
+				if cmd == "--port-forward" {
+					if let Some(i) = remaining_args_vec.iter().position(|a| a == positional_password) {
+						remaining_args_vec.remove(i);
+					}
+				}
 			}
 		}
 
@@ -330,7 +341,7 @@ pub fn start(args: &mut [String]) {
             #[cfg(target_os = "macos")]
             {
                 crate::platform::delegate::set_no_activate_on_launch();
-                crate::platform::hide_dock();
+                crate::platform::delegate::keep_dock_hidden();
             }
         }
         let window_title = get_peer_option(id.clone(), "alias".to_owned());
@@ -345,9 +356,9 @@ pub fn start(args: &mut [String]) {
             Box::new(handler)
         });
         page = "remote.html";
-    } else if cfg!(target_os = "macos") && args_string.starts_with("hoptodesk://connect/") {
-        if args_string.starts_with("hoptodesk://connect/") {
-            let args_stringn = args_string.replace("hoptodesk://connect/", "");
+    } else if cfg!(target_os = "macos") && args_string.starts_with(&*hbb_common::brand::text("hoptodesk://connect/")) {
+        if args_string.starts_with(&*hbb_common::brand::text("hoptodesk://connect/")) {
+            let args_stringn = args_string.replace(&*hbb_common::brand::text("hoptodesk://connect/"), "");
             let mut iter = args_stringn.split('/');
             let id = iter.next().unwrap_or("").to_owned();
             let pass = crate::dashboard::percent_decode_path(iter.next().unwrap_or(""));
@@ -398,6 +409,7 @@ pub fn start(args: &mut [String]) {
 		page = "remote.html";
 	} else {
         log::error!("Wrong command: {:?}", args);
+        crate::core_main::exit_on_unknown_first_arg(&args[0]);
         return;
     }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -459,6 +471,16 @@ pub fn get_dllph_bytes() -> &'static [u8] {
 }	
 
 
+static SERVER_SETTING_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn refused_while_locked() -> bool {
+    if server_settings_locked() {
+        SERVER_SETTING_REFUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+
 impl UI {
     fn recent_sessions_updated(&self) -> bool {
         recent_sessions_updated()
@@ -468,6 +490,10 @@ impl UI {
         ipc::get_id()
     }
 
+    fn own_id_reaches_other_session(&self) -> bool {
+        crate::ui_session_interface::own_id_reaches_other_session(true)
+    }
+
     fn get_local_ip(&self) -> String {
         hbb_common::socket_client::get_lan_ipv4()
             .map(|ip| ip.to_string())
@@ -475,10 +501,16 @@ impl UI {
     }
 
     fn temporary_password(&mut self) -> String {
+        if server_settings_locked() {
+            return String::new();
+        }
         temporary_password()
     }
 
     fn update_temporary_password(&self) {
+        if refused_while_locked() {
+            return;
+        }
         update_temporary_password()
     }
 
@@ -487,6 +519,9 @@ impl UI {
     }
 
     fn set_permanent_password(&self, password: String) {
+        if refused_while_locked() {
+            return;
+        }
         set_permanent_password(password);
     }
 
@@ -495,6 +530,9 @@ impl UI {
     }
 
     fn set_guest_password(&self, password: String) {
+        if refused_while_locked() {
+            return;
+        }
         set_guest_password(password);
     }
 
@@ -622,6 +660,9 @@ impl UI {
     }
 
     fn set_options(&self, v: Value) {
+        if refused_while_locked() {
+            return;
+        }
         let mut m = HashMap::new();
         for (k, v) in v.items() {
             if let Some(k) = k.as_string() {
@@ -636,6 +677,9 @@ impl UI {
     }
 
     fn set_option(&self, key: String, value: String) {
+        if refused_while_locked() {
+            return;
+        }
         set_option(key, value);
     }
 
@@ -683,6 +727,9 @@ impl UI {
 	}
 
 	fn set_site_switch(&self, off: bool) {
+		if refused_while_locked() {
+		    return;
+		}
 		if let Err(code) = crate::site_switch::request(Some(off)) {
 			log::error!("Site switch from the main window failed with code {}", code);
 		}
@@ -782,6 +829,9 @@ impl UI {
     }
 
     fn set_socks(&self, proxy: String, username: String, password: String, proxy_type: String) {
+        if refused_while_locked() {
+            return;
+        }
         set_socks(proxy, username, password, proxy_type)
     }
 
@@ -797,6 +847,9 @@ impl UI {
     }
 
     fn set_start_on_boot(&self, _on: bool) {
+        if refused_while_locked() {
+            return;
+        }
         #[cfg(target_os = "linux")]
         crate::platform::set_start_on_boot(_on);
     }
@@ -861,7 +914,30 @@ impl UI {
     }
 
     fn set_share_rdp(&self, _enable: bool) {
+        if refused_while_locked() {
+            return;
+        }
         set_share_rdp(_enable);
+    }
+
+    fn offers_multi_session(&self) -> bool {
+        offers_multi_session()
+    }
+
+    fn is_multi_session(&self) -> bool {
+        is_multi_session()
+    }
+
+    fn server_settings_locked(&self) -> bool {
+        server_settings_locked()
+    }
+
+    fn take_server_setting_refused(&self) -> bool {
+        SERVER_SETTING_REFUSED.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn set_multi_session(&self, enable: bool) {
+        set_multi_session(enable);
     }
 
     fn is_installed_lower_version(&self) -> bool {
@@ -1076,15 +1152,23 @@ impl UI {
 			std::fs::write(&Config::path("UpdatePath.toml"), exe_path.clone()).expect("Failed to write update path");
 
 			let mut tempexepath = std::env::temp_dir();
-			tempexepath.push("HopToDesk-update.exe");
+			tempexepath.push(&*hbb_common::brand::text("HopToDesk-update.exe"));
 			log::info!("Saving update to: {:?}", tempexepath);
 			let random_value = rand::random::<u64>().to_string();
 			let url = if cfg!(target_arch = "aarch64") {
 				format!("https://dl.hoptodesk.com/hoptodesk-arm64.exe?update={}", random_value)
 			} else if cfg!(target_pointer_width = "64") {
-				format!("https://dl.hoptodesk.com/HopToDesk64.exe?update={}", random_value)
+				format!(
+					"{}{}",
+					hbb_common::brand::text("https://dl.hoptodesk.com/HopToDesk64.exe?update="),
+					random_value
+				)
 			} else {
-				format!("https://dl.hoptodesk.com/HopToDesk.exe?update={}", random_value)
+				format!(
+					"{}{}",
+					hbb_common::brand::text("https://dl.hoptodesk.com/HopToDesk.exe?update="),
+					random_value
+				)
 			};
 			let rt = Runtime::new().unwrap();
 			let downloaded = rt.block_on(async {
@@ -1154,11 +1238,11 @@ impl UI {
 		#[cfg(target_os = "macos")]
 		{
 			let url = if cfg!(target_arch = "aarch64") {
-				"https://dl.hoptodesk.com/HopToDesk-silicon.dmg"
+				hbb_common::brand::text("https://dl.hoptodesk.com/HopToDesk-silicon.dmg")
 			} else {
-				"https://dl.hoptodesk.com/HopToDesk.dmg"
+				hbb_common::brand::text("https://dl.hoptodesk.com/HopToDesk.dmg")
 			};
-			allow_err!(std::process::Command::new("open").arg(url).spawn());
+			allow_err!(std::process::Command::new("open").arg(&*url).spawn());
 		}
 
 		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1232,6 +1316,47 @@ impl UI {
         }
     }
 
+    fn export_connections(&self, passphrase: String) -> String {
+        let passphrase = Some(passphrase.as_str()).filter(|p| !p.is_empty());
+        match crate::connections_file::export_to_desktop(passphrase) {
+            Ok((path, connections, passwords)) => serde_json::json!({
+                "path": path.to_string_lossy(),
+                "connections": connections,
+                "passwords": passwords,
+            })
+            .to_string(),
+            Err(e) => {
+                log::error!("Export connections failed: {}", e);
+                serde_json::json!({ "error": e }).to_string()
+            }
+        }
+    }
+
+    fn connections_file_info(&self, path: String) -> String {
+        match crate::connections_file::read_file(std::path::Path::new(&path))
+            .and_then(|text| crate::connections_file::parse(&text))
+        {
+            Ok(parsed) => serde_json::json!({
+                "connections": parsed.entries.len(),
+                "has_passwords": parsed.has_passwords(),
+            }),
+            Err(e) => serde_json::json!({ "error": e }),
+        }
+        .to_string()
+    }
+
+    fn import_connections(&self, path: String, passphrase: String) -> String {
+        match crate::connections_file::read_file(std::path::Path::new(&path))
+            .and_then(|text| crate::connections_file::import_text(&text, Some(passphrase.as_str())))
+        {
+            Ok(report) => crate::connections_file::report_json(&report).to_string(),
+            Err(e) => {
+                log::error!("Import connections failed: {}", e);
+                serde_json::json!({ "error": e }).to_string()
+            }
+        }
+    }
+
     fn logs_status(&self) -> String {
         crate::support_logs::status()
     }
@@ -1300,6 +1425,9 @@ impl UI {
     }
 
     fn set_custom_api_url(&self, url: String) {
+        if refused_while_locked() {
+            return;
+        }
 		match ipc::set_config("custom-api-url", url) {
 			Ok(()) => {},
 			Err(e) => log::info!("Could not set custom API URL {e}"),
@@ -1455,6 +1583,7 @@ impl wireui::EventHandler for UI {
         fn t(String);
         fn is_xfce();
         fn get_id();
+        fn own_id_reaches_other_session();
         fn get_local_ip();
         fn temporary_password();
         fn update_temporary_password();
@@ -1495,6 +1624,11 @@ impl wireui::EventHandler for UI {
         fn direct_connections_blocker();
         fn is_share_rdp();
         fn set_share_rdp(bool);
+        fn offers_multi_session();
+        fn is_multi_session();
+        fn server_settings_locked();
+        fn take_server_setting_refused();
+        fn set_multi_session(bool);
         fn is_installed_lower_version();
         fn install_path();
         fn install_options();
@@ -1533,6 +1667,9 @@ impl wireui::EventHandler for UI {
         fn send_logs();
         fn save_logs();
         fn export_settings();
+        fn export_connections(String);
+        fn connections_file_info(String);
+        fn import_connections(String, String);
         fn logs_status();
         fn reset_logs();
         fn show_in_folder(String);
@@ -1660,7 +1797,7 @@ fn store_api_version(version: String) -> bool {
 fn update_package_url() -> String {
     const DOWNLOAD_PAGE: &str = "https://www.hoptodesk.com/download";
     if cfg!(target_os = "freebsd") {
-        return DOWNLOAD_PAGE.to_owned();
+        return hbb_common::brand::text(DOWNLOAD_PAGE).into_owned();
     }
     let running_appimage = std::env::var("APPDIR")
         .map_or(false, |dir| std::path::Path::new(&dir).join("AppRun").exists());
@@ -1668,7 +1805,7 @@ fn update_package_url() -> String {
         return if cfg!(target_arch = "x86_64") {
             "https://dl.hoptodesk.com/hoptodesk.AppImage".to_owned()
         } else {
-            DOWNLOAD_PAGE.to_owned()
+            hbb_common::brand::text(DOWNLOAD_PAGE).into_owned()
         };
     }
     let rpm_based = std::path::Path::new("/usr/bin/rpm").exists()
@@ -1677,7 +1814,7 @@ fn update_package_url() -> String {
         return if cfg!(target_arch = "x86_64") {
             "https://dl.hoptodesk.com/hoptodesk.rpm".to_owned()
         } else {
-            DOWNLOAD_PAGE.to_owned()
+            hbb_common::brand::text(DOWNLOAD_PAGE).into_owned()
         };
     }
     if cfg!(target_arch = "aarch64") {
@@ -1686,7 +1823,7 @@ fn update_package_url() -> String {
     if cfg!(target_arch = "x86_64") {
         return "https://dl.hoptodesk.com/hoptodesk.deb".to_owned();
     }
-    DOWNLOAD_PAGE.to_owned()
+    hbb_common::brand::text(DOWNLOAD_PAGE).into_owned()
 }
 
 pub const SYSTEM_SOUND: &str = "System Sound";
@@ -1911,13 +2048,15 @@ pub fn list_active_connections() -> Vec<(String, String, bool)> {
 pub fn get_icon() -> String {
 	#[cfg(target_os = "macos")]
     {
-        let icon_data = include_bytes!("../res/128x128.png");
+        let icon_data = hbb_common::brand::file("res/128x128.png")
+            .unwrap_or(include_bytes!("../res/128x128.png"));
         let base64_str = base64::encode(icon_data, base64::Variant::Original);
         format!("data:image/png;base64,{}", base64_str)
     }
 	#[cfg(not(target_os = "macos"))]
     {
-        let icon_data = include_bytes!("../res/icon.ico");
+        let icon_data = hbb_common::brand::file("res/icon.ico")
+            .unwrap_or(include_bytes!("../res/icon.ico"));
         let base64_str = base64::encode(icon_data, base64::Variant::Original);
         format!("data:image/x-icon;base64,{}", base64_str)
     }

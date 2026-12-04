@@ -373,6 +373,48 @@ fn taken_by_another_program(position_code: u32, is_press: bool) -> bool {
 }
 
 #[cfg(target_os = "windows")]
+fn is_text_packet(event: &Event) -> bool {
+    event.platform_code == winapi::um::winuser::VK_PACKET as u32
+}
+
+#[cfg(target_os = "windows")]
+fn send_text(text: String, kvm: bool) {
+    if !kvm
+        && (client::ANNOTATION_KEY_PAUSE.load(Ordering::SeqCst)
+            || client::DIALOG_KEY_PAUSE.load(Ordering::SeqCst))
+    {
+        return;
+    }
+    let mut key_event = KeyEvent::new();
+    key_event.set_seq(text);
+    send_key_event(&key_event);
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Default)]
+struct TextPackets {
+    high_surrogate: Option<u16>,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl TextPackets {
+    fn push(&mut self, code: u32) -> Option<String> {
+        let high = self.high_surrogate.take();
+        let unit = u16::try_from(code).ok()?;
+        if (0xD800..=0xDBFF).contains(&unit) {
+            self.high_surrogate = Some(unit);
+            return None;
+        }
+        match high {
+            Some(high) if (0xDC00..=0xDFFF).contains(&unit) => {
+                String::from_utf16(&[high, unit]).ok()
+            }
+            _ => String::from_utf16(&[unit]).ok(),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn session_window_captures_keys() -> bool {
     SESSION_WANTS_KEYS.load(Ordering::Relaxed)
         && (POINTER_OVER_OURS.load(Ordering::Relaxed)
@@ -428,7 +470,16 @@ pub fn start_grab_loop() {
         // to a worker and return immediately.
         let (tx, rx) = std::sync::mpsc::channel::<(Event, bool)>();
         std::thread::spawn(move || {
+            #[cfg(target_os = "windows")]
+            let mut text_packets = TextPackets::default();
             while let Ok((event, kvm)) = rx.recv() {
+                #[cfg(target_os = "windows")]
+                if is_text_packet(&event) {
+                    if let Some(text) = text_packets.push(event.position_code) {
+                        send_text(text, kvm);
+                    }
+                    continue;
+                }
                 if kvm {
                     client::send_event(&get_keyboard_mode(), &event, None);
                 } else {
@@ -467,12 +518,24 @@ pub fn start_grab_loop() {
                 crate::kvm::KeyRoute::Remote => true,
                 crate::kvm::KeyRoute::Drop => return None,
             };
-
-            let res = if want_keys
+            let capture = want_keys
                 && (kvm
                     || (!client::ANNOTATION_KEY_PAUSE.load(Ordering::Relaxed)
-                        && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)))
-            {
+                        && !client::DIALOG_KEY_PAUSE.load(Ordering::Relaxed)));
+
+            #[cfg(target_os = "windows")]
+            if is_text_packet(&event) {
+                if !capture {
+                    return Some(event);
+                }
+                GRAB_EVER_CAPTURED.store(true, Ordering::Relaxed);
+                if is_press {
+                    let _ = tx.send((event, kvm));
+                }
+                return None;
+            }
+
+            let res = if capture {
                 #[cfg(target_os = "windows")]
                 let taken = !kvm && taken_by_another_program(event.position_code, is_press);
                 #[cfg(not(target_os = "windows"))]
@@ -1677,5 +1740,29 @@ mod local_shortcut_tests {
         release(Key::KeyS);
         hold(&[Key::AltGr, Key::ControlLeft, Key::ShiftLeft], false);
         assert!(!press(Key::KeyF));
+    }
+}
+
+#[cfg(test)]
+mod text_packet_tests {
+    use super::TextPackets;
+
+    fn decode(units: impl IntoIterator<Item = u32>) -> String {
+        let mut packets = TextPackets::default();
+        units.into_iter().filter_map(|unit| packets.push(unit)).collect()
+    }
+
+    #[test]
+    fn rebuilds_text_including_surrogate_pairs() {
+        let text = "a8*6 café Ω Ж 日本語 😀🦀END";
+        assert_eq!(decode(text.encode_utf16().map(u32::from)), text);
+    }
+
+    #[test]
+    fn drops_broken_surrogates_and_keeps_the_rest() {
+        assert_eq!(decode([0xD83D, u32::from(b'A'), u32::from(b'B')]), "AB");
+        assert_eq!(decode([0xDE00, u32::from(b'C')]), "C");
+        assert_eq!(decode([0xD83D, 0xD83D, 0xDE00]), "😀");
+        assert_eq!(decode([0x1_0041, u32::from(b'D')]), "D");
     }
 }

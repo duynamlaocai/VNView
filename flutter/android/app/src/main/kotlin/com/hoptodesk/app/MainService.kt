@@ -77,6 +77,9 @@ class MainService : Service() {
             if (ZebraInput.onPointerInput(mask, x, y)) {
                 return
             }
+            if (!InputService.isOpen && SystemInput.onPointerInput(kind, mask, x, y)) {
+                return
+            }
             when (kind) {
                 0 -> { // touch
                     InputService.ctx?.onTouchInput(mask, x, y)
@@ -94,6 +97,9 @@ class MainService : Service() {
     @RequiresApi(Build.VERSION_CODES.N)
     fun rustKeyEventInput(input: ByteArray) {
         if (ZebraInput.onKeyEvent(input)) {
+            return
+        }
+        if (!InputService.isOpen && SystemInput.onKeyEvent(input)) {
             return
         }
         InputService.ctx?.onKeyEvent(input)
@@ -276,6 +282,7 @@ class MainService : Service() {
     private var mediaProjectionCallback: MediaProjection.Callback? = null
     private var captureRestartPending = false
     private var mediaProjectionForegroundService = false
+    private var systemCapture = false
     private var surface: Surface? = null
     private val sendVP9Thread = Executors.newSingleThreadExecutor()
     private var videoEncoder: MediaCodec? = null
@@ -304,6 +311,7 @@ class MainService : Service() {
         initNotification()
 
         ZebraInput.connect(applicationContext)
+        SystemInput.connect(applicationContext)
 
         clearPasswordIfRestoredToNewDevice(applicationContext)
         // keep the config dir same with flutter
@@ -429,6 +437,10 @@ class MainService : Service() {
     }
 
     private fun requestMediaProjection() {
+        if (SystemCapture.isAvailable(this)) {
+            useSystemCapture()
+            return
+        }
         if (!mediaProjectionRequestInFlight.compareAndSet(false, true)) {
             Log.d(logTag, "requestMediaProjection already in flight, ignoring")
             return
@@ -505,6 +517,18 @@ class MainService : Service() {
     }
 
     @Synchronized
+    private fun useSystemCapture() {
+        val restartCapture = isStart || captureRestartPending
+        systemCapture = true
+        _isReady = true
+        checkMediaPermission()
+        if (restartCapture) {
+            captureRestartPending = false
+            startCapture()
+        }
+    }
+
+    @Synchronized
     private fun replaceMediaProjection(mediaProjectionManager: MediaProjectionManager, resultIntent: Intent) {
         val restartCapture = isStart || captureRestartPending
         if (!setMediaProjectionForegroundService(true)) {
@@ -530,6 +554,7 @@ class MainService : Service() {
             }
         }
         projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+        systemCapture = false
         mediaProjection = projection
         mediaProjectionCallback = callback
         _isReady = true
@@ -553,7 +578,7 @@ class MainService : Service() {
         if (isStart) {
             return true
         }
-        if (mediaProjection == null) {
+        if (mediaProjection == null && !systemCapture) {
             Log.w(logTag, "startCapture fail,mediaProjection is null")
             return false
         }
@@ -563,9 +588,9 @@ class MainService : Service() {
         surface = createSurface()
 
         val videoStarted = if (useVP9) {
-            startVP9VideoRecorder(mediaProjection!!)
+            startVP9VideoRecorder(mediaProjection)
         } else {
-            startRawVideoRecorder(mediaProjection!!)
+            startRawVideoRecorder(mediaProjection)
         }
         if (!videoStarted) {
             releaseFailedVideoCapture()
@@ -574,7 +599,7 @@ class MainService : Service() {
 
         _isStart = true
         FFI.setFrameRawEnable("video",true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mediaProjection != null) {
             if (!audioRecordHandle.startPlaybackCapture(mediaProjection)) {
                 Log.d(logTag, "startPlaybackCapture fail")
             }
@@ -652,6 +677,7 @@ class MainService : Service() {
         }
 
         releaseMediaProjection()
+        systemCapture = false
         mediaProjectionForegroundService = false
         checkMediaPermission()
         stopForeground(true)
@@ -675,7 +701,7 @@ class MainService : Service() {
         return isReady
     }
 
-    private fun startRawVideoRecorder(mp: MediaProjection): Boolean {
+    private fun startRawVideoRecorder(mp: MediaProjection?): Boolean {
         Log.d(logTag, "startRawVideoRecorder,screen info:$SCREEN_INFO")
         if (surface == null) {
             Log.d(logTag, "startRawVideoRecorder failed,surface is null")
@@ -684,7 +710,7 @@ class MainService : Service() {
         return createOrSetVirtualDisplay(mp, surface!!)
     }
 
-    private fun startVP9VideoRecorder(mp: MediaProjection): Boolean {
+    private fun startVP9VideoRecorder(mp: MediaProjection?): Boolean {
         createMediaCodec()
         return videoEncoder?.let {
             surface = it.createInputSurface()
@@ -699,16 +725,18 @@ class MainService : Service() {
 
     // https://github.com/bk138/droidVNC-NG/blob/b79af62db5a1c08ed94e6a91464859ffed6f4e97/app/src/main/java/net/christianbeier/droidvnc_ng/MediaProjectionService.java#L250
     // Reuse virtualDisplay if it exists, to avoid media projection confirmation dialog every connection.
-    private fun createOrSetVirtualDisplay(mp: MediaProjection, s: Surface): Boolean {
+    private fun createOrSetVirtualDisplay(mp: MediaProjection?, s: Surface): Boolean {
         try {
             virtualDisplay?.let {
                 it.resize(SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi)
                 it.setSurface(s)
             } ?: let {
-                virtualDisplay = mp.createVirtualDisplay(
+                virtualDisplay = mp?.createVirtualDisplay(
                     "RustDeskVD",
                     SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     s, null, null
+                ) ?: SystemCapture.createMirror(
+                    this, "RustDeskVD", SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, s
                 )
             }
         } catch (e: SecurityException) {
@@ -723,6 +751,10 @@ class MainService : Service() {
     }
 
     private fun handleVirtualDisplayFailure(): Boolean {
+        if (systemCapture) {
+            SystemCapture.markRefused()
+            systemCapture = false
+        }
         captureRestartPending = true
         virtualDisplay?.release()
         virtualDisplay = null

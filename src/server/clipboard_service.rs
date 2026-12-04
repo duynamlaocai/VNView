@@ -190,7 +190,9 @@ impl Handler {
 
     fn get_clipboard_msg(&mut self) -> Option<Message> {
         #[cfg(target_os = "windows")]
-        if crate::common::is_server() && crate::platform::is_root() {
+        if (crate::common::is_server() || crate::common::is_session_agent())
+            && crate::platform::is_root()
+        {
             match self.read_clipboard_from_cm_ipc() {
                 Err(e) => {
                     log::error!("Failed to read clipboard from cm: {}", e);
@@ -268,7 +270,12 @@ impl Handler {
             };
         }
         if !is_sent {
-            let mut stream = rt.block_on(crate::ipc::connect(100, "_cm"))?;
+            let mut stream = if crate::common::is_session_agent() {
+                let sid = crate::platform::get_current_process_session_id().unwrap_or_default();
+                rt.block_on(crate::ipc::connect_session_cm(100, sid))?
+            } else {
+                rt.block_on(crate::ipc::connect(100, "_cm"))?
+            };
             rt.block_on(stream.send(&Data::ClipboardNonFile(None)))?;
             self.stream = Some(stream);
         }
@@ -286,7 +293,10 @@ impl Handler {
                                     Ok(Ok(mut data)) => {
                                         for c in &mut contents {
                                             if c.next_raw {
-                                                // No need to check the length because sum(content_len) == data.len().
+                                                if c.content_len > data.len() {
+                                                    self.stream = None;
+                                                    bail!("raw clipboard data is shorter than announced");
+                                                }
                                                 c.content = data.split_to(c.content_len).into();
                                             }
                                         }

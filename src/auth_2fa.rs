@@ -35,7 +35,7 @@ impl TOTPInfo {
             1,
             30,
             self.secret.clone(),
-            Some(format!("{} {}", ISSUER, TAG_LOGIN)),
+            Some(format!("{} {}", hbb_common::brand::text(ISSUER), TAG_LOGIN)),
             self.name.clone(),
         )?;
         Ok(totp)

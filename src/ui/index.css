@@ -15,7 +15,6 @@ body {
     }
 }
 
-/* === NEW SINGLE-PANE LAYOUT === */
 
 .app {
     flow: vertical;
@@ -478,6 +477,24 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 .pw-random-row {
     flow: horizontal;
     vertical-align: middle;
+    border-spacing: 8px;
+}
+
+.pw-unused {
+    opacity: 0.45;
+}
+
+.pw-btn-icon {
+    width: 30px;
+    height: 26px;
+    padding: 0;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.pw-btn-icon svg {
+    width: 14px;
+    height: 14px;
 }
 
 .pw-random-display {
@@ -486,12 +503,6 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     color: #1E3A5F;
     letter-spacing: 1px;
     font-weight: bold;
-}
-
-.pw-length-row {
-    flow: horizontal;
-    vertical-align: middle;
-    border-spacing: 8px;
 }
 
 .pw-length-group {
@@ -523,8 +534,17 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     border-color: #3B82F6;
 }
 
+.pw-seg {
+    flow: horizontal;
+    border-spacing: 4px;
+}
+
 .pw-option {
-    padding: 8px 12px;
+    width: *;
+    height: *;
+    text-align: center;
+    vertical-align: middle;
+    padding: 8px 6px;
     border-radius: 6px;
     font-size: 0.8em;
     color: #475569;
@@ -542,7 +562,6 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     background: #EFF6FF;
     color: #1D4ED8;
     border-color: #3B82F6;
-    font-weight: 600;
 }
 
 .sso-badge {
@@ -574,7 +593,6 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     color: #64748B;
 }
 
-/* Toggle switch styles */
 .toggle-group {
     margin-top: 4px;
     border-spacing: 1px;
@@ -709,7 +727,6 @@ menu#remote-context li.check-option.selected span {
     vertical-align: middle;
 }
 
-/* Legacy compat */
 .title {
     font-size: 0.8em;
     font-family: 'opensans-semb';
@@ -731,7 +748,6 @@ menu#remote-context li.check-option.selected span {
     display: none;
 }
 
-/* Remove old left/right pane styles - not used */
 .left-pane {
     display: none;
 }
@@ -1009,7 +1025,6 @@ button#invite-user:hover {
     border-color: #0D6EFD;
 }
 
-/* === DARK THEME === */
 html.darktheme .app {
     background: #0F172A;
 }
@@ -1717,7 +1732,6 @@ div.remote-session svg#menu {
 }
 
 
-/* Heart icon for favorites - tile view */
 div.remote-session .fav-heart {
     position: absolute;
     right: 0;
@@ -1733,7 +1747,6 @@ div.remote-session .fav-heart svg.heart-fav {
     background: none;
 }
 
-/* Heart icon for favorites - list view */
 div.remote-session-list .fav-heart {
     margin-top: *;
     margin-bottom: *;
@@ -1844,9 +1857,7 @@ li:disabled, li:disabled:hover {
 	color: color(text);
 }
 
-/* Settings Panel */
 #settings-backdrop {
-    /* styled inline via TIS so the engine applies it */
 }
 
 #settings-panel {

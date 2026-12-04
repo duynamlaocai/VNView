@@ -25,7 +25,7 @@ impl Package {
         let build_id = v["build_id"].as_u64().unwrap_or(0);
         let seal = v["seal"].as_str().unwrap_or_default().to_string();
         if !UPDATE_HOSTS.contains(&host.as_str()) {
-            return Err("The download host is not a HopToDesk dashboard".to_string());
+            return Err(hbb_common::brand::text("The download host is not a HopToDesk dashboard").into_owned());
         }
         if !download_path_ok(&path) {
             return Err("The download path is not a custom build package".to_string());

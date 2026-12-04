@@ -73,7 +73,7 @@ fn listen_until_site_off() -> ResultType<()> {
                                     hostname,
                                     username: crate::platform::get_active_username(),
                                     platform: whoami::platform().to_string(),
-                                    misc: DISCOVERY_APP_ID.to_owned(),
+                                    misc: hbb_common::brand::text(DISCOVERY_APP_ID).into_owned(),
                                     ..Default::default()
                                 };
                                 msg_out.set_peer_discovery(peer);
@@ -221,7 +221,7 @@ fn send_query() -> ResultType<Vec<UdpSocket>> {
     let peer = PeerDiscovery {
         cmd: "ping".to_owned(),
         id,
-        misc: DISCOVERY_APP_ID.to_owned(),
+        misc: hbb_common::brand::text(DISCOVERY_APP_ID).into_owned(),
         ..Default::default()
     };
     msg_out.set_peer_discovery(peer);

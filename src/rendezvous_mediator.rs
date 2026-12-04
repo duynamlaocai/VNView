@@ -330,7 +330,10 @@ impl RendezvousMediator {
     pub async fn start(server: ServerPtr, host_list: String) -> ResultType<()> {
         let public_addr = match turn_client::get_public_ip().await {
             Some(addr) => addr,
-            None => bail!("Failed to retreive public IP address"),
+            None => {
+                tokio::spawn(turn_client::reload_after_failed_relay_check());
+                bail!("Failed to retreive public IP address");
+            }
         };
 
         let (local_ip, host, websocket_client) = create_websocket(&host_list).await?;

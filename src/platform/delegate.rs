@@ -4,7 +4,7 @@ use std::{ffi::c_void, rc::Rc};
 use cocoa::{
     appkit::{NSApp, NSApplication, NSApplicationActivationPolicy::*, NSMenu, NSMenuItem},
     base::{id, nil, YES},
-    foundation::{NSAutoreleasePool, NSString},
+    foundation::{NSAutoreleasePool, NSString, NSUInteger},
 };
 use objc::runtime::{Class, NO};
 use objc::{
@@ -55,6 +55,121 @@ static NO_ACTIVATE_ON_LAUNCH: std::sync::atomic::AtomicBool =
 
 pub fn set_no_activate_on_launch() {
     NO_ACTIVATE_ON_LAUNCH.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+static KEEP_DOCK_HIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn keep_dock_hidden() {
+    KEEP_DOCK_HIDDEN.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::platform::macos::hide_dock();
+}
+
+fn is_app_link(url: &str) -> bool {
+    url.split_once("://").map_or(false, |(scheme, _)| {
+        let mut chars = scheme.chars();
+        chars.next().map_or(false, |c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
+pub fn activate_main_window_process() {
+    let Some(pid) = crate::ipc::url_listener_pid() else {
+        return;
+    };
+    if pid == std::process::id() {
+        return;
+    }
+    unsafe {
+        let (Some(running_cls), Some(bundle_cls)) =
+            (Class::get("NSRunningApplication"), Class::get("NSBundle"))
+        else {
+            return;
+        };
+        let app: id = msg_send![running_cls, runningApplicationWithProcessIdentifier: pid as i32];
+        if app == nil {
+            return;
+        }
+        let bundle: id = msg_send![bundle_cls, mainBundle];
+        let own_id: id = msg_send![bundle, bundleIdentifier];
+        let app_id: id = msg_send![app, bundleIdentifier];
+        if own_id == nil || app_id == nil {
+            return;
+        }
+        let same_app: BOOL = msg_send![app_id, isEqualToString: own_id];
+        if same_app == NO {
+            return;
+        }
+        let all_windows_ignoring_other_apps: NSUInteger = (1 << 0) | (1 << 1);
+        let _: BOOL = msg_send![app, activateWithOptions: all_windows_ignoring_other_apps];
+    }
+}
+
+fn runs_in_background_process() -> bool {
+    matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("--server" | "--tray")
+    )
+}
+
+fn reapply_hidden_dock() {
+    if KEEP_DOCK_HIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
+        crate::platform::macos::hide_dock();
+    }
+}
+
+pub fn open_in_main_window(url: String) {
+    if url == crate::ipc::IPC_ACTION_CLOSE {
+        return;
+    }
+    if !url.is_empty() {
+        if is_app_link(&url) {
+            crate::open_url_in_new_window(url);
+        }
+        return;
+    }
+    dispatch::Queue::main().exec_async(|| unsafe {
+        log::info!("Open request: showing the main window");
+        restore_app_windows();
+        awake_main_window();
+    });
+}
+
+unsafe fn restore_app_windows() {
+    let app = NSApp();
+    let windows: id = msg_send![app, windows];
+    if windows != nil {
+        let count: NSUInteger = msg_send![windows, count];
+        for i in 0..count {
+            let window: id = msg_send![windows, objectAtIndex: i];
+            let minimized: BOOL = msg_send![window, isMiniaturized];
+            if minimized != NO {
+                let () = msg_send![window, deminiaturize: nil];
+            }
+        }
+    }
+    let () = msg_send![app, unhide: nil];
+    let () = msg_send![app, activateIgnoringOtherApps: YES];
+}
+
+unsafe fn awake_main_window() {
+    let Some(cls) = Class::get("AppDelegate") else {
+        return;
+    };
+    let delegate: *mut Object = msg_send![NSApp(), delegate];
+    if delegate.is_null() {
+        return;
+    }
+    let is_ours: BOOL = msg_send![delegate, isKindOfClass: cls];
+    if is_ours == NO {
+        log::warn!("Open request: the app delegate is not ours, window state left to AppKit");
+        return;
+    }
+    let inner: *mut c_void = *(&*delegate).get_ivar(APP_HANDLER_IVAR);
+    if inner.is_null() {
+        return;
+    }
+    (*(inner as *mut DelegateState)).command(AWAKE);
 }
 
 impl AppHandler for Rc<Host> {
@@ -146,6 +261,7 @@ extern "C" fn application_did_finish_launching(_this: &mut Object, _: Sel, _noti
     unsafe {
         LAUNCHED = true;
     }
+    reapply_hidden_dock();
     if !NO_ACTIVATE_ON_LAUNCH.load(std::sync::atomic::Ordering::SeqCst) {
         unsafe {
             let () = msg_send![NSApp(), activateIgnoringOtherApps: YES];
@@ -175,6 +291,7 @@ extern "C" fn application_should_handle_reopen(_this: &mut Object, _: Sel, _send
 }
 
 extern "C" fn application_did_become_active(_this: &mut Object, _: Sel, _sender: id) -> BOOL {
+    reapply_hidden_dock();
     YES
 }
 
@@ -219,6 +336,9 @@ extern "C" fn handle_open_urls(_self: &Object, _cmd: Sel, _: id, urls: id) -> ()
             std::thread::spawn(move || crate::handle_url_scheme(theurl));
         }
     }
+    if runs_in_background_process() {
+        crate::platform::macos::hide_dock();
+    }
 }
 
 // Customize the service opening logic.
@@ -231,6 +351,8 @@ fn service_should_handle_reopen(
 ) -> BOOL {
     log::debug!("Invoking the main hoptodesk process");
     std::thread::spawn(move || crate::handle_url_scheme("".to_string()));
+    activate_main_window_process();
+    crate::platform::macos::hide_dock();
     // Prevent default logic.
     NO
 }

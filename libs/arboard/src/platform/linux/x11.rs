@@ -23,7 +23,7 @@ use std::{
 	thread::JoinHandle,
 	thread_local,
 	time::{Duration, Instant},
-	usize, vec,
+	vec,
 };
 
 use log::{error, trace, warn};

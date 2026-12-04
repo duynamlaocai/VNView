@@ -59,6 +59,26 @@ message DisplayInfo {
 message PortForward {
   string host = 1;
   int32 port = 2;
+  bool streams = 3;
+  bool framed = 4;
+}
+
+message TunnelOpen {}
+
+message TunnelClose {
+  string error = 1;
+}
+
+message TunnelStream {
+  uint32 id = 1;
+  oneof union {
+    TunnelOpen open = 2;
+    bytes data = 3;
+    uint32 window = 4;
+    bool end = 5;
+    TunnelClose close = 6;
+    bool opened = 7;
+  }
 }
 
 message FileTransfer {
@@ -95,6 +115,8 @@ message LoginRequest {
   string avatar_token = 19;
   string tokenex = 16;
   bool cross_platform_file_clipboard = 20;
+  string windows_user = 21;
+  bool windows_user_approval = 22;
 }
 
 message Terminal {
@@ -120,6 +142,8 @@ message Features {
   bool kvm_disabled = 9;
   bool annotation_fade = 10;
   bool direct_connections = 11;
+  bool tunnel_streams = 12;
+  bool tunnel_framed = 13;
 }
 
 message CodecAbility {
@@ -356,6 +380,7 @@ message CursorPosition {
 message Hash {
   string salt = 1;
   string challenge = 2;
+  bool tunnel_framed = 3;
 }
 
 enum ClipboardFormat {
@@ -707,6 +732,7 @@ message SupportedDecoding {
   int32 ability_av1 = 6;
   CodecAbility i444 = 7;
   Chroma prefer_chroma = 8;
+  bool h264_shows_first_frame = 9;
 }
 
 message OptionMessage {
@@ -1094,5 +1120,6 @@ message Message {
     TerminalAction terminal_action = 33;
     TerminalResponse terminal_response = 34;    
     OSLogin os_login = 35;
+    TunnelStream tunnel_stream = 36;
   }
 }

@@ -105,10 +105,11 @@ pub fn stop_remote_printing() {
     // On Windows: connect briefly to the pipe to unblock ConnectNamedPipe.
     #[cfg(target_os = "windows")]
     {
-        use crate::platform::PRINTER_PIPE_NAME;
         std::thread::spawn(|| {
             use std::fs::OpenOptions;
-            let _ = OpenOptions::new().write(true).open(PRINTER_PIPE_NAME);
+            let _ = OpenOptions::new()
+                .write(true)
+                .open(crate::platform::printer_pipe_name());
         });
     }
     // On macOS: the Unix socket server uses accept timeouts, so the stop signal

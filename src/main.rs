@@ -24,18 +24,42 @@ use nt_version;
 #[cfg(windows)]
 use winapi::{
     um::{
-        winbase::CreateFileMappingA,
-        memoryapi::MapViewOfFile,
+        winbase::{CreateFileMappingA, OpenFileMappingA},
+        memoryapi::{MapViewOfFile, FILE_MAP_READ},
         handleapi::INVALID_HANDLE_VALUE,
         winnt::{PAGE_READWRITE},
         errhandlingapi::GetLastError,
     },
+    shared::winerror::ERROR_ACCESS_DENIED,
 };
 #[cfg(windows)]
 const FILE_MAP_ALL_ACCESS: u32 = 0xF001F;
 
 #[cfg(windows)]
 static PNG_DATA: &[u8] = include_bytes!("../res/PrivacyMode.png");
+
+#[cfg(windows)]
+fn share_privacy_mode_image() {
+    let name = b"Local\\PrivacyModeImage\0".as_ptr() as *const i8;
+    unsafe {
+        if !OpenFileMappingA(FILE_MAP_READ, 0, name).is_null() || GetLastError() == ERROR_ACCESS_DENIED {
+            return;
+        }
+        let png = hbb_common::brand::file("res/PrivacyMode.png").unwrap_or(PNG_DATA);
+        let size = png.len();
+        let handle = CreateFileMappingA(INVALID_HANDLE_VALUE, ptr::null_mut(), PAGE_READWRITE, 0, size as u32, name);
+        if handle.is_null() {
+            eprintln!("Failed to create file mapping, error: {}", GetLastError());
+            return;
+        }
+        let view = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
+        if view.is_null() {
+            eprintln!("Failed to map view, error: {}", GetLastError());
+            return;
+        }
+        ptr::copy_nonoverlapping(png.as_ptr(), view as *mut u8, size);
+    }
+}
 
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 fn main() {
@@ -48,15 +72,18 @@ fn main() {
 
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 fn main() {
+    common::init_brand();
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::disable_window_restoration();
     #[cfg(feature = "standalone")]
 	if !crate::platform::is_installed() {
-		let rule_name = "HopToDesk";
+		let rule_name = hbb_common::brand::text("HopToDesk");
 		let exe_path = env::current_exe().expect("Failed to get current executable path");
 		let cu_key: HKEY = HKEY_CURRENT_USER as HKEY;
 	
 		let software_classes_key = format!("Software\\Classes\\{}", rule_name);
 		set_registry_string_value(&cu_key, &software_classes_key, "URL Protocol", "").unwrap();
-		set_registry_string_value(&cu_key, &software_classes_key, "", "URL:hoptodesk Protocol").unwrap();
+		set_registry_string_value(&cu_key, &software_classes_key, "", &hbb_common::brand::text("URL:hoptodesk Protocol")).unwrap();
 		set_registry_string_value(
 			&cu_key,
 			&format!("{}\\shell\\open\\command", software_classes_key),
@@ -118,29 +145,8 @@ fn main() {
 
 	#[cfg(windows)]
     if !std::env::args().nth(1).map_or(false, |arg| site_switch::is_command(&arg)) {
-      unsafe {
-        let size = PNG_DATA.len();
-        let handle = CreateFileMappingA(
-            INVALID_HANDLE_VALUE,
-            ptr::null_mut(),  // NULL security attributes for local sharing
-            PAGE_READWRITE,
-            0,
-            size as u32,
-            b"Local\\PrivacyModeImage\0".as_ptr() as *const i8,
-        );
-        
-        if handle.is_null() {
-            eprintln!("Failed to create file mapping, error: {}. May already be mapped by another instance.", GetLastError());
-        } else {
-            let ptr = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
-            if ptr.is_null() {
-                eprintln!("Failed to map view, error: {}", GetLastError());
-            } else {
-                ptr::copy_nonoverlapping(PNG_DATA.as_ptr(), ptr as *mut u8, size);
-            }
-        }
+        share_privacy_mode_image();
     }
-  }
 
     #[cfg(target_os = "linux")]
     if std::env::var_os("GDK_BACKEND").is_none() {

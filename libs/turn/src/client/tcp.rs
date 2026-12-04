@@ -2,7 +2,7 @@ use std::{net::SocketAddr, convert::TryInto, fmt::{Display, Debug}, sync::Arc, i
 use async_trait::async_trait;
 use stun::{message::{Getter, Setter}, attributes::ATTR_CONNECTION_ID};
 use tokio::{net::TcpStream, io::{split, ReadBuf, AsyncReadExt, AsyncWriteExt, AsyncRead, AsyncWrite, ReadHalf, WriteHalf}, sync::RwLock};
-use tokio_rustls::{client::TlsStream, TlsConnector, rustls::{ClientConfig, ServerName}};
+use tokio_rustls::{client::TlsStream, TlsConnector, rustls::{ClientConfig, pki_types::ServerName}};
 use util::Conn;
 
 
@@ -100,7 +100,7 @@ impl From<TcpStream> for TcpTurn {
 }
 
 impl TcpTurn {
-    pub async fn new_tls(config: Arc<ClientConfig>, stream: TcpStream, domain: ServerName) -> io::Result<Self> {
+    pub async fn new_tls(config: Arc<ClientConfig>, stream: TcpStream, domain: ServerName<'static>) -> io::Result<Self> {
         let local_addr = stream.local_addr()?;
         let peer_addr = stream.peer_addr().ok();
         let tls_stream = TlsConnector::from(config).connect(domain, stream).await?;

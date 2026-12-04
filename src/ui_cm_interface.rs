@@ -789,7 +789,14 @@ pub async fn start_ipc<T: InvokeUiCM>(cm: ConnectionManager<T>) {
         OPTION_ENABLE_FILE_TRANSFER,
         &Config::get_option(OPTION_ENABLE_FILE_TRANSFER),
     ));
-    match ipc::new_listener("_cm").await {
+    #[cfg(windows)]
+    let postfix = match crate::platform::get_current_process_session_id() {
+        Some(sid) if std::env::args().any(|a| a == "--session-cm") => ipc::session_cm_postfix(sid),
+        _ => "_cm".to_owned(),
+    };
+    #[cfg(not(windows))]
+    let postfix = "_cm".to_owned();
+    match ipc::new_listener(&postfix).await {
         Ok(mut incoming) => {
             while let Some(result) = incoming.next().await {
                 match result {

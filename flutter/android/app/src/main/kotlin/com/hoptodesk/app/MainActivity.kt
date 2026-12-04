@@ -82,6 +82,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        SystemInput.connect(applicationContext)
         val inputPer = isRemoteInputAvailable
         activity.runOnUiThread {
             flutterMethodChannel?.invokeMethod(

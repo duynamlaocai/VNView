@@ -153,6 +153,19 @@ impl FileDescription {
         Ok(desc)
     }
 
+    pub fn name_stays_in_folder(&self) -> bool {
+        use std::path::Component;
+        let mut named = false;
+        for part in self.name.components() {
+            match part {
+                Component::Normal(_) => named = true,
+                Component::CurDir => {}
+                _ => return false,
+            }
+        }
+        named
+    }
+
     /// parse file descriptions from a format data response PDU
     /// which containing a CSPTR_FILEDESCRIPTORW indicated format data
     pub fn parse_file_descriptors(
@@ -184,5 +197,37 @@ impl FileDescription {
         }
 
         Ok(files)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(name: &str) -> FileDescription {
+        let at = SystemTime::UNIX_EPOCH;
+        FileDescription {
+            conn_id: 0,
+            name: PathBuf::from(name),
+            kind: FileType::File,
+            atime: at,
+            last_modified: at,
+            last_metadata_changed: at,
+            creation_time: at,
+            size: 0,
+            perm: 0,
+        }
+    }
+
+    #[test]
+    fn names_that_leave_the_paste_folder_are_refused() {
+        assert!(named("a.txt").name_stays_in_folder());
+        assert!(named("b/c.txt").name_stays_in_folder());
+        assert!(named("./b/c.txt").name_stays_in_folder());
+        assert!(!named("../a.txt").name_stays_in_folder());
+        assert!(!named("b/../../a.txt").name_stays_in_folder());
+        assert!(!named("/Users/example/Library/LaunchAgents/a.plist").name_stays_in_folder());
+        assert!(!named("").name_stays_in_folder());
+        assert!(!named(".").name_stays_in_folder());
     }
 }

@@ -251,7 +251,7 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
 
 unsafe fn capture(anchor: (i32, i32), ready: mpsc::Sender<Option<(i32, i32)>>) {
     let module = GetModuleHandleW(null());
-    let class = crate::platform::windows::wide_string("HopToDeskKvmCursor");
+    let class = crate::platform::windows::wide_string(&hbb_common::brand::text("HopToDeskKvmCursor"));
     let mut wc: WNDCLASSEXW = mem::zeroed();
     wc.cbSize = mem::size_of::<WNDCLASSEXW>() as UINT;
     wc.lpfnWndProc = Some(hidden_cursor_proc);

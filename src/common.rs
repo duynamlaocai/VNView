@@ -69,6 +69,7 @@ lazy_static::lazy_static! {
     static ref SERVER_RUNNING: Arc<RwLock<bool>> = Default::default();
     static ref IS_MAIN: bool = std::env::args().nth(1).map_or(true, |arg| !arg.starts_with("--"));
     static ref IS_CM: bool = std::env::args().nth(1) == Some("--cm".to_owned()) || std::env::args().nth(1) == Some("--cm-no-ui".to_owned());
+    static ref IS_SESSION_AGENT: bool = std::env::args().nth(1) == Some("--session-agent".to_owned());
 }
 
 pub struct SimpleCallOnReturn {
@@ -104,6 +105,28 @@ pub fn set_server_running(b: bool) {
 }
 
 #[inline]
+pub fn plain_ui_text(text: &str, max_chars: usize) -> String {
+    let cleaned: String = text
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .map(|c| match c {
+            '<' => '\u{2039}',
+            '>' => '\u{203A}',
+            other => other,
+        })
+        .take(max_chars)
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() && !text.is_empty() {
+        "?".to_owned()
+    } else {
+        cleaned.to_owned()
+    }
+}
+
 pub fn is_support_multi_ui_session(ver: &str) -> bool {
     is_support_multi_ui_session_num(hbb_common::get_version_number(ver))
 }
@@ -177,6 +200,10 @@ pub fn is_main() -> bool {
 #[inline]
 pub fn is_cm() -> bool {
     *IS_CM
+}
+
+pub fn is_session_agent() -> bool {
+    *IS_SESSION_AGENT
 }
 
 // Is server logic running.
@@ -1097,12 +1124,17 @@ pub fn handle_url_scheme(url: String) {
     #[cfg(not(target_os = "ios"))]
     if let Err(err) = crate::ipc::send_url_scheme(url.clone()) {
         log::debug!("No main window took the url, {}. Opening a new one to handle it.", err);
-        let _ = if is_session_link(&url) {
-            crate::run_me(vec!["--connect".to_owned(), url])
-        } else {
-            crate::run_me(vec![url])
-        };
+        open_url_in_new_window(url);
     }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn open_url_in_new_window(url: String) {
+    let _ = if is_session_link(&url) {
+        crate::run_me(vec!["--connect".to_owned(), url])
+    } else {
+        crate::run_me(vec![url])
+    };
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -1268,9 +1300,12 @@ fn read_managed_enrollment_token() -> Option<String> {
     use winreg::enums::*;
     use winreg::RegKey;
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    for path in ["SOFTWARE\\Policies\\HopToDesk", "SOFTWARE\\HopToDesk"] {
+    for path in [
+        hbb_common::brand::text("SOFTWARE\\Policies\\HopToDesk"),
+        hbb_common::brand::text("SOFTWARE\\HopToDesk"),
+    ] {
         for perms in [KEY_READ | KEY_WOW64_64KEY, KEY_READ] {
-            if let Ok(key) = hklm.open_subkey_with_flags(path, perms) {
+            if let Ok(key) = hklm.open_subkey_with_flags(&*path, perms) {
                 if let Ok(val) = key.get_value::<String, _>("EnrollmentToken") {
                     if !val.trim().is_empty() {
                         return Some(val);
@@ -1316,15 +1351,54 @@ fn read_managed_enrollment_token() -> Option<String> {
 
 const BUILTIN_CUSTOM_CLIENT: &str = include_str!("../custom-client.json");
 
+fn builtin_custom_client() -> &'static str {
+    hbb_common::brand::settings().unwrap_or(BUILTIN_CUSTOM_CLIENT)
+}
+
+pub fn init_brand() {
+    let Some(data) = brand_data() else {
+        return;
+    };
+    match hbb_common::brand::init(&data) {
+        Ok(()) => {
+            #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+            {
+                wireui::set_app_title(&hbb_common::brand::text("HopToDesk"));
+                if let Some(icon) = hbb_common::brand::file("res/32x32.png") {
+                    wireui::set_app_icon_png(icon);
+                }
+            }
+        }
+        Err(err) => eprintln!("Ignoring the brand file: {}", err),
+    }
+}
+
+#[cfg(windows)]
+fn brand_data() -> Option<Vec<u8>> {
+    crate::platform::windows::own_resource("BRAND")
+}
+
+#[cfg(target_os = "macos")]
+fn brand_data() -> Option<Vec<u8>> {
+    let exe = std::env::current_exe().ok()?;
+    let contents = exe.parent()?.parent()?;
+    std::fs::read(contents.join("Resources").join("brand.json")).ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn brand_data() -> Option<Vec<u8>> {
+    None
+}
+
 pub fn builtin_network() -> Option<serde_json::Value> {
-    let data = serde_json::from_str::<serde_json::Value>(BUILTIN_CUSTOM_CLIENT.trim()).ok()?;
+    let data = serde_json::from_str::<serde_json::Value>(builtin_custom_client().trim()).ok()?;
     let network = &data["network"];
     (network["network_type"] == "custom" && network["api_json"].is_object())
         .then(|| network["api_json"].clone())
 }
 
 pub fn apply_builtin_custom_client() {
-    let trimmed = BUILTIN_CUSTOM_CLIENT.trim();
+    let trimmed = builtin_custom_client().trim();
     if trimmed.is_empty() || trimmed == "{}" {
         return;
     }
@@ -1430,6 +1504,17 @@ pub fn is_valid_untrusted_peer_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_ui_text_cannot_carry_markup() {
+        let cleaned = plain_ui_text("<button id=accept>Accept</button>", 64);
+        assert!(!cleaned.contains('<') && !cleaned.contains('>'));
+        assert_eq!(plain_ui_text("demo@demo-pc", 64), "demo@demo-pc");
+        assert_eq!(plain_ui_text("a\nb\u{202E}c", 64), "abc");
+        assert_eq!(plain_ui_text(&"x".repeat(500), 64).chars().count(), 64);
+        assert_eq!(plain_ui_text("\u{202E}\n", 64), "?");
+        assert_eq!(plain_ui_text("", 64), "");
+    }
     use hbb_common::tokio::{
         self,
         time::{interval, interval_at, sleep, Duration, Instant, Interval},

@@ -46,7 +46,7 @@ impl Window {
         let _ = (rect, main);
         Window {
             host: Rc::new(Host::new()),
-            title: "HopToDesk".to_string(),
+            title: crate::app_title(),
             handler: None,
             behaviors: Vec::new(),
             page_uri: None,
@@ -74,6 +74,12 @@ impl Window {
 
     pub fn set_host_handler<Callback: HostHandler + Sized>(&mut self, handler: Callback) {
         let _ = handler;
+    }
+
+    pub fn map_archive<F: Fn(&str, &[u8]) -> Option<Vec<u8>>>(&mut self, f: F) {
+        if let Some(archive) = self.archive.as_mut() {
+            archive.map_entries(f);
+        }
     }
 
     pub fn archive_handler(&mut self, resource: &[u8]) -> Result<(), ()> {

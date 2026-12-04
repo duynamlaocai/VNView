@@ -127,6 +127,7 @@ class _RawTouchGestureDetectorRegionState
   // `onDoubleTap()` does not provide the position of the tap event.
   Offset _lastPosOfDoubleTapDown = Offset.zero;
   bool _touchModePanStarted = false;
+  bool _leftDownSent = false;
   Offset _doubleFinerTapPosition = Offset.zero;
   Offset? _lastTapDownGlobalPosition;
 
@@ -174,9 +175,12 @@ class _RawTouchGestureDetectorRegionState
       final isMoved =
           await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
       if (isMoved) {
-        if (lastTapDownDetails != null && !_touchModePanStarted) {
+        if (lastTapDownDetails != null &&
+            !_touchModePanStarted &&
+            !_leftDownSent) {
           await inputModel.tapDown(MouseButtons.left);
         }
+        _leftDownSent = false;
         await inputModel.tapUp(MouseButtons.left);
       }
     }
@@ -218,6 +222,7 @@ class _RawTouchGestureDetectorRegionState
         !ffi.cursorModel.isInRemoteRect(_lastPosOfDoubleTapDown)) {
       return;
     }
+    _leftDownSent = false;
     await inputModel.tap(MouseButtons.left);
     await inputModel.tap(MouseButtons.left);
   }
@@ -237,6 +242,7 @@ class _RawTouchGestureDetectorRegionState
       if (ffiModel.isPeerMobile) {
         await ffi.cursorModel
             .move(_cacheLongPressPosition.dx, _cacheLongPressPosition.dy);
+        _leftDownSent = true;
         await inputModel.tapDown(MouseButtons.left);
       }
     }
@@ -247,6 +253,7 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     if (handleTouch) {
+      _leftDownSent = false;
       await inputModel.tapUp(MouseButtons.left);
     }
   }
@@ -371,7 +378,10 @@ class _RawTouchGestureDetectorRegionState
         await ffi.cursorModel
             .move(_cacheLongPressPosition.dx, _cacheLongPressPosition.dy);
       }
-      await inputModel.sendMouse('down', MouseButtons.left);
+      if (!_leftDownSent) {
+        _leftDownSent = true;
+        await inputModel.sendMouse('down', MouseButtons.left);
+      }
       await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
     } else {
       final offset = ffi.cursorModel.offset;
@@ -408,12 +418,17 @@ class _RawTouchGestureDetectorRegionState
       ffi.cursorModel.clearRemoteWindowCoords();
     }
     if (handleTouch) {
+      _leftDownSent = false;
       await inputModel.sendMouse('up', MouseButtons.left);
     }
   }
 
   onOneFingerPanCancel() {
     _touchModePanStarted = false;
+    if (_leftDownSent) {
+      _leftDownSent = false;
+      inputModel.sendMouse('up', MouseButtons.left);
+    }
   }
 
   // scale + pan event

@@ -693,10 +693,13 @@ fn repaint_main(
     if let Some((_, _, _, layout)) = cache.as_ref() {
         *rects_out = layout.rects.clone();
     }
+    if super::dialog::sync(engine) {
+        engine.borrow_mut().repaint_requested = true;
+    }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         let e = engine.borrow();
-        super::a11y::push(&e.doc, rects_out, scale);
+        super::a11y::push(&e.doc, rects_out, scale, super::dialog::active(&e));
     }
     gpu.present(&scene);
 }
@@ -1122,7 +1125,9 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
 
 fn load_app_icon() -> Option<winit::window::Icon> {
     static ICON_PNG: &[u8] = include_bytes!("../../../res/32x32.png");
-    let img = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
+    let img = image::load_from_memory(crate::app_icon_png().unwrap_or(ICON_PNG))
+        .ok()?
+        .to_rgba8();
     let (w, h) = img.dimensions();
     winit::window::Icon::from_rgba(img.into_raw(), w, h).ok()
 }
@@ -2087,25 +2092,36 @@ pub fn scale_cursor_rgba(
     Some((nw, nh, out))
 }
 
+pub fn cursor_color_and_mask_bits(w: u32, h: u32, rgba: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (w, h) = (w as usize, h as usize);
+    let mask_stride = (w + 15) / 16 * 2;
+    let mut bgra = Vec::with_capacity(w * h * 4);
+    let mut mask = vec![0u8; mask_stride * h];
+    for (i, px) in rgba.chunks_exact(4).take(w * h).enumerate() {
+        if px[3] == 0 {
+            bgra.extend_from_slice(&[0, 0, 0, 0]);
+            let (x, y) = (i % w, i / w);
+            mask[y * mask_stride + x / 8] |= 0x80 >> (x % 8);
+        } else {
+            bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    (bgra, mask)
+}
+
 #[cfg(windows)]
 fn build_hcursor(w: u32, h: u32, rgba: &[u8], hotx: f32, hoty: f32, scale: f32) -> Option<isize> {
     let (w, h, scaled) = scale_cursor_rgba(w, h, rgba, scale)?;
-    let rgba: &[u8] = &scaled;
     let (hotx, hoty) = (hotx * scale.max(1.0), hoty * scale.max(1.0));
     use winapi::shared::windef::{HBITMAP, HICON};
     use winapi::um::wingdi::{CreateBitmap, DeleteObject};
     use winapi::um::winuser::{CreateIconIndirect, ICONINFO};
-    let mut bgra = Vec::with_capacity(rgba.len());
-    for px in rgba.chunks_exact(4) {
-        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
-    }
+    let (bgra, mask_bits) = cursor_color_and_mask_bits(w, h, &scaled);
     unsafe {
         let color: HBITMAP = CreateBitmap(w as i32, h as i32, 1, 32, bgra.as_ptr() as *const _);
         if color.is_null() {
             return None;
         }
-        let mask_stride = ((w as usize) + 15) / 16 * 2;
-        let mask_bits = vec![0u8; mask_stride * (h as usize)];
         let mask: HBITMAP = CreateBitmap(w as i32, h as i32, 1, 1, mask_bits.as_ptr() as *const _);
         if mask.is_null() {
             DeleteObject(color as *mut _);
@@ -3726,6 +3742,10 @@ pub fn run_window_source(
                         WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }
                     ) {
                         last_input = Instant::now();
+                        if let Ok(mut e) = engine.try_borrow_mut() {
+                            e.last_input_was_key =
+                                matches!(event, WindowEvent::KeyboardInput { .. });
+                        }
                     }
                     // Route events for the chat child window to its own engine.
                     if let Some(cw) = child.as_mut() {
@@ -4870,6 +4890,7 @@ pub fn run_window_source(
                                 ]
                             };
                             let code = vk_keycode(&kev);
+                            let epoch_before_keys = super::dom::layout_epoch();
                             if kev.state == ElementState::Pressed {
                                 let mut consumed = false;
                                 if code != 0 {
@@ -4908,6 +4929,10 @@ pub fn run_window_source(
                                     &mut interp, &engine, "keyup", focus_target, &key_extra(code),
                                 )
                                 .ok();
+                            }
+                            if super::dom::layout_epoch() != epoch_before_keys {
+                                host::drain_events(&mut interp, &engine);
+                                window.request_redraw();
                             }
                         }
                         if kev.state == ElementState::Pressed
@@ -5105,7 +5130,7 @@ pub fn run_window_source(
                                         .ok();
                                     }
                                     super::a11y::PendingAction::Focus => {
-                                        host::set_focus(&engine, Some(target));
+                                        host::focus_element(&engine, Some(target));
                                     }
                                 }
                                 host::drain_events(&mut interp, &engine);

@@ -10,6 +10,77 @@ lazy_static::lazy_static! {
     pub(crate) static ref SWITCH_SIDES_INVOKED_UUID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 }
 
+pub const EXIT_UNKNOWN_ARGUMENT: i32 = 87;
+
+const FIRST_ARG_COMMANDS: &[&str] = &[
+    "--after-install",
+    "--before-uninstall",
+    "--bench-codec",
+    "--changeid",
+    "--check-hwcodec-config",
+    "--cm",
+    "--cm-no-ui",
+    "--connect",
+    "--export-settings",
+    "--extract",
+    "--file-transfer",
+    "--get-id",
+    "--import-config",
+    "--import-settings",
+    "--install",
+    "--install-service",
+    "--invite",
+    "--mcp",
+    "--mcp-port",
+    "--password",
+    "--play",
+    "--port-forward",
+    "--portable-service",
+    "--qs",
+    "--rdp",
+    "--remoteupdate",
+    "--remove",
+    "--send-file",
+    "--server",
+    "--service",
+    "--session-agent",
+    "--session-agent-probe",
+    "--silent-install",
+    "--silent-install-noshortcuts",
+    "--terminal",
+    "--ticket",
+    "--tray",
+    "--uninstall",
+    "--uninstall-htd-idd",
+    "--uninstall-send-menu",
+    "--uninstall-service",
+    "--update",
+    "--updatefromremote",
+    "--version",
+    "--view-camera",
+    "--whiteboard",
+    "-gtk-sudo",
+];
+
+fn is_known_first_arg(arg: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if arg == crate::privacy_mode::linux_blackout::WATCH_ARG {
+        return true;
+    }
+    FIRST_ARG_COMMANDS.contains(&arg)
+}
+
+pub fn exit_on_unknown_first_arg(arg: &str) {
+    if is_known_first_arg(arg) {
+        return;
+    }
+    #[cfg(windows)]
+    crate::platform::attach_console_for_stdio();
+    use std::io::Write;
+    writeln!(std::io::stderr(), "Unknown command line argument: {}", arg).ok();
+    std::process::exit(EXIT_UNKNOWN_ARGUMENT);
+}
+
 #[macro_export]
 macro_rules! my_println{
     ($($arg:tt)*) => {
@@ -64,6 +135,8 @@ pub fn core_main() -> Option<Vec<String>> {
         if let Some(path) = std::env::args().nth(2) {
             hbb_common::init_log(false, "import-config");
             import_config(&path);
+            #[cfg(windows)]
+            crate::platform::report_stopped_to_service_manager();
         }
         return None;
     }
@@ -234,7 +307,11 @@ pub fn core_main() -> Option<Vec<String>> {
     }
     let mut log_name = "".to_owned();
     const NO_LOG_DIR_ARGS: &[&str] = &["--check-hwcodec-config", "--get-id", "--version"];
-    if args.len() > 0 && args[0].starts_with("--") && !NO_LOG_DIR_ARGS.contains(&args[0].as_str()) {
+    if args.len() > 0
+        && args[0].starts_with("--")
+        && !NO_LOG_DIR_ARGS.contains(&args[0].as_str())
+        && is_known_first_arg(&args[0])
+    {
         let name = args[0].replace("--", "");
         if !name.is_empty() {
             log_name = name;
@@ -375,6 +452,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 let mut settings_text: Option<String> = None;
                 let mut enrollment_token: Option<String> = None;
                 let mut invite_code: Option<String> = None;
+                let mut ignored_options: Vec<String> = Vec::new();
                 let mut i = 1;
                 while i < args.len() {
                     let arg = args[i].as_str();
@@ -429,8 +507,25 @@ pub fn core_main() -> Option<Vec<String>> {
                     } else if arg == "--proxy-password" && i + 1 < args.len() {
                         proxy_password = args[i + 1].to_string();
                         i += 2;
-                    } else {
+                    } else if arg == crate::platform::windows::ELEVATED_CHILD_ARG {
                         i += 1;
+                    } else if arg == crate::platform::windows::WAITING_PID_ARG && i + 1 < args.len() {
+                        i += 2;
+                    } else {
+                        if arg.starts_with('-') || arg.starts_with('/') {
+                            ignored_options.push(arg.to_owned());
+                        }
+                        i += 1;
+                    }
+                }
+                if !ignored_options.is_empty() {
+                    crate::platform::attach_console_for_stdio();
+                    use std::io::Write;
+                    for option in &ignored_options {
+                        let message = format!("Ignored option {}: unknown, or missing its value", option);
+                        log::warn!("{}", message);
+                        crate::platform::windows::install_log(&message);
+                        writeln!(std::io::stderr(), "{}", message).ok();
                     }
                 }
 
@@ -518,16 +613,20 @@ pub fn core_main() -> Option<Vec<String>> {
         }
 		if args[0] == "--connect" && args.len() >= 2 {
 			if let Some(scheme_end) = args[1].find("://") {
-				let normalized = format!("hoptodesk://{}", &args[1][scheme_end + 3..]);
+				let normalized = format!(
+					"{}{}",
+					hbb_common::brand::text("hoptodesk://"),
+					&args[1][scheme_end + 3..]
+				);
 				args[1] = normalized;
 			}
 			let input = &args[1];
 
-			if input != "hoptodesk:///" {
+			if *input != hbb_common::brand::text("hoptodesk:///") {
 
-				if input.starts_with("hoptodesk://connect/") {
+				if input.starts_with(&*hbb_common::brand::text("hoptodesk://connect/")) {
 
-					let id_with_password = input.strip_prefix("hoptodesk://connect/").unwrap();
+					let id_with_password = input.strip_prefix(&*hbb_common::brand::text("hoptodesk://connect/")).unwrap();
 					let mut new_args = args.clone();  // Create a new vector to modify
 
 					let mut parts = id_with_password.splitn(5, '/');
@@ -563,15 +662,15 @@ pub fn core_main() -> Option<Vec<String>> {
 					}					
 					
 					args = new_args;  // Assign the modified vector back to args
-				} else if input.starts_with("hoptodesk://filetransfer/") {
+				} else if input.starts_with(&*hbb_common::brand::text("hoptodesk://filetransfer/")) {
                     log::info!("Staring file transfer...");
-					if let Some(id) = input.strip_prefix("hoptodesk://filetransfer/").map(str::to_owned) {
+					if let Some(id) = input.strip_prefix(&*hbb_common::brand::text("hoptodesk://filetransfer/")).map(str::to_owned) {
 						args[1] = id.to_string();
 						args[0] = "--file-transfer".to_string();
 					}
-				} else if input.starts_with("hoptodesk://sync/") {
+				} else if input.starts_with(&*hbb_common::brand::text("hoptodesk://sync/")) {
 					log::info!("Staring sync...");
-					if let Some(id) = input.strip_prefix("hoptodesk://sync/").map(|s| s.trim_end_matches('/').to_owned()) {
+					if let Some(id) = input.strip_prefix(&*hbb_common::brand::text("hoptodesk://sync/")).map(|s| s.trim_end_matches('/').to_owned()) {
 						if id.len() > 32 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
 							std::process::exit(1);
 						}
@@ -583,7 +682,7 @@ pub fn core_main() -> Option<Vec<String>> {
 						}
 						std::process::exit(0);
 					}
-				} else if let Some(rest) = input.strip_prefix("hoptodesk://") {
+				} else if let Some(rest) = input.strip_prefix(&*hbb_common::brand::text("hoptodesk://")) {
 					let candidate = rest.split('/').next().unwrap_or("");
 					if !candidate.is_empty() && candidate.chars().all(|c| c.is_ascii_digit()) {
 						args[1] = candidate.to_owned();
@@ -617,7 +716,7 @@ pub fn core_main() -> Option<Vec<String>> {
 			#[cfg(windows)]
 			std::process::exit(crate::platform::windows::give_new_id(&args));
 			#[cfg(not(windows))]
-			let config_path = Config::path("HopToDesk.toml");
+			let config_path = Config::path(&*hbb_common::brand::text("HopToDesk.toml"));
 			#[cfg(not(windows))]
 			if let Ok(_metadata) = fs::metadata(&config_path) {
 				let content = std::fs::read_to_string(&config_path).unwrap_or_else(|err| {
@@ -667,12 +766,12 @@ pub fn core_main() -> Option<Vec<String>> {
 		
 		        if crate::platform::is_installed() {
 		            let (subkey, mut path, _start_menu, _) = crate::platform::windows::get_install_info();
-		            path.push_str("\\HopToDesk.exe");
+		            path.push_str(&hbb_common::brand::text("\\HopToDesk.exe"));
 		            let tray_was_running = crate::platform::windows::installed_tray_running();
 		            
 		            for cmd in &[
-		                ("sc", "stop HopToDesk"),
-		                ("taskkill", &format!("/F /IM {:?}.exe", "HopToDesk")),
+		                ("sc", &*hbb_common::brand::text("stop HopToDesk")),
+		                ("taskkill", &format!("/F /IM {:?}.exe", hbb_common::brand::text("HopToDesk"))),
 		                ("reg", &format!("add {} /f /v DisplayVersion /t REG_SZ /d \"{}\"", subkey, crate::VERSION)),
 		                ("reg", &format!("add {} /f /v Version /t REG_SZ /d \"{}\"", subkey, crate::VERSION))
 		            ] {
@@ -693,15 +792,19 @@ pub fn core_main() -> Option<Vec<String>> {
 		                log::error!("Failed to write the send menu: {}", err);
 		            }
 		            std::thread::sleep(std::time::Duration::from_secs(1));
-		            let _ = crate::platform::windows::run_uac_hide("sc", "start HopToDesk");
+		            let _ = crate::platform::windows::run_uac_hide("sc", &hbb_common::brand::text("start HopToDesk"));
 		            if tray_was_running {
 		                crate::platform::windows::start_tray_after_install(&path);
 		            }
 		        } else {
 					log::info!("Updating exe... not installed.");
 					let current_pid = id();
-					if let Err(err) = crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe /FI \"PID ne {:?}\"", "HopToDesk", current_pid)) {
-						log::error!("Failed to kill task: HopToDesk. Error: {}", err);
+					if let Err(err) = crate::platform::windows::run_uac_hide("taskkill", &format!("/F /IM {:?}.exe /FI \"PID ne {:?}\"", hbb_common::brand::text("HopToDesk"), current_pid)) {
+						log::error!(
+							"{} Error: {}",
+							hbb_common::brand::text("Failed to kill task: HopToDesk."),
+							err
+						);
 					} else {
 						std::thread::sleep(std::time::Duration::from_secs(2));
 						if let Err(err) = fs::remove_file(&lastpath) {
@@ -721,7 +824,7 @@ pub fn core_main() -> Option<Vec<String>> {
 				}
 				
 		        if crate::platform::is_installed() {		
-		            let _ = crate::platform::windows::run_uac_hide("sc", "start HopToDesk");
+		            let _ = crate::platform::windows::run_uac_hide("sc", &hbb_common::brand::text("start HopToDesk"));
 		        }
 		
 		        std::thread::sleep(std::time::Duration::from_secs(5));
@@ -756,6 +859,15 @@ pub fn core_main() -> Option<Vec<String>> {
             #[cfg(windows)]
             crate::platform::restart_service_after_crash();
             crate::start_os_service();
+            return None;
+        } else if args[0] == "--session-agent" {
+            #[cfg(windows)]
+            crate::session_agent::run_agent();
+            return None;
+        } else if args[0] == "--session-agent-probe" {
+            #[cfg(windows)]
+            std::process::exit(crate::session_agent::run_probe(&args[1..]));
+            #[cfg(not(windows))]
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
@@ -922,6 +1034,11 @@ fn import_config(path: &str) {
     let path2 = std::path::Path::new(&path2);
     let path = std::path::Path::new(path);
     log::info!("import config from {:?} and {:?}", path, path2);
+    #[cfg(windows)]
+    if crate::platform::windows::multi_session_enabled() {
+        log::info!("Multi-user server mode is on, the service keeps its own config");
+        return;
+    }
     let config: Config = load_path(path.into());
     if config.is_empty() {
         log::info!("Empty source config, skipped");
@@ -936,7 +1053,8 @@ fn import_config(path: &str) {
     }
     let mut config2: Config2 = load_path(path2.into());
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
-        for key in SERVICE_ONLY_OPTIONS {
+        config2.options.remove(crate::ipc::OPTIONS_WITHOUT_SECRETS);
+        for key in SERVICE_ONLY_OPTIONS.iter().chain(crate::ipc::SECRET_OPTIONS.iter()).copied() {
             let current = Config::get_option(key);
             if !current.is_empty() && !config2.options.contains_key(key) {
                 config2.options.insert(key.to_owned(), current);
@@ -972,4 +1090,24 @@ pub(crate) fn is_root() -> bool {
     }
     #[allow(unreachable_code)]
     crate::platform::is_root()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_dispatched_first_arg_is_a_known_command() {
+        for source in [include_str!("core_main.rs"), include_str!("ui.rs")] {
+            for needle in ["args[0] == \"", "nth(1).as_deref() == Some(\""] {
+                for (start, _) in source.match_indices(needle) {
+                    let rest = &source[start + needle.len()..];
+                    let command = &rest[..rest.find('"').unwrap()];
+                    assert!(
+                        super::FIRST_ARG_COMMANDS.contains(&command),
+                        "{} is missing from FIRST_ARG_COMMANDS",
+                        command
+                    );
+                }
+            }
+        }
+    }
 }

@@ -392,7 +392,7 @@ pub(super) fn wait_find_privacy_hwnd(msecs: u128) -> ResultType<HWND> {
     crate::platform::try_change_desktop();
 
     let tm_begin = Instant::now();
-    let wndname = CString::new(PRIVACY_WINDOW_NAME)?;
+    let wndname = CString::new(&*hbb_common::brand::text(PRIVACY_WINDOW_NAME))?;
     loop {
         unsafe {
 			let hwnd = FindWindowA(NULL as _, wndname.as_ptr() as _);

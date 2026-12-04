@@ -1129,7 +1129,8 @@ pub async fn get_network_settings(invite_code: &str) -> ResultType<()> {
         log::warn!("getNetworkSettingsByInvite: not successful or not available");
         return Ok(());
     }
-    let network_type = resp["network_type"].as_str().unwrap_or("hoptodesk");
+    let standard_network = hbb_common::brand::text("hoptodesk");
+    let network_type = resp["network_type"].as_str().unwrap_or(&*standard_network);
     let api_json = if network_type != "custom" {
         serde_json::Value::Null
     } else if resp["api_json"].is_object() {
@@ -1324,7 +1325,7 @@ pub fn seed_builtin_network(network: &serde_json::Value) {
 async fn release_account_network() {
     let result = match crate::common::builtin_network() {
         Some(api_json) => apply_network_settings("custom", &api_json).await,
-        None => apply_network_settings("hoptodesk", &serde_json::Value::Null).await,
+        None => apply_network_settings(&hbb_common::brand::text("hoptodesk"), &serde_json::Value::Null).await,
     };
     if let Err(e) = result {
         log::warn!("Failed to release the account network: {}", e);
@@ -2309,16 +2310,18 @@ fn hardware_snapshot(_may_start: bool) -> Option<serde_json::Value> {
     None
 }
 
+#[cfg(windows)]
 fn os_version(sys: &hbb_common::sysinfo::System) -> String {
-    let name = sys.long_os_version().unwrap_or_default();
-    #[cfg(windows)]
-    {
-        let release = crate::platform::windows::display_version();
-        if !release.is_empty() {
-            return format!("{} {}", name, release).trim().to_string();
-        }
-    }
-    name
+    let name = crate::platform::windows::product_name()
+        .or_else(|| sys.long_os_version())
+        .unwrap_or_default();
+    let release = crate::platform::windows::display_version();
+    format!("{} {}", name, release).trim().to_string()
+}
+
+#[cfg(not(windows))]
+fn os_version(sys: &hbb_common::sysinfo::System) -> String {
+    sys.long_os_version().unwrap_or_default()
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -3094,6 +3097,7 @@ where
         clear_outside_eu_sessions(&outside_content);
     }
 
+    scrap::record::list_interrupted_recordings();
     let (outbox_content, outbox_entries) = take_recording_outbox();
     if !outbox_content.is_empty() {
         for entry in outbox_entries {
@@ -4040,6 +4044,7 @@ fn clear_recording_outbox(sent_content: &str) {
 
 pub fn purge_old_recordings() {
     loop {
+        scrap::record::list_interrupted_recordings();
         purge_recordings_once();
         std::thread::sleep(Duration::from_secs(12 * 3600));
     }
@@ -4068,7 +4073,15 @@ fn purge_recordings_once() {
     purge_recordings_in(&crate::ui_interface::video_save_directory(false), cutoff);
     #[cfg(windows)]
     if crate::platform::is_root() {
-        purge_recordings_in(&crate::ui_interface::video_save_directory(true), cutoff);
+        let dir = crate::ui_interface::video_save_directory(true);
+        let shared = crate::ui_interface::shared_recording_directory();
+        if shared != dir
+            && !crate::ui_interface::video_save_directory_locked()
+            && !crate::platform::is_reparse_point(std::path::Path::new(&shared))
+        {
+            purge_recordings_in(&shared, cutoff);
+        }
+        purge_recordings_in(&dir, cutoff);
     }
 }
 

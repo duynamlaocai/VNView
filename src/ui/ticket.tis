@@ -326,9 +326,6 @@ class MyTickets: Reactor.Component {
         refreshTickets();
     }
 
-    // WebSocket-driven: check reply counter every 2s
-    // The ticket portal process now has its own WS connection
-    // that increments TICKET_REPLY_COUNTER on ticket:reply events
     function startPolling() {
         this.stopPolling();
         last_reply_counter = (handler.get_ticket_reply_counter() || "0").toInteger();
@@ -576,14 +573,12 @@ function refreshTickets() {
     }
 }
 
-// Notification bar helpers
 function showNotification(msg) {
     var bar = self.$(#notification-bar);
     var text = self.$(#notification-text);
     if (bar && text) {
         text.text = msg;
         bar.style.set { display: "flex" };
-        // Auto-hide after 8 seconds
         if (notification_hide_timer !== null) {
             self.timer(0, notification_hide_timer);
         }
@@ -611,8 +606,6 @@ function removeBadge() {
     }
 }
 
-// Background watch: when WS delivers ticket:reply and user is NOT
-// viewing the conversation, show notification + badge on My Tickets tab
 var bg_reply_counter = 0;
 var bg_status_counter = 0;
 function startBackgroundReplyWatch() {
@@ -623,7 +616,6 @@ function startBackgroundReplyWatch() {
         if (counter != bg_reply_counter) {
             bg_reply_counter = counter;
             if (current_ticket_id == 0) {
-                // Not in a conversation — show badge + notification
                 has_new_reply = true;
                 var tabMy = self.$(#tab-my);
                 if (tabMy) {

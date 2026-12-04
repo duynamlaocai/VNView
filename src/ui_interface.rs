@@ -603,6 +603,38 @@ pub fn set_share_rdp(_enable: bool) {
 }
 
 #[inline]
+pub fn offers_multi_session() -> bool {
+    #[cfg(windows)]
+    return crate::platform::windows::is_installed() && crate::platform::windows::is_win_server();
+    #[cfg(not(windows))]
+    return false;
+}
+
+#[inline]
+pub fn server_settings_locked() -> bool {
+    #[cfg(windows)]
+    return crate::platform::windows::is_installed()
+        && crate::platform::windows::multi_session_enabled()
+        && !crate::platform::windows::is_elevated(None).unwrap_or(false);
+    #[cfg(not(windows))]
+    return false;
+}
+
+#[inline]
+pub fn is_multi_session() -> bool {
+    #[cfg(windows)]
+    return crate::platform::windows::multi_session_enabled();
+    #[cfg(not(windows))]
+    return false;
+}
+
+#[inline]
+pub fn set_multi_session(_enable: bool) {
+    #[cfg(windows)]
+    crate::platform::windows::set_multi_session(_enable);
+}
+
+#[inline]
 pub fn is_installed_lower_version() -> bool {
     #[cfg(not(windows))]
     return false;
@@ -1013,6 +1045,28 @@ pub fn recordings_directory() -> String {
 }
 
 #[inline]
+#[cfg(windows)]
+fn program_data_folder(folder: &str) -> std::path::PathBuf {
+    let drive = std::env::var("SystemDrive").unwrap_or("C:".to_owned());
+    std::path::PathBuf::from(format!("{drive}{}", hbb_common::brand::text(folder)))
+}
+
+#[cfg(windows)]
+pub fn shared_recording_directory() -> String {
+    program_data_folder("\\ProgramData\\HopToDesk\\recording")
+        .to_string_lossy()
+        .to_string()
+}
+
+#[cfg(windows)]
+pub fn video_save_directory_locked() -> bool {
+    config::OVERWRITE_LOCAL_SETTINGS
+        .read()
+        .unwrap()
+        .get(OPTION_VIDEO_SAVE_DIRECTORY)
+        .map_or(false, |dir| !dir.is_empty())
+}
+
 pub fn video_save_directory(root: bool) -> String {
     let appname = crate::get_app_name();
 
@@ -1028,10 +1082,12 @@ pub fn video_save_directory(root: bool) -> String {
             {
                 return locked.clone();
             }
-            let drive = std::env::var("SystemDrive").unwrap_or("C:".to_owned());
-            let dir =
-                std::path::PathBuf::from(format!("{drive}\\ProgramData\\HopToDesk\\recording",));
-            return dir.to_string_lossy().to_string();
+            if crate::platform::multi_session_enabled() || crate::common::is_session_agent() {
+                return crate::platform::private_recording_directory()
+                    .to_string_lossy()
+                    .to_string();
+            }
+            return shared_recording_directory();
         }
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]

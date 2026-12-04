@@ -50,6 +50,64 @@ pub struct VpxEncoder {
     id: VpxVideoCodecId,
     i444: bool,
     yuvfmt: EncodeYuvFormat,
+    calm_q_max: u32,
+    drop_watch: DropWatch,
+}
+
+const MOTION_Q_MAX: u32 = 63;
+const DROPS_TO_GO_COARSE: u32 = 4;
+const CALM_FRAMES_TO_RESTORE: u32 = 10;
+const IDLE_GAP_MS: i64 = 1000;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum QMaxChange {
+    GoCoarse,
+    Restore,
+}
+
+#[derive(Default)]
+struct DropWatch {
+    coarse: bool,
+    recent_drops: u8,
+    calm_frames: u32,
+    last_ms: Option<i64>,
+}
+
+impl DropWatch {
+    fn idle_since_last_frame(&mut self, ms: i64) -> bool {
+        let idle = self
+            .last_ms
+            .map_or(false, |last| ms.saturating_sub(last) > IDLE_GAP_MS);
+        self.last_ms = Some(ms);
+        idle
+    }
+
+    fn on_frame(&mut self, ms: i64, dropped: bool, coded_in_calm_range: bool) -> Option<QMaxChange> {
+        if self.idle_since_last_frame(ms) {
+            self.recent_drops = 0;
+            self.calm_frames = 0;
+            if self.coarse {
+                return Some(QMaxChange::Restore);
+            }
+        }
+        if !self.coarse {
+            self.recent_drops = (self.recent_drops << 1) | dropped as u8;
+            return (self.recent_drops.count_ones() >= DROPS_TO_GO_COARSE)
+                .then_some(QMaxChange::GoCoarse);
+        }
+        if dropped || !coded_in_calm_range {
+            self.calm_frames = 0;
+            return None;
+        }
+        self.calm_frames += 1;
+        (self.calm_frames >= CALM_FRAMES_TO_RESTORE).then_some(QMaxChange::Restore)
+    }
+
+    fn changed(&mut self, coarse: bool) {
+        self.coarse = coarse;
+        self.recent_drops = 0;
+        self.calm_frames = 0;
+    }
 }
 
 pub struct VpxDecoder {
@@ -176,6 +234,8 @@ impl EncoderApi for VpxEncoder {
                     id: config.codec,
                     i444,
                     yuvfmt: Self::get_yuvfmt(config.width, config.height, i444),
+                    calm_q_max: q_max,
+                    drop_watch: Default::default(),
                 })
             }
             #[allow(unreachable_patterns)]
@@ -195,6 +255,8 @@ impl EncoderApi for VpxEncoder {
             frames.push(VpxEncoder::create_frame(frame));
         }
 
+        self.adapt_q_max_to_drops(ms, frames.is_empty());
+
         // to-do: flush periodically, e.g. 1 second
         if frames.len() > 0 {
             Ok(VpxEncoder::create_video_frame(self.id, frames))
@@ -210,8 +272,13 @@ impl EncoderApi for VpxEncoder {
     fn set_quality(&mut self, ratio: f32) -> ResultType<()> {
         let mut c = unsafe { *self.ctx.config.enc.to_owned() };
         let (q_min, q_max) = Self::calc_q_values(ratio);
+        self.calm_q_max = q_max;
         c.rc_min_quantizer = q_min;
-        c.rc_max_quantizer = q_max;
+        c.rc_max_quantizer = if self.drop_watch.coarse {
+            MOTION_Q_MAX
+        } else {
+            q_max
+        };
         c.rc_target_bitrate = Self::bitrate(self.width as _, self.height as _, ratio);
         call_vpx!(vpx_codec_enc_config_set(&mut self.ctx, &c));
         Ok(())
@@ -238,6 +305,42 @@ impl EncoderApi for VpxEncoder {
 }
 
 impl VpxEncoder {
+    fn adapt_q_max_to_drops(&mut self, ms: i64, dropped: bool) {
+        let coded_in_calm_range = !dropped
+            && self.drop_watch.coarse
+            && self.last_quantizer().map_or(false, |q| q <= self.calm_q_max);
+        match self.drop_watch.on_frame(ms, dropped, coded_in_calm_range) {
+            Some(QMaxChange::GoCoarse) => self.apply_q_max(MOTION_Q_MAX, true),
+            Some(QMaxChange::Restore) => self.apply_q_max(self.calm_q_max, false),
+            None => {}
+        }
+    }
+
+    fn apply_q_max(&mut self, q_max: u32, coarse: bool) {
+        let mut c = unsafe { *self.ctx.config.enc.to_owned() };
+        c.rc_max_quantizer = q_max;
+        let res = unsafe { vpx_codec_enc_config_set(&mut self.ctx, &c) };
+        if res != VPX_CODEC_OK {
+            log::warn!("vpx max quantizer {} not applied: {:?}", q_max, res);
+            self.drop_watch.changed(self.drop_watch.coarse);
+            return;
+        }
+        self.drop_watch.changed(coarse);
+        log::debug!("vpx max quantizer {} (coarse while dropping: {})", q_max, coarse);
+    }
+
+    fn last_quantizer(&mut self) -> Option<u32> {
+        let mut q: c_int = 0;
+        let res = unsafe {
+            vpx_codec_control_(
+                &mut self.ctx,
+                VP8E_GET_LAST_QUANTIZER_64 as _,
+                &mut q as *mut c_int,
+            )
+        };
+        (res == VPX_CODEC_OK && q >= 0).then_some(q as u32)
+    }
+
     pub fn encode<'a>(&'a mut self, pts: i64, data: &[u8], stride_align: usize) -> Result<EncodeFrames<'a>> {
         let bpp = if self.i444 { 24 } else { 12 };
         if data.len() < self.width * self.height * bpp / 8 {
@@ -602,3 +705,69 @@ impl Drop for Image {
 }
 
 unsafe impl Send for vpx_codec_ctx_t {}
+
+#[cfg(test)]
+mod drop_watch_tests {
+    use super::*;
+
+    const FRAME_MS: i64 = 66;
+
+    fn feed(watch: &mut DropWatch, start_ms: i64, frames: &[(bool, bool)]) -> Vec<Option<QMaxChange>> {
+        frames
+            .iter()
+            .enumerate()
+            .map(|(i, (dropped, calm))| watch.on_frame(start_ms + i as i64 * FRAME_MS, *dropped, *calm))
+            .collect()
+    }
+
+    #[test]
+    fn goes_coarse_on_fourth_drop_in_eight_frames() {
+        let mut watch = DropWatch::default();
+        let out = feed(&mut watch, 0, &[(true, false), (false, false), (true, false), (true, false), (false, false), (true, false)]);
+        assert_eq!(out.last(), Some(&Some(QMaxChange::GoCoarse)));
+        assert!(out[..5].iter().all(|c| c.is_none()));
+    }
+
+    #[test]
+    fn three_drops_do_not_go_coarse() {
+        let mut watch = DropWatch::default();
+        let mut frames = vec![(true, false); 3];
+        frames.extend(vec![(false, false); 20]);
+        assert!(feed(&mut watch, 0, &frames).iter().all(|c| c.is_none()));
+    }
+
+    #[test]
+    fn restores_after_ten_calm_frames_in_a_row() {
+        let mut watch = DropWatch::default();
+        watch.changed(true);
+        let mut frames = vec![(false, true); 9];
+        frames.push((false, false));
+        frames.extend(vec![(false, true); 10]);
+        let out = feed(&mut watch, 0, &frames);
+        assert_eq!(out.iter().filter(|c| c.is_some()).count(), 1);
+        assert_eq!(out.last(), Some(&Some(QMaxChange::Restore)));
+    }
+
+    #[test]
+    fn a_drop_restarts_the_calm_count() {
+        let mut watch = DropWatch::default();
+        watch.changed(true);
+        let mut frames = vec![(false, true); 9];
+        frames.push((true, false));
+        frames.extend(vec![(false, true); 9]);
+        assert!(feed(&mut watch, 0, &frames).iter().all(|c| c.is_none()));
+    }
+
+    #[test]
+    fn idle_gap_restores_and_forgets_old_drops() {
+        let mut watch = DropWatch::default();
+        watch.changed(true);
+        assert_eq!(watch.on_frame(0, false, false), None);
+        assert_eq!(watch.on_frame(IDLE_GAP_MS + 1, false, false), Some(QMaxChange::Restore));
+
+        let mut calm = DropWatch::default();
+        feed(&mut calm, 0, &[(true, false); 3]);
+        assert_eq!(calm.on_frame(10 * IDLE_GAP_MS, true, false), None);
+        assert_eq!(calm.recent_drops.count_ones(), 1);
+    }
+}

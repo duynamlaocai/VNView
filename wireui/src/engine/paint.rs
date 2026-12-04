@@ -1226,9 +1226,39 @@ pub fn decode_data_uri_image(src: &str) -> Option<(u32, u32, std::sync::Arc<Vec<
     // Tolerate the malformed `data: image/png;base64, iVBOR...` (stray spaces).
     let b64: String = s.split("base64,").nth(1)?.split_whitespace().collect();
     let bytes = super::css::decode_base64(&b64)?;
-    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h, rgba) = decode_image(&bytes)?;
+    Some((w, h, std::sync::Arc::new(rgba)))
+}
+
+pub fn decode_image(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory(bytes)
+        .or_else(|err| {
+            let png = largest_ico_png(bytes).ok_or(err)?;
+            image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        })
+        .ok()?
+        .into_rgba8();
     let (w, h) = img.dimensions();
-    Some((w, h, std::sync::Arc::new(img.into_raw())))
+    Some((w, h, img.into_raw()))
+}
+
+fn largest_ico_png(ico: &[u8]) -> Option<&[u8]> {
+    const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let count = match ico.get(..6)? {
+        [0, 0, 1, 0, lo, hi] => u16::from_le_bytes([*lo, *hi]) as usize,
+        _ => return None,
+    };
+    (0..count)
+        .filter_map(|i| {
+            let entry = ico.get(6 + i * 16..6 + (i + 1) * 16)?;
+            let len = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
+            let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+            let png = ico.get(offset..offset.checked_add(len)?)?;
+            let width = u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
+            png.starts_with(PNG_SIGNATURE).then_some((width, png))
+        })
+        .max_by_key(|(width, _)| *width)
+        .map(|(_, png)| png)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1313,7 +1343,7 @@ pub fn tooltip_layout(
     // leaving only its tiny dark background box (the "black dot" near the cursor).
     let fam = ["opensans-semb".to_string(), "system-ui".to_string()];
     let max_text_width = (viewport_width - 28.0).max(40.0);
-    let mut layout = ts.build_layout(
+    let mut layout = ts.build_text_layout(
         text,
         12.0,
         400,

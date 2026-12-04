@@ -206,9 +206,14 @@ class Body: Reactor.Component
     function sendMsg(text) {
         if (!text) return;
         var { cid, connection } = this;
-        connection.msgs.push({ name: "me", text: text, time: getNowStr()});
-        handler.send_msg(cid, text);
-        body.update();
+        checkClickTime(function() {
+            connection.msgs.push({ name: "me", text: text, time: getNowStr()});
+            handler.send_msg(cid, text);
+            body.update();
+        }, function() {
+            var el = $(div.right-panel div.send input);
+            if (el && !el.value) el.value = text;
+        });
     }
 
     event click $(div.perm.keyboard) (e) {
@@ -518,13 +523,15 @@ event click $(div.close-chat) {
     adaptSizeForChat();
 }
 
-function checkClickTime(callback) {
+function checkClickTime(callback, refused = null) {
     var click_callback_time = getTime();
     handler.check_click_time(body.cid);
     self.timer(120ms, function() {
         var d = click_callback_time - handler.get_click_time();
         if (d > 120)
             callback();
+        else if (refused)
+            refused();
     });
 }
 
@@ -586,7 +593,6 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forw
     peer_id, name, authorized,
     keyboard, clipboard, audio, file, restart, recording, block_input, camera,
     security_numbers, avatar_image, from_switch, is_invite, is_terminal, secured, guest_timeout = 0, guest_auto_accept = true, countdown_by_policy = false) {
-    //stdout.println("new connection #" + id + ": " + peer_id);
     var conn;
     connections.map(function(c) {
 		if (c.id == id) conn = c;
@@ -897,5 +903,4 @@ function showConnectionError(title, message) {
 
 event click $(button#cancel) (evt) {
     var (cid, _) = body.getConn(evt.target);
-    // ... existing code ...
 }

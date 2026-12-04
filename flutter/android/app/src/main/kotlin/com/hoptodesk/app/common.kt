@@ -33,7 +33,7 @@ import java.util.*
 
 // intent action, extra
 val isRemoteInputAvailable: Boolean
-    get() = InputService.isOpen || ZebraInput.isAvailable
+    get() = InputService.isOpen || ZebraInput.isAvailable || SystemInput.isAvailable
 
 fun syncRemoteInputAvailable() {
     FFI.setRemoteInputAvailable(isRemoteInputAvailable)

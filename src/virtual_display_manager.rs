@@ -363,7 +363,7 @@ pub mod htd_idd {
         Ok(())
     }
 
-    fn is_only_display() -> bool {
+    pub fn is_only_display() -> bool {
         let ours = get_monitor_count();
         ours > 0 && ours == windows::get_device_names(None).len()
     }

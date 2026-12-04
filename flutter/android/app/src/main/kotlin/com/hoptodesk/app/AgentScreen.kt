@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.util.Base64
 import android.util.Log
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
@@ -30,12 +31,23 @@ object AgentScreen {
     private const val MAX_NODES = 500
     private const val TAP_MS = 60L
 
+    private const val ACCESSIBILITY_OFF =
+        "The HopToDesk accessibility service is off. Turn it on in Android Settings > Accessibility."
+    private const val NEEDS_ACCESSIBILITY =
+        "This device gives HopToDesk screen and input access without the accessibility service. Reading screen text and tapping by text need the accessibility service: use screenshot, then tap with x and y."
+
     private val executor = Executors.newSingleThreadExecutor()
 
     fun call(ctx: Context, name: String, argsJson: String): String {
         if (AgentCommands.isPlayBuild(ctx)) return error("Not available in the Google Play version of HopToDesk.")
-        val service = InputService.ctx
-            ?: return error("The HopToDesk accessibility service is off. Turn it on in Android Settings > Accessibility.")
+        val service = InputService.ctx ?: run {
+            SystemInput.connect(ctx)
+            return if (SystemInput.isAvailable || SystemCapture.isAvailable(ctx)) {
+                systemCall(ctx, name, argsJson)
+            } else {
+                error(ACCESSIBILITY_OFF)
+            }
+        }
         return try {
             val args = if (argsJson.isEmpty()) JSONObject() else JSONObject(argsJson)
             when (name) {
@@ -57,6 +69,62 @@ object AgentScreen {
             Log.e(logTag, "$name error: $e")
             error("$name failed: ${e.message}")
         }
+    }
+
+    private fun systemCall(ctx: Context, name: String, argsJson: String): String {
+        if (name != "screenshot" && name != "screen_size" && !SystemInput.isAvailable) {
+            return error(ACCESSIBILITY_OFF)
+        }
+        return try {
+            val args = if (argsJson.isEmpty()) JSONObject() else JSONObject(argsJson)
+            when (name) {
+                "screenshot" -> SystemCapture.screenshot(ctx)?.let { encodeBitmap(it) }
+                    ?: error("The device did not return a screen image.")
+                "tap" -> systemTap(args)
+                "swipe" -> systemGesture(
+                    args.optInt("x1"), args.optInt("y1"), args.optInt("x2"), args.optInt("y2"),
+                    args.optLong("duration_ms", 300).coerceIn(50, 5000)
+                )
+                "scroll" -> {
+                    val (start, end) = scrollPoints(realSize(ctx), args)
+                    systemGesture(start.x, start.y, end.x, end.y, 300)
+                }
+                "screen_size" -> screenSize(ctx)
+                "type_text" -> if (SystemInput.typeText(args.optString("text"))) ok().toString()
+                    else error("The text could not be typed. Tap a text field first.")
+                "global_action" -> systemGlobalAction(args.optString("action", "home"))
+                "read_screen", "foreground_app" -> error(NEEDS_ACCESSIBILITY)
+                else -> error("Unknown command: $name")
+            }
+        } catch (e: Exception) {
+            Log.e(logTag, "$name error: $e")
+            error("$name failed: ${e.message}")
+        }
+    }
+
+    private fun systemTap(args: JSONObject): String {
+        if (args.optString("text").isNotEmpty()) return error(NEEDS_ACCESSIBILITY)
+        val x = args.optInt("x", -1)
+        val y = args.optInt("y", -1)
+        if (x < 0 || y < 0) return error("Give x and y in screen pixels.")
+        if (!SystemInput.swipe(x, y, x, y, TAP_MS)) return error("Android rejected the tap.")
+        return ok().put("x", x).put("y", y).toString()
+    }
+
+    private fun systemGesture(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): String =
+        if (SystemInput.swipe(x1, y1, x2, y2, durationMs)) ok().toString()
+        else error("Android rejected the gesture.")
+
+    private fun systemGlobalAction(action: String): String {
+        val code = when (action.lowercase()) {
+            "back" -> KeyEvent.KEYCODE_BACK
+            "recents" -> KeyEvent.KEYCODE_APP_SWITCH
+            "notifications" -> KeyEvent.KEYCODE_NOTIFICATION
+            "lock_screen" -> KeyEvent.KEYCODE_SLEEP
+            "quick_settings" -> return error("quick_settings needs the accessibility service.")
+            else -> KeyEvent.KEYCODE_HOME
+        }
+        return if (SystemInput.key(code)) ok().toString() else error("Android rejected the key.")
     }
 
     private fun error(message: String): String = JSONObject().put("error", message).toString()
@@ -107,6 +175,10 @@ object AgentScreen {
         }
         val full = hardware.copy(Bitmap.Config.ARGB_8888, false)
         hardware.recycle()
+        return encodeBitmap(full)
+    }
+
+    private fun encodeBitmap(full: Bitmap): String {
         val factor = max(1f, max(full.width, full.height).toFloat() / MAX_IMAGE_EDGE)
         val image = if (factor > 1f) {
             Bitmap.createScaledBitmap(full, (full.width / factor).toInt(), (full.height / factor).toInt(), true)
@@ -235,31 +307,36 @@ object AgentScreen {
         return ok().toString()
     }
 
-    private fun realSize(service: InputService): Point {
+    private fun realSize(ctx: Context): Point {
         val size = Point()
         @Suppress("DEPRECATION")
-        (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealSize(size)
+        (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealSize(size)
         return size
     }
 
-    private fun screenSize(service: InputService): String {
-        val size = realSize(service)
+    private fun screenSize(ctx: Context): String {
+        val size = realSize(ctx)
         return JSONObject().put("width", size.x).put("height", size.y).toString()
     }
 
+    private fun scrollPoints(size: Point, args: JSONObject): Pair<Point, Point> {
+        val x = args.optInt("x", size.x / 2)
+        val y = args.optInt("y", size.y / 2)
+        val distance = args.optInt("amount", 3).coerceIn(1, 10) * size.y / 12
+        val end = when (args.optString("direction", "down")) {
+            "up" -> Point(x, (y + distance).coerceAtMost(size.y - 1))
+            "left" -> Point((x + distance).coerceAtMost(size.x - 1), y)
+            "right" -> Point((x - distance).coerceAtLeast(0), y)
+            else -> Point(x, (y - distance).coerceAtLeast(0))
+        }
+        return Pair(Point(x, y), end)
+    }
+
     private fun scroll(service: InputService, args: JSONObject): String {
-        val size = realSize(service)
-        val x = args.optInt("x", size.x / 2).toFloat()
-        val y = args.optInt("y", size.y / 2).toFloat()
-        val distance = (args.optInt("amount", 3).coerceIn(1, 10) * size.y / 12).toFloat()
+        val (start, end) = scrollPoints(realSize(service), args)
         val path = Path().apply {
-            moveTo(x, y)
-            when (args.optString("direction", "down")) {
-                "up" -> lineTo(x, (y + distance).coerceAtMost(size.y - 1f))
-                "left" -> lineTo((x + distance).coerceAtMost(size.x - 1f), y)
-                "right" -> lineTo((x - distance).coerceAtLeast(0f), y)
-                else -> lineTo(x, (y - distance).coerceAtLeast(0f))
-            }
+            moveTo(start.x.toFloat(), start.y.toFloat())
+            lineTo(end.x.toFloat(), end.y.toFloat())
         }
         if (!gesture(service, path, 300)) return error("Android rejected the scroll gesture.")
         return ok().toString()

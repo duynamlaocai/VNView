@@ -164,20 +164,49 @@ fn without_deleted_suffix(path: PathBuf) -> PathBuf {
     }
 }
 
+#[cfg(not(windows))]
+fn resolved_exe_path(path: PathBuf, whose: &str) -> ResultType<PathBuf> {
+    fs::canonicalize(&path).map_err(|err| {
+        anyhow::anyhow!(
+            "Failed to canonicalize {} executable path '{}': {}",
+            whose,
+            path.display(),
+            err
+        )
+        .into()
+    })
+}
+
+#[cfg(windows)]
+fn resolved_exe_path(path: PathBuf, whose: &str) -> ResultType<PathBuf> {
+    match fs::canonicalize(&path) {
+        Ok(resolved) => Ok(resolved),
+        Err(err) if path.is_absolute() && path.is_file() => {
+            log::debug!(
+                "Using the {} executable path '{}' as reported, it cannot be resolved: {}",
+                whose,
+                path.display(),
+                err
+            );
+            Ok(path)
+        }
+        Err(err) => Err(anyhow::anyhow!(
+            "Failed to canonicalize {} executable path '{}': {}",
+            whose,
+            path.display(),
+            err
+        )
+        .into()),
+    }
+}
+
 #[inline]
 fn current_exe_canonical_path() -> ResultType<PathBuf> {
     let current = std::env::current_exe()
         .map_err(|err| anyhow::anyhow!("Failed to resolve current executable path: {}", err))?;
     #[cfg(target_os = "linux")]
     let current = without_deleted_suffix(current);
-    fs::canonicalize(&current).map_err(|err| {
-        anyhow::anyhow!(
-            "Failed to canonicalize current executable path '{}': {}",
-            current.display(),
-            err
-        )
-        .into()
-    })
+    resolved_exe_path(current, "current")
 }
 
 #[cfg(target_os = "linux")]
@@ -192,14 +221,7 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
         )
     })?;
     let peer_exe = without_deleted_suffix(peer_exe);
-    fs::canonicalize(&peer_exe).map_err(|err| {
-        anyhow::anyhow!(
-            "Failed to canonicalize peer executable path '{}': {}",
-            peer_exe.display(),
-            err
-        )
-        .into()
-    })
+    resolved_exe_path(peer_exe, "peer")
 }
 
 #[cfg(target_os = "macos")]
@@ -222,14 +244,7 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
     }
     buffer.truncate(length as _);
     let path = PathBuf::from(String::from_utf8_lossy(&buffer).to_string());
-    fs::canonicalize(&path).map_err(|err| {
-        anyhow::anyhow!(
-            "Failed to canonicalize peer executable path '{}': {}",
-            path.display(),
-            err
-        )
-        .into()
-    })
+    resolved_exe_path(path, "peer")
 }
 
 #[cfg(windows)]
@@ -264,28 +279,25 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
             );
         }
         let path = PathBuf::from(String::from_utf16_lossy(&buffer[..size as usize]));
-        fs::canonicalize(&path).map_err(|err| {
-            anyhow::anyhow!(
-                "Failed to canonicalize peer executable path '{}': {}",
-                path.display(),
-                err
-            )
-            .into()
-        })
+        resolved_exe_path(path, "peer")
     }
+}
+
+#[cfg(any(windows, test))]
+fn comparable_windows_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let text = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
+    };
+    text.to_ascii_lowercase()
 }
 
 #[inline]
 pub(crate) fn executable_paths_match(left: &Path, right: &Path) -> bool {
     #[cfg(windows)]
     {
-        fn normalize(path: &Path) -> String {
-            let text = path.to_string_lossy().replace('/', "\\");
-            text.strip_prefix(r"\\?\")
-                .unwrap_or(&text)
-                .to_ascii_lowercase()
-        }
-        return normalize(left) == normalize(right);
+        return comparable_windows_path(left) == comparable_windows_path(right);
     }
     #[cfg(not(windows))]
     {

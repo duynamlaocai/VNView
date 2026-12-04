@@ -25,6 +25,7 @@ pub fn role_name(doc: &Document, key: NodeKey) -> &'static str {
         Some(Role::Link) => "Link",
         Some(Role::Image) => "Image",
         Some(Role::Label) => "Label",
+        Some(Role::Dialog) => "Dialog",
         Some(_) => "GenericContainer",
     }
 }
@@ -33,6 +34,9 @@ fn role_for(doc: &Document, key: NodeKey) -> Option<Role> {
     let n = doc.arena.get(key)?;
     if n.is_text() {
         return None;
+    }
+    if super::dialog::is_dialog(n) {
+        return Some(Role::Dialog);
     }
     let ty = n.attr("type").unwrap_or("");
     Some(match n.tag.as_str() {
@@ -224,6 +228,9 @@ fn visit(
 
     let is_static_text = !interactive && children.is_empty();
     let mut node = Node::new(if is_static_text { Role::Label } else { role });
+    if role == Role::Dialog {
+        node.set_modal();
+    }
     if !name.is_empty() {
         if is_static_text {
             node.set_value(name);
@@ -285,18 +292,20 @@ fn document_title(doc: &Document) -> String {
         .find(|k| doc.arena.get(*k).map_or(false, |n| n.tag == "title"))
         .map(|k| doc.collect_text(k).trim().to_string())
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "HopToDesk".to_string())
+        .unwrap_or_else(crate::app_title)
 }
 
 pub fn build_update(
     doc: &Document,
     rects: &HashMap<NodeKey, (f32, f32, f32, f32)>,
     scale: f32,
+    modal: Option<NodeKey>,
 ) -> TreeUpdate {
     let title = document_title(doc);
     let mut nodes = Vec::new();
     let mut children = Vec::new();
-    if let Some(id) = visit(doc, rects, scale, doc.root, &mut nodes) {
+    let top = modal.filter(|&m| doc.arena.contains_key(m)).unwrap_or(doc.root);
+    if let Some(id) = visit(doc, rects, scale, top, &mut nodes) {
         children.push(id);
     }
     let mut root = Node::new(Role::Window);
@@ -378,7 +387,7 @@ pub fn take_pending(doc: &Document) -> Vec<(PendingAction, NodeKey)> {
 
 struct A11y {
     adapter: SubclassingAdapter,
-    last: Option<(u64, Option<NodeId>)>,
+    last: Option<(u64, Option<NodeId>, Option<NodeKey>)>,
 }
 
 thread_local! {
@@ -430,21 +439,26 @@ pub fn install(ns_view: *mut std::ffi::c_void, wake: Wake) {
     });
 }
 
-pub fn push(doc: &Document, rects: &HashMap<NodeKey, (f32, f32, f32, f32)>, scale: f32) {
+pub fn push(
+    doc: &Document,
+    rects: &HashMap<NodeKey, (f32, f32, f32, f32)>,
+    scale: f32,
+    modal: Option<NodeKey>,
+) {
     ADAPTER.with(|slot| {
         let mut slot = slot.borrow_mut();
         let Some(a11y) = slot.as_mut() else {
             return;
         };
         let forced = NEEDS_FULL_TREE.with(|f| f.replace(false));
-        let key = (super::dom::layout_epoch(), focused(doc));
+        let key = (super::dom::layout_epoch(), focused(doc), modal);
         if !forced && a11y.last.as_ref() == Some(&key) {
             return;
         }
         a11y.last = Some(key);
         if let Some(events) = a11y
             .adapter
-            .update_if_active(|| build_update(doc, rects, scale))
+            .update_if_active(|| build_update(doc, rects, scale, modal))
         {
             events.raise();
         }
@@ -620,7 +634,7 @@ mod tree_tests {
             .unwrap()
             .engine;
         let eb = e.borrow();
-        build_update(&eb.doc, &HashMap::new(), 1.0)
+        build_update(&eb.doc, &HashMap::new(), 1.0, None)
     }
 
     #[test]
@@ -714,7 +728,7 @@ mod tree_tests {
     fn the_tree_carries_named_controls_and_never_the_password() {
         let e = doc();
         let eb = e.borrow();
-        let update = build_update(&eb.doc, &HashMap::new(), 1.0);
+        let update = build_update(&eb.doc, &HashMap::new(), 1.0, None);
 
         let labels: Vec<String> = update
             .nodes

@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.90"
+version = "1.46.94"
 authors = ["hoptodesk <info@hoptodesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -59,7 +59,7 @@ errno = "0.3"
 crossbeam-queue = "0.3"
 chrono = "0.4.41"
 turn = { path = "libs/turn" }
-tokio-rustls = "0.24"
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
 webpki-roots = "0.26.7"
 webrtc-util = "0.7"
 futures = "0.3"
@@ -183,7 +183,7 @@ keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
 tray-icon = { git = "https://github.com/tauri-apps/tray-icon", rev = "d4078696edba67b0ab42cef67e6a421a0332c96f" }
 tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
 notify-rust = { version = "4", default-features = false, features = ["z"] }
-image = { version = "=0.24.7", default-features = false, features = ["png", "ico"] }
+image = { version = "=0.24.7", default-features = false, features = ["png", "ico", "jpeg"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
@@ -242,6 +242,7 @@ system_shutdown = { path = "libs/system_shutdown" }
 libxdo-sys = { path = "libs/libxdo-sys-stub" }
 muda = { path = "libs/muda" }
 stun = { path = "libs/stun" }
+socket2 = { path = "libs/socket2" }
 
 [patch."https://github.com/rustdesk-org/arboard"]
 arboard = { path = "libs/arboard" }

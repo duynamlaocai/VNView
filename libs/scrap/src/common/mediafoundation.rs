@@ -19,8 +19,9 @@ use windows::Win32::Media::MediaFoundation::{
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY,
     MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
     MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
-    MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC_UNLOCK, MFSampleExtension_CleanPoint,
-    MFVideoInterlace_Progressive, eAVEncH264VProfile_Main,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC_UNLOCK,
+    MFSampleExtension_CleanPoint, MFVideoArea, MFVideoInterlace_Progressive,
+    eAVEncH264VProfile_Main,
 };
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -456,6 +457,8 @@ pub struct MfDecoder {
     width: u32,
     height: u32,
     stride: u32,
+    visible_width: u32,
+    visible_height: u32,
 }
 
 impl MfDecoder {
@@ -494,6 +497,8 @@ impl MfDecoder {
             width: 0,
             height: 0,
             stride: 0,
+            visible_width: 0,
+            visible_height: 0,
         };
         decoder.refresh_output_geometry();
         Ok(decoder)
@@ -527,6 +532,23 @@ impl MfDecoder {
                 if self.stride == 0 {
                     self.stride = self.width;
                 }
+                (self.visible_width, self.visible_height) = (self.width, self.height);
+                let mut area = MFVideoArea::default();
+                let area_bytes = std::slice::from_raw_parts_mut(
+                    &mut area as *mut MFVideoArea as *mut u8,
+                    std::mem::size_of::<MFVideoArea>(),
+                );
+                if t.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, area_bytes, None).is_ok()
+                    && area.OffsetX.value == 0
+                    && area.OffsetY.value == 0
+                    && area.Area.cx > 0
+                    && area.Area.cy > 0
+                    && area.Area.cx as u32 <= self.width
+                    && area.Area.cy as u32 <= self.height
+                {
+                    (self.visible_width, self.visible_height) =
+                        (area.Area.cx as u32, area.Area.cy as u32);
+                }
             }
         }
     }
@@ -552,6 +574,22 @@ impl MfDecoder {
             }
         }
         Ok(frames)
+    }
+
+    fn visible_nv12(&self, decoded: &[u8]) -> (Vec<u8>, u32) {
+        let stride = self.stride as usize;
+        let visible_rows = self.visible_height as usize;
+        let visible_chroma_rows = (visible_rows + 1) / 2;
+        let chroma_start = stride * self.height as usize;
+        if visible_rows == self.height as usize
+            || decoded.len() < chroma_start + stride * visible_chroma_rows
+        {
+            return (decoded.to_vec(), self.height);
+        }
+        let mut nv12 = Vec::with_capacity(stride * (visible_rows + visible_chroma_rows));
+        nv12.extend_from_slice(&decoded[..stride * visible_rows]);
+        nv12.extend_from_slice(&decoded[chroma_start..chroma_start + stride * visible_chroma_rows]);
+        (nv12, self.visible_height)
     }
 
     fn process_output(&mut self) -> ResultType<Option<MfDecodedFrame>> {
@@ -588,13 +626,14 @@ impl MfDecoder {
                     let mut ptr = std::ptr::null_mut();
                     let mut len = 0u32;
                     buffer.Lock(&mut ptr, None, Some(&mut len))?;
-                    let nv12 = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+                    let (nv12, height) =
+                        self.visible_nv12(std::slice::from_raw_parts(ptr, len as usize));
                     buffer.Unlock()?;
                     Ok(Some(MfDecodedFrame {
                         nv12,
                         stride_y: self.stride as i32,
-                        width: self.width as i32,
-                        height: self.height as i32,
+                        width: self.visible_width as i32,
+                        height: height as i32,
                     }))
                 }
                 Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => Ok(None),

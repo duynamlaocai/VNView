@@ -25,6 +25,9 @@ fn pack_ui_archive(root: &std::path::Path, out: &std::path::Path) {
                     if name == "index.tis" && std::env::var("CARGO_FEATURE_FIPS").is_ok() {
                         data = fips_about(data);
                     }
+                    if lower.ends_with(".tis") || lower.ends_with(".css") {
+                        data = strip_ui_source(data);
+                    }
                     entries.push((name, data));
                 }
             }
@@ -45,7 +48,46 @@ fn pack_ui_archive(root: &std::path::Path, out: &std::path::Path) {
         std::fs::create_dir_all(parent).ok();
     }
     std::fs::write(out, &buf).unwrap_or_else(|e| panic!("write {}: {}", out.display(), e));
-    println!("cargo:warning=packed {} UI files into {}", entries.len(), out.display());
+}
+
+#[cfg(feature = "packui")]
+fn strip_ui_source(data: Vec<u8>) -> Vec<u8> {
+    let Ok(text) = String::from_utf8(data.clone()) else { return data };
+    let mut out = String::with_capacity(text.len());
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if in_block {
+            if let Some(end) = line.find("*/") {
+                in_block = false;
+                let rest = line[end + 2..].trim();
+                if !rest.is_empty() {
+                    out.push_str(rest);
+                    out.push('\n');
+                }
+            }
+            continue;
+        }
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if line.starts_with("/*") {
+            match line[2..].find("*/") {
+                Some(end) => {
+                    let rest = line[end + 4..].trim();
+                    if !rest.is_empty() {
+                        out.push_str(rest);
+                        out.push('\n');
+                    }
+                }
+                None => in_block = true,
+            }
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.into_bytes()
 }
 
 #[cfg(feature = "packui")]
@@ -110,14 +152,7 @@ println!("cargo:rustc-link-lib=framework=SystemConfiguration");
 #[cfg(target_os = "macos")]
 fn build_mac() {
     let file = "src/platform/macos.mm";
-    let mut b = cc::Build::new();
-    if let Ok(os_version::OsVersion::MacOS(v)) = os_version::detect() {
-        let v = v.version;
-        if v.contains("10.14") {
-            b.flag("-DNO_InputMonitoringAuthStatus=1");
-        }
-    }
-    b.file(file).compile("macos");
+    cc::Build::new().file(file).compile("macos");
     println!("cargo:rerun-if-changed={}", file);
 }
 
@@ -197,9 +232,35 @@ fn send_menu_class_id() {
     );
 }
 
+fn gen_version() {
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    let manifest = std::fs::read_to_string("Cargo.toml").unwrap();
+    let version = manifest
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == "version" && !value.contains('=')).then(|| value.trim().to_owned())
+        })
+        .unwrap();
+    std::fs::write(
+        "./src/version.rs",
+        format!(
+            "pub const VERSION: &str = {version};\ninclude!(concat!(env!(\"OUT_DIR\"), \"/build_date.rs\"));\n"
+        ),
+    )
+    .unwrap();
+    let build_date = chrono::Local::now().format("%Y-%m-%d %H:%M");
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set by cargo");
+    std::fs::write(
+        std::path::Path::new(&out_dir).join("build_date.rs"),
+        format!("#[allow(dead_code)]\npub const BUILD_DATE: &str = \"{build_date}\";\n"),
+    )
+    .unwrap();
+}
+
 fn main() {
     send_menu_class_id();
-    hbb_common::gen_version();
+    gen_version();
     install_android_deps();
     fips_module();
 
