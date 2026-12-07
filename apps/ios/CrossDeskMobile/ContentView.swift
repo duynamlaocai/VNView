@@ -430,8 +430,7 @@ private struct ConnectionHomeView: View {
     }
 
     private var announcementPlacement: ToolbarItemPlacement {
-        if #available(iOS 27.0, *) { return .topBarPinnedTrailing }
-        return .navigationBarTrailing
+        .navigationBarTrailing
     }
 
     private var signalStatusBadge: some View {
@@ -572,19 +571,28 @@ private struct ConnectionHomeView: View {
                 let count = Text(String(format: NSLocalizedString("%1$@ 台设备", comment: ""), String(connections.count)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
-                        title
-                        Spacer(minLength: 8)
-                        count
-                        recentGroupPicker
-                    }
-                    VStack(alignment: .trailing, spacing: 4) {
+                if #available(iOS 16.0, *) {
+                    ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline) {
                             title
                             Spacer(minLength: 8)
                             count
+                            recentGroupPicker
                         }
+                        VStack(alignment: .trailing, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                title
+                                Spacer(minLength: 8)
+                                count
+                            }
+                            recentGroupPicker
+                        }
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline) {
+                        title
+                        Spacer(minLength: 8)
+                        count
                         recentGroupPicker
                     }
                 }
@@ -1322,7 +1330,6 @@ private struct ServerSettingsView: View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(NSLocalizedString("设置", comment: ""))
         .navigationBarTitleDisplayMode(.inline)
-        .scrollDismissesKeyboard(.interactively)
         .background {
             KeyboardDismissTapView {
                 focusedServerField = nil

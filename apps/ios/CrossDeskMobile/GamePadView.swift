@@ -20,7 +20,7 @@ struct GamePadView: UIViewRepresentable {
     static func dismantleUIView(_ view: GamePadSurface, coordinator: ()) { view.releaseInput() }
 }
 
-final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
+final class GamePadSurface: UIView {
     private struct Control: Decodable {
         let id: Int, key: Int, size: Int
         let x: CGFloat, y: CGFloat, radius: CGFloat
@@ -37,7 +37,7 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
     private static let stickID = 1
     fileprivate static let lookID = 2
     private let hint = UILabel()
-    private lazy var controlMenu = UIEditMenuInteraction(delegate: self)
+    private var controlMenuInteraction: AnyObject?
     private let store = UserDefaults.standard
     private let settings = UIButton(type: .system), profiles = UIButton(type: .system),
         add = UIButton(type: .system)
@@ -75,7 +75,11 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         hint.textColor = .white
         hint.backgroundColor = UIColor(white: 0.15, alpha: 0.7)
         addSubview(hint)
-        addInteraction(controlMenu)
+        if #available(iOS 16.0, *) {
+            let menu = UIEditMenuInteraction(delegate: self)
+            controlMenuInteraction = menu
+            addInteraction(menu)
+        }
         updateTools()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -200,8 +204,12 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         present(alert)
     }
     private func editControl(_ c: Control) {
-        controlMenu.presentEditMenu(
-            with: UIEditMenuConfiguration(identifier: NSNumber(value: c.id), sourcePoint: c.center))
+        if #available(iOS 16.0, *), let menu = controlMenuInteraction as? UIEditMenuInteraction {
+            menu.presentEditMenu(
+                with: UIEditMenuConfiguration(identifier: NSNumber(value: c.id), sourcePoint: c.center))
+        } else {
+            resizeControl(c)
+        }
     }
     private func resizeControl(_ c: Control) {
         guard let layout else { return }
@@ -224,6 +232,7 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         alert.addAction(save)
         present(alert)
     }
+    @available(iOS 16.0, *)
     func editMenuInteraction(
         _ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
         suggestedActions: [UIMenuElement]
@@ -456,3 +465,6 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         }
     }
 }
+
+@available(iOS 16.0, *)
+extension GamePadSurface: UIEditMenuInteractionDelegate {}

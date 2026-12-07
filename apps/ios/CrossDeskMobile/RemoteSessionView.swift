@@ -2,6 +2,27 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+private extension View {
+    func compatOnGlobalFrameChange(_ action: @escaping (CGRect) -> Void) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { action(proxy.frame(in: .global)) }
+                    .onValueChange(of: proxy.frame(in: .global)) { action($0) }
+            }
+        )
+    }
+
+    @ViewBuilder
+    func compatPersistentSystemOverlaysHidden(_ hidden: Bool) -> some View {
+        if #available(iOS 16.0, *) {
+            self.persistentSystemOverlays(hidden ? .hidden : .automatic)
+        } else {
+            self
+        }
+    }
+}
+
 private enum RemoteKeyboardPalette {
     static let background = adaptive(light: .systemGray4,
                                      dark: .secondarySystemBackground)
@@ -123,7 +144,7 @@ struct RemoteSessionView: View {
                         }
                             .frame(width: videoRect.width,
                                    height: videoRect.height)
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { videoBottom = $0 }
+                            .compatOnGlobalFrameChange { videoBottom = $0.maxY }
                             .position(x: videoRect.midX, y: videoRect.midY)
                             .scaleEffect(viewport.scale, anchor: .center)
                             .offset(x: viewport.offset.width + (mouseLayout?.pan.width ?? 0),
@@ -251,7 +272,7 @@ struct RemoteSessionView: View {
         }
         .onPreferenceChange(PrivacyControlFrames.self) { privacyControlFrames = $0 }
         .statusBarHidden(isPhone || hasVerticalSystemBar)
-        .persistentSystemOverlays(isPhone ? .hidden : .automatic)
+        .compatPersistentSystemOverlaysHidden(isPhone)
         .alert(NSLocalizedString("升级提示", comment: ""), isPresented: Binding(
             get: { !session.privacyScreen.unlockNotice && session.remoteUpdateMessage != nil },
             set: { if !$0 && !session.privacyScreen.unlockNotice { session.dismissRemoteUpdate() } }
@@ -385,7 +406,7 @@ struct RemoteSessionView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                     Divider().frame(height: 48)
                     Button(NSLocalizedString("锁定", comment: "")) { session.lockPrivacyScreen() }
-                        .fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 48)
+                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48)
                         .disabled(session.viewOnly || !session.privacyScreen.canLock(at: session.privacyClock))
                 }
             }
@@ -517,61 +538,113 @@ struct RemoteSessionView: View {
                         }
                 }
 
-                FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
-                    if statusMenuVisible {
-                        FloatingSessionMenu(
-                            session: session,
-                            columnCount: menuColumns,
-                            gameActive: gameActive,
-                            toggleViewOnly: {
-                                mouseInput.releaseAll()
-                                keyboardInputVisible = false
-                                session.viewOnly.toggle()
-                                if session.viewOnly { statusMenuVisible = false }
-                                gameActive = !session.viewOnly && session.preferences.gameMode
-                            },
-                            toggleGame: {
-                                mouseInput.releaseAll()
-                                keyboardInputVisible = false
-                                gameActive.toggle()
-                                session.editSessionPreferences { $0.gameMode = gameActive }
-                                statusMenuVisible = false
-                            },
-                            toggleMouse: {
-                                mouseInput.releaseAll()
-                                session.editSessionPreferences { $0.virtualMouseVisible.toggle() }
-                                statusMenuVisible = false
-                            },
-                            releaseMouse: mouseInput.releaseAll,
-                            showKeyboard: {
-                                statusMenuVisible = false
-                                keyboardInputVisible.toggle()
-                            },
-                            chooseFile: {
-                                statusMenuVisible = false
-                                keyboardInputVisible = false
-                                showingFileImporter = true
-                            },
-                            close: {
-                                withAnimation(.easeOut(duration: 0.14)) {
+                if #available(iOS 16.0, *) {
+                    FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
+                        if statusMenuVisible {
+                            FloatingSessionMenu(
+                                session: session,
+                                columnCount: menuColumns,
+                                gameActive: gameActive,
+                                toggleViewOnly: {
+                                    mouseInput.releaseAll()
+                                    keyboardInputVisible = false
+                                    session.viewOnly.toggle()
+                                    if session.viewOnly { statusMenuVisible = false }
+                                    gameActive = !session.viewOnly && session.preferences.gameMode
+                                },
+                                toggleGame: {
+                                    mouseInput.releaseAll()
+                                    keyboardInputVisible = false
+                                    gameActive.toggle()
+                                    session.editSessionPreferences { $0.gameMode = gameActive }
                                     statusMenuVisible = false
+                                },
+                                toggleMouse: {
+                                    mouseInput.releaseAll()
+                                    session.editSessionPreferences { $0.virtualMouseVisible.toggle() }
+                                    statusMenuVisible = false
+                                },
+                                releaseMouse: mouseInput.releaseAll,
+                                showKeyboard: {
+                                    statusMenuVisible = false
+                                    keyboardInputVisible.toggle()
+                                },
+                                chooseFile: {
+                                    statusMenuVisible = false
+                                    keyboardInputVisible = false
+                                    showingFileImporter = true
+                                },
+                                close: {
+                                    withAnimation(.easeOut(duration: 0.14)) {
+                                        statusMenuVisible = false
+                                    }
+                                },
+                                disconnect: {
+                                    mouseInput.releaseAll()
+                                    statusMenuVisible = false
+                                    keyboardInputVisible = false
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        disconnectConfirmationVisible = true
+                                    }
                                 }
-                            },
-                            disconnect: {
-                                mouseInput.releaseAll()
-                                statusMenuVisible = false
-                                keyboardInputVisible = false
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    disconnectConfirmationVisible = true
-                                }
-                            }
-                        )
-                        .transition(.scale(scale: 0.94, anchor: .topTrailing)
-                            .combined(with: .opacity))
+                            )
+                            .transition(.scale(scale: 0.94, anchor: .topTrailing)
+                                .combined(with: .opacity))
+                        }
                     }
+                    .frame(width: containerSize.width, height: containerSize.height)
+                    .allowsHitTesting(statusMenuVisible)
+                } else if statusMenuVisible {
+                    FloatingSessionMenu(
+                        session: session,
+                        columnCount: menuColumns,
+                        gameActive: gameActive,
+                        toggleViewOnly: {
+                            mouseInput.releaseAll()
+                            keyboardInputVisible = false
+                            session.viewOnly.toggle()
+                            if session.viewOnly { statusMenuVisible = false }
+                            gameActive = !session.viewOnly && session.preferences.gameMode
+                        },
+                        toggleGame: {
+                            mouseInput.releaseAll()
+                            keyboardInputVisible = false
+                            gameActive.toggle()
+                            session.editSessionPreferences { $0.gameMode = gameActive }
+                            statusMenuVisible = false
+                        },
+                        toggleMouse: {
+                            mouseInput.releaseAll()
+                            session.editSessionPreferences { $0.virtualMouseVisible.toggle() }
+                            statusMenuVisible = false
+                        },
+                        releaseMouse: mouseInput.releaseAll,
+                        showKeyboard: {
+                            statusMenuVisible = false
+                            keyboardInputVisible.toggle()
+                        },
+                        chooseFile: {
+                            statusMenuVisible = false
+                            keyboardInputVisible = false
+                            showingFileImporter = true
+                        },
+                        close: {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                statusMenuVisible = false
+                            }
+                        },
+                        disconnect: {
+                            mouseInput.releaseAll()
+                            statusMenuVisible = false
+                            keyboardInputVisible = false
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                disconnectConfirmationVisible = true
+                            }
+                        }
+                    )
+                    .frame(width: panelWidth)
+                    .position(x: containerSize.width / 2, y: containerSize.height / 2)
                 }
-                .frame(width: containerSize.width, height: containerSize.height)
-                .allowsHitTesting(statusMenuVisible)
 
                 CrossDeskStatusOrb(isExpanded: statusMenuVisible)
                     .frame(width: Self.orbDiameter, height: Self.orbDiameter)
@@ -707,7 +780,7 @@ struct RemoteSessionView: View {
                 .frame(width: panelSize.width, height: panelSize.height)
                 .reportPrivacyControlFrame()
                 .background(RemoteKeyboardPanelFrame(geometry: keyboardGeometry))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
+                .compatOnGlobalFrameChange { _ in
                     keyboardGeometry.refreshCoveredFrames()
                 }
                 .onDisappear { keyboardGeometry.refreshCoveredFrames() }
@@ -790,28 +863,52 @@ struct RemoteSessionView: View {
         var controls = privacyControlFrames.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
         controls.append(CGRect(x: orb.x - 27, y: orb.y - 27, width: 54, height: 54))
         let warning = session.visiblePrivacyWarning
-        return PrivacyWarningLayout(videoBottom: bottom, limit: limit, controls: controls) {
-            HStack(spacing: 0) {
-                Image(systemName: "eye").font(.system(size: 18))
-                    .foregroundStyle(Color(red: 1, green: 0.77, blue: 0.43)).accessibilityHidden(true)
-                Text(warning).font(.subheadline).foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 10).padding(.vertical, 9)
-                Button(action: session.dismissPrivacyWarning) {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 48, height: 48).contentShape(Rectangle())
+        return Group {
+            if #available(iOS 16.0, *) {
+                PrivacyWarningLayout(videoBottom: bottom, limit: limit, controls: controls) {
+                    HStack(spacing: 0) {
+                        Image(systemName: "eye").font(.system(size: 18))
+                            .foregroundStyle(Color(red: 1, green: 0.77, blue: 0.43)).accessibilityHidden(true)
+                        Text(warning).font(.subheadline).foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 10).padding(.vertical, 9)
+                        Button(action: session.dismissPrivacyWarning) {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(NSLocalizedString("知道了", comment: ""))
+                    }
+                    .padding(.leading, 14)
+                    .background {
+                        RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.14, green: 0.15, blue: 0.17).opacity(0.95))
+                            .onTapGesture {}
+                    }
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.16)).allowsHitTesting(false) }
+                    .id(warning)
+                    .onAppear { UIAccessibility.post(notification: .announcement, argument: warning) }
                 }
-                .buttonStyle(.plain).accessibilityLabel(NSLocalizedString("知道了", comment: ""))
+            } else {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 0) {
+                        Image(systemName: "eye").font(.system(size: 18))
+                            .foregroundStyle(Color(red: 1, green: 0.77, blue: 0.43)).accessibilityHidden(true)
+                        Text(warning).font(.subheadline).foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 10).padding(.vertical, 9)
+                        Button(action: session.dismissPrivacyWarning) {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(NSLocalizedString("知道了", comment: ""))
+                    }
+                    .padding(.leading, 14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.14, green: 0.15, blue: 0.17).opacity(0.95)))
+                    .padding(.bottom, 20)
+                }
             }
-            .padding(.leading, 14)
-            .background {
-                RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.14, green: 0.15, blue: 0.17).opacity(0.95))
-                    .onTapGesture {} // Consume taps on the banner before they reach the remote desktop.
-            }
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.16)).allowsHitTesting(false) }
-            .id(warning)
-            .onAppear { UIAccessibility.post(notification: .announcement, argument: warning) }
         }
     }
 
@@ -1402,6 +1499,7 @@ private struct CrossDeskStatusOrb: View {
 
 /// Measure the menu before positioning it; no fixed height or later-frame
 /// preference update is needed when changing pages, text size or orientation.
+@available(iOS 16.0, *)
 private struct FloatingMenuLayout: Layout {
     let orbCenter: CGPoint
     let panelWidth: CGFloat
@@ -1445,6 +1543,7 @@ extension View {
     }
 }
 
+@available(iOS 16.0, *)
 private struct PrivacyWarningLayout: Layout {
     let videoBottom: CGFloat?
     let limit: CGFloat
@@ -1522,9 +1621,15 @@ private struct FloatingSessionMenu: View {
     var body: some View {
         // Prefer the full natural-height panel. Only use a scrolling body when
         // the available safe-area height cannot contain all of its content.
-        ViewThatFits(in: .vertical) {
-            panel(scrolls: false).fixedSize(horizontal: false, vertical: true)
-            panel(scrolls: true)
+        Group {
+            if #available(iOS 16.0, *) {
+                ViewThatFits(in: .vertical) {
+                    panel(scrolls: false).fixedSize(horizontal: false, vertical: true)
+                    panel(scrolls: true)
+                }
+            } else {
+                panel(scrolls: true)
+            }
         }
         .padding(12)
         .background(Color.white,
@@ -1738,8 +1843,21 @@ private struct FloatingSessionMenu: View {
                                 .frame(width: 60)
                         }
                         if let file = session.receivedFileURL {
-                            ShareLink(item: file) {
-                                Image(systemName: "square.and.arrow.up")
+                            if #available(iOS 16.0, *) {
+                                ShareLink(item: file) {
+                                    Image(systemName: "square.and.arrow.up")
+                                }
+                            } else {
+                                Button {
+                                    let vc = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                                    UIApplication.shared.connectedScenes
+                                        .compactMap { $0 as? UIWindowScene }
+                                        .flatMap { $0.windows }
+                                        .first(where: { $0.isKeyWindow })?
+                                        .rootViewController?.present(vc, animated: true)
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                }
                             }
                         }
                     }
@@ -1815,7 +1933,7 @@ private struct FloatingNetworkStatistics: View {
                 trafficRow(NSLocalizedString("音频", comment: ""), statistics: snapshot.report?.audio)
                 trafficRow(NSLocalizedString("数据", comment: ""), statistics: snapshot.report?.data)
                 trafficRow(NSLocalizedString("合计", comment: ""), statistics: snapshot.report?.total)
-                    .fontWeight(.semibold)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
                     .background(Color.blue.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
             }
             .font(.caption2.monospacedDigit())
