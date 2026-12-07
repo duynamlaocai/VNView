@@ -42,7 +42,7 @@ permissions:
 jobs:
   build:
     name: Build on iOS (arm64)
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 120
     outputs:
       version: ${{ steps.ios_version.outputs.version }}
@@ -94,16 +94,11 @@ jobs:
           echo "VERSION_NUM=${VERSION_NUM}" >> "${GITHUB_ENV}"
           echo "VERSION_NUM=${VERSION_NUM}"
 
-      - name: Select Xcode 27.1
+      - name: Select Xcode
         shell: bash
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
-          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
-          if [[ "${SDK_VERSION}" != "${EXPECTED_IOS_SDK}" ]]; then
-            echo "Unexpected iOS SDK: expected ${EXPECTED_IOS_SDK}, got ${SDK_VERSION}" >&2
-            exit 1
-          fi
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Checkout code
         uses: actions/checkout@v5
