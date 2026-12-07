@@ -30,7 +30,7 @@ class RdBridgeSession {
 
   bool Start(const std::string& local_id, const std::string& hbbs_host,
              const std::string& hbbr_host, const std::string& key,
-             PeerEventHandler* signal_handler);
+             MiniRtcPeerPtr* host_peer, PeerEventHandler* signal_handler);
   void Stop();
 
   void RegisterPeer(MiniRtcPeerPtr* peer, const std::string& remote_id, PeerEventHandler* handler);
@@ -66,6 +66,7 @@ class RdBridgeSession {
 
   mutable std::mutex mutex_;
   RdBridgeTransport transport_;
+  MiniRtcPeerPtr* host_peer_ = nullptr;
   PeerEventHandler* signal_handler_ = nullptr;
   std::string local_id_;
   std::unordered_map<MiniRtcPeerPtr*, std::shared_ptr<PeerRoute>> by_peer_;

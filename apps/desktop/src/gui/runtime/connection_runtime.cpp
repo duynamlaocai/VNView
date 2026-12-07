@@ -875,7 +875,9 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
     if (peer_to_init) {
       LOG_INFO("Create peer instance successful");
       LOG_DEBUG("Local peer id: [{}]", local_id);
-      MiniRtcInit(peer_to_init);
+      if (!UseRustDeskProtocol()) {
+        MiniRtcInit(peer_to_init);
+      }
       LOG_INFO("Peer initialization finished");
     }
   }
@@ -909,7 +911,12 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
     props->connection_status_.store(MiniRtcConnectionStatus::MiniRtcConnectionConnecting);
     std::string remote_id_with_pwd = remote_id + "@" + props->remote_password_;
     if (props->peer_) {
-      ret = MiniRtcJoinConnection(props->peer_, remote_id_with_pwd.c_str());
+      if (UseRustDeskProtocol() && rd_bridge_session_) {
+        rd_bridge_session_->RegisterPeer(props->peer_, remote_id, props->peer_events_.get());
+        ret = rd_bridge_session_->Connect(remote_id) ? 0 : -1;
+      } else {
+        ret = MiniRtcJoinConnection(props->peer_, remote_id_with_pwd.c_str());
+      }
       if (0 == ret) {
         props->rejoin_ = false;
       } else {

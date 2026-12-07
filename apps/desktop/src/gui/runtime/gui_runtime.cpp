@@ -470,12 +470,28 @@ int GuiRuntime::CreateConnectionPeer() {
     const auto announcement_cache = path_manager_->GetCachePath() / "announcement_catalog";
     const auto utf8 = announcement_cache.u8string();
     MiniRtcSetAnnouncementCacheDirectory(peer_, std::string(utf8.begin(), utf8.end()).c_str());
+    if (UseRustDeskProtocol()) {
+      const std::string host = signal_server_ip_self_;
+      const std::string local_id = strlen(self_hosted_id_) > 0 ? std::string(self_hosted_id_)
+                                                                : std::string(client_id_);
+      rd_bridge_session_ = std::make_unique<RdBridgeSession>();
+      BindRdBridge(rd_bridge_session_.get());
+      const bool ok = rd_bridge_session_->Start(
+          local_id, host + ":21116", host + ":21117", "", peer_, peer_events_.get());
+      LOG_INFO("RdBridgeSession started ({}:21116), ok={}", host, ok);
+      return ok ? 0 : -1;
+    }
     const int ret = MiniRtcInit(peer_);
     if (ret == 0) LOG_INFO("Peer initialization finished");
     return ret;
   }
   LOG_ERROR("Create peer instance failed");
   return -1;
+}
+
+bool GuiRuntime::UseRustDeskProtocol() const {
+  return config_center_ && config_center_->IsSelfHosted() &&
+         config_center_->GetSignalServerPort() == 21116;
 }
 
 void GuiRuntime::ReloadRecentConnections() {

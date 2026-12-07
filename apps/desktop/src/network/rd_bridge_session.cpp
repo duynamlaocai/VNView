@@ -37,11 +37,12 @@ RdBridgeSession::~RdBridgeSession() { Stop(); }
 
 bool RdBridgeSession::Start(const std::string& local_id, const std::string& hbbs_host,
                             const std::string& hbbr_host, const std::string& key,
-                            PeerEventHandler* signal_handler) {
+                            MiniRtcPeerPtr* host_peer, PeerEventHandler* signal_handler) {
   Stop();
   {
     std::lock_guard<std::mutex> lock(mutex_);
     local_id_ = local_id;
+    host_peer_ = host_peer;
     signal_handler_ = signal_handler;
   }
   return transport_.Start(
@@ -59,6 +60,7 @@ void RdBridgeSession::Stop() {
   std::lock_guard<std::mutex> lock(mutex_);
   by_peer_.clear();
   by_id_.clear();
+  host_peer_ = nullptr;
   signal_handler_ = nullptr;
 }
 
@@ -86,7 +88,7 @@ void RdBridgeSession::UnregisterPeer(MiniRtcPeerPtr* peer) {
 
 bool RdBridgeSession::HasPeer(MiniRtcPeerPtr* peer) const {
   std::lock_guard<std::mutex> lock(mutex_);
-  return by_peer_.find(peer) != by_peer_.end();
+  return (host_peer_ && peer == host_peer_) || by_peer_.find(peer) != by_peer_.end();
 }
 
 bool RdBridgeSession::Connect(const std::string& remote_id, bool force_relay) {
@@ -223,7 +225,18 @@ void RdBridgeSession::HandleStatus(RdTransportStatus status, const std::string& 
     sig_handler = signal_handler_;
     local_id_copy = local_id_;
     auto it = by_id_.find(peer_id);
-    if (it != by_id_.end()) route = it->second;
+    if (it != by_id_.end()) {
+      route = it->second;
+    } else if ((status == RdTransportStatus::PeerConnectedP2p ||
+                status == RdTransportStatus::PeerConnectedRelay) &&
+               signal_handler_ && !peer_id.empty()) {
+      route = std::make_shared<PeerRoute>();
+      route->remote_id = peer_id;
+      route->handler = signal_handler_;
+      route->encoder = std::make_unique<RdVideoEncoder>();
+      route->decoder = std::make_unique<RdVideoDecoder>();
+      by_id_[peer_id] = route;
+    }
   }
 
   switch (status) {
