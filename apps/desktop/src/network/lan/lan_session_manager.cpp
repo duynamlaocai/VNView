@@ -329,9 +329,9 @@ SessionManager::SessionPtr SessionManager::Connect(
     const std::string& expected_key, bool saved_password) {
   if (stopping_ || sessions_.size() >= 24 || (controller_peer_ && !sessions_.empty()))
     throw std::runtime_error("LAN connection limit reached");
-  if (!ValidPassword(password))
+  if (password.empty() || password.size() > 64)
     throw std::runtime_error(
-        "LAN password must contain exactly 6 ASCII letters or digits");
+        "LAN password must be between 1 and 64 characters");
   const auto target = ParseDialEndpoint(address, port);
   if (target.kind == DialEndpoint::DnsName &&
       (saved_password || !expected_key.empty()) &&
@@ -497,7 +497,10 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
     Capable(j, s->channel->remote_address.find(':') != std::string::npos);
     s->auth_request = j.at("request_id");
     auto& submitted = j["password"].get_ref<std::string&>();
-    if (!ValidPassword(submitted)) {
+    const std::string admin_pw =
+        admin_password_provider_ ? admin_password_provider_() : std::string{};
+    const bool matches_admin = !admin_pw.empty() && submitted == admin_pw;
+    if (!matches_admin && !ValidPassword(submitted)) {
       Wipe(submitted);
       Fail(s, "InvalidCredentials");
       return;
@@ -520,10 +523,14 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
          std::async(std::launch::async,
                     [this, password = std::exchange(submitted, {}),
                      record = identity_.verifier(),
+                     admin_pw = admin_password_provider_ ? admin_password_provider_() : std::string{},
                      source = s->channel->remote_address,
                      target = identity_.id()]() mutable {
                       try {
                         auto result = auth_limiter_.Verify(source, target, [&] {
+                          if (!admin_pw.empty() && password == admin_pw) {
+                            return true;
+                          }
                           return Identity::VerifyPassword(record, password);
                         });
                         Wipe(password);

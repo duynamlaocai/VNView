@@ -558,6 +558,14 @@ void GuiRuntime::CloseConnectionPeer() {
   for (const auto& id : controllers)
     HandleServerControllerDisconnected(id, "peer_closed");
 #ifdef _WIN32
+  if (original_windows_mouse_speed_ >= 1) {
+    SystemParametersInfoW(SPI_SETMOUSESPEED, 0,
+        reinterpret_cast<PVOID>(static_cast<UINT_PTR>(original_windows_mouse_speed_)),
+        SPIF_SENDCHANGE);
+    original_windows_mouse_speed_ = -1;
+  }
+#endif
+#ifdef _WIN32
   {
     std::lock_guard lock(local_host_state_mutex_);
     mirrored_controllers_.clear();

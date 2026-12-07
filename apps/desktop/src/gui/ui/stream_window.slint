@@ -7,6 +7,11 @@ import { RemoteCursor, AdjustedPointer } from "remote_cursor.slint";
 import { EndpointPopup } from "detail_popup.slint";
 import { FontAwesomeIcons, IconButton, PrimaryButton, SecondaryButton, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle, ScrollingText, HoverTooltip, ToggleSwitch } from "common.slint";
 
+export struct ChatEntry {
+    from-self: bool,
+    text: string,
+}
+
 export struct FileTransferEntry {
     name: string,
     status: string,
@@ -122,6 +127,79 @@ component StreamNotice inherits FlatSurface {
         x: 12px; y: 10px; width: parent.width - 24px;
         text: root.text; color: #805b12;
         font-size: root.text-size; wrap: word-wrap;
+    }
+}
+
+component QuickMenuTile inherits Rectangle {
+    in property <string> label;
+    in property <string> fa-icon: "";
+    in property <image> svg-icon;
+    in property <bool> use-svg: false;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> item-enabled: true;
+    callback clicked;
+
+    height: 66px;
+    border-radius: 10px;
+    background: !root.item-enabled ? #f4f5f7
+        : root.active ? (tile-touch.pressed ? #bfdbfe : tile-touch.has-hover ? #cfe2ff : #dbeafe)
+        : (tile-touch.pressed ? #e2e6ec : tile-touch.has-hover ? #eaedf2 : #f2f4f7);
+    animate background { duration: 100ms; easing: ease-out; }
+
+    VerticalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        padding-top: 8px;
+        padding-bottom: 6px;
+        spacing: 5px;
+        alignment: center;
+
+        Rectangle {
+            height: 22px;
+            if root.use-svg: Image {
+                width: 20px;
+                height: 20px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.svg-icon;
+                colorize: !root.item-enabled ? #9ca3af
+                    : root.danger ? #dc2626
+                    : root.active ? #1d4ed8 : #1f2937;
+            }
+            if !root.use-svg: Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.fa-icon;
+                font-family: "Font Awesome 6 Free";
+                font-weight: 900;
+                font-size: 17px;
+                color: !root.item-enabled ? #9ca3af
+                    : root.danger ? #dc2626
+                    : root.active ? #1d4ed8 : #1f2937;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 10.5px;
+            font-weight: 500;
+            color: !root.item-enabled ? #9ca3af
+                : root.danger ? #dc2626
+                : root.active ? #1d4ed8 : #1f2937;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+
+    tile-touch := TouchArea {
+        enabled: root.item-enabled;
+        mouse-cursor: root.item-enabled ? MouseCursor.pointer : MouseCursor.default;
+        scroll-event(event) => { accept }
+        clicked => { root.clicked(); }
     }
 }
 
@@ -513,7 +591,7 @@ component DisplayTabs inherits Rectangle {
 }
 
 export component StreamWindow inherits Window {
-    in property <string> session-title: "CrossDesk";
+    in property <string> session-title: "VNView";
     title: root.session-title;
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: 1280px;
@@ -680,7 +758,7 @@ export component StreamWindow inherits Window {
         : !root.service-warning-expired ? root.service-warning : "";
     in property <bool> video-settings-enabled: false;
     in property <string> video-settings-feedback: "";
-    in-out property <int> video-quality-index: 2;
+    in-out property <int> video-quality-index: 1;
     in property <bool> high-frame-rate-supported;
     private property <[string]> standard-frame-rates: ["30 fps", "60 fps"];
     private property <[string]> all-frame-rates: ["30 fps", "60 fps", "120 fps", "144 fps"];
@@ -764,7 +842,7 @@ export component StreamWindow inherits Window {
         ? StreamStrings.open-display-window + "\n" + StreamStrings.display-window-quality-hint
         : root.display-window-disabled-hint;
     in property <bool> secure-attention-supported: false;
-    private property <[string]> shortcut-items: ["Ctrl+Alt+Del", "Win+L", "Win"];
+    private property <[string]> shortcut-items: ["Ctrl+Alt+Del", "Win+L", "Win", "Tắt nguồn", "Khởi động lại"];
     private property <length> shortcut-menu-height: root.shortcut-items.length * 30px + 16px;
     callback send-shortcut(string);
     callback toggle-mouse-control;
@@ -778,6 +856,11 @@ export component StreamWindow inherits Window {
     callback select-file;
     callback close-file-transfer;
     callback toggle-stats;
+    in-out property <bool> chat-open: false;
+    in-out property <int> chat-unread: 0;
+    in-out property <string> chat-draft: "";
+    in property <[ChatEntry]> chat-messages;
+    callback send-chat(string);
     callback toggle-fullscreen;
     callback disconnect;
     callback stream-title-drag(int, length, length);
@@ -833,7 +916,9 @@ export component StreamWindow inherits Window {
     private property <length> stats-content-height:
         root.stats-header-height + root.stats-rows.length * root.stats-row-height + 134px;
     private property <length> stats-panel-height:
-        min(root.stats-content-height + 16px, max(0px, video.height - root.control-toolbar-height - root.control-panel-gap));
+        min(root.stats-content-height + 16px, max(0px, video.height - root.quick-toggle-height - 32px));
+    private property <length> stats-panel-width: min(380px, video.width - 24px);
+    private property <length> stats-panel-x: max(8px, video.width - self.stats-panel-width - 16px);
     private property <length> stats-panel-y: root.control-panel-y(root.stats-panel-height);
     private property <length> file-panel-x: 18px;
     private property <length> file-panel-y: video.height - min(210px, video.height * 0.35);
@@ -844,11 +929,12 @@ export component StreamWindow inherits Window {
     private property <float> display-menu-progress: 0.0;
     private property <length> display-menu-width: root.immersive-fullscreen
         ? min(video.width - 8px, max(180px, root.displays.length * 236px + 16px)) : 180px;
-    private property <length> display-menu-x: min(max(4px, control.x + display-button.x), video.width - root.display-menu-width - 4px);
+    private property <length> display-menu-x: max(8px, video.width - root.display-menu-width - 16px);
     private property <length> display-menu-height: root.immersive-fullscreen
         ? 32px : min(180px, root.displays.length * 30px + 16px);
     private property <length> display-menu-y: root.control-panel-y(root.display-menu-height);
     private property <bool> shortcut-menu-open: false;
+    private property <length> shortcut-menu-x: max(8px, video.width - 180px - 16px);
     private property <length> shortcut-menu-y: root.control-panel-y(root.shortcut-menu-height);
     in-out property <bool> video-menu-open: false;
     changed video-menu-open => { if !self.video-menu-open { root.commit-input-sensitivity(); } }
@@ -857,21 +943,36 @@ export component StreamWindow inherits Window {
         (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
         + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
         + (root.swap-macos-ctrl-cmd-visible ? 36px : 0px)
-        + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px);
+        + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px)
+        + 38px;
     private property <length> video-menu-height: min(root.settings-content-height,
-        max(control.y, video.height - control.y - root.control-toolbar-height) - root.control-panel-gap);
-    private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
+        max(120px, root.quick-toggle-y - 16px));
+    private property <length> video-menu-x: max(8px, video.width - root.video-menu-width - 16px);
     private property <length> video-menu-y: root.control-panel-y(root.video-menu-height);
     private property <bool> disconnect-menu-open: false;
     private property <length> disconnect-menu-width: min(220px, video.width - 8px);
     private property <length> disconnect-menu-height:
         disconnect-actions.y + disconnect-actions.height + 12px;
-    private property <length> disconnect-menu-x: min(max(4px,
-        control.x + close-button.x + close-button.width - root.disconnect-menu-width),
-        video.width - root.disconnect-menu-width - 4px);
+    private property <length> disconnect-menu-x: max(8px, video.width - root.disconnect-menu-width - 16px);
     private property <length> disconnect-menu-y: root.control-panel-y(root.disconnect-menu-height);
+    private property <bool> quick-menu-open: false;
+    private property <length> quick-toggle-width: 62px;
+    private property <length> quick-toggle-height: 34px;
+    private property <length> quick-toggle-x: max(8px, video.width - self.quick-toggle-width - 16px);
+    private property <length> quick-toggle-y: max(8px, video.height - self.quick-toggle-height - 14px);
+    private property <length> quick-menu-width: min(356px, max(240px, video.width - 24px));
+    private property <length> quick-menu-height: 458px;
+    private property <length> quick-menu-x: max(8px, video.width - self.quick-menu-width - 16px);
+    private property <length> quick-menu-y: max(8px, self.quick-toggle-y - self.quick-menu-height - 10px);
+    private property <bool> virtual-mouse-visible: true;
+    private property <bool> virtual-mouse-direct: true;
+    private property <bool> virtual-mouse-relative: false;
+    private property <length> virtual-mouse-x: 22px;
+    private property <length> virtual-mouse-y: max(24px, (video.height - 108px) / 2);
+    private property <length> virtual-cursor-x: video.width / 2;
+    private property <length> virtual-cursor-y: video.height / 2;
     private property <bool> control-menu-open:
-        root.display-menu-open || root.shortcut-menu-open || root.video-menu-open || root.disconnect-menu-open;
+        root.quick-menu-open || root.display-menu-open || root.shortcut-menu-open || root.video-menu-open || root.disconnect-menu-open;
     out property <bool> local-input-active: root.modal-visible || root.control-menu-open;
     changed control-menu-open => {
         root.keyboard-focus-changed(!root.control-menu-open && !root.modal-visible && input-focus.has-focus);
@@ -1032,15 +1133,14 @@ export component StreamWindow inherits Window {
     private property <length> native-approach-distance: -1px;
 
     pure function control-panel-y(panel-height: length) -> length {
-        let below = control.y + root.control-toolbar-height + root.control-panel-gap;
-        return below + panel-height <= video.height ? below
-            : max(0px, control.y - root.control-panel-gap - panel-height);
+        return max(8px, root.quick-toggle-y - panel-height - 10px);
     }
 
     function close-control-menus() {
         display-menu-open-timer.running = false;
         root.display-menu-animation-enabled = false;
         root.display-menu-progress = 0.0;
+        root.quick-menu-open = false;
         root.display-menu-open = false;
         root.shortcut-menu-open = false;
         root.video-menu-open = false;
@@ -1254,22 +1354,31 @@ export component StreamWindow inherits Window {
 
     is-local-control-area(pointer-x, pointer-y) => {
         if root.modal-visible { return true; }
-        let over-control = pointer-x >= root.control-surface-x
-            && pointer-x <= root.control-surface-x + root.control-surface-width
-            && pointer-y >= control.y
-            && pointer-y <= control.y + control.height;
-        let over-stats = root.stats-visible && root.control-content-visible
-            && pointer-x >= control.x && pointer-x <= control.x + control.width
+        let over-quick-toggle = pointer-x >= root.quick-toggle-x
+            && pointer-x <= root.quick-toggle-x + root.quick-toggle-width
+            && pointer-y >= root.quick-toggle-y
+            && pointer-y <= root.quick-toggle-y + root.quick-toggle-height;
+        let over-quick-menu = root.quick-menu-open
+            && pointer-x >= root.quick-menu-x
+            && pointer-x <= root.quick-menu-x + root.quick-menu-width
+            && pointer-y >= root.quick-menu-y
+            && pointer-y <= root.quick-menu-y + root.quick-menu-height;
+        let over-virtual-mouse = root.virtual-mouse-visible && !root.game-mouse-active
+            && pointer-x >= root.virtual-mouse-x
+            && pointer-x <= root.virtual-mouse-x + 64px
+            && pointer-y >= root.virtual-mouse-y
+            && pointer-y <= root.virtual-mouse-y + 106px;
+        let over-stats = root.stats-visible
+            && pointer-x >= root.stats-panel-x && pointer-x <= root.stats-panel-x + root.stats-panel-width
             && pointer-y >= root.stats-panel-y && pointer-y <= root.stats-panel-y + root.stats-panel-height;
         let over-display-menu = root.display-menu-open
             && pointer-x >= root.display-menu-x
             && pointer-x <= root.display-menu-x + root.display-menu-width
             && pointer-y >= root.display-menu-y
             && pointer-y <= root.display-menu-y + root.display-menu-height;
-        let shortcut-menu-x = control.x + shortcut-button.x;
-        let over-shortcut-menu = root.secure-attention-supported && root.shortcut-menu-open
-            && pointer-x >= shortcut-menu-x
-            && pointer-x <= shortcut-menu-x + 180px
+        let over-shortcut-menu = root.shortcut-menu-open
+            && pointer-x >= root.shortcut-menu-x
+            && pointer-x <= root.shortcut-menu-x + 180px
             && pointer-y >= root.shortcut-menu-y
             && pointer-y <= root.shortcut-menu-y + root.shortcut-menu-height;
         let over-video-menu = root.video-menu-open
@@ -1281,7 +1390,7 @@ export component StreamWindow inherits Window {
         let over-file-panel = root.file-transfer-visible
             && pointer-x >= root.file-panel-x && pointer-x <= root.file-panel-x + root.file-panel-width
             && pointer-y >= root.file-panel-y && pointer-y <= root.file-panel-y + root.file-panel-height;
-        return over-control || over-stats || over-display-menu || over-shortcut-menu
+        return over-quick-toggle || over-quick-menu || over-virtual-mouse || over-stats || over-display-menu || over-shortcut-menu
             || over-video-menu || over-disconnect-menu || over-file-panel;
     }
 
@@ -1563,6 +1672,8 @@ export component StreamWindow inherits Window {
                         }
                     }
                     pointer-event(event) => {
+                        root.virtual-cursor-x = self.mouse-x;
+                        root.virtual-cursor-y = self.mouse-y;
                         root.route-remote-pointer(event.button, event.kind, self.mouse-x, self.mouse-y, event.modifiers.shift);
                     }
                     scroll-event(event) => {
@@ -1658,9 +1769,7 @@ export component StreamWindow inherits Window {
             // Keep the toolbar anchor and hit area stable while the visual
             // capsule grows from the logo's docked edge.
             control := Rectangle {
-                // Preserve the dock position while moving between macOS Spaces.
-                // Reveal the controls once the window reaches its final position.
-                visible: !root.fullscreen-transitioning;
+                visible: false;
                 opacity: root.fullscreen-transitioning ? 0 : root.control-idle ? 0.5 : 1;
                 animate opacity {
                     duration: root.fullscreen-transitioning ? 0ms : 160ms;
@@ -1673,7 +1782,7 @@ export component StreamWindow inherits Window {
                         : max(self.height, root.immersive-control-pos-y), parent.height - self.height)
                     : min(max(0px, root.control-pos-y), parent.height - self.height);
                 width: root.control-visual-expanded
-                    ? min(80px + 8 * root.control-button-step + root.control-shortcut-width
+                    ? min(80px + 9 * root.control-button-step + root.control-shortcut-width
                         + root.control-privacy-width + root.control-game-width + root.control-microphone-width + root.control-minimize-width
                         + root.control-disconnect-gap, parent.width)
                     : root.control-toolbar-height;
@@ -1859,11 +1968,29 @@ export component StreamWindow inherits Window {
                     tooltip: root.stats-visible ? StreamStrings.hide-stats : StreamStrings.show-stats;
                     clicked => { root.close-control-menus(); root.toggle-stats(); }
                 }
+                chat-button := ControlBarButton {
+                    reveal-progress: root.control-content-progress;
+                    visible: root.control-content-visible;
+                    action-enabled: root.control-expanded;
+                    x: stats-button.x + root.control-button-step;
+                    y: (parent.height - self.height) / 2;
+                    icon: "\u{f075}"; selected: root.chat-open;
+                    tooltip: "Chat với đối tác";
+                    clicked => {
+                        root.close-control-menus();
+                        root.chat-open = !root.chat-open;
+                        if root.chat-open { root.chat-unread = 0; }
+                    }
+                    if root.chat-unread > 0 && !root.chat-open: Rectangle {
+                        x: parent.width - 9px; y: 3px; width: 7px; height: 7px;
+                        border-radius: 3.5px; background: #ef4444;
+                    }
+                }
                 minimize-button := ControlBarButton {
                     reveal-progress: root.control-content-progress;
                     visible: root.control-content-visible && root.fullscreen-enabled;
                     action-enabled: root.control-expanded && root.fullscreen-enabled;
-                    x: stats-button.x + root.control-button-step;
+                    x: chat-button.x + root.control-button-step;
                     y: (parent.height - self.height) / 2;
                     icon: FontAwesomeIcons.minus;
                     tooltip: StreamStrings.window-minimize;
@@ -1943,10 +2070,10 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            if root.stats-visible && root.control-content-visible: stats-panel := StreamControlSurface {
-                x: control.x; y: root.stats-panel-y;
-                width: control.width; height: root.stats-panel-height;
-                opacity: root.control-content-progress;
+            if root.stats-visible: stats-panel := StreamControlSurface {
+                x: root.stats-panel-x; y: root.stats-panel-y;
+                width: root.stats-panel-width; height: root.stats-panel-height;
+                opacity: 1;
                 z: 10;
                 clip: true;
                 TouchArea {
@@ -2332,20 +2459,29 @@ export component StreamWindow inherits Window {
                         }
                         VideoSettingRow {
                             label: StreamStrings.video-quality;
-                            options: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
+                            options: ["HD (720p)", "Full HD (1080p)", "2K / 4K Siêu nét"];
                             selected: root.video-quality-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index); }
+                            choose(index) => {
+                                root.video-quality-index = index;
+                                root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index);
+                            }
                         }
                         VideoSettingRow {
                             label: StreamStrings.frame-rate; options: root.high-frame-rate-supported ? root.all-frame-rates : root.standard-frame-rates;
                             selected: root.frame-rate-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, index, root.adaptation-policy-index); }
+                            choose(index) => {
+                                root.frame-rate-index = index;
+                                root.change-video-settings(root.video-quality-index, index, root.adaptation-policy-index);
+                            }
                         }
                         VideoSettingRow {
                             label: StreamStrings.adaptation-policy;
                             options: [StreamStrings.priority-frame-rate, StreamStrings.priority-quality, StreamStrings.priority-balanced];
                             selected: root.adaptation-policy-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, root.frame-rate-index, index); }
+                            choose(index) => {
+                                root.adaptation-policy-index = index;
+                                root.change-video-settings(root.video-quality-index, root.frame-rate-index, index);
+                            }
                         }
                         if !root.video-settings-enabled || root.video-settings-feedback != "": Text {
                             text: root.video-settings-enabled ? root.video-settings-feedback : StreamStrings.video-settings-unavailable; wrap: word-wrap;
@@ -2379,6 +2515,20 @@ export component StreamWindow inherits Window {
                         }
                         if root.sensitivity-error != "": Text {
                             text: root.sensitivity-error; color: #59636d; font-size: 11px; wrap: word-wrap;
+                        }
+                        SecondaryButton {
+                            height: 28px;
+                            width: parent.width - (root.settings-content-height > root.video-menu-height ? 34px : 20px);
+                            text: "Khôi phục mặc định";
+                            clicked => {
+                                root.video-quality-index = 1;
+                                root.frame-rate-index = 1;
+                                root.adaptation-policy-index = 1;
+                                root.change-video-settings(1, 1, 1);
+                                root.mouse-sensitivity-percent = 100;
+                                root.wheel-sensitivity-percent = 100;
+                                root.save-input-sensitivity(100, 100);
+                            }
                         }
                     }
                 }
@@ -2473,8 +2623,8 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            if root.secure-attention-supported && root.shortcut-menu-open: StreamControlSurface {
-                x: control.x + shortcut-button.x; y: root.shortcut-menu-y;
+            if root.shortcut-menu-open: StreamControlSurface {
+                x: root.shortcut-menu-x; y: root.shortcut-menu-y;
                 width: 180px; height: root.shortcut-menu-height; z: 11;
                 TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
                 VerticalLayout {
@@ -2488,6 +2638,452 @@ export component StreamWindow inherits Window {
                             mouse-cursor: MouseCursor.pointer;
                             scroll-event(event) => { accept }
                             clicked => { root.shortcut-menu-open = false; root.send-shortcut(shortcut); }
+                        }
+                    }
+                }
+            }
+
+            // Floating draggable virtual mouse widget (CrossDesk mobile style).
+            if root.virtual-mouse-visible && !root.modal-visible && !root.game-mouse-active: virtual-mouse := Rectangle {
+                x: min(max(8px, root.virtual-mouse-x), max(8px, video.width - self.width - 8px));
+                y: min(max(8px, root.virtual-mouse-y), max(8px, video.height - self.height - 8px));
+                width: 64px;
+                height: 106px;
+                border-radius: 32px;
+                background: #2b3038e8;
+                border-width: 1.5px;
+                border-color: #ffffff2e;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: #00000066;
+                z: 11;
+
+                // Left click button (top-left half).
+                Rectangle {
+                    x: 3px; y: 3px; width: 28px; height: 48px;
+                    border-top-left-radius: 28px;
+                    border-bottom-left-radius: 6px;
+                    background: vm-left.pressed ? #3b82f688 : vm-left.has-hover ? #ffffff18 : transparent;
+                    vm-left := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        scroll-event(event) => { accept }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down || event.kind == PointerEventKind.up {
+                                root.pointer-input(PointerEventButton.left, event.kind, root.virtual-cursor-x, root.virtual-cursor-y);
+                            }
+                        }
+                    }
+                }
+
+                // Right click button (top-right half).
+                Rectangle {
+                    x: 33px; y: 3px; width: 28px; height: 48px;
+                    border-top-right-radius: 28px;
+                    border-bottom-right-radius: 6px;
+                    background: vm-right.pressed ? #3b82f688 : vm-right.has-hover ? #ffffff18 : transparent;
+                    vm-right := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        scroll-event(event) => { accept }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down || event.kind == PointerEventKind.up {
+                                root.pointer-input(PointerEventButton.right, event.kind, root.virtual-cursor-x, root.virtual-cursor-y);
+                            }
+                        }
+                    }
+                }
+
+                // Horizontal separator below buttons.
+                Rectangle {
+                    x: 6px; y: 52px; width: 52px; height: 1px;
+                    background: #ffffff1f;
+                }
+
+                // Center scroll wheel strip.
+                Rectangle {
+                    x: 26px; y: 10px; width: 12px; height: 34px;
+                    border-radius: 6px;
+                    background: vm-wheel.pressed ? #60a5fa : #4b5563;
+                    border-width: 1px;
+                    border-color: #ffffff30;
+                    for i in 5: Rectangle {
+                        x: 2px; y: 5px + i * 5px; width: 8px; height: 1.5px;
+                        background: #d1d5db88;
+                    }
+                    vm-wheel := TouchArea {
+                        private property <length> last-y: 0px;
+                        private property <bool> dragging: false;
+                        mouse-cursor: MouseCursor.ns-resize;
+                        scroll-event(event) => {
+                            root.scroll-input(event.delta-x, event.delta-y, root.virtual-cursor-x, root.virtual-cursor-y);
+                            accept
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                self.last-y = self.mouse-y;
+                                self.dragging = true;
+                            } else if event.kind == PointerEventKind.move && self.dragging {
+                                let dy = self.mouse-y - self.last-y;
+                                if abs(dy) >= 4px {
+                                    root.scroll-input(0px, -dy * 3, root.virtual-cursor-x, root.virtual-cursor-y);
+                                    self.last-y = self.mouse-y;
+                                }
+                            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                self.dragging = false;
+                            }
+                        }
+                    }
+                }
+
+                // Bottom body: drag to reposition widget (or move remote cursor in relative mode).
+                Rectangle {
+                    x: 3px; y: 54px; width: 58px; height: 49px;
+                    border-bottom-left-radius: 28px;
+                    border-bottom-right-radius: 28px;
+                    background: vm-body.has-hover ? #ffffff0d : transparent;
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 16px;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: root.virtual-mouse-relative ? #60a5fa : #9ca3af;
+                    }
+
+                    vm-body := TouchArea {
+                        private property <bool> dragging: false;
+                        private property <length> press-x: 0px;
+                        private property <length> press-y: 0px;
+                        private property <length> last-cx: 0px;
+                        private property <length> last-cy: 0px;
+                        mouse-cursor: MouseCursor.move;
+                        scroll-event(event) => {
+                            root.scroll-input(event.delta-x, event.delta-y, root.virtual-cursor-x, root.virtual-cursor-y);
+                            accept
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                self.dragging = true;
+                                self.press-x = self.mouse-x;
+                                self.press-y = self.mouse-y;
+                                self.last-cx = self.mouse-x;
+                                self.last-cy = self.mouse-y;
+                            } else if event.kind == PointerEventKind.move && self.dragging {
+                                if root.virtual-mouse-relative {
+                                    let dx = self.mouse-x - self.last-cx;
+                                    let dy = self.mouse-y - self.last-cy;
+                                    root.virtual-cursor-x = min(max(0px, root.virtual-cursor-x + dx * 1.6), video.width);
+                                    root.virtual-cursor-y = min(max(0px, root.virtual-cursor-y + dy * 1.6), video.height);
+                                    root.pointer-input(PointerEventButton.other, PointerEventKind.move, root.virtual-cursor-x, root.virtual-cursor-y);
+                                    self.last-cx = self.mouse-x;
+                                    self.last-cy = self.mouse-y;
+                                } else {
+                                    root.virtual-mouse-x = min(max(8px, virtual-mouse.x + self.mouse-x - self.press-x), max(8px, video.width - virtual-mouse.width - 8px));
+                                    root.virtual-mouse-y = min(max(8px, virtual-mouse.y + self.mouse-y - self.press-y), max(8px, video.height - virtual-mouse.height - 8px));
+                                }
+                            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                self.dragging = false;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom-right chevron toggle pill.
+            if !root.fullscreen-transitioning && !root.modal-visible: Rectangle {
+                x: root.quick-toggle-x;
+                y: root.quick-toggle-y;
+                width: root.quick-toggle-width;
+                height: root.quick-toggle-height;
+                border-radius: 17px;
+                background: quick-toggle-touch.pressed ? #111827f2 : quick-toggle-touch.has-hover ? #1f2937e8 : #111827cc;
+                border-width: 1px;
+                border-color: #ffffff44;
+                z: 12;
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.quick-menu-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-up.svg");
+                    colorize: white;
+                }
+
+                quick-toggle-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    scroll-event(event) => { accept }
+                    clicked => {
+                        let next = !root.quick-menu-open;
+                        root.close-control-menus();
+                        root.quick-menu-open = next;
+                    }
+                }
+            }
+
+            // "Đã kết nối" 3x5 control grid card (CrossDesk mobile style).
+            if root.quick-menu-open && !root.modal-visible: FlatSurface {
+                x: root.quick-menu-x;
+                y: root.quick-menu-y;
+                width: root.quick-menu-width;
+                height: root.quick-menu-height;
+                background: white;
+                outline-color: UiSurface.edge;
+                border-radius: 16px;
+                z: 12;
+
+                TouchArea {
+                    mouse-cursor: default;
+                    scroll-event(event) => { accept }
+                }
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    // Header row: green status dot + "Đã kết nối" + close button.
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 10px; height: 28px;
+                            Rectangle {
+                                x: 0px; y: (parent.height - self.height) / 2;
+                                width: 8px; height: 8px; border-radius: 4px;
+                                background: #22c55e;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Đã kết nối";
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: #111827;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 26px; height: 26px; border-radius: 13px;
+                            background: qm-close.pressed ? #d1d5db : qm-close.has-hover ? #e5e7eb : #9ca3af88;
+                            Image {
+                                width: 12px; height: 12px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/close-white.svg");
+                            }
+                            qm-close := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.quick-menu-open = false; }
+                            }
+                        }
+                    }
+
+                    // Row 1
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Chế độ chơi game";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/gamepad.svg");
+                            active: root.game-mode-enabled;
+                            item-enabled: root.game-mouse-available;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                input-focus.focus();
+                                root.toggle-game-mode();
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Bàn phím";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/keyboard.svg");
+                            active: root.shortcut-menu-open;
+                            item-enabled: !root.view-only;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.shortcut-menu-open = true;
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Chạm gốc";
+                            fa-icon: "\u{f25a}";
+                            active: root.virtual-mouse-direct && root.mouse-control-enabled;
+                            clicked => {
+                                root.virtual-mouse-direct = true;
+                                root.virtual-mouse-relative = false;
+                                if !root.mouse-control-enabled { root.toggle-mouse-control(); }
+                                root.quick-menu-open = false;
+                            }
+                        }
+                    }
+
+                    // Row 2
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: root.virtual-mouse-visible ? "Ẩn chuột" : "Hiện chuột";
+                            use-svg: true;
+                            svg-icon: root.virtual-mouse-visible ? @image-url("icons/mouse-off.svg") : @image-url("icons/mouse.svg");
+                            active: !root.virtual-mouse-visible;
+                            clicked => {
+                                root.virtual-mouse-visible = !root.virtual-mouse-visible;
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Chuột tương đối";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/mouse.svg");
+                            active: root.virtual-mouse-relative;
+                            clicked => {
+                                root.virtual-mouse-relative = !root.virtual-mouse-relative;
+                                if root.virtual-mouse-relative {
+                                    root.virtual-mouse-visible = true;
+                                    root.virtual-mouse-direct = false;
+                                }
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Màn hình";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/monitor.svg");
+                            active: root.display-menu-open;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                display-menu-open-timer.running = false;
+                                root.display-menu-animation-enabled = false;
+                                root.display-menu-progress = 0.0;
+                                root.display-menu-open = true;
+                                display-menu-open-timer.running = true;
+                            }
+                        }
+                    }
+
+                    // Row 3
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Cài đặt hình ảnh";
+                            fa-icon: "\u{f1de}";
+                            active: root.video-menu-open;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.video-menu-open = true;
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Âm thanh";
+                            use-svg: true;
+                            svg-icon: root.audio-enabled ? @image-url("icons/volume.svg") : @image-url("icons/volume-off.svg");
+                            active: root.audio-enabled;
+                            clicked => { root.toggle-audio(); }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Gửi tệp";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/file-up.svg");
+                            item-enabled: !root.view-only;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.select-file();
+                            }
+                        }
+                    }
+
+                    // Row 4
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Trạng thái mạng";
+                            use-svg: true;
+                            svg-icon: @image-url("icons/stats.svg");
+                            active: root.stats-visible;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.toggle-stats();
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Ctrl+Alt+Del";
+                            fa-icon: "\u{f023}";
+                            item-enabled: !root.view-only;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.send-shortcut("Ctrl+Alt+Del");
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Bảng nhớ tạm";
+                            fa-icon: FontAwesomeIcons.clipboard;
+                            active: root.clipboard-globally-enabled && root.clipboard-enabled;
+                            item-enabled: !root.view-only && root.clipboard-globally-enabled;
+                            clicked => { root.toggle-clipboard(); }
+                        }
+                    }
+
+                    // Row 5
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: root.privacy-active ? "Đã bật màn hình riêng tư" : "Đã tắt màn hình riêng tư";
+                            use-svg: true;
+                            svg-icon: root.privacy-active ? @image-url("icons/eye-slash.svg") : @image-url("icons/eye.svg");
+                            active: root.privacy-active;
+                            item-enabled: root.privacy-visible && root.privacy-can-toggle && !root.view-only;
+                            clicked => { root.toggle-privacy(); }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Tắt nguồn";
+                            fa-icon: "\u{f011}";
+                            item-enabled: !root.view-only;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.send-shortcut("Tắt nguồn");
+                            }
+                        }
+                        QuickMenuTile {
+                            horizontal-stretch: 1;
+                            label: "Khởi động lại";
+                            fa-icon: "\u{f021}";
+                            item-enabled: !root.view-only;
+                            clicked => {
+                                root.quick-menu-open = false;
+                                root.send-shortcut("Khởi động lại");
+                            }
+                        }
+                    }
+
+                    // Full-width red Disconnect button.
+                    Rectangle {
+                        height: 42px;
+                        border-radius: 10px;
+                        background: qm-disconnect.pressed ? #b91c1c : qm-disconnect.has-hover ? #dc2626 : #ef4444;
+                        Text {
+                            text: "Ngắt kết nối";
+                            color: white;
+                            font-size: 14px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        qm-disconnect := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            scroll-event(event) => { accept }
+                            clicked => {
+                                root.close-control-menus();
+                                root.disconnect();
+                            }
                         }
                     }
                 }
@@ -2734,6 +3330,85 @@ export component StreamWindow inherits Window {
                 root.pointer-shift = event.modifiers.shift;
                 root.scroll-input(event.delta-x, event.delta-y, 0px, 0px);
                 accept
+            }
+        }
+
+        if root.chat-open: StreamControlSurface {
+            x: max(12px, parent.width - self.width - 16px);
+            y: max(12px, parent.height - self.height - 16px);
+            width: min(320px, parent.width - 24px);
+            height: min(360px, parent.height - 24px);
+            z: 205;
+            TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                HorizontalLayout {
+                    height: 26px; spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Chat với đối tác";
+                        font-size: 13px; font-weight: 700; color: #1c2940;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        width: 24px; height: 24px;
+                        icon: FontAwesomeIcons.xmark;
+                        clicked => { root.chat-open = false; }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 4px; spacing: 6px; alignment: start;
+                        if root.chat-messages.length == 0: Text {
+                            text: "Chưa có tin nhắn. Gửi lời nhắn cho đối tác...";
+                            font-size: 12px; color: #64748b; wrap: word-wrap;
+                        }
+                        for msg in root.chat-messages: HorizontalLayout {
+                            alignment: msg.from-self ? end : start;
+                            Rectangle {
+                                width: min(230px, msg-txt.preferred-width + 18px);
+                                height: msg-txt.preferred-height + 12px;
+                                border-radius: 10px;
+                                background: msg.from-self ? #2563eb : #e2e8f0;
+                                msg-txt := Text {
+                                    x: 9px; y: 6px;
+                                    width: parent.width - 18px;
+                                    text: msg.text;
+                                    font-size: 12px;
+                                    color: msg.from-self ? white : #1e293b;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    chat-input := RoundedLineEdit {
+                        horizontal-stretch: 1; height: 32px;
+                        text <=> root.chat-draft;
+                        placeholder-text: "Nhập tin nhắn...";
+                        accepted => {
+                            if root.chat-draft != "" {
+                                root.send-chat(root.chat-draft);
+                                root.chat-draft = "";
+                            }
+                        }
+                    }
+                    PrimaryButton {
+                        width: 58px; height: 32px;
+                        text: "Gửi";
+                        enabled: root.chat-draft != "";
+                        clicked => {
+                            if root.chat-draft != "" {
+                                root.send-chat(root.chat-draft);
+                                root.chat-draft = "";
+                                chat-input.focus();
+                            }
+                        }
+                    }
+                }
             }
         }
 

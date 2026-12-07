@@ -64,7 +64,7 @@ enum MouseFlag {
 };
 
 enum KeyFlag { key_down = 0, key_up };
-enum ServiceCommandFlag { send_sas = 0, lock_workstation };
+enum ServiceCommandFlag { send_sas = 0, lock_workstation, shutdown_host, reboot_host };
 
 // Largest relative displacement accepted from one packet, in host pixels.
 inline constexpr float kMaxRelativeMouseDelta = 10000.0f;

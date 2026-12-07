@@ -51,6 +51,8 @@ bool PrivacyController::Requested() const {
 void PrivacyController::SetText(const PrivacyScreenText& text) {
   std::lock_guard lock(mutex_);
   if (text_.unlock_hint == text.unlock_hint && text_.locked_hint == text.locked_hint &&
+      text_.brand_text == text.brand_text &&
+      text_.brand_color_index == text.brand_color_index &&
       text_.allow_local_unlock == text.allow_local_unlock &&
       text_.black_screen == text.black_screen && text_.display_off == text.display_off) return;
   if (text_.display_off != text.display_off && !engaged_.load()) last_capability_check_ = 0;
@@ -276,14 +278,18 @@ void PrivacyController::Run(Factory factory) {
         }
       }
       if (enable_pending_ && !disable_pending_) {
-        const auto caps = query();
-        if (quit_) break;
-        if (!enable_pending_ || disable_pending_) continue;
-        status_.supported = caps.overlay;
-        status_.input_block_supported = caps.block_input;
-        if (!caps.overlay || (block_requested_ && !caps.block_input)) {
-          FailLocked("Privacy screen unavailable: " + caps.reason);
-        } else if (!capture_running_) {
+        if (!status_.supported || (block_requested_ && !status_.input_block_supported)) {
+          const auto caps = query();
+          if (quit_) break;
+          if (!enable_pending_ || disable_pending_) continue;
+          status_.supported = caps.overlay;
+          status_.input_block_supported = caps.block_input;
+          if (!caps.overlay || (block_requested_ && !caps.block_input)) {
+            FailLocked("Privacy screen unavailable: " + caps.reason);
+            continue;
+          }
+        }
+        if (!capture_running_) {
           if (!automatic_enable_ || Now() - started_ > 10000)
             FailLocked("No desktop capture available for privacy screen");
         } else {

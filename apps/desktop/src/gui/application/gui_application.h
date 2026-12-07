@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +19,7 @@
 #include <remote_action.h>
 
 #include "application/signal_connection_indicator.h"
+#include "gui/features/license/license_client.h"
 #include "rendering/video_geometry.h"
 #include "runtime/cursor_state_provider.h"
 #include "runtime/cursor_image.h"
@@ -82,6 +84,7 @@ private:
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();
+  bool suppress_password_change_error_popup_ = false;
   void HandleCredentialRecovery();
   void SyncMainWindow();
   void ShowGalleryWindow();
@@ -167,7 +170,9 @@ private:
   void StartPortableWindowsServiceInstall();
   void JoinPortableWindowsServiceInstallThread();
 #endif
-  void ConnectFromUi(const std::string &remote_id);
+  void ConnectFromUi(const std::string &remote_id,
+                     const std::string &direct_password = {},
+                     bool remember_direct = false);
   void DisconnectSession(const std::string &remote_id);
   void CloseDisconnectedSessions();
   void ResetPointerMotion();
@@ -185,6 +190,15 @@ private:
   void SendKeyInput(const std::string &text, bool pressed, bool control,
                     bool alt, bool shift, bool meta);
   void Cleanup();
+  void InitializeLicense();
+  void SyncLicenseUi(const std::string& error_text = "",
+                     const std::string& status_text = "");
+  void PollLicenseTask();
+  enum class LicenseOp { None, Activate, Validate, Deactivate };
+  license::LicenseState license_state_;
+  std::atomic<bool> license_busy_{false};
+  std::future<license::LicenseResult> license_future_;
+  LicenseOp license_op_ = LicenseOp::None;
 
   void OpenFileDialog(const std::string& title,
                       std::function<void(std::string)> completion);
@@ -210,6 +224,7 @@ private:
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
   std::atomic<bool> video_present_queued_{false};
   std::atomic<bool> video_present_enabled_{false};
+  bool startup_password_rotated_ = false;
   SignalConnectionIndicator signal_connection_indicator_;
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
   bool use_xwayland_gui_ = false;

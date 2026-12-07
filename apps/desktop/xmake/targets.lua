@@ -397,6 +397,7 @@ function setup_targets()
     if is_os("windows") then
         target("crossdesk_privacy_window")
             set_kind("shared")
+            set_filename("vnview_privacy_window.dll")
             set_runtimes("MT")
             add_files("apps/desktop/src/platform/windows/privacy/band_module/main.cpp")
             add_files("apps/desktop/src/platform/windows/privacy/band_module/privacy_cover_renderer.cpp")
@@ -406,6 +407,7 @@ function setup_targets()
 
         target("crossdesk_privacy_cursor_helper")
             set_kind("binary")
+            set_filename("vnview_privacy_cursor_helper.exe")
             add_files("apps/desktop/src/platform/windows/privacy/cursor_helper/main.cpp")
     end
 
@@ -717,9 +719,13 @@ function setup_targets()
         -- version and use fmt's supported runtime-parser fallback here.
         add_defines("FMT_CONSTEVAL=")
         add_packages("slint", {public = true})
-        add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp")
+        add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp", "openh264")
         add_defines("ASIO_STANDALONE")
-        add_files("apps/desktop/src/network/lan/*.cpp")
+        add_files("apps/desktop/src/network/lan/*.cpp",
+            "apps/desktop/src/network/rd_bridge_transport.cpp",
+            "apps/desktop/src/network/rd_bridge_video.cpp",
+            "apps/desktop/src/network/rd_bridge_session.cpp")
+        add_includedirs("D:/ketnoiiiii/rustdesk_bridge/include")
         if not is_config("CROSSDESK_PORTABLE", true) then
             add_defines("CROSSDESK_HAS_UPDATER=1", {public = true})
             add_deps("updater_core")
@@ -739,6 +745,7 @@ function setup_targets()
             "apps/desktop/src/gui/rendering/*.cpp",
             "apps/desktop/src/gui/runtime/*.cpp",
             "apps/desktop/src/gui/features/about/*.cpp",
+            "apps/desktop/src/gui/features/license/*.cpp",
             "apps/desktop/src/gui/features/feedback/*.cpp",
             "apps/desktop/src/platform/common/gui/service_status_runtime.cpp",
             "apps/desktop/src/gui/features/devices/*.cpp", "apps/desktop/src/gui/features/input/*.cpp",
@@ -748,6 +755,7 @@ function setup_targets()
         -- version changes out of the flags for media and the rest of the GUI.
         add_files("apps/desktop/src/gui/application/gui_application.cpp",
             "apps/desktop/src/gui/runtime/peer_event_handler.cpp",
+            "apps/desktop/src/gui/features/license/license_client.cpp",
             {defines = version_define})
         add_includedirs("apps/desktop/src", "apps/desktop/src/gui", {public = true})
         add_includedirs("apps/desktop/src/platform/common/input")
@@ -758,10 +766,10 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
             add_files("apps/desktop/src/platform/windows/unlock/windows_unlock.cpp")
-            add_syslinks("Credui", "Crypt32", {public = true})
+            add_syslinks("Credui", "Crypt32", "Winhttp", {public = true})
             add_syslinks("Wtsapi32", "Shell32", "Ole32")
             add_links("opengl32")
-            add_syslinks("Comctl32", "Iphlpapi", "Ws2_32", "Advapi32", {public = true})
+            add_syslinks("Comctl32", "Iphlpapi", "Ws2_32", "Advapi32", "Pdh", "Netapi32", "Psapi", {public = true})
             add_files("apps/desktop/src/platform/windows/gui/tray/win_tray.cpp",
                 "apps/desktop/src/platform/windows/gui/slint_backend.cpp",
                 "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp",
@@ -851,6 +859,7 @@ function setup_targets()
 
         target("crossdesk_service")
             set_kind("binary")
+            set_filename("vnview_service.exe")
             add_packages("nlohmann_json")
             add_includedirs("libs/wire/include")
             add_deps("rd_log", "path_manager", "windows_unattended_config")
@@ -865,6 +874,7 @@ function setup_targets()
 
         target("crossdesk_session_helper")
             set_kind("binary")
+            set_filename("vnview_session_helper.exe")
             add_deps("wgc_plugin", {inherit = false})
             add_packages("libyuv", "nlohmann_json")
             add_deps("rd_log", "path_manager", "windows_hdr_capture")
@@ -887,12 +897,10 @@ function setup_targets()
     target("crossdesk")
         set_kind("binary")
         add_deps("rd_log", "desktop_common", "gui", "single_instance")
-        if not is_config("CROSSDESK_PORTABLE", true) then
-            add_deps("crossdesk_updater", {inherit = false})
-        end
         add_files("apps/desktop/src/app/*.cpp")
         add_includedirs("apps/desktop/src", "apps/desktop/src/app", {public = true})
         if is_os("windows") then
+            set_filename("VNView.exe")
             add_files("apps/desktop/src/platform/windows/service/autostart_control.cpp",
                 "apps/desktop/src/platform/windows/service/autostart_state.cpp")
             add_files("apps/desktop/src/platform/windows/service/service_host.cpp",

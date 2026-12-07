@@ -16,6 +16,9 @@
 
 #ifdef _WIN32
 #include <cstdio>
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
 
 #include "platform/windows/autostart_task.h"
 #include "platform/windows/executable_path.h"
@@ -81,7 +84,7 @@ void EnsureConsoleForCli() {
 void PrintServiceCliUsage() {
   std::cout
       << "CrossDesk service management commands\n"
-      << "  --service-install    Install the sibling crossdesk_service.exe\n"
+      << "  --service-install    Install the sibling vnview_service.exe\n"
       << "  --service-repair     Update the service path and restart it\n"
       << "  --service-uninstall  Remove the installed Windows service\n"
       << "  --service-start      Start the Windows service\n"
@@ -100,7 +103,7 @@ void PrintServiceCliUsage() {
 }
 
 std::filesystem::path GetSiblingServiceExecutablePath() {
-  return crossdesk::platform::SiblingExecutablePath(L"crossdesk_service.exe");
+  return crossdesk::platform::SiblingExecutablePath(L"vnview_service.exe");
 }
 
 bool IsServiceCliCommand(const char* arg) {
@@ -174,7 +177,7 @@ int HandleServiceCliCommand(const std::string& command) {
   if (command == "--service-install" || command == "--service-repair") {
     std::filesystem::path service_path = GetSiblingServiceExecutablePath();
     if (service_path.empty()) {
-      std::cerr << "Failed to locate crossdesk_service.exe" << std::endl;
+      std::cerr << "Failed to locate vnview_service.exe" << std::endl;
       return 1;
     }
     if (!std::filesystem::exists(service_path)) {
@@ -277,10 +280,10 @@ static int ExitForExistingInstance(
       std::cerr << error << '\n';
 #ifdef _WIN32
       MessageBoxW(nullptr,
-                  L"CrossDesk is already running, but its window could not be "
+                  L"VNView is already running, but its window could not be "
                   L"activated.\n\nIt may still be starting or be running in "
                   L"another Windows session. Please check the system tray.",
-                  L"CrossDesk", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                  L"VNView", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 #endif
     }
   }
@@ -289,7 +292,7 @@ static int ExitForExistingInstance(
 
 static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The instance guards are held before any configuration or logger is opened.
-  auto path_manager = std::make_unique<crossdesk::PathManager>("CrossDesk");
+  auto path_manager = std::make_unique<crossdesk::PathManager>("VNView");
   crossdesk::InitLogger(path_manager->GetLogPath().string());
 
 #ifdef _WIN32
@@ -358,7 +361,7 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
   if (argc > 1 && std::strcmp(argv[1], "--windows-privacy-display-guard") == 0) {
-    crossdesk::PathManager paths("CrossDesk");
+    crossdesk::PathManager paths("VNView");
     crossdesk::InitLogger(paths.GetLogPath().string(), "crossdesk-display-guard");
     return crossdesk::RunWindowsPrivacyDisplayGuard(argc, argv);
   }
@@ -470,7 +473,7 @@ int main(int argc, char* argv[]) {
   // Installer maintenance must not start the GUI or the process supervisor.
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
-    crossdesk::PathManager paths("CrossDesk");
+    crossdesk::PathManager paths("VNView");
     crossdesk::InitLogger(paths.GetLogPath().string(),
                           "crossdesk-autostart-cli");
     std::string migration_error;
@@ -495,7 +498,7 @@ int main(int argc, char* argv[]) {
             crossdesk::platform::InstanceResult::kAcquired) return 1;
     // The uninstaller removes the log directory, so never open a sink in it.
     if (std::strcmp(argv[1], "--purge-local-data") != 0) {
-      crossdesk::PathManager paths("CrossDesk");
+      crossdesk::PathManager paths("VNView");
       crossdesk::InitLogger(paths.GetLogPath().string(), "crossdesk-service-cli");
     }
     return HandleServiceCliCommand(argv[1]);
@@ -519,6 +522,28 @@ int main(int argc, char* argv[]) {
   crossdesk::platform::SingleInstanceGuard client_instance;
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
+#ifdef _WIN32
+  const bool no_elevate = HasArgument(argc, argv, "--no-elevate");
+  if (!child && !no_elevate && !login_launch && !IsUserAnAdmin()) {
+    wchar_t exe_path[MAX_PATH] = {};
+    if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) > 0) {
+      std::wstring params = L"--no-elevate";
+      for (int i = 1; i < argc; ++i) {
+        if (!argv[i] || !argv[i][0]) continue;
+        int len = MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, nullptr, 0);
+        if (len > 1) {
+          std::wstring w(len - 1, L'\0');
+          MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, w.data(), len);
+          params += L" \"" + w + L"\"";
+        }
+      }
+      HINSTANCE res = ShellExecuteW(nullptr, L"runas", exe_path, params.c_str(), nullptr, SW_SHOWNORMAL);
+      if (reinterpret_cast<INT_PTR>(res) > 32) {
+        return 0;
+      }
+    }
+  }
+#endif
   if (!child) {
     const auto result = AcquireInstance(launcher_instance, InstanceRole::kLauncher);
     if (result != InstanceResult::kAcquired)

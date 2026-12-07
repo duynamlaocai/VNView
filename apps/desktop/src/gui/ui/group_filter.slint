@@ -1,4 +1,4 @@
-import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
+import { SurfaceSeparator, FlatSurface, UiSurface, ThemeState } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ScrollView } from "std-widgets.slint";
 import { FontAwesomeIcons, ControlStyle, IconButton } from "common.slint";
@@ -12,9 +12,9 @@ export component GroupFilter inherits FlatSurface {
     in property <bool> embedded: false;
     in property <bool> show-indicator: true;
     in property <length> popup-min-width: 0px;
-    in property <length> text-size: 12px;
-    in property <int> text-weight: 400;
-    in property <color> text-color: #30343b;
+    in property <length> text-size: 13px;
+    in property <int> text-weight: 600;
+    in property <color> text-color: ThemeState.dark ? #f1f5f9 : #30343b;
     in property <color> normal-background: ControlStyle.surface;
     in property <color> normal-outline-color: UiSurface.edge;
     in property <color> hover-outline-color: UiSurface.hover;
@@ -161,7 +161,7 @@ export component GroupFilter inherits FlatSurface {
                 y: (1 - root.popup-progress) * -4px;
                 width: parent.width; height: parent.height;
                 opacity: root.popup-progress;
-                background: white;
+                background: ThemeState.dark ? #1e293b : white;
                 clip: true;
                 outline-color: root.normal-outline-color; border-radius: UiRadius.menu;
                 list := ScrollView {
@@ -194,8 +194,8 @@ export component GroupFilter inherits FlatSurface {
                                 x: 8px;
                                 width: max(0px, parent.width - (index == root.current-index ? 30px : 12px) - parent.actions-width);
                                 height: parent.height;
-                                text: choice; color: index == root.current-index ? ControlStyle.selected-text : #30343b; font-size: 12px;
-                                font-weight: index == root.current-index ? 600 : 400;
+                                text: choice; color: index == root.current-index ? ControlStyle.selected-text : (ThemeState.dark ? #f1f5f9 : #30343b); font-size: 13px;
+                                font-weight: index == root.current-index ? 700 : 600;
                                 overflow: elide; vertical-alignment: center;
                                 accessible-role: none;
                             }

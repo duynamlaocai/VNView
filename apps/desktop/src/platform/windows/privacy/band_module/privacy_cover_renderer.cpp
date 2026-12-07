@@ -41,7 +41,8 @@ bool Select(HDC dc, HGDIOBJ object) {
 }  // namespace
 
 bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
-                      const wchar_t* unlock_hint, PrivacyCoverStyle style) {
+                      const wchar_t* unlock_hint, const wchar_t* brand_text,
+                      int brand_color_index, PrivacyCoverStyle style) {
   if (!FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH))))
     return false;
   const int width = rect.right - rect.left;
@@ -68,13 +69,26 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
     COLORREF color;
     RECT bounds{};
   };
+  const wchar_t* resolved_brand =
+      (brand_text && brand_text[0] != L'\0')
+          ? brand_text
+          : L"HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM\n\n\nĐã khoá bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khẩn cấp Liên Hệ  0901756639... !";
+  const int brand_max_width = (std::max)(px(240), width - 2 * margin);
+  constexpr std::array<COLORREF, 8> kBrandPalette{
+      RGB(255, 255, 255), RGB(239, 68, 68),  RGB(250, 204, 21), RGB(34, 197, 94),
+      RGB(56, 189, 248),  RGB(249, 115, 22), RGB(192, 132, 252), RGB(203, 213, 225),
+  };
+  const COLORREF brand_color =
+      (brand_color_index >= 0 && brand_color_index < static_cast<int>(kBrandPalette.size()))
+          ? kBrandPalette[brand_color_index]
+          : kBrandPalette[0];
   std::array<Line, kInstructionLines + 1> lines{{
       {unlock_hint, 17, FW_NORMAL, RGB(166, 174, 186)},
       {L"+", 16, FW_SEMIBOLD, RGB(229, 233, 240)},
-      {L" CrossDesk 远程控制中", 29, FW_SEMIBOLD, RGB(255, 255, 255)},
+      {resolved_brand, 28, FW_BOLD, brand_color},
   }};
   constexpr UINT flags = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
-  constexpr UINT brand_flags = DT_LEFT | DT_SINGLELINE | DT_NOPREFIX;
+  constexpr UINT brand_flags = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
   for (size_t i = 0; i < lines.size(); ++i) {
     if (i < kInstructionLines && !allow_local_unlock) continue;
     auto& line = lines[i];
@@ -83,41 +97,25 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                     ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
     if (!resources.fonts[i] || !Select(dc, resources.fonts[i])) return false;
-    line.bounds = {0, 0, text_width, 0};
+    const int max_w = (i == kBrandLine) ? brand_max_width : text_width;
+    line.bounds = {0, 0, max_w, 0};
     if (!DrawTextW(dc, line.text, -1, &line.bounds,
-                   (i == 0 ? flags : brand_flags) | DT_CALCRECT) ||
-        line.bounds.right > text_width)
+                   (i == 0 ? flags : brand_flags) | DT_CALCRECT))
       return false;
+    if (line.bounds.right > max_w) {
+      if (i != kBrandLine) return false;
+      line.bounds.right = max_w;
+    }
   }
-  // Keep the logo and status text side by side, aligned along their bottom edge.
-  const int logo_size = px(60);
-  const int brand_gap = px(8);
-  const int brand_width = logo_size + brand_gap +
-      static_cast<int>(lines[kBrandLine].bounds.right);
-  const int brand_height = (std::max)(logo_size,
-      static_cast<int>(lines[kBrandLine].bounds.bottom));
-  if (logo_size <= 0 ||
-      brand_height + 2 * margin > height ||
-      brand_width + 2 * margin > width)
+  const int logo_size = px(136);
+  const int brand_gap = px(20);
+  const int brand_block_height = logo_size + brand_gap +
+      static_cast<int>(lines[kBrandLine].bounds.bottom);
+  if (logo_size <= 0 || brand_block_height + 2 * margin > height)
     return false;
   resources.logo = static_cast<HICON>(LoadImageW(
       module, L"IDI_CROSSDESK_LOGO", IMAGE_ICON, logo_size, logo_size, 0));
   if (!resources.logo) return false;
-  const int brand_left = rect.left + margin;
-  // Keep the corner branding fixed when local unlocking is toggled.
-  const int brand_bottom = rect.bottom - margin;
-  if (!DrawIconEx(dc, brand_left, brand_bottom - logo_size,
-                  resources.logo, logo_size,
-                  logo_size, 0, nullptr, DI_NORMAL))
-    return false;
-  const int brand_text_left = brand_left + logo_size + brand_gap;
-  const auto& brand = lines[kBrandLine];
-  if (!Select(dc, resources.fonts[kBrandLine])) return false;
-  RECT brand_bounds{brand_text_left, brand_bottom - brand.bounds.bottom,
-                    brand_text_left + brand.bounds.right, brand_bottom};
-  SetTextColor(dc, brand.color);
-  if (!DrawTextW(dc, brand.text, -1, &brand_bounds, brand_flags)) return false;
-  if (!allow_local_unlock) return true;
 
   constexpr std::array<const wchar_t*, 4> keys{L"Ctrl", L"Alt", L"Shift", L"F12"};
   std::array<int, keys.size()> key_widths{};
@@ -125,18 +123,41 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
   const int key_height = (std::max)(px(44),
       static_cast<int>(lines[1].bounds.bottom) + 2 * px(10));
   int row_width = key_gap * static_cast<int>(keys.size() - 1);
-  if (!Select(dc, resources.fonts[1])) return false;
-  for (size_t i = 0; i < keys.size(); ++i) {
-    SIZE extent{};
-    if (!GetTextExtentPoint32W(dc, keys[i], lstrlenW(keys[i]), &extent)) return false;
-    key_widths[i] = (std::max)(px(48), static_cast<int>(extent.cx) + 2 * px(14));
-    row_width += key_widths[i];
+  if (allow_local_unlock) {
+    if (!Select(dc, resources.fonts[1])) return false;
+    for (size_t i = 0; i < keys.size(); ++i) {
+      SIZE extent{};
+      if (!GetTextExtentPoint32W(dc, keys[i], lstrlenW(keys[i]), &extent)) return false;
+      key_widths[i] = (std::max)(px(48), static_cast<int>(extent.cx) + 2 * px(14));
+      row_width += key_widths[i];
+    }
   }
-  const int content_height = static_cast<int>(lines[0].bounds.bottom) + line_gap + key_height;
-  // Center the instructions independently of the footer, leaving room on short displays.
-  const int top = (std::min)(static_cast<int>(rect.top) + (height - content_height) / 2,
-      brand_bottom - brand_height - px(32) - content_height);
-  if (top < rect.top + margin || (std::max)(row_width, text_width) + 2 * margin > width)
+  const int unlock_block_height = allow_local_unlock
+      ? (px(36) + static_cast<int>(lines[0].bounds.bottom) + line_gap + key_height)
+      : 0;
+  const int total_height = brand_block_height + unlock_block_height;
+  const int block_top = (std::max)(static_cast<int>(rect.top) + margin,
+      static_cast<int>(rect.top) + (height - total_height) / 2);
+
+  // Center large logo + brand text in the middle of the screen.
+  const int logo_left = rect.left + (width - logo_size) / 2;
+  if (!DrawIconEx(dc, logo_left, block_top,
+                  resources.logo, logo_size,
+                  logo_size, 0, nullptr, DI_NORMAL))
+    return false;
+  const auto& brand = lines[kBrandLine];
+  const int brand_w = static_cast<int>(brand.bounds.right);
+  const int brand_left = rect.left + (width - brand_w) / 2;
+  const int brand_top = block_top + logo_size + brand_gap;
+  if (!Select(dc, resources.fonts[kBrandLine])) return false;
+  RECT brand_bounds{brand_left, brand_top,
+                    brand_left + brand_w, brand_top + brand.bounds.bottom};
+  SetTextColor(dc, brand.color);
+  if (!DrawTextW(dc, brand.text, -1, &brand_bounds, brand_flags)) return false;
+  if (!allow_local_unlock) return true;
+
+  const int top = brand_top + static_cast<int>(brand.bounds.bottom) + px(36);
+  if ((std::max)(row_width, text_width) + 2 * margin > width)
     return false;
   const int hint_left = rect.left + (width - text_width) / 2;
   RECT hint_bounds{hint_left, top, hint_left + text_width, top + lines[0].bounds.bottom};

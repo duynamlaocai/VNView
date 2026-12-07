@@ -313,6 +313,13 @@ void GuiApplication::TickLocalHost() {
           if (IdConnectionsAllowed() && peer_ &&
               (type == "recent_connections_presence" || type == "announcements_list"))
             MiniRtcSendSignalMessage(peer_, text.data(), text.size());
+        } else if (op == "chat_send") {
+          const auto id = message.value("remote_id", std::string{});
+          const auto text = message.value("text", std::string{});
+          if (!id.empty() && !text.empty()) {
+            const std::string payload = nlohmann::json{{"type", "chat_message"}, {"text", text}}.dump();
+            SendControllerData(id, payload.data(), payload.size(), control_data_label_.c_str());
+          }
         } else if (op == "password") {
           if (!IdConnectionsAllowed()) continue;
           if (!RequestPasswordChange(message.at("password").get<std::string>()))
@@ -351,6 +358,7 @@ void GuiApplication::TickLocalHost() {
                                            host_cursor_preference_);
             ok = PublishSharedIdentity(true);
             ApplySettingsFromConfig(reconnect);
+            SyncPrivacyScreenSettings();
             TickControllerTrust();
           }
           if (!local_host_->Send({{"op", "config_result"}, {"ok", ok},
@@ -442,6 +450,10 @@ void GuiApplication::TickLocalHost() {
           remove_mirror(id);
         }
         privacy_.Disconnected();
+      } else if (op == "chat_message") {
+        const auto id = message.value("remote_id", std::string{});
+        const auto text = message.value("text", std::string{});
+        if (!text.empty()) PushChatMessage(id, false, text);
       } else if (op == "status" && peer_ && local_host_->Connected()) {
         // Retain omitted fields across heartbeats, including while a local
         // settings request is pending. Detach/attach clears this snapshot.

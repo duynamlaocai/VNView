@@ -109,6 +109,7 @@
 #undef Status
 #endif
 #include "rd_log.h"
+#include "gui/features/license/license_client.h"
 #include "server_window_state.h"
 #include "signal_server_settings.h"
 #include <minirtc.h>
@@ -171,14 +172,18 @@ bool SupportsControlHandCursor([[maybe_unused]] const slint::Window& window) {
 #endif
 }
 
-std::optional<std::string> GenerateRandomPassword(std::string_view current) {
-  constexpr std::string_view alphabet =
-      "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-  constexpr auto unbiased_limit = 256 - 256 % alphabet.size();
+std::optional<std::string> GenerateRandomPassword(std::string_view current,
+                                                   int length = 6,
+                                                   bool digits_only = false) {
+  const std::string_view alphabet = digits_only
+      ? std::string_view("0123456789")
+      : std::string_view("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+  const size_t target_len = (length == 5 || length == 8) ? static_cast<size_t>(length) : 6;
+  const auto unbiased_limit = 256 - 256 % alphabet.size();
   std::string password;
   do {
     password.clear();
-    while (password.size() < 6) {
+    while (password.size() < target_len) {
       unsigned char value;
       if (RAND_bytes(&value, sizeof(value)) != 1) {
         return std::nullopt;
@@ -189,7 +194,7 @@ std::optional<std::string> GenerateRandomPassword(std::string_view current) {
       }
     }
   } while (password == current ||
-           password.find_first_not_of("0123456789") == std::string::npos);
+           (!digits_only && password.find_first_not_of("0123456789") == std::string::npos));
   return password;
 }
 
@@ -1174,6 +1179,8 @@ struct GuiApplication::StreamView {
   std::optional<int> confirmed_frame_rate;
   std::shared_ptr<slint::VectorModel<ui::NetworkStatsRow>> stats_model =
       std::make_shared<slint::VectorModel<ui::NetworkStatsRow>>();
+  std::shared_ptr<slint::VectorModel<ui::ChatEntry>> chat_model =
+      std::make_shared<slint::VectorModel<ui::ChatEntry>>();
   WindowDragState drag;
   RelativeMouseMotion game_motion;
   enum class SensitivityCapture { Ready, Active, Unavailable, Handoff, HandoffInside, WarpedEdge };
@@ -1409,6 +1416,7 @@ struct GuiApplication::SlintUi {
   // native window independent. Only the wall instance ever uses gallery mode.
   slint::ComponentHandle<ui::MainWindow> main = ui::MainWindow::create();
   slint::ComponentHandle<ui::MainWindow> wall = ui::MainWindow::create();
+  slint::ComponentHandle<ui::MainWindow> settings = ui::MainWindow::create();
   auto& Window(bool gallery) { return gallery ? wall : main; }
   std::shared_ptr<slint::VectorModel<ui::ReleaseNoteBlock>>
       release_note_blocks_model =
@@ -1418,6 +1426,8 @@ struct GuiApplication::SlintUi {
   bool gallery_previous_mouse_control = false;
   std::shared_ptr<slint::VectorModel<ui::RecentConnection>> recent_model =
       std::make_shared<slint::VectorModel<ui::RecentConnection>>();
+  std::shared_ptr<slint::VectorModel<ui::ChatEntry>> main_chat_model =
+      std::make_shared<slint::VectorModel<ui::ChatEntry>>();
   struct TransferNotification {
     std::chrono::steady_clock::time_point completed_at{};
     RemoteSession::FileTransferInfo info;
@@ -1520,7 +1530,7 @@ int GuiApplication::Run(bool login_launch) {
   std::string activation_error;
   activation_receiver->Start(activation_error);
 #endif
-  path_manager_ = std::make_unique<PathManager>("CrossDesk");
+  path_manager_ = std::make_unique<PathManager>("VNView");
   if (!path_manager_) {
     return -1;
   }
@@ -1666,6 +1676,7 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
   InitializeLan();
+  InitializeLicense();
 #ifndef __OHOS__
   ui_->activation_receiver = std::move(activation_receiver);
 #endif
@@ -1864,8 +1875,7 @@ void GuiApplication::InitializeUi() {
   }
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
-  ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+  ui_->main->set_release_welcome_pending(false);
 #if defined(__APPLE__)
   SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
   ui_->video_scheduler.Start([this](double queued_ms) {
@@ -1905,6 +1915,12 @@ void GuiApplication::InitializeUi() {
   ui_->wall->set_release_note_blocks(ui_->release_note_blocks_model);
   ui_->wall->set_update_open(false);
   RegisterFontAwesome(ui_->wall->window());
+  ui_->settings->set_settings_window_mode(true);
+  RegisterFontAwesome(ui_->settings->window());
+  ui_->settings->window().on_close_requested([this] {
+    ui_->settings->hide();
+    return slint::CloseRequestResponse::HideWindow;
+  });
   // The first DeskHub window is 960 x 720 logical pixels including its titlebar.
   // Slint sizes the client area, which excludes native window decorations.
   auto default_gallery_size =
@@ -1978,6 +1994,135 @@ void GuiApplication::InitializeUi() {
   });
   BindMainCallbacks();
   BindMainCallbacks(true);
+  ui_->main->on_open_settings_window([this] {
+    ResetSettingsUi(false);
+    auto& s = ui_->settings;
+    auto& m = ui_->main;
+    s->set_language_index(m->get_language_index());
+    s->set_language_options(m->get_language_options());
+    s->set_slint_backend_options(m->get_slint_backend_options());
+    s->set_dark_theme_draft(m->get_dark_theme_draft());
+    s->set_password_length_index(m->get_password_length_index());
+    s->set_password_type_index(m->get_password_type_index());
+    s->set_auto_refresh_password_on_start(m->get_auto_refresh_password_on_start());
+    s->set_admin_password_draft(m->get_admin_password_draft());
+    s->set_settings_password_draft(m->get_settings_password_draft());
+    s->set_slint_backend_index(m->get_slint_backend_index());
+    s->set_codec_index(m->get_codec_index());
+    s->set_ip_direct_enabled_draft(m->get_ip_direct_enabled_draft());
+    s->set_ip_only_draft(m->get_ip_only_draft());
+    s->set_can_change_ip_only(m->get_can_change_ip_only());
+    s->set_lan_listen_all(m->get_lan_listen_all());
+    s->set_lan_listen_all_draft(m->get_lan_listen_all_draft());
+    s->set_force_relay_enabled(m->get_force_relay_enabled());
+    s->set_self_hosted_enabled(m->get_self_hosted_enabled());
+    s->set_autostart_enabled(m->get_autostart_enabled());
+    s->set_autostart_available(m->get_autostart_available());
+    s->set_service_autostart_platform(m->get_service_autostart_platform());
+    s->set_service_autostart_hint(m->get_service_autostart_hint());
+    s->set_daemon_enabled(m->get_daemon_enabled());
+    s->set_save_remote_previews(m->get_save_remote_previews());
+    s->set_file_save_path(m->get_file_save_path());
+    s->set_desktop_realtime_rate_control(m->get_desktop_realtime_rate_control());
+    s->set_clipboard_sync_enabled(m->get_clipboard_sync_enabled());
+    s->set_privacy_screen_text_draft(m->get_privacy_screen_text_draft());
+    s->set_privacy_screen_color_index(m->get_privacy_screen_color_index());
+    s->set_privacy_setting_available(m->get_privacy_setting_available());
+    s->set_privacy_on_connect_enabled(m->get_privacy_on_connect_enabled());
+    s->set_privacy_local_unlock_allowed(m->get_privacy_local_unlock_allowed());
+    s->set_privacy_mode_options(m->get_privacy_mode_options());
+    s->set_privacy_modes_enabled(m->get_privacy_modes_enabled());
+    s->set_privacy_mode_index(m->get_privacy_mode_index());
+    s->set_lock_on_disconnect_available(m->get_lock_on_disconnect_available());
+    s->set_lock_on_disconnect_enabled(m->get_lock_on_disconnect_enabled());
+    s->set_trusted_devices_only(m->get_trusted_devices_only());
+    s->set_mute_local_audio_available(m->get_mute_local_audio_available());
+    s->set_mute_local_audio(m->get_mute_local_audio());
+    s->set_use_remote_cursor(m->get_use_remote_cursor());
+    s->set_pause_video_when_minimized(m->get_pause_video_when_minimized());
+    s->set_gallery_resolution_draft(m->get_gallery_resolution_draft());
+    s->set_gallery_frame_rate_draft(m->get_gallery_frame_rate_draft());
+    s->set_gallery_bandwidth_draft(m->get_gallery_bandwidth_draft());
+    s->set_settings_session_active(m->get_settings_session_active());
+    s->set_settings_save_error("");
+    s->set_settings_tab(0);
+    s->show();
+    s->window().set_minimized(false);
+#if _WIN32
+    const HWND hwnd = s->window().win32_hwnd();
+    ConfigureWindowsWindowIcons(hwnd);
+    ApplyWindowsDarkTitleBar(hwnd, s->get_dark_theme_draft());
+#endif
+  });
+  ui_->settings->on_close_settings_window([this] {
+    ui_->settings->hide();
+  });
+  ui_->settings->on_dark_theme_preview([this](bool dark) {
+    ui_->main->set_dark_theme_draft(dark);
+    ui_->wall->set_dark_theme_draft(dark);
+#if _WIN32
+    ApplyWindowsDarkTitleBar(ui_->main->window().win32_hwnd(), dark);
+    ApplyWindowsDarkTitleBar(ui_->wall->window().win32_hwnd(), dark);
+    ApplyWindowsDarkTitleBar(ui_->settings->window().win32_hwnd(), dark);
+#endif
+  });
+  ui_->main->on_dark_theme_preview([this](bool dark) {
+    ui_->wall->set_dark_theme_draft(dark);
+    ui_->settings->set_dark_theme_draft(dark);
+#if _WIN32
+    ApplyWindowsDarkTitleBar(ui_->main->window().win32_hwnd(), dark);
+    ApplyWindowsDarkTitleBar(ui_->wall->window().win32_hwnd(), dark);
+    ApplyWindowsDarkTitleBar(ui_->settings->window().win32_hwnd(), dark);
+#endif
+  });
+  ui_->settings->on_save_settings([this] {
+    auto& s = ui_->settings;
+    auto& m = ui_->main;
+    m->set_language_index(s->get_language_index());
+    m->set_dark_theme_draft(s->get_dark_theme_draft());
+    m->set_password_length_index(s->get_password_length_index());
+    m->set_password_type_index(s->get_password_type_index());
+    m->set_auto_refresh_password_on_start(s->get_auto_refresh_password_on_start());
+    m->set_admin_password_draft(s->get_admin_password_draft());
+    m->set_settings_password_draft(s->get_settings_password_draft());
+    m->set_slint_backend_index(s->get_slint_backend_index());
+    m->set_codec_index(s->get_codec_index());
+    m->set_ip_direct_enabled_draft(s->get_ip_direct_enabled_draft());
+    m->set_ip_only_draft(s->get_ip_only_draft());
+    m->set_lan_listen_all_draft(s->get_lan_listen_all_draft());
+    m->set_force_relay_enabled(s->get_force_relay_enabled());
+    m->set_self_hosted_enabled(s->get_self_hosted_enabled());
+    m->set_autostart_enabled(s->get_autostart_enabled());
+    m->set_daemon_enabled(s->get_daemon_enabled());
+    m->set_save_remote_previews(s->get_save_remote_previews());
+    m->set_file_save_path(s->get_file_save_path());
+    m->set_desktop_realtime_rate_control(s->get_desktop_realtime_rate_control());
+    m->set_clipboard_sync_enabled(s->get_clipboard_sync_enabled());
+    m->set_privacy_screen_text_draft(s->get_privacy_screen_text_draft());
+    m->set_privacy_screen_color_index(s->get_privacy_screen_color_index());
+    m->set_privacy_on_connect_enabled(s->get_privacy_on_connect_enabled());
+    m->set_privacy_local_unlock_allowed(s->get_privacy_local_unlock_allowed());
+    m->set_privacy_mode_index(s->get_privacy_mode_index());
+    m->set_lock_on_disconnect_enabled(s->get_lock_on_disconnect_enabled());
+    m->set_trusted_devices_only(s->get_trusted_devices_only());
+    m->set_mute_local_audio(s->get_mute_local_audio());
+    m->set_use_remote_cursor(s->get_use_remote_cursor());
+    m->set_pause_video_when_minimized(s->get_pause_video_when_minimized());
+    m->set_gallery_resolution_draft(s->get_gallery_resolution_draft());
+    m->set_gallery_frame_rate_draft(s->get_gallery_frame_rate_draft());
+    m->set_gallery_bandwidth_draft(s->get_gallery_bandwidth_draft());
+    const bool ok = SaveSettingsFromUi(false);
+    s->set_settings_save_error(m->get_settings_save_error());
+    s->set_gallery_settings_error(m->get_gallery_settings_error());
+    return ok;
+  });
+  ui_->settings->on_cancel_settings([this] {
+    ResetSettingsUi(false);
+    ui_->settings->set_dark_theme_draft(ui_->main->get_dark_theme_draft());
+  });
+  ui_->settings->on_browse_save_path([this] {
+    ui_->main->invoke_browse_save_path();
+  });
   InitializeSystemTray();
   UpdateLocalization();
   SyncMainWindow();
@@ -1991,6 +2136,8 @@ void GuiApplication::PresentInitialMainWindow() {
   ui_->main->show();
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
+  ApplyWindowsDarkTitleBar(ui_->main->window().win32_hwnd(),
+                           config_center_->IsDarkTheme());
 #elif defined(__APPLE__)
   ConfigureMainWindowChrome(ui_->main->window().appkit_view());
   PrepareNativeFileDialog();
@@ -2010,6 +2157,7 @@ void GuiApplication::ShowMainWindow(const std::string& activation_token) {
 #if _WIN32
   const HWND window = ui_->main->window().win32_hwnd();
   ConfigureWindowsWindowIcons(window);
+  ApplyWindowsDarkTitleBar(window, config_center_->IsDarkTheme());
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window);
 #endif
@@ -2049,22 +2197,24 @@ void GuiApplication::InitializeSystemTray() {
     exit_ = true;
   };
 #if _WIN32
+  const std::string tray_ver = std::string("VNView Ver ") + CROSSDESK_VERSION;
+  const std::wstring tray_tip(tray_ver.begin(), tray_ver.end());
   ui_->tray = std::make_unique<WinTray>(
       std::move(show_window), std::move(hide_window),
       std::move(open_settings), std::move(exit_app), LoadSlintTrayIcon(),
-      L"CrossDesk", localization_language_index_);
+      tray_tip, 12);
 #elif defined(__APPLE__)
   ui_->tray = std::make_unique<MacTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "VNView", localization_language_index_);
 #elif defined(__OHOS__)
   ui_->tray = std::make_unique<HarmonyTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "VNView", localization_language_index_);
 #elif (defined(__linux__) && !defined(__OHOS__))
   ui_->tray = std::make_unique<LinuxTray>(
       std::move(show_window), std::move(hide_window),
-      std::move(open_settings), std::move(exit_app), "CrossDesk",
+      std::move(open_settings), std::move(exit_app), "VNView",
       localization_language_index_);
 #endif
 #endif
@@ -2134,11 +2284,24 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_clipboard_sync_enabled(config_center_->IsClipboardSyncEnabled());
   main->set_use_remote_cursor(config_center_->UseRemoteCursor());
   main->set_pause_video_when_minimized(config_center_->IsPauseVideoWhenMinimized());
+  const bool dark_theme = config_center_->IsDarkTheme();
+  main->set_dark_theme_draft(dark_theme);
+  const int pw_len = config_center_->GetPasswordLength();
+  main->set_password_length_index(pw_len == 5 ? 0 : pw_len == 8 ? 2 : 1);
+  main->set_password_type_index(config_center_->IsPasswordDigitsOnly() ? 1 : 0);
+  main->set_auto_refresh_password_on_start(config_center_->IsAutoRefreshPasswordOnStart());
+  const auto admin_pw = config_center_->GetAdminPassword();
+  main->set_admin_password_draft(UiText(admin_pw));
+  const auto settings_pw = config_center_->GetSettingsPassword();
+  main->set_settings_password_draft(UiText(settings_pw));
+  main->set_settings_password_required(!settings_pw.empty());
   main->set_mute_local_audio_available(SpeakerCapturer::SupportsMutedOutput());
   main->set_mute_local_audio(config_center_->IsMuteLocalAudio());
   main->set_privacy_on_connect_enabled(
       config_center_->IsEnablePrivacyScreen());
   main->set_privacy_local_unlock_allowed(config_center_->IsPrivacyLocalUnlockAllowed());
+  main->set_privacy_screen_text_draft(UiText(config_center_->GetPrivacyScreenText()));
+  main->set_privacy_screen_color_index(config_center_->GetPrivacyScreenColor());
 #ifdef __APPLE__
   main->set_auto_virtual_display_available(true);
   main->set_auto_virtual_display(config_center_->IsAutoVirtualDisplay());
@@ -2290,15 +2453,12 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     announcements_.Dismiss(*announcement_id, *announcement_revision);
     SyncAnnouncements();
   });
-  main->on_refresh_announcements([this] { announcements_.Refresh(); });
+  main->on_refresh_announcements([] {});
   main->on_read_all_announcements([this] {
     announcements_.ReadAll();
     SyncAnnouncements();
   });
-  main->on_open_announcement_link([this](slint::SharedString link) {
-    const std::string url(link);
-    if (announcement_text::IsWebUrl(url)) OpenUrl(url);
-  });
+  main->on_open_announcement_link([](slint::SharedString) {});
   main->on_load_more_announcements([this] {
     announcements_.LoadMore();
     SyncAnnouncements();
@@ -2388,7 +2548,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     return true;
   });
   main->on_refresh_password([this] {
-    const auto password = GenerateRandomPassword(password_saved_);
+    // Public ID signaling server enforces 6 characters; respect digits-only choice.
+    const bool digits_only = config_center_ && config_center_->IsPasswordDigitsOnly();
+    const auto password = GenerateRandomPassword(password_saved_, 6, digits_only);
     if (!password) {
       LOG_ERROR("Could not generate a random password");
       offline_warning_text_ = localization::failed[localization_language_index_];
@@ -2396,6 +2558,27 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       return;
     }
     RequestPasswordChange(*password);
+  });
+  main->set_chat_messages(ui_->main_chat_model);
+  main->on_send_chat([this](slint::SharedString text_ss) {
+    const std::string text(text_ss);
+    if (text.empty()) return;
+    std::string target_id;
+    {
+      std::lock_guard<std::mutex> lock(chat_mutex_);
+      target_id = last_chat_remote_id_;
+    }
+    if (target_id.empty()) return;
+    const std::string payload = nlohmann::json{{"type", "chat_message"}, {"text", text}}.dump();
+#ifdef _WIN32
+    if (managed_host_frontend_) {
+      SendLocalHostCommand({{"op", "chat_send"}, {"remote_id", target_id}, {"text", text}});
+    } else
+#endif
+    {
+      SendControllerData(target_id, payload.data(), payload.size(), control_data_label_.c_str());
+    }
+    ui_->main_chat_model->push_back({true, UiText(text)});
   });
   main->on_lan_select_address([this, main](slint::SharedString address) {
     if (!LanAvailable()) {
@@ -2516,6 +2699,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_connect_requested(
       [this](slint::SharedString id) { ConnectFromUi(std::string(id)); });
+  main->on_connect_with_password(
+      [this](slint::SharedString id, slint::SharedString pw, bool remember) {
+        ConnectFromUi(std::string(id), std::string(pw), remember);
+      });
   main->on_format_remote_id([](slint::SharedString value) {
     return UiText(FormatRemotePeerIdInput(std::string_view(value)));
   });
@@ -2724,9 +2911,52 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       LOG_WARN("Could not persist the displayed release version");
     }
   });
-  main->on_check_for_updates([this] {
-    update_checker_->RequestCheck();
-    SyncMainWindow();
+  main->on_check_for_updates([] {});
+  main->on_verify_settings_password([this](slint::SharedString input) {
+    return config_center_ &&
+           std::string(input) == config_center_->GetSettingsPassword();
+  });
+  main->on_save_privacy_display([this](slint::SharedString text, int color_index) {
+    if (!config_center_) return;
+    config_center_->SetPrivacyScreenText(std::string(text));
+    config_center_->SetPrivacyScreenColor(color_index);
+    for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+      w->set_privacy_screen_text_draft(text);
+      w->set_privacy_screen_color_index(color_index);
+    }
+    SyncPrivacyScreenSettings();
+    PublishSharedIdentity(true);
+  });
+  main->on_copy_license_hwid([this] {
+    if (!license_state_.hwid.empty()) {
+      SDL_SetClipboardText(license_state_.hwid.c_str());
+    }
+  });
+  main->on_activate_license([this](slint::SharedString key_input) {
+    if (license_busy_.load()) return;
+    const std::string key_str(key_input);
+    license_busy_.store(true);
+    license_op_ = LicenseOp::Activate;
+    for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+      w->set_license_busy(true);
+      w->set_license_error_text("");
+    }
+    license_future_ = std::async(std::launch::async, [key_str] {
+      return license::ActivateOnline(key_str, CROSSDESK_VERSION);
+    });
+  });
+  main->on_deactivate_license([this] {
+    if (license_busy_.load()) return;
+    const auto cur = license_state_;
+    license_busy_.store(true);
+    license_op_ = LicenseOp::Deactivate;
+    for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+      w->set_license_busy(true);
+      w->set_license_error_text("");
+    }
+    license_future_ = std::async(std::launch::async, [cur] {
+      return license::DeactivateOnline(cur, CROSSDESK_VERSION);
+    });
   });
   main->on_connection_cancel([this] {
     const auto props = FindRemoteSession(ui_->connection_dialog_remote_id);
@@ -2984,7 +3214,32 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
         other.window->set_sensitivity_error("");
       }
     }
-    if (mouse != old_mouse) ResetPointerMotion();
+    if (mouse != old_mouse) {
+      ResetPointerMotion();
+      const auto& props = view.session;
+      if (props && props->peer_ &&
+          props->connection_status_.load() ==
+              MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+        const std::string payload =
+            nlohmann::json{{"type", "remote_mouse_speed"}, {"percent", mouse}}.dump();
+        MiniRtcSendReliableDataFrame(props->peer_, payload.data(), payload.size(),
+                                     control_data_label_.c_str());
+      }
+    }
+  });
+  stream->set_chat_messages(view.chat_model);
+  stream->on_send_chat([this, &view](slint::SharedString text_ss) {
+    const std::string text(text_ss);
+    if (text.empty()) return;
+    const auto& props = view.session;
+    if (!props || !props->peer_ ||
+        props->connection_status_.load() !=
+            MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+      return;
+    const std::string payload = nlohmann::json{{"type", "chat_message"}, {"text", text}}.dump();
+    MiniRtcSendReliableDataFrame(props->peer_, payload.data(), payload.size(),
+                                 control_data_label_.c_str());
+    view.chat_model->push_back({true, UiText(text)});
   });
   stream->set_swap_macos_ctrl_cmd(config_center_->IsSwapMacosCtrlCmd());
   stream->on_save_swap_macos_ctrl_cmd([this, &view](bool enabled) {
@@ -3125,12 +3380,15 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       }
       return;
     }
-    if (name != "Ctrl+Alt+Del" && name != "Win+L") return;
+    if (name != "Ctrl+Alt+Del" && name != "Win+L" &&
+        name != "Tắt nguồn" && name != "Khởi động lại")
+      return;
     RemoteAction action{};
     action.type = ControlType::service_command;
-    action.c.flag = name == "Ctrl+Alt+Del"
-                        ? ServiceCommandFlag::send_sas
-                        : ServiceCommandFlag::lock_workstation;
+    if (name == "Ctrl+Alt+Del") action.c.flag = ServiceCommandFlag::send_sas;
+    else if (name == "Win+L") action.c.flag = ServiceCommandFlag::lock_workstation;
+    else if (name == "Tắt nguồn") action.c.flag = ServiceCommandFlag::shutdown_host;
+    else action.c.flag = ServiceCommandFlag::reboot_host;
     const std::string message = action.to_json();
     MiniRtcSendReliableDataFrame(props->peer_, message.c_str(), message.size(),
                           props->control_data_label_.c_str());
@@ -3452,6 +3710,7 @@ void GuiApplication::Tick() {
     return;
   }
   PollDiagnosticExport();
+  PollLicenseTask();
 #ifdef _WIN32
   PollReceiveFolderDialog();
   TickLocalHost();
@@ -3711,6 +3970,26 @@ void GuiApplication::Tick() {
     ui_->recent_preview_images.clear();
   }
   HandleConnectionStatusChange();
+#ifdef _WIN32
+  const bool host_ready_for_rotation = managed_host_frontend_
+      ? (local_host_ && local_host_->Connected() &&
+         (signal_connected_.load() ||
+          local_host_status_.values.value("online", false)))
+      : signal_connected_.load();
+#else
+  const bool host_ready_for_rotation = !managed_host_frontend_ && signal_connected_.load();
+#endif
+  if (!startup_password_rotated_ && config_center_ &&
+      config_center_->IsAutoRefreshPasswordOnStart() &&
+      host_ready_for_rotation && !HasActiveSession() &&
+      password_saved_[0] != '\0' && !password_change_pending_) {
+    const bool digits_only = config_center_->IsPasswordDigitsOnly();
+    if (const auto pw = GenerateRandomPassword(password_saved_, 6, digits_only)) {
+      startup_password_rotated_ = true;
+      suppress_password_change_error_popup_ = true;
+      RequestPasswordChange(*pw);
+    }
+  }
   HandlePendingPresenceProbe();
   HandlePresenceProbeTimeout();
   HandlePrivacy();
@@ -3737,6 +4016,22 @@ void GuiApplication::Tick() {
   ShareLocalCursorState();
 
   CloseDisconnectedSessions();
+  for (const auto& msg : DrainChatMessages()) {
+    auto it = ui_->streams.find(msg.remote_id);
+    if (it != ui_->streams.end()) {
+      it->second.chat_model->push_back({msg.from_self, UiText(msg.text)});
+      if (!it->second.window->get_chat_open()) {
+        it->second.window->set_chat_unread(it->second.window->get_chat_unread() + 1);
+      }
+    } else {
+      ui_->main_chat_model->push_back({msg.from_self, UiText(msg.text)});
+      ui_->main->set_chat_available(true);
+      if (!ui_->main->get_chat_open()) {
+        ui_->main->set_chat_open(true);
+        ui_->main->set_chat_unread(0);
+      }
+    }
+  }
   UpdateLocalization();
   SyncMainWindow();
   SyncGallery();
@@ -3812,13 +4107,8 @@ void GuiApplication::PollUpdateCheck() {
     }
   }
 #endif
-  // The first tick runs after show()/event-loop startup. Poll never waits for
-  // networking and all application/model changes remain on this UI thread.
-  if (!update_checker_->Poll() ||
-      (update_checker_->status() != UpdateChecker::Status::Available &&
-       update_checker_->status() != UpdateChecker::Status::UpToDate)) {
-    return;
-  }
+  // Update checks are disabled.
+  return;
   const auto& info = *update_checker_->latest();
   latest_version_ = "v" + info.version;
   release_name_ = info.release_name;
@@ -4052,8 +4342,9 @@ bool GuiApplication::RequestPasswordChange(const std::string &password) {
   if (!IdConnectionsAllowed()) return false;
 #ifdef _WIN32
   if (managed_host_frontend_) {
-    if (password.size() != 6 || password.find_first_not_of(
-        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") != std::string::npos)
+    if ((password.size() != 5 && password.size() != 6 && password.size() != 8) ||
+        password.find_first_not_of(
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") != std::string::npos)
       return false;
     if (!SendLocalHostCommand({{"op", "password"}, {"password", password}})) {
       offline_warning_text_ = service_host_in_other_session_
@@ -4071,7 +4362,7 @@ bool GuiApplication::RequestPasswordChange(const std::string &password) {
     (void)message;
 #endif
   };
-  if (password.size() != 6 ||
+  if ((password.size() != 5 && password.size() != 6 && password.size() != 8) ||
       password.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") !=
           std::string::npos) {
     notify("console_password_invalid");
@@ -4199,17 +4490,21 @@ void GuiApplication::HandlePasswordChangeResult() {
         LOG_WARN("Could not clear rejected pending password change");
       }
     }
-    offline_warning_text_ = localization::failed[localization_language_index_];
-    if (!error.empty()) {
-      offline_warning_text_ += ": " + error;
+    const bool suppress_popup = std::exchange(suppress_password_change_error_popup_, false);
+    if (!suppress_popup) {
+      offline_warning_text_ = localization::failed[localization_language_index_];
+      if (!error.empty()) {
+        offline_warning_text_ += ": " + error;
+      }
+      show_offline_warning_window_ = true;
     }
-    show_offline_warning_window_ = true;
     if (uncertain && peer_) {
       CloseConnectionPeer();
     }
     return;
   }
 
+  suppress_password_change_error_popup_ = false;
   if (!settings_.PromotePendingPasswordChange()) {
     // The pending credential was persisted before the request was sent, so it
     // remains sufficient for recovery even when promotion cannot be written.
@@ -4285,7 +4580,8 @@ void GuiApplication::HandleCredentialRecovery() {
 #if defined(__linux__) && !defined(__OHOS__)
     HeadlessConsole::Instance().NotifyKey("console_password_recovered");
 #endif
-    if (!settings_.PromotePendingPasswordChange()) {
+    suppress_password_change_error_popup_ = false;
+  if (!settings_.PromotePendingPasswordChange()) {
       LOG_WARN("Recovered credential is active but promotion remains pending");
     } else {
       LOG_INFO("Recovered password change with pending credential");
@@ -4333,6 +4629,7 @@ void GuiApplication::UpdateLocalization() {
   ui_localization::ApplyStreamWindowStrings(ui_->main, language);
   ui_localization::ApplyMainWindowStrings(ui_->wall, language);
   ui_localization::ApplyStreamWindowStrings(ui_->wall, language);
+  ui_localization::ApplyMainWindowStrings(ui_->settings, language);
   for (auto& [_, view] : ui_->streams)
     ui_localization::ApplyStreamWindowStrings(view.window, language);
   for (auto& [_, browser] : ui_->file_browsers)
@@ -4340,18 +4637,82 @@ void GuiApplication::UpdateLocalization() {
   ui_->localized_language = language;
 }
 
+void GuiApplication::InitializeLicense() {
+  license_state_ = license::LoadStoredLicense(path_manager_->GetCachePath());
+  SyncLicenseUi("", license_state_.active ? "Bản quyền hợp lệ" : "");
+  if (license_state_.active && !license_busy_.load()) {
+    const auto cur = license_state_;
+    license_busy_.store(true);
+    license_op_ = LicenseOp::Validate;
+    license_future_ = std::async(std::launch::async, [cur] {
+      return license::ValidateOnline(cur, CROSSDESK_VERSION);
+    });
+  }
+}
+
+void GuiApplication::SyncLicenseUi(const std::string& error_text,
+                                   const std::string& status_text) {
+  for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+    w->set_license_active(license_state_.active);
+    w->set_license_hwid(UiText(license_state_.hwid));
+    if (!license_state_.key.empty()) {
+      w->set_license_key_draft(UiText(license_state_.key));
+    }
+    w->set_license_plan(UiText(license_state_.plan));
+    w->set_license_expires(UiText(license_state_.expires_at));
+    w->set_license_busy(license_busy_.load());
+    w->set_license_error_text(UiText(error_text));
+    w->set_license_status_text(UiText(status_text));
+  }
+}
+
+void GuiApplication::PollLicenseTask() {
+  if (!license_future_.valid()) return;
+  if (license_future_.wait_for(std::chrono::milliseconds(0)) !=
+      std::future_status::ready) {
+    return;
+  }
+  const auto res = license_future_.get();
+  const auto op = license_op_;
+  license_op_ = LicenseOp::None;
+  license_busy_.store(false);
+
+  if (op == LicenseOp::Activate) {
+    if (res.ok) {
+      license_state_ = res.state;
+      license::SaveStoredLicense(path_manager_->GetCachePath(), license_state_);
+      for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+        w->set_license_prompt_open(false);
+      }
+      SyncLicenseUi("", res.message);
+    } else {
+      SyncLicenseUi(res.message, "");
+    }
+  } else if (op == LicenseOp::Deactivate) {
+    license::ClearStoredLicense(path_manager_->GetCachePath());
+    const std::string hwid = license_state_.hwid;
+    license_state_ = license::LicenseState{};
+    license_state_.hwid = hwid;
+    SyncLicenseUi("", "");
+  } else if (op == LicenseOp::Validate) {
+    if (res.ok) {
+      license_state_ = res.state;
+      license::SaveStoredLicense(path_manager_->GetCachePath(), license_state_);
+      SyncLicenseUi("", "Bản quyền hợp lệ");
+    } else if (license::ShouldRevokeOnError(res.error_code)) {
+      license::ClearStoredLicense(path_manager_->GetCachePath());
+      const std::string hwid = license_state_.hwid;
+      license_state_ = license::LicenseState{};
+      license_state_.hwid = hwid;
+      SyncLicenseUi(res.message, "");
+    } else {
+      SyncLicenseUi("", "Bản quyền hợp lệ");
+    }
+  }
+}
+
 void GuiApplication::SyncAnnouncements() {
-  if (IdConnectionsAllowed() && signal_connected_) {
-    announcements_.Configure(params_.signal_server_ip,
-                             params_.signal_server_port, client_id_);
-  }
-  const auto request = announcements_.TakePendingRequest();
-  if (!request.is_null()) {
-    const auto payload = request.dump();
-    if (!IdConnectionsAllowed() || !peer_ ||
-        PeerSendSignalMessage(peer_, payload.data(), payload.size()) != 0)
-      announcements_.Failed(request["request_id"]);
-  }
+  // Announcement network fetching is disabled; keep local panel state only.
   if (ui_->announcement_version == announcements_.Version()) return;
   const auto state = announcements_.Get();
   ui_->announcement_version = state.version;
@@ -4406,6 +4767,8 @@ void GuiApplication::SyncMainWindow() {
   SyncAnnouncements();
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
+  ApplyWindowsDarkTitleBar(ui_->main->window().win32_hwnd(),
+                           config_center_->IsDarkTheme());
 #endif
 #if defined(__APPLE__)
   if (ui_->main_native_titlebar_attempts > 0) {
@@ -4834,7 +5197,7 @@ void GuiApplication::SyncXWaylandWindowActivation() {
   const auto pid = active_window ? X11GetWindowProcessId(display, active_window) : std::nullopt;
   const auto title = active_window && (!pid || *pid == static_cast<unsigned long>(getpid()))
                          ? X11WindowTitle(display, active_window) : std::string{};
-  ui_->main->set_window_active(title == "CrossDesk");
+  ui_->main->set_window_active(title == "VNView");
   const bool wall_active = title == std::string(ui_->wall->get_window_title());
   ui_->wall->set_window_active(wall_active);
   if (!wall_active && !ui_->gallery_control_id.empty()) ReleaseControl();
@@ -6643,6 +7006,15 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         localization::Literal("无法保存隐私屏解锁设置，请重试。", localization_language_index_)));
     return false;
   }
+  if (config_center_->SetPrivacyScreenText(
+          std::string(main->get_privacy_screen_text_draft())) != 0) {
+    if (wall_changed) previous_wall.Save(shared_wall_path);
+    main->set_settings_save_error(UiText(
+        localization::Literal("保存失败，请重试", localization_language_index_)));
+    return false;
+  }
+  config_center_->SetPrivacyScreenColor(main->get_privacy_screen_color_index());
+  SyncPrivacyScreenSettings();
 #ifdef __APPLE__
   if (config_center_->SetAutoVirtualDisplay(main->get_auto_virtual_display()) != 0) {
     if (wall_changed) previous_wall.Save(shared_wall_path);
@@ -6779,6 +7151,20 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   if (config_center_->SetSaveRemotePreviews(main->get_save_remote_previews()) != 0) {
     LOG_ERROR("Failed to save remote preview preference");
   }
+  const bool dark_theme = main->get_dark_theme_draft();
+  config_center_->SetDarkTheme(dark_theme);
+#if _WIN32
+  ApplyWindowsDarkTitleBar(ui_->main->window().win32_hwnd(), dark_theme);
+  ApplyWindowsDarkTitleBar(ui_->wall->window().win32_hwnd(), dark_theme);
+  ApplyWindowsDarkTitleBar(ui_->settings->window().win32_hwnd(), dark_theme);
+#endif
+  const int pw_len_idx = main->get_password_length_index();
+  config_center_->SetPasswordLength(pw_len_idx == 0 ? 5 : pw_len_idx == 2 ? 8 : 6);
+  config_center_->SetPasswordDigitsOnly(main->get_password_type_index() == 1);
+  config_center_->SetAutoRefreshPasswordOnStart(main->get_auto_refresh_password_on_start());
+  config_center_->SetAdminPassword(std::string(main->get_admin_password_draft()));
+  config_center_->SetSettingsPassword(std::string(main->get_settings_password_draft()));
+  main->set_settings_password_required(!config_center_->GetSettingsPassword().empty());
   reload_recent_connections_ = true;
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (main->get_mute_local_audio_available() &&
@@ -6953,7 +7339,15 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
   }
 }
 
-void GuiApplication::ConnectFromUi(const std::string& input) {
+void GuiApplication::ConnectFromUi(const std::string& input,
+                                   const std::string& direct_password,
+                                   bool remember_direct) {
+  if (!license_state_.active) {
+    for (const auto& w : {ui_->main, ui_->wall, ui_->settings}) {
+      w->set_license_prompt_open(true);
+    }
+    return;
+  }
   ui_->gallery_auth_id.clear();
   if (input.rfind("lan-", 0) == 0) {
     if (!LanAvailable()) return;
@@ -6987,8 +7381,12 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
     return;
   }
 
-  const auto password = thumbnail_->LoadConnectionPassword(remote_id, Thumbnail::ConnectionOrigin::Foreground);
-  ConnectTo(remote_id, password.c_str(), !password.empty());
+  if (!direct_password.empty()) {
+    ConnectTo(remote_id, direct_password.c_str(), remember_direct);
+  } else {
+    const auto password = thumbnail_->LoadConnectionPassword(remote_id, Thumbnail::ConnectionOrigin::Foreground);
+    ConnectTo(remote_id, password.c_str(), !password.empty());
+  }
 }
 
 void GuiApplication::ShowStreamWindow(const std::shared_ptr<RemoteSession>& session) {
@@ -7499,13 +7897,16 @@ void GuiApplication::PollReceiveFolderDialog() {
   auto& window = ui_->Window(picker->gallery);
   try {
     const auto path = picker->result.get();
-    if (window->get_settings_open() && !path.empty()) {
+    if ((window->get_settings_open() || ui_->settings->window().is_visible()) &&
+        !path.empty()) {
       window->set_file_save_path(UiText(path));
+      ui_->settings->set_file_save_path(UiText(path));
     }
   } catch (const std::exception& error) {
     LOG_WARN("Windows folder selection failed: {}", error.what());
   }
   window->set_receive_folder_pending(false);
+  ui_->settings->set_receive_folder_pending(false);
   picker.reset();
   ui_->file_dialog_open = false;
 }
@@ -7721,6 +8122,7 @@ void GuiApplication::ShowGalleryWindow() {
   ui_->gallery_native_titlebar_attempts = 30;
 #elif defined(_WIN32)
   ConfigureWindowsWindowIcons(window.win32_hwnd());
+  ApplyWindowsDarkTitleBar(window.win32_hwnd(), config_center_->IsDarkTheme());
   SetForegroundWindow(window.win32_hwnd());
 #elif defined(__linux__) && !defined(__OHOS__)
   if (!ui_->x11_focus_display) ui_->x11_focus_display = XOpenDisplay(nullptr);
@@ -7864,8 +8266,8 @@ bool GuiApplication::AddGalleryDevice(const std::string& input,
           ui_->wall->global<ui::LanStrings>().invoke_error_message(UiText(e.what())));
       return false;
     }
-    if (!lan::ValidPassword(password))
-      return error("访问密码必须为 6 位英文字母或数字，区分大小写。");
+    if (password.empty() || password.size() > 64)
+      return error("Mật khẩu truy cập phải từ 1 đến 64 ký tự.");
   } else {
     id = gallery::Workspace::NormalizeId(input);
     if (!gallery::Workspace::ValidId(id))

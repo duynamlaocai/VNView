@@ -11,7 +11,7 @@ namespace crossdesk {
 namespace {
 
 std::wstring ServiceExecutable() {
-  return platform::SiblingExecutablePath(L"crossdesk_service.exe").wstring();
+  return platform::SiblingExecutablePath(L"vnview_service.exe").wstring();
 }
 
 bool SharedHostArmed() {

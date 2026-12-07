@@ -162,6 +162,14 @@ bool PrivacyBandGuard::Start(const PrivacyScreenText& text,
                            text.locked_hint.c_str(), -1, shared_->locked_hint,
                            static_cast<int>(std::size(shared_->locked_hint))))
     return Failed("Encode locked privacy screen text", error);
+  shared_->brand_text[0] = L'\0';
+  if (!text.brand_text.empty()) {
+    const int n = MultiByteToWideChar(
+        CP_UTF8, 0, text.brand_text.c_str(), -1, shared_->brand_text,
+        static_cast<int>(std::size(shared_->brand_text)));
+    if (n == 0) shared_->brand_text[std::size(shared_->brand_text) - 1] = L'\0';
+  }
+  shared_->brand_color_index = static_cast<LONG>(text.brand_color_index);
   shared_->cover_style = static_cast<LONG>(CoverStyle(text));
   shared_->parent_pid = GetCurrentProcessId();
   HANDLE handles[] = {parent.value, stop_, ready_, mapping_};
@@ -310,8 +318,23 @@ bool PrivacyBandGuard::Windows(std::vector<PrivacyBandWindow>& windows,
 }
 
 void PrivacyBandGuard::UpdateCoverStyle(const PrivacyScreenText& text) {
+  if (!shared_) return;
+  wchar_t next_brand[512]{};
+  if (!text.brand_text.empty()) {
+    const int n = MultiByteToWideChar(
+        CP_UTF8, 0, text.brand_text.c_str(), -1, next_brand,
+        static_cast<int>(std::size(next_brand)));
+    if (n == 0) next_brand[std::size(next_brand) - 1] = L'\0';
+  }
+  const bool brand_changed = wcsncmp(shared_->brand_text, next_brand, std::size(next_brand)) != 0;
+  if (brand_changed) {
+    wcsncpy_s(shared_->brand_text, next_brand, _TRUNCATE);
+  }
   const LONG style = static_cast<LONG>(CoverStyle(text));
-  if (!shared_ || InterlockedExchange(&shared_->cover_style, style) == style) return;
+  const bool style_changed = InterlockedExchange(&shared_->cover_style, style) != style;
+  const LONG color_idx = static_cast<LONG>(text.brand_color_index);
+  const bool color_changed = InterlockedExchange(&shared_->brand_color_index, color_idx) != color_idx;
+  if (!style_changed && !brand_changed && !color_changed) return;
   std::vector<PrivacyBandWindow> windows;
   std::string error;
   if (Windows(windows, error))

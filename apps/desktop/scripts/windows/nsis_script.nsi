@@ -1,24 +1,26 @@
-﻿; Set search path
+; Set search path
+Unicode True
 !addincludedir "${__FILEDIR__}"
 !addplugindir /x86-unicode "${__FILEDIR__}"
 !define /ifndef TARGET_ARCH x64
 !define /ifndef APP_BUILD_DIR "..\..\..\..\build\windows\${TARGET_ARCH}\release"
 
 ; Installer initial constants
-!define PRODUCT_NAME "CrossDesk"
+!define PRODUCT_NAME "VNView"
 !define PRODUCT_VERSION "${VERSION}"
 !define PRODUCT_VERSION_NUMERIC "${VERSION_NUMERIC}"
-!define PRODUCT_PUBLISHER "CrossDesk"
+!define PRODUCT_PUBLISHER "VNView"
 !define PRODUCT_WEB_SITE "https://www.crossdesk.cn/"
-!define APP_NAME "CrossDesk"
-!define UNINSTALL_REG_KEY "CrossDesk"
+!define APP_NAME "VNView"
+!define UNINSTALL_REG_KEY "VNView"
 !define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
 !define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
 !define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
-!define PRODUCT_SERVICE_NAME "CrossDeskService"
+!define PRODUCT_SERVICE_NAME "VNViewService"
 
 ; Installer icon path
 !define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
+!define MUI_UNICON "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
 
 ; Compression settings
 SetCompressor /FINAL lzma
@@ -42,7 +44,7 @@ RequestExecutionLevel admin
 !insertmacro MUI_PAGE_FINISH
 UninstPage custom un.DataPage un.LeaveDataPage
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "Vietnamese"
 !insertmacro MUI_RESERVEFILE_INSTALLOPTIONS
 ; ------ End of MUI Definition ------
 
@@ -72,19 +74,19 @@ Function .onInit
 FunctionEnd
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "crossdesk-win-${TARGET_ARCH}-${PRODUCT_VERSION}.exe"
+OutFile "VNView-win-${TARGET_ARCH}-v${PRODUCT_VERSION}.exe"
 VIProductVersion "${PRODUCT_VERSION_NUMERIC}"
-VIAddVersionKey /LANG=2052 "CompanyName" "CrossDesk"
-VIAddVersionKey /LANG=2052 "FileDescription" "CrossDesk Installer"
-VIAddVersionKey /LANG=2052 "FileVersion" "${PRODUCT_VERSION}"
-VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (C) CrossDesk contributors"
-VIAddVersionKey /LANG=2052 "OriginalFilename" "crossdesk-win-${TARGET_ARCH}-${PRODUCT_VERSION}.exe"
-VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT_NAME}"
-VIAddVersionKey /LANG=2052 "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1066 "CompanyName" "VNView"
+VIAddVersionKey /LANG=1066 "FileDescription" "VNView Installer"
+VIAddVersionKey /LANG=1066 "FileVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1066 "LegalCopyright" "Copyright (C) VNView contributors"
+VIAddVersionKey /LANG=1066 "OriginalFilename" "VNView-win-${TARGET_ARCH}-v${PRODUCT_VERSION}.exe"
+VIAddVersionKey /LANG=1066 "ProductName" "${PRODUCT_NAME}"
+VIAddVersionKey /LANG=1066 "ProductVersion" "${PRODUCT_VERSION}"
 !if "${TARGET_ARCH}" == "x64"
-    InstallDir "$PROGRAMFILES64\CrossDesk"
+    InstallDir "$PROGRAMFILES64\VNView"
 !else
-    InstallDir "$PROGRAMFILES\CrossDesk"
+    InstallDir "$PROGRAMFILES\VNView"
 !endif
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 ShowInstDetails show
@@ -95,19 +97,23 @@ Section "MainSection"
     ${If} $UpdateMode = 1
         Goto installApp
     ${EndIf}
-    ; Check if CrossDesk is running
-    StrCpy $1 "CrossDesk.exe"
-    
-    nsProcess::_FindProcess "$1"
+    ; Check if VNView or legacy CrossDesk is running
+    nsProcess::_FindProcess "VNView.exe"
     Pop $R0
-    ${If} $R0 = 0  ;
-        MessageBox MB_ICONQUESTION|MB_YESNO "CrossDesk is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
-    ${Else}
-        Goto installApp
+    ${If} $R0 = 0
+        MessageBox MB_ICONQUESTION|MB_YESNO "VNView is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
     ${EndIf}
+    nsProcess::_FindProcess "CrossDesk.exe"
+    Pop $R0
+    ${If} $R0 = 0
+        Goto closeApp
+    ${EndIf}
+    Goto installApp
 
 closeApp:
-    nsProcess::_KillProcess "$1"
+    nsProcess::_KillProcess "VNView.exe"
+    Pop $R0
+    nsProcess::_KillProcess "CrossDesk.exe"
     Pop $R0
     Sleep 500
     Goto installApp
@@ -125,17 +131,26 @@ installApp:
     SetOverwrite on
 
     ; Main application executable path
-    File /oname=CrossDesk.exe "${APP_BUILD_DIR}\crossdesk.exe"
-    File "${APP_BUILD_DIR}\crossdesk_updater.exe"
+    Delete "$INSTDIR\vnview_icon_*.ico"
+    File /oname=vnview_icon_${PRODUCT_VERSION}.ico "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
+    File "${APP_BUILD_DIR}\VNView.exe"
     ; Bundle service-side binaries required by the Windows service flow
-    File "${APP_BUILD_DIR}\crossdesk_service.exe"
-    File "${APP_BUILD_DIR}\crossdesk_session_helper.exe"
-    File "${APP_BUILD_DIR}\crossdesk_privacy_cursor_helper.exe"
-    File "${APP_BUILD_DIR}\crossdesk_privacy_window.dll"
+    File "${APP_BUILD_DIR}\vnview_service.exe"
+    File "${APP_BUILD_DIR}\vnview_session_helper.exe"
+    File "${APP_BUILD_DIR}\vnview_privacy_cursor_helper.exe"
+    File "${APP_BUILD_DIR}\vnview_privacy_window.dll"
+    ; Clean up legacy CrossDesk-named binaries or updater if upgrading
+    Delete "$INSTDIR\CrossDesk.exe"
+    Delete "$INSTDIR\crossdesk_updater.exe"
+    Delete "$INSTDIR\crossdesk_service.exe"
+    Delete "$INSTDIR\crossdesk_session_helper.exe"
+    Delete "$INSTDIR\crossdesk_privacy_cursor_helper.exe"
+    Delete "$INSTDIR\crossdesk_privacy_window.dll"
+    Delete "$DESKTOP\Dultraview.lnk"
     ; Require the Slint runtime so an incomplete build cannot be packaged.
     File "${APP_BUILD_DIR}\slint_cpp.dll"
     ; Bundle the remaining runtime DLLs from the release output directory
-    File /x crossdesk_unlock.dll /x crossdesk_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
+    File /x crossdesk_unlock.dll /x vnview_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
     ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building crossdesk; its License.txt ships with it.
@@ -168,7 +183,7 @@ installApp:
     ; Import the previous user's startup preference after installing service
     ; binaries. The migration CLI also runs during a silent updater install.
     ClearErrors
-    ExecWait '"$INSTDIR\CrossDesk.exe" --autostart-migrate' $0
+    ExecWait '"$INSTDIR\VNView.exe" --autostart-migrate' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
         DetailPrint "CrossDesk will retry auto-start migration on the next launch."
@@ -185,7 +200,7 @@ installApp:
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "URLInfoAbout" "${PRODUCT_WEB_SITE}"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayIcon" "$INSTDIR\CrossDesk.exe"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayIcon" "$INSTDIR\VNView.exe"
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoRepair" 1
     WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
@@ -193,15 +208,33 @@ SectionEnd
 
 Section -AdditionalIcons
     ; Desktop shortcut
-    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
+    Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\VNView.exe" "" "$INSTDIR\vnview_icon_${PRODUCT_VERSION}.ico" 0
 
     ; Start menu shortcut
-    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
+    Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView Service"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView LAN 52888"'
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\VNView.exe" "" "$INSTDIR\vnview_icon_${PRODUCT_VERSION}.ico" 0
+
+    ; Refresh Windows Explorer icon cache
+    ExecWait '"$SYSDIR\ie4uinit.exe" -ClearIconCache'
+    ExecWait '"$SYSDIR\ie4uinit.exe" -show'
+
+    ; Allow VNView & LAN Direct IP (port 52888) through Windows Firewall
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView Service"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView LAN 52888"'
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="VNView" dir=in action=allow program="$INSTDIR\VNView.exe" enable=yes profile=any'
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="VNView Service" dir=in action=allow program="$INSTDIR\vnview_service.exe" enable=yes profile=any'
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="VNView LAN 52888" dir=in action=allow protocol=TCP localport=52888 enable=yes profile=any'
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="VNView LAN 52888" dir=in action=allow protocol=UDP localport=52888 enable=yes profile=any'
 SectionEnd
 
 Section "Uninstall"
-    ; Check if CrossDesk is running
-    StrCpy $1 "CrossDesk.exe"
+    ; Check if VNView is running
+    StrCpy $1 "VNView.exe"
     
     nsProcess::_FindProcess "$1"
     Pop $R0
@@ -224,7 +257,7 @@ cancelUninstall:
 
 uninstallApp:
     ClearErrors
-    ExecWait '"$INSTDIR\CrossDesk.exe" --autostart-uninstall' $0
+    ExecWait '"$INSTDIR\VNView.exe" --autostart-uninstall' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
         MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove CrossDesk auto-start. Remove any remaining CrossDesk Autostart tasks in Task Scheduler."
@@ -251,10 +284,10 @@ uninstallApp:
     Call un.UnregisterInstalledService
     ${If} $PurgeLocalData == ${BST_CHECKED}
         ClearErrors
-        ExecWait '"$INSTDIR\CrossDesk.exe" --purge-local-data' $0
+        ExecWait '"$INSTDIR\VNView.exe" --purge-local-data' $0
         ${If} ${Errors}
         ${OrIf} $0 != 0
-            MessageBox MB_ICONSTOP|MB_OK "未能清除全部 CrossDesk 数据。请关闭占用这些文件的程序，然后重新运行卸载。" /SD IDOK
+            MessageBox MB_ICONSTOP|MB_OK "Không thể xóa toàn bộ dữ liệu VNView. Vui lòng đóng các chương trình đang sử dụng tệp rồi chạy gỡ cài đặt lại." /SD IDOK
             SetErrorLevel 1
             Quit
         ${EndIf}
@@ -262,12 +295,12 @@ uninstallApp:
     Call un.RemoveUsbmmiddDriver
 
     ; Delete main executable and uninstaller
-    Delete "$INSTDIR\CrossDesk.exe"
-    Delete "$INSTDIR\crossdesk_updater.exe"
-    Delete "$INSTDIR\crossdesk_service.exe"
-    Delete "$INSTDIR\crossdesk_session_helper.exe"
-    Delete "$INSTDIR\crossdesk_privacy_cursor_helper.exe"
-    Delete "$INSTDIR\crossdesk_privacy_window.dll"
+    Delete "$INSTDIR\VNView.exe"
+    Delete "$INSTDIR\vnview_service.exe"
+    Delete "$INSTDIR\vnview_session_helper.exe"
+    Delete "$INSTDIR\vnview_privacy_cursor_helper.exe"
+    Delete "$INSTDIR\vnview_privacy_window.dll"
+    Delete "$INSTDIR\vnview_icon_*.ico"
     Delete "$INSTDIR\uninstall.exe"
 
     ; Leave the install directory before removing it
@@ -279,6 +312,9 @@ uninstallApp:
     ; Delete desktop and start menu shortcuts
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView Service"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="VNView LAN 52888"'
 
     ; Delete registry uninstall entry
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}"
@@ -289,15 +325,15 @@ SectionEnd
 
 ; ------ Functions ------
 Function un.DataPage
-    !insertmacro MUI_HEADER_TEXT "卸载 CrossDesk" "默认保留本地数据，供重新安装时使用。"
+    !insertmacro MUI_HEADER_TEXT "Gỡ bỏ VNView" "Mặc định giữ lại dữ liệu cục bộ để dùng khi cài đặt lại."
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 4u 100% 14u "同时删除 CrossDesk 本地数据"
+    ${NSD_CreateCheckbox} 0 4u 100% 14u "Đồng thời xóa dữ liệu VNView cục bộ"
     Pop $PurgeCheckbox
-    ${NSD_CreateLabel} 12u 23u 94% 42u "删除本机设备 ID、保存的密码、可信设备、当前用户的设置和连接记录，以及应用和服务日志。删除后无法恢复。"
+    ${NSD_CreateLabel} 12u 23u 94% 42u "Xóa ID thiết bị, mật khẩu đã lưu, thiết bị tin cậy, cài đặt người dùng hiện tại, lịch sử kết nối và nhật ký ứng dụng/dịch vụ. Không thể khôi phục sau khi xóa."
     Pop $0
     nsDialogs::Show
 FunctionEnd
@@ -310,7 +346,7 @@ Function LaunchApp
     ${If} $UpdateMode = 1
         Return
     ${EndIf}
-    Exec "$INSTDIR\CrossDesk.exe"
+    Exec "$INSTDIR\VNView.exe"
 FunctionEnd
 
 Function .onInstFailed
@@ -318,34 +354,44 @@ Function .onInstFailed
 FunctionEnd
 
 Function StopInstalledService
-    IfFileExists "$INSTDIR\CrossDesk.exe" 0 stop_with_sc
-    IfFileExists "$INSTDIR\crossdesk_service.exe" 0 stop_with_sc
+    IfFileExists "$INSTDIR\VNView.exe" 0 stop_with_sc
+    IfFileExists "$INSTDIR\vnview_service.exe" 0 stop_with_sc
 
-    DetailPrint "Stopping existing CrossDesk service"
-    ExecWait '"$INSTDIR\CrossDesk.exe" --service-stop' $0
+    DetailPrint "Stopping existing VNView service"
+    ExecWait '"$INSTDIR\VNView.exe" --service-stop' $0
     ${If} $0 = 0
         Return
     ${EndIf}
 
 stop_with_sc:
-    DetailPrint "Stopping existing CrossDesk service via Service Control Manager"
+    DetailPrint "Stopping existing VNView service via Service Control Manager"
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing CrossDesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing VNView service. The installation will be aborted."
         Abort
     ${EndIf}
-    Sleep 1500
+    ExecWait '"$SYSDIR\sc.exe" stop CrossDeskService' $0
+    ExecWait '"$SYSDIR\sc.exe" delete CrossDeskService' $0
+    nsProcess::_KillProcess "crossdesk_service.exe"
+    Pop $R0
+    nsProcess::_KillProcess "crossdesk_session_helper.exe"
+    Pop $R0
+    nsProcess::_KillProcess "vnview_service.exe"
+    Pop $R0
+    nsProcess::_KillProcess "vnview_session_helper.exe"
+    Pop $R0
+    Sleep 800
 FunctionEnd
 
 Function RegisterInstalledService
-    IfFileExists "$INSTDIR\CrossDesk.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\crossdesk_service.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\crossdesk_session_helper.exe" 0 missing_service_binary
+    IfFileExists "$INSTDIR\VNView.exe" 0 missing_service_binary
+    IfFileExists "$INSTDIR\vnview_service.exe" 0 missing_service_binary
+    IfFileExists "$INSTDIR\vnview_session_helper.exe" 0 missing_service_binary
 
-    DetailPrint "Registering CrossDesk service"
-    ExecWait '"$INSTDIR\CrossDesk.exe" --service-install' $0
+    DetailPrint "Registering VNView service"
+    ExecWait '"$INSTDIR\VNView.exe" --service-install' $0
     ${If} $0 != 0
         MessageBox MB_ICONSTOP|MB_OK "Failed to register the CrossDesk service. The installation will be aborted."
         Abort
@@ -359,7 +405,7 @@ Function RegisterInstalledService
     ReadRegDWORD $1 HKLM "Software\CrossDesk\Unattended" "Enabled"
     SetRegView 32
     ${If} $1 = 1
-        ExecWait '"$INSTDIR\CrossDesk.exe" --service-start' $0
+        ExecWait '"$INSTDIR\VNView.exe" --service-start' $0
         ${If} $0 != 0
             MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run CrossDesk.exe --service-start from an administrator terminal."
         ${EndIf}
@@ -380,13 +426,13 @@ Function un.UnregisterInstalledService
     ${EndIf}
     DeleteRegKey HKLM "Software\CrossDesk\Unattended"
     SetRegView 32
-    IfFileExists "$INSTDIR\CrossDesk.exe" 0 unregister_with_sc
+    IfFileExists "$INSTDIR\VNView.exe" 0 unregister_with_sc
 
-    DetailPrint "Stopping CrossDesk service"
-    ExecWait '"$INSTDIR\CrossDesk.exe" --service-stop' $0
+    DetailPrint "Stopping VNView service"
+    ExecWait '"$INSTDIR\VNView.exe" --service-stop' $0
     ${If} $0 = 0
-        DetailPrint "Removing CrossDesk service"
-        ExecWait '"$INSTDIR\CrossDesk.exe" --service-uninstall' $0
+        DetailPrint "Removing VNView service"
+        ExecWait '"$INSTDIR\VNView.exe" --service-uninstall' $0
         ${If} $0 = 0
             Return
         ${EndIf}

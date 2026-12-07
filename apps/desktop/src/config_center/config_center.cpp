@@ -105,7 +105,7 @@ ConfigCenter::~ConfigCenter() {}
 
 ConfigCenter::LANGUAGE ConfigCenter::LanguageFromSetting(long value) {
   if (value == kSystemLanguageSetting) return LANGUAGE::SYSTEM;
-  if (value < 0 || value > static_cast<long>(LANGUAGE::SYSTEM)) return LANGUAGE::ENGLISH;
+  if (value < 0 || value > static_cast<long>(LANGUAGE::SYSTEM)) return LANGUAGE::VIETNAMESE;
   return static_cast<LANGUAGE>(value > kSystemLanguageSetting ? value - 1 : value);
 }
 
@@ -217,9 +217,19 @@ int ConfigCenter::Load(LoadMode mode) {
   direct_start_bitrate_bps_ = ReadStartingBitrate(
       *ini_, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps,
       &ini_->invalid_start_bitrates);
+  if (direct_start_bitrate_bps_ == 5'000'000 || direct_start_bitrate_bps_ == 8'000'000 ||
+      direct_start_bitrate_bps_ == 6'000'000 || direct_start_bitrate_bps_ == 10'000'000) {
+    direct_start_bitrate_bps_ = kDefaultDirectStartBitrateBps;
+    persist_config_migration = true;
+  }
   relay_start_bitrate_bps_ = ReadStartingBitrate(
       *ini_, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps,
       &ini_->invalid_start_bitrates);
+  if (relay_start_bitrate_bps_ == 2'000'000 || relay_start_bitrate_bps_ == 2'500'000 ||
+      relay_start_bitrate_bps_ == 3'500'000 || relay_start_bitrate_bps_ == 4'000'000) {
+    relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;
+    persist_config_migration = true;
+  }
   disable_receiver_padding_probing_ = ini_->GetBoolValue(
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
@@ -265,6 +275,39 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "enable_privacy_screen", false));
   privacy_local_unlock_allowed_.store(
       ini_->GetBoolValue(section_, "privacy_local_unlock_allowed", true));
+  {
+    const char* raw_privacy_text = ini_->GetValue(section_, "privacy_screen_text", "");
+    std::string decoded;
+    if (raw_privacy_text) {
+      const std::string src(raw_privacy_text);
+      for (size_t i = 0; i < src.size(); ++i) {
+        if (src[i] == '\\' && i + 1 < src.size() && src[i + 1] == 'n') {
+          decoded.push_back('\n');
+          ++i;
+        } else if (src[i] != '\r') {
+          decoded.push_back(src[i]);
+        }
+      }
+    }
+    const std::string kPrevDefault =
+        "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM\n\n\n"
+        "Đã khoá bàn phím & chuột để bảo vệ dữ liệu.\n"
+        "Vui lòng không ngắt kết nối thiết bị ! 0901756639";
+    const std::string kTruncatedLine1 =
+        "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM";
+    const std::string kOldTest = "bẢO TRÌ TỪ XA BỞI DUY NAM";
+    if (decoded.empty() || decoded == kPrevDefault ||
+        decoded == kTruncatedLine1 || decoded == kOldTest) {
+      decoded =
+          "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM\n\n\n"
+          "Đã khoá bàn phím & chuột để bảo vệ dữ liệu.\n"
+          "Vui lòng không ngắt kết nối thiết bị khẩn cấp Liên Hệ  0901756639... !";
+    }
+    std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+    privacy_screen_text_ = decoded;
+  }
+  privacy_screen_color_.store(static_cast<int>(
+      ini_->GetLongValue(section_, "privacy_screen_color", 0)));
 #ifdef __APPLE__
   auto_virtual_display_.store(ini_->GetBoolValue(section_, "auto_virtual_display", true));
   macos_immersive_fullscreen_.store(ini_->GetBoolValue(section_, "macos_immersive_fullscreen", true));
@@ -299,6 +342,19 @@ int ConfigCenter::Load(LoadMode mode) {
   }
   swap_macos_ctrl_cmd_.store(
       ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", false));
+  dark_theme_.store(ini_->GetBoolValue(section_, "dark_theme", false));
+  const long saved_pw_len = ini_->GetLongValue(section_, "password_length", 6);
+  password_length_.store(
+      (saved_pw_len == 5 || saved_pw_len == 6 || saved_pw_len == 8)
+          ? static_cast<int>(saved_pw_len) : 6);
+  password_digits_only_.store(
+      ini_->GetBoolValue(section_, "password_digits_only", false));
+  auto_refresh_password_on_start_.store(
+      ini_->GetBoolValue(section_, "auto_refresh_password_on_start", true));
+  const char* admin_pw_val = ini_->GetValue(section_, "admin_password", "");
+  admin_password_ = admin_pw_val ? admin_pw_val : "";
+  const char* settings_pw_val = ini_->GetValue(section_, "settings_password", "");
+  settings_password_ = settings_pw_val ? settings_pw_val : "";
   auto read_sensitivity = [&](const char* key) {
     const long percent = ini_->GetLongValue(section_, key, 100);
     return IsValidInputSensitivity(percent) ? static_cast<int>(percent) : 100;
@@ -429,6 +485,16 @@ int ConfigCenter::Save() {
                     enable_privacy_screen_.load());
   ini_->SetBoolValue(section_, "privacy_local_unlock_allowed",
                     privacy_local_unlock_allowed_.load());
+  {
+    std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+    std::string encoded;
+    for (char ch : privacy_screen_text_) {
+      if (ch == '\n') encoded += "\\n";
+      else if (ch != '\r') encoded.push_back(ch);
+    }
+    ini_->SetValue(section_, "privacy_screen_text", encoded.c_str());
+  }
+  ini_->SetLongValue(section_, "privacy_screen_color", privacy_screen_color_.load());
 #ifdef __APPLE__
   ini_->SetBoolValue(section_, "auto_virtual_display", auto_virtual_display_.load());
   ini_->SetBoolValue(section_, "macos_immersive_fullscreen", macos_immersive_fullscreen_.load());
@@ -447,6 +513,12 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "clipboard_sync_enabled", clipboard_sync_enabled_.load());
   ini_->SetBoolValue(section_, "swap_macos_ctrl_cmd",
                     swap_macos_ctrl_cmd_.load());
+  ini_->SetBoolValue(section_, "dark_theme", dark_theme_.load());
+  ini_->SetLongValue(section_, "password_length", password_length_.load());
+  ini_->SetBoolValue(section_, "password_digits_only", password_digits_only_.load());
+  ini_->SetBoolValue(section_, "auto_refresh_password_on_start", auto_refresh_password_on_start_.load());
+  ini_->SetValue(section_, "admin_password", admin_password_.c_str());
+  ini_->SetValue(section_, "settings_password", settings_password_.c_str());
   ini_->SetLongValue(section_, "mouse_sensitivity_percent", GetMouseSensitivityPercent());
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",
                     portable_service_prompt_suppressed_);
@@ -483,6 +555,17 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only) co
   host.SetLongValue(section_, "video_encode_format", static_cast<long>(video_encode_format_));
   host.SetBoolValue(section_, "trusted_devices_only", trusted_devices_only_.load());
   host.SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
+  {
+    std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+    std::string encoded;
+    for (char ch : privacy_screen_text_) {
+      if (ch == '\n') encoded += "\\n";
+      else if (ch != '\r') encoded.push_back(ch);
+    }
+    host.SetValue(section_, "privacy_screen_text", encoded.c_str());
+  }
+  host.SetLongValue(section_, "privacy_screen_color", privacy_screen_color_.load());
+  host.SetValue(section_, "admin_password", admin_password_.c_str());
   host.SetBoolValue(section_, "enable_privacy_screen", false);
   host.SetBoolValue(section_, "save_remote_previews", false);
   host.SetBoolValue(section_, "enable_ip_direct", false);
@@ -520,6 +603,25 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       kDefaultDisableReceiverPaddingProbing);
   const bool trusted = host.GetBoolValue(section_, "trusted_devices_only", false);
   const bool lock = host.GetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
+  const char* raw_priv_text = host.GetValue(section_, "privacy_screen_text", nullptr);
+  std::string priv_text;
+  if (raw_priv_text) {
+    const std::string src(raw_priv_text);
+    for (size_t i = 0; i < src.size(); ++i) {
+      if (src[i] == '\\' && i + 1 < src.size() && src[i + 1] == 'n') {
+        priv_text.push_back('\n');
+        ++i;
+      } else if (src[i] != '\r') {
+        priv_text.push_back(src[i]);
+      }
+    }
+  } else {
+    priv_text = GetPrivacyScreenText();
+  }
+  const int priv_color = static_cast<int>(
+      host.GetLongValue(section_, "privacy_screen_color", privacy_screen_color_.load()));
+  const char* raw_admin_pw = host.GetValue(section_, "admin_password", nullptr);
+  const std::string admin_pw = raw_admin_pw ? raw_admin_pw : admin_password_;
   MiniRtcSignalServerAddress address{};
   if (!IsValidTurnModeValue(turn) || !format ||
       (self_hosted && (port < 1 || port > 65535 ||
@@ -534,7 +636,17 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
                    {"disable_receiver_padding_probing",
                     disable_receiver_padding_probing ? "true" : "false"},
                    {"trusted_devices_only", trusted ? "true" : "false"},
-                   {"lock_on_disconnect", lock ? "true" : "false"}}) != 0) {
+                   {"lock_on_disconnect", lock ? "true" : "false"},
+                   {"privacy_screen_text", [&] {
+                     std::string enc;
+                     for (char ch : priv_text) {
+                       if (ch == '\n') enc += "\\n";
+                       else if (ch != '\r') enc.push_back(ch);
+                     }
+                     return enc;
+                   }()},
+                   {"privacy_screen_color", std::to_string(priv_color)},
+                   {"admin_password", admin_pw}}) != 0) {
     if (save_failed) *save_failed = true;
     return -1;
   }
@@ -550,6 +662,12 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   video_encode_format_ = *format;
   trusted_devices_only_.store(trusted);
   lock_on_disconnect_.store(lock);
+  {
+    std::lock_guard<std::mutex> text_lock(privacy_screen_text_mutex_);
+    privacy_screen_text_ = priv_text;
+  }
+  privacy_screen_color_.store((priv_color >= 0 && priv_color <= 7) ? priv_color : 0);
+  admin_password_ = admin_pw;
   return 0;
 }
 
@@ -830,6 +948,36 @@ bool ConfigCenter::IsPrivacyLocalUnlockAllowed() const {
   return privacy_local_unlock_allowed_.load();
 }
 
+int ConfigCenter::SetPrivacyScreenText(const std::string& text) {
+  {
+    std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+    if (privacy_screen_text_ == text) return 0;
+  }
+  std::string encoded;
+  for (char ch : text) {
+    if (ch == '\n') encoded += "\\n";
+    else if (ch != '\r') encoded.push_back(ch);
+  }
+  if (StoreValues({{"privacy_screen_text", encoded}}) != 0) return -1;
+  std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+  privacy_screen_text_ = text;
+  return 0;
+}
+
+std::string ConfigCenter::GetPrivacyScreenText() const {
+  std::lock_guard<std::mutex> lock(privacy_screen_text_mutex_);
+  return privacy_screen_text_;
+}
+
+int ConfigCenter::SetPrivacyScreenColor(int color_index) {
+  if (color_index < 0 || color_index > 7) color_index = 0;
+  if (privacy_screen_color_.load() == color_index) return 0;
+  if (StoreValues({{"privacy_screen_color", std::to_string(color_index)}}) != 0)
+    return -1;
+  privacy_screen_color_.store(color_index);
+  return 0;
+}
+
 #ifdef __APPLE__
 int ConfigCenter::SetAutoVirtualDisplay(bool enabled) {
   if (auto_virtual_display_.load() == enabled) return 0;
@@ -1064,6 +1212,57 @@ bool ConfigCenter::IsReceiverPaddingProbingDisabled() const {
 
 bool ConfigCenter::IsForceRelay() const {
   return turn_mode_ == TURN_MODE::FORCE_UDP || turn_mode_ == TURN_MODE::FORCE_TCP;
+}
+
+std::string ConfigCenter::GetAdminPassword() const {
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  return admin_password_;
+}
+
+std::string ConfigCenter::GetSettingsPassword() const {
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  return settings_password_;
+}
+
+int ConfigCenter::SetDarkTheme(bool enabled) {
+  if (StoreValues({{"dark_theme", enabled ? "true" : "false"}}) != 0) return -1;
+  dark_theme_.store(enabled);
+  return 0;
+}
+
+int ConfigCenter::SetPasswordLength(int length) {
+  if (length != 5 && length != 6 && length != 8) return -1;
+  if (StoreValues({{"password_length", std::to_string(length)}}) != 0) return -1;
+  password_length_.store(length);
+  return 0;
+}
+
+int ConfigCenter::SetPasswordDigitsOnly(bool digits_only) {
+  if (StoreValues({{"password_digits_only", digits_only ? "true" : "false"}}) != 0)
+    return -1;
+  password_digits_only_.store(digits_only);
+  return 0;
+}
+
+int ConfigCenter::SetAutoRefreshPasswordOnStart(bool enabled) {
+  if (StoreValues({{"auto_refresh_password_on_start", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  auto_refresh_password_on_start_.store(enabled);
+  return 0;
+}
+
+int ConfigCenter::SetAdminPassword(const std::string& password) {
+  if (StoreValues({{"admin_password", password}}) != 0) return -1;
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  admin_password_ = password;
+  return 0;
+}
+
+int ConfigCenter::SetSettingsPassword(const std::string& password) {
+  if (StoreValues({{"settings_password", password}}) != 0) return -1;
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  settings_password_ = password;
+  return 0;
 }
 
 bool ConfigCenter::IsEnableSrtp() const { return true; }

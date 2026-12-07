@@ -71,7 +71,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
     error = "Could not read the unattended startup preference";
     return false;
   }
-  PathManager paths("CrossDesk");
+  PathManager paths("VNView");
   const auto config = paths.GetCachePath() / "config.ini";
   if (migrate) {
     // A machine-level decision (including a later CLI disable) supersedes the
@@ -107,10 +107,10 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
   }
 
   const auto executable = platform::GetAutostartExecutablePath();
-  const auto service = platform::SiblingExecutablePath(L"crossdesk_service.exe");
+  const auto service = platform::SiblingExecutablePath(L"vnview_service.exe");
   std::error_code file_error;
   if (executable.empty() || !std::filesystem::is_regular_file(service, file_error) ||
-      !std::filesystem::is_regular_file(service.parent_path() / L"crossdesk_session_helper.exe", file_error)) {
+      !std::filesystem::is_regular_file(service.parent_path() / L"vnview_session_helper.exe", file_error)) {
     error = "The Windows service or session helper is missing. Repair the installation";
     return false;
   }

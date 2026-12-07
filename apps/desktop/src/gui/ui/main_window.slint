@@ -1,4 +1,5 @@
-import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
+import { ChatEntry } from "stream_window.slint";
+import { SurfaceSeparator, FlatSurface, UiSurface, ThemeState } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
@@ -17,7 +18,7 @@ import { GalleryNetworkDialog, GalleryNetworkDevice } from "gallery_network_dial
 import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, SettingsRow, SettingsToggleRow, SettingsHintArea, SettingsHintToggleRow } from "settings_controls.slint";
 import { GallerySettings } from "gallery_settings.slint";
 import { GroupFilter } from "group_filter.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, TextEdit } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
@@ -148,18 +149,18 @@ export global UiStrings {
     in-out property <string> delete-connection: "Delete connection";
     in-out property <string> confirm-delete: "Delete this recent connection?";
     in-out property <string> language: "Language";
-    in-out property <string> immersive-fullscreen: "Immersive fullscreen";
-    in-out property <string> immersive-fullscreen-hint: "The next time a remote session enters fullscreen, the Mac menu bar and Dock stay hidden even when the pointer reaches a screen edge.";
-    in-out property <string> codec: "Video codec";
-    in-out property <string> slint-backend: "Slint renderer";
-    in-out property <string> slint-backend-hint;
-    in-out property <string> desktop-rate-control-hint: "Prefer low-load encoding for new desktop connections when supported. Existing connections keep their settings.";
-    in-out property <string> desktop-rate-control: "Low-load encoding";
-    in-out property <string> use-remote-cursor: "Use remote cursor";
-    in-out property <string> clipboard-sync: "Clipboard sync";
-    in-out property <string> clipboard-sync-hint: "Allow two-way sync of copied text and files. Use the toolbar to turn it off for individual devices.";
-    in-out property <string> pause-video-when-minimized: "Pause video when minimized";
-    in-out property <string> pause-video-when-minimized-hint: "Pause video reception when the control window is minimized to reduce local decoding resource usage.";
+    in-out property <string> immersive-fullscreen: "Toàn màn hình nhập vai";
+    in-out property <string> immersive-fullscreen-hint: "Lần tới khi phiên từ xa vào toàn màn hình, thanh menu Mac và Dock sẽ luôn ẩn ngay cả khi con trỏ chạm cạnh màn hình.";
+    in-out property <string> codec: "Định dạng mã hóa video";
+    in-out property <string> slint-backend: "Trình kết xuất Slint";
+    in-out property <string> slint-backend-hint: "Khởi động lại VNView để áp dụng. Biến môi trường SLINT_BACKEND được ưu tiên.";
+    in-out property <string> desktop-rate-control-hint: "Ưu tiên mã hóa tải thấp cho các kết nối desktop mới khi được hỗ trợ. Kết nối hiện tại giữ nguyên cài đặt.";
+    in-out property <string> desktop-rate-control: "Mã hóa tải thấp";
+    in-out property <string> use-remote-cursor: "Dùng con trỏ từ xa";
+    in-out property <string> clipboard-sync: "Đồng bộ bảng nhớ tạm";
+    in-out property <string> clipboard-sync-hint: "Cho phép đồng bộ hai chiều văn bản và tệp đã sao chép. Có thể tắt riêng cho từng thiết bị trên thanh điều khiển.";
+    in-out property <string> pause-video-when-minimized: "Tạm dừng video khi thu nhỏ";
+    in-out property <string> pause-video-when-minimized-hint: "Tạm dừng nhận video khi cửa sổ điều khiển bị thu nhỏ để giảm tải giải mã cục bộ.";
     in-out property <string> force-relay: "Force relay";
     in-out property <string> self-hosted: "Self-hosted server";
     in-out property <string> autostart: "Start with system";
@@ -169,8 +170,8 @@ export global UiStrings {
     in-out property <string> privacy-local-unlock: "Allow privacy screen unlock while controlled";
     in-out property <string> auto-virtual-display: "Create a virtual display when no monitor is connected";
     in-out property <string> keyboard-settings: "Keyboard";
-    in-out property <string> swap-macos-ctrl-cmd: "Swap Ctrl and Command on macOS";
-    in-out property <string> swap-macos-ctrl-cmd-hint: "When controlling macOS, Ctrl sends Command and Win or Super sends Control.";
+    in-out property <string> swap-macos-ctrl-cmd: "Đổi Ctrl và Command trên macOS";
+    in-out property <string> swap-macos-ctrl-cmd-hint: "Khi điều khiển macOS, phím Ctrl gửi Command và phím Win/Super gửi Control.";
     in-out property <string> privacy-mode: "Privacy screen mode";
     in-out property <string> mute-local-audio: "Sound on controller only";
     in-out property <string> privacy-on-connect: "Privacy screen on connect";
@@ -426,26 +427,40 @@ component PasswordInput inherits FlatSurface {
 
     init => { root.previous-text = root.text; }
 
-    editor := TextInput {
-        x: 12px; y: 1px; width: parent.width - 24px; height: parent.height - 2px;
-        text <=> root.text;
-        input-type: InputType.text;
-        single-line: true;
-        color: #202124;
-        font-size: root.text-size;
-        vertical-alignment: center;
-        selection-foreground-color: white;
-        selection-background-color: #2463c7;
-        edited => {
-            // Validate the resulting text so typing, paste, and replacement
-            // all obey the limit while deletion and selection still work.
-            if (root.max-length > 0 && self.text.character-count > root.max-length) {
-                self.text = root.previous-text;
-            } else {
-                root.previous-text = self.text;
+    ContextMenuArea {
+        width: parent.width;
+        height: parent.height;
+        Menu {
+            MenuItem {
+                title: "Dán";
+                activated => {
+                    editor.focus();
+                    editor.paste();
+                }
             }
         }
-        accepted => { root.accepted(); }
+
+        editor := TextInput {
+            x: 12px; y: 1px; width: parent.width - 24px; height: parent.height - 2px;
+            text <=> root.text;
+            input-type: InputType.text;
+            single-line: true;
+            color: #202124;
+            font-size: root.text-size;
+            vertical-alignment: center;
+            selection-foreground-color: white;
+            selection-background-color: #2463c7;
+            edited => {
+                // Validate the resulting text so typing, paste, and replacement
+                // all obey the limit while deletion and selection still work.
+                if (root.max-length > 0 && self.text.character-count > root.max-length) {
+                    self.text = root.previous-text;
+                } else {
+                    root.previous-text = self.text;
+                }
+            }
+            accepted => { root.accepted(); }
+        }
     }
     Timer {
         interval: 1ms;
@@ -462,16 +477,16 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
+    out property <string> window-title: root.settings-window-mode ? UiStrings.settings : root.gallery-mode ? "VNView Ver " + root.current-version + " " + GalleryStrings.texts[54] : "VNView Ver " + root.current-version;
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
-    preferred-width: root.minimum-window-width;
-    preferred-height: root.minimum-window-height;
-    min-width: root.minimum-window-width;
-    max-width: root.gallery-mode ? 16384px : root.minimum-window-width;
-    min-height: root.minimum-window-height;
-    max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
+    preferred-width: root.settings-window-mode ? 640px : 760px;
+    preferred-height: root.settings-window-mode ? 620px : 640px;
+    min-width: root.settings-window-mode ? 480px : root.minimum-window-width;
+    max-width: 16384px;
+    min-height: root.settings-window-mode ? 440px : root.minimum-window-height;
+    max-height: 16384px;
     no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : white;
+    background: root.wayland-titlebar ? transparent : WorkbenchStyle.canvas;
     default-font-size: ImGuiFontStyle.base;
 
     // Fixed role for this window instance; opening DeskHub creates another window.
@@ -576,9 +591,9 @@ export component MainWindow inherits Window {
     in property <bool> window-active: true;
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
-    out property <length> minimum-window-width: 640px;
+    out property <length> minimum-window-width: 680px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
+        (root.gallery-mode ? 480px : 540px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
@@ -668,11 +683,14 @@ export component MainWindow inherits Window {
         root.set-connection-mode(lan);
         root.connection-mode-changed(lan);
     }
+    in-out property <string> remote-password-input;
+    in-out property <bool> remote-remember-password: true;
+    private property <bool> remote-password-visible: false;
     function submit-connection() {
         if root.connection-pending || root.lan-connecting { return; }
         if root.lan-mode {
-            root.request-lan-connection(root.remote-id-input, "", false);
-        } else { root.connect-requested(root.remote-id-input); }
+            root.request-lan-connection(root.remote-id-input, root.remote-password-input, root.remote-remember-password);
+        } else { root.connect-with-password(root.remote-id-input, root.remote-password-input, root.remote-remember-password); }
     }
     public function request-lan-connection(address: string, password: string, remember: bool) {
         if !root.ip-direct-enabled || root.connection-pending || root.lan-connecting || root.lan-open { return; }
@@ -920,7 +938,49 @@ export component MainWindow inherits Window {
     in property <string> portable-service-status: "";
     in-out property <bool> portable-service-do-not-remind: false;
 
+    in property <bool> settings-window-mode: false;
+    callback open-settings-window();
+    callback close-settings-window();
+    callback dark-theme-preview(bool);
     in-out property <int> language-index: 12;
+    in-out property <bool> dark-theme-draft: false;
+    changed dark-theme-draft => { ThemeState.dark = self.dark-theme-draft; }
+    in-out property <int> password-length-index: 1;
+    in-out property <int> password-type-index: 0;
+    in-out property <string> admin-password-draft;
+    in-out property <string> settings-password-draft;
+    in-out property <bool> settings-password-required: false;
+    in-out property <bool> auto-refresh-password-on-start: true;
+    in-out property <bool> admin-password-visible: false;
+    in-out property <bool> admin-setup-pw1-visible: false;
+    in-out property <bool> admin-setup-pw2-visible: false;
+    in-out property <bool> settings-unlock-open: false;
+    in-out property <string> settings-unlock-input;
+    in-out property <string> settings-unlock-error;
+    in-out property <bool> admin-password-setup-open: false;
+    in-out property <int> admin-setup-target: 0;
+    in-out property <string> admin-setup-pw1;
+    in-out property <string> admin-setup-pw2;
+    in-out property <string> admin-setup-error;
+    callback verify-settings-password(string) -> bool;
+    in-out property <bool> license-active: false;
+    in-out property <bool> chat-open: false;
+    in-out property <int> chat-unread: 0;
+    in-out property <string> chat-draft: "";
+    in property <[ChatEntry]> chat-messages;
+    in property <bool> chat-available: false;
+    callback send-chat(string);
+    in-out property <bool> license-prompt-open: false;
+    in-out property <string> license-key-draft;
+    in-out property <string> license-hwid;
+    in-out property <string> license-status-text: "Chưa kích hoạt bản quyền";
+    in-out property <string> license-error-text;
+    in-out property <string> license-plan;
+    in-out property <string> license-expires;
+    in-out property <bool> license-busy: false;
+    callback activate-license(string);
+    callback deactivate-license();
+    callback copy-license-hwid();
     in property <[string]> language-options;
     in property <[string]> slint-backend-options;
     in-out property <int> slint-backend-index: 0;
@@ -957,6 +1017,12 @@ export component MainWindow inherits Window {
     in property <bool> privacy-setting-available: false;
     in-out property <bool> privacy-on-connect-enabled: false;
     in-out property <bool> privacy-local-unlock-allowed: true;
+    in-out property <string> privacy-screen-text-draft: "";
+    in-out property <int> privacy-screen-color-index: 0;
+    in-out property <bool> privacy-text-editor-open: false;
+    in-out property <string> privacy-text-edit-buf: "";
+    in-out property <int> privacy-color-edit-buf: 0;
+    callback save-privacy-display(string, int);
     in property <bool> auto-virtual-display-available: false;
     in-out property <bool> auto-virtual-display: true;
     in property <bool> immersive-fullscreen-available: false;
@@ -999,6 +1065,7 @@ export component MainWindow inherits Window {
     callback reset-password(string) -> bool;
     callback format-remote-id(string) -> string;
     callback connect-requested(string);
+    callback connect-with-password(string, string, bool);
     callback recent-connect(string);
     callback recent-disconnect(string);
     callback recent-edit-alias(string, string);
@@ -1393,7 +1460,7 @@ export component MainWindow inherits Window {
         y: 0px;
         width: root.width;
         height: 31px;
-        background: #f9f9f9;
+        background: ThemeState.dark ? #162032 : #f9f9f9;
         z: 100;
 
         Image {
@@ -1409,7 +1476,7 @@ export component MainWindow inherits Window {
             width: parent.width - 122px;
             height: parent.height;
             text: root.title;
-            color: #202124;
+            color: WorkbenchStyle.text;
             font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
@@ -1428,15 +1495,15 @@ export component MainWindow inherits Window {
             x: parent.width - 92px;
             width: 46px;
             height: parent.height;
-            background: minimize-touch.pressed ? #c7c7c7
-                      : minimize-touch.has-hover ? #e5e5e5
+            background: minimize-touch.pressed ? (ThemeState.dark ? #3b4c63 : #c7c7c7)
+                      : minimize-touch.has-hover ? (ThemeState.dark ? #273549 : #e5e5e5)
                                                  : transparent;
             accessible-role: button;
             accessible-label: UiStrings.window-minimize;
             accessible-action-default => { minimize-touch.clicked(); }
             Text {
                 text: FontAwesomeIcons.minus;
-                color: #202124;
+                color: WorkbenchStyle.text;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
                 font-size: 10px;
@@ -1458,7 +1525,7 @@ export component MainWindow inherits Window {
             accessible-action-default => { close-touch.clicked(); }
             Text {
                 text: FontAwesomeIcons.xmark;
-                color: close-touch.has-hover || close-touch.pressed ? white : #202124;
+                color: close-touch.has-hover || close-touch.pressed ? white : WorkbenchStyle.text;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
                 font-size: 12px;
@@ -1566,7 +1633,7 @@ export component MainWindow inherits Window {
             x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
-            normal-background: white;
+            normal-background: WorkbenchStyle.surface;
             text: GalleryStrings.texts[54];
             z: 8;
             clicked => { root.open-gallery(); }
@@ -1606,7 +1673,7 @@ export component MainWindow inherits Window {
             visible: !root.gallery-mode;
             x: parent.width - 56px; y: open-gallery-button.y;
             width: 36px; height: 28px;
-            normal-background: white;
+            normal-background: WorkbenchStyle.surface;
             icon: FontAwesomeIcons.bars;
             tooltip: GalleryStrings.texts[68];
             z: 8;
@@ -1649,9 +1716,9 @@ export component MainWindow inherits Window {
             local-card := WorkbenchCard {
                 x: 0px; y: 0px;
                 width: (parent.width - 16px) / 2; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted; vertical-alignment: top; }
+                Text { x: 16px; y: 12px; width: parent.width - 32px; height: 26px; overflow: elide; text: UiStrings.local-desktop; font-size: 18px; font-weight: 700; color: WorkbenchStyle.text; }
+                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 12px; font-weight: 500; color: WorkbenchStyle.muted; overflow: elide; }
+                local-address-label := Text { x: 16px; y: 66px; height: 20px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 13px; font-weight: 600; color: WorkbenchStyle.muted; vertical-alignment: top; }
                 lan-switch-ip-metrics := Text {
                     visible: false; accessible-role: none;
                     text: GalleryStrings.texts[72];
@@ -1716,13 +1783,13 @@ export component MainWindow inherits Window {
                     animate outline-color { duration: 120ms; }
                     id-metrics := Text {
                         visible: false; accessible-role: none;
-                        text: root.local-id; font-size: 24px; font-weight: 600; letter-spacing: 1px;
+                        text: root.local-id; font-size: 26px; font-weight: 700; letter-spacing: 1.5px;
                     }
                     if !root.lan-mode: Text {
                         x: 12px; width: copy-separator.x - self.x - 4px; height: parent.height;
                         text: root.local-id;
                         font-size: id-metrics.font-size * min(1, self.width / max(1px, id-metrics.preferred-width));
-                        font-weight: 600; letter-spacing: self.font-size / 24; overflow: elide;
+                        font-weight: 700; letter-spacing: self.font-size / 22; overflow: elide;
                         color: WorkbenchStyle.text; vertical-alignment: center;
                     }
                     copy-separator := SurfaceSeparator { x: copy-button.x - 2px; y: 10px; width: 1px; height: parent.height - 20px; vertical: true; outline-color: UiSurface.separator; }
@@ -1887,7 +1954,7 @@ export component MainWindow inherits Window {
                     Text {
                         x: 12px; width: copy-separator.x - self.x - 4px; height: parent.height;
                         text: root.active-password == "" ? "—" : root.active-password-visible ? root.active-password : "••••••";
-                        font-size: 20px; font-weight: 500; letter-spacing: 2px;
+                        font-size: 22px; font-weight: 700; letter-spacing: 2px;
                         color: WorkbenchStyle.text; vertical-alignment: center;
                     }
                     SurfaceSeparator {
@@ -1906,9 +1973,9 @@ export component MainWindow inherits Window {
             }
             WorkbenchCard {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
+                Text { x: 16px; y: 12px; width: parent.width - 32px; height: 26px; overflow: elide; text: UiStrings.remote-desktop; font-size: 18px; font-weight: 700; color: WorkbenchStyle.text; }
+                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 12px; font-weight: 500; color: WorkbenchStyle.muted; overflow: elide; }
+                Text { x: 16px; y: 66px; height: 20px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 13px; font-weight: 600; color: WorkbenchStyle.muted; }
                 FlatSurface {
                     x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
                     background: remote-id-editor.has-focus ? ControlStyle.input-focused : ControlStyle.input-surface;
@@ -1919,41 +1986,70 @@ export component MainWindow inherits Window {
                     if root.remote-id-input == "": Text {
                         x: 12px; width: parent.width - 24px; height: parent.height;
                         text: root.lan-mode ? "home.example.net:52888" : GalleryStrings.texts[86];
-                        font-size: 13px; color: ControlStyle.input-placeholder; vertical-alignment: center;
+                        font-size: 14px; font-weight: 600; color: ControlStyle.input-placeholder; vertical-alignment: center;
                     }
-                    remote-id-editor := TextInput {
-                        x: 12px; width: parent.width - 24px; height: parent.height;
-                        text <=> root.remote-id-input; font-size: root.lan-mode ? 18px : 24px; font-weight: 600; letter-spacing: root.lan-mode ? 0px : 1px;
-                        input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
-                        accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
-                        enabled: !root.connection-pending && !root.lan-connecting;
-                        vertical-alignment: center;
-                        selection-foreground-color: white; selection-background-color: WorkbenchStyle.accent;
-                        edited => {
-                            root.connection-input-error = "";
-                            // Enforce the digit limit before the next frame can
-                            // render the text from typing, paste, or replacement.
-                            let formatted = root.lan-mode ? self.text : root.format-remote-id(self.text);
-                            self.text = formatted;
-                            // Formatted IDs are ASCII, so these are UTF-8 offsets.
-                            self.set-selection-offsets(
-                                formatted.character-count, formatted.character-count);
+                    ContextMenuArea {
+                        width: parent.width;
+                        height: parent.height;
+                        Menu {
+                            MenuItem {
+                                title: "Dán";
+                                enabled: !root.connection-pending && !root.lan-connecting;
+                                activated => {
+                                    remote-id-editor.focus();
+                                    remote-id-editor.paste();
+                                }
+                            }
                         }
+
+                        remote-id-editor := TextInput {
+                            x: 12px; width: parent.width - 24px; height: parent.height;
+                            text <=> root.remote-id-input; font-size: root.lan-mode ? 20px : 26px; font-weight: 700; letter-spacing: root.lan-mode ? 0px : 1.5px;
+                            input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
+                            accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
+                            enabled: !root.connection-pending && !root.lan-connecting;
+                            vertical-alignment: center;
+                            selection-foreground-color: white; selection-background-color: WorkbenchStyle.accent;
+                            edited => {
+                                root.connection-input-error = "";
+                                let formatted = root.lan-mode ? self.text : root.format-remote-id(self.text);
+                                self.text = formatted;
+                                self.set-selection-offsets(
+                                    formatted.character-count, formatted.character-count);
+                            }
+                            accepted => { root.submit-connection(); }
+                        }
+                    }
+                }
+                Text { x: 16px; y: 132px; height: 24px; text: "Mật khẩu"; font-size: 12px; color: WorkbenchStyle.muted; vertical-alignment: center; }
+                HorizontalLayout {
+                    x: 16px; y: 158px; width: parent.width - 32px; height: 40px; spacing: 6px;
+                    RoundedLineEdit {
+                        horizontal-stretch: 1; height: 40px;
+                        input-type: root.remote-password-visible ? InputType.text : InputType.password;
+                        text <=> root.remote-password-input;
+                        placeholder-text: "Nhập mật khẩu đối tác";
+                        enabled: !root.connection-pending && !root.lan-connecting;
                         accepted => { root.submit-connection(); }
                     }
+                    WorkbenchButton {
+                        width: 34px; height: 40px; quiet: true;
+                        icon: root.remote-password-visible ? FontAwesomeIcons.eye : FontAwesomeIcons.eye-slash;
+                        tooltip: root.remote-password-visible ? "Ẩn mật khẩu" : "Xem mật khẩu";
+                        clicked => { root.remote-password-visible = !root.remote-password-visible; }
+                    }
+                    WorkbenchButton {
+                        width: 96px; height: 40px;
+                        primary: true;
+                        text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
+                        enabled: !root.connection-pending && !root.lan-connecting;
+                        clicked => { root.submit-connection(); }
+                    }
                 }
-                Text {
-                    x: 16px; y: 133px; width: parent.width - 32px; height: 24px;
-                    text: root.connection-input-error != "" ? root.connection-input-error
-                        : root.lan-mode ? GalleryStrings.texts[87] : "";
-                    font-size: 11px; color: root.connection-input-error != "" ? #be3d42 : WorkbenchStyle.muted; wrap: word-wrap;
-                }
-                WorkbenchButton {
-                    x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
-                    primary: true;
-                    text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
-                    enabled: !root.connection-pending && !root.lan-connecting;
-                    clicked => { root.submit-connection(); }
+                if root.connection-input-error != "": Text {
+                    x: 16px; y: 201px; width: parent.width - 32px; height: 16px;
+                    text: root.connection-input-error;
+                    font-size: 11px; color: #be3d42; overflow: elide;
                 }
             }
         }
@@ -1981,7 +2077,7 @@ export component MainWindow inherits Window {
             recent-heading := Text {
                 x: 20px; y: 0px; height: 32px;
                 width: min(self.preferred-width, recent-group-filter.x - history-switch.width - self.x - 24px);
-                text: UiStrings.recent-connections; font-size: 15px; font-weight: 600;
+                text: UiStrings.recent-connections; font-size: 17px; font-weight: 700;
                 color: WorkbenchStyle.text; vertical-alignment: center; overflow: elide;
             }
             history-switch := ModeSwitch {
@@ -1999,7 +2095,7 @@ export component MainWindow inherits Window {
                 visible: !root.lan-mode && !root.recent-incoming;
                 x: parent.width - self.width - 20px; y: 0px;
                 width: 155px; height: 32px;
-                normal-background: white;
+                normal-background: WorkbenchStyle.surface;
                 normal-outline-color: UiSurface.edge;
                 hover-outline-color: UiSurface.hover;
                 focus-outline-color: WorkbenchStyle.accent;
@@ -2091,7 +2187,7 @@ export component MainWindow inherits Window {
                             width: connection-card.content-width;
                             height: 124px;
                             border-radius: UiRadius.surface;
-                            background: white;
+                            background: WorkbenchStyle.surface;
                             clip: true;
 
                             Rectangle {
@@ -2158,7 +2254,7 @@ export component MainWindow inherits Window {
                                 y: 80px;
                                 width: parent.width;
                                 height: 44px;
-                                background: white;
+                                background: WorkbenchStyle.surface;
                                 SurfaceSeparator { x: 0px; y: 0px; width: parent.width; height: 1px; outline-color: UiSurface.separator; }
                                 Text {
                                     x: 12px; y: 5px; height: 19px;
@@ -2390,7 +2486,7 @@ export component MainWindow inherits Window {
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
             y: parent.height - 28px;
             height: 28px;
-            background: white;
+            background: WorkbenchStyle.surface;
             SurfaceSeparator {
                 y: 0px;
                 height: 1px;
@@ -2418,26 +2514,9 @@ export component MainWindow inherits Window {
                           : root.signal-reconnecting ? UiStrings.signal-reconnecting
                           : UiStrings.signal-disconnected);
                     color: WorkbenchStyle.muted;
-                    font-size: 11px;
+                    font-size: 12px;
+                    font-weight: 600;
                     vertical-alignment: center;
-                }
-                if status-bar.show-version && root.update-available: WorkbenchButton {
-                    width: update-label-metrics.preferred-width + 20px;
-                    height: 18px; border-radius: 9px;
-                    text: UiStrings.new-version; text-size: 11px; text-color: #1d4ed8;
-                    normal-background: #dbeafe; normal-outline-color: #dbeafe;
-                    hover-background: #c9e0ff; pressed-background: #b4d2ff;
-                    accessible-label: UiStrings.new-version + " · " + UiStrings.about;
-                    clicked => { root.about-open = true; }
-                    update-label-metrics := Text {
-                        visible: false; text: UiStrings.new-version;
-                        font-size: 11px; font-weight: 500;
-                    }
-                }
-                if status-bar.show-version: Text {
-                    text: root.current-version;
-                    horizontal-stretch: 0;
-                    font-size: 11px; color: WorkbenchStyle.muted; vertical-alignment: center;
                 }
                 if !root.lan-mode && !status-bar.online: WorkbenchButton {
                     width: max(64px, reconnect-label-metrics.preferred-width + 22px);
@@ -2603,9 +2682,9 @@ export component MainWindow inherits Window {
     if !root.gallery-mode && root.menu-open: FlatSurface {
         x: menu-button.x + menu-button.width - self.width;
         y: menu-button.y + menu-button.height + 6px;
-        width: max(128px, max(menu-feedback-label.preferred-width, menu-settings-label.preferred-width,
+        width: max(200px, max(menu-settings-label.preferred-width,
                    menu-about-label.preferred-width, menu-messages-label.preferred-width
-                   + (root.announcement-unread > 0 ? menu-message-badge.width + 8px : 0px)) + 28px);
+                   + (root.announcement-unread > 0 ? menu-message-badge.width + 12px : 0px)) + 44px);
         height: application-menu-content.preferred-height;
         background: WorkbenchStyle.surface;
         outline-color: UiSurface.edge;
@@ -2613,10 +2692,10 @@ export component MainWindow inherits Window {
         z: 10;
         TouchArea { }
         application-menu-content := VerticalLayout {
-            padding: 6px;
-            spacing: 0px;
+            padding: 8px;
+            spacing: 2px;
             menu-settings := Rectangle {
-                height: 30px;
+                height: 44px;
                 background: settings-touch.pressed ? WorkbenchStyle.pressed-surface
                           : settings-touch.has-hover ? WorkbenchStyle.hover-surface
                                                      : transparent;
@@ -2627,27 +2706,36 @@ export component MainWindow inherits Window {
                 accessible-label: UiStrings.settings;
                 accessible-action-default => { settings-touch.clicked(); }
                 menu-settings-label := Text {
-                    x: 8px;
+                    x: 14px;
                     height: parent.height;
                     text: UiStrings.settings;
-                    color: WorkbenchStyle.text; font-size: 12px;
+                    color: WorkbenchStyle.text; font-size: 16px; font-weight: 700;
                     vertical-alignment: center;
                     accessible-role: none;
                 }
                 settings-touch := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.menu-open = false; root.settings-open = true; }
+                    clicked => {
+                        root.menu-open = false;
+                        if root.settings-password-required {
+                            root.settings-unlock-input = "";
+                            root.settings-unlock-error = "";
+                            root.settings-unlock-open = true;
+                        } else {
+                            root.open-settings-window();
+                        }
+                    }
                 }
             }
             Rectangle {
                 height: 7px;
                 SurfaceSeparator {
-                    x: 8px; y: 3px; width: parent.width - 16px; height: 1px;
+                    x: 10px; y: 3px; width: parent.width - 20px; height: 1px;
                     outline-color: UiSurface.separator;
                 }
             }
             menu-messages := Rectangle {
-                height: 30px;
+                height: 44px;
                 background: messages-touch.pressed ? WorkbenchStyle.pressed-surface
                           : messages-touch.has-hover ? WorkbenchStyle.hover-surface : transparent;
                 border-radius: UiRadius.control;
@@ -2656,25 +2744,25 @@ export component MainWindow inherits Window {
                 accessible-label: MessageStrings.messages + (root.announcement-unread > 0 ? " · " + MessageStrings.unread + " " + root.announcement-unread : "");
                 accessible-action-default => { messages-touch.clicked(); }
                 menu-messages-label := Text {
-                    x: 8px;
+                    x: 14px;
                     height: parent.height;
                     text: MessageStrings.messages;
-                    color: WorkbenchStyle.text; font-size: 12px;
+                    color: WorkbenchStyle.text; font-size: 16px; font-weight: 700;
                     vertical-alignment: center;
                     accessible-role: none;
                 }
                 menu-message-badge := Rectangle {
                     visible: root.announcement-unread > 0;
-                    x: parent.width - self.width - 7px;
+                    x: parent.width - self.width - 10px;
                     y: (parent.height - self.height) / 2;
-                    width: max(18px, menu-message-count.preferred-width + 10px);
-                    height: 18px;
-                    border-radius: 9px;
+                    width: max(22px, menu-message-count.preferred-width + 12px);
+                    height: 22px;
+                    border-radius: 11px;
                     background: #fee4e2;
                     accessible-role: none;
                     menu-message-count := Text {
                         text: root.announcement-unread-label;
-                        font-size: 10px; font-weight: 600; color: #b42318;
+                        font-size: 12px; font-weight: 700; color: #b42318;
                         horizontal-alignment: center; vertical-alignment: center;
                         accessible-role: none;
                     }
@@ -2691,12 +2779,12 @@ export component MainWindow inherits Window {
             Rectangle {
                 height: 7px;
                 SurfaceSeparator {
-                    x: 8px; y: 3px; width: parent.width - 16px; height: 1px;
+                    x: 10px; y: 3px; width: parent.width - 20px; height: 1px;
                     outline-color: UiSurface.separator;
                 }
             }
             menu-about := Rectangle {
-                height: 30px;
+                height: 44px;
                 background: about-touch.pressed ? WorkbenchStyle.pressed-surface
                           : about-touch.has-hover ? WorkbenchStyle.hover-surface
                                                   : transparent;
@@ -2707,10 +2795,10 @@ export component MainWindow inherits Window {
                 accessible-label: UiStrings.about;
                 accessible-action-default => { about-touch.clicked(); }
                 menu-about-label := Text {
-                    x: 8px;
+                    x: 14px;
                     height: parent.height;
                     text: UiStrings.about;
-                    color: WorkbenchStyle.text; font-size: 12px;
+                    color: WorkbenchStyle.text; font-size: 16px; font-weight: 700;
                     vertical-alignment: center;
                     accessible-role: none;
                 }
@@ -2719,54 +2807,6 @@ export component MainWindow inherits Window {
                     clicked => { root.menu-open = false; root.about-open = true; }
                 }
             }
-            Rectangle {
-                height: 7px;
-                SurfaceSeparator {
-                    x: 8px; y: 3px; width: parent.width - 16px; height: 1px;
-                    outline-color: UiSurface.separator;
-                }
-            }
-            Rectangle {
-                height: 30px;
-                background: feedback-touch.pressed ? WorkbenchStyle.pressed-surface
-                          : feedback-touch.has-hover ? WorkbenchStyle.hover-surface : transparent;
-                border-radius: UiRadius.control;
-                animate background { duration: 120ms; }
-                accessible-role: button;
-                accessible-label: FeedbackStrings.title;
-                accessible-action-default => { feedback-touch.clicked(); }
-                menu-feedback-label := Text {
-                    x: 8px; height: parent.height;
-                    text: FeedbackStrings.title;
-                    color: WorkbenchStyle.text; font-size: 12px;
-                    vertical-alignment: center;
-                    accessible-role: none;
-                }
-                feedback-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.menu-open = false; root.feedback-open = true; }
-                }
-            }
-        }
-    }
-
-    if root.feedback-open: Rectangle {
-        background: #15223850;
-        z: 40;
-        TouchArea { clicked => { focus-sink.focus(); } }
-        FeedbackPanel {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(480px, parent.width - 40px);
-            min-height: 0px; max-height: parent.height - 32px;
-            height: min(self.preferred-dialog-height, parent.height - 32px);
-            exporting: root.feedback-exporting;
-            status: root.feedback-status;
-            succeeded: root.feedback-succeeded;
-            saved-path: root.feedback-saved-path;
-            open-github => { root.open-feedback-github(); }
-            export-logs => { root.export-diagnostic-logs(); }
-            close => { root.feedback-open = false; }
         }
     }
 
@@ -3451,31 +3491,34 @@ export component MainWindow inherits Window {
     }
 
     // Both tabs share one draft and the same save/cancel actions.
-    if root.settings-open: Rectangle {
-        background: #15223850;
-        z: 45;
+    if root.settings-open || root.settings-window-mode: Rectangle {
+        background: root.settings-window-mode ? transparent : #15223850;
+        z: root.settings-window-mode ? 200 : 45;
         TouchArea { clicked => { focus-sink.focus(); } }
         settings-dialog := DialogSurface {
             // Center every content section; the scrollbar sits in the right margin.
             private property <length> content-inset: 26px;
             private property <length> scrollbar-gutter: 22px;
             private property <length> error-space: settings-error.visible ? settings-error.height + 8px : 0px;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(400px, parent.width - 40px);
-            height: min(446px, parent.height - 16px);
-            background: #f8fafc; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            x: root.settings-window-mode ? 0px : (parent.width - self.width) / 2;
+            y: root.settings-window-mode ? 0px : (parent.height - self.height) / 2;
+            width: root.settings-window-mode ? parent.width : min(720px, parent.width - 28px);
+            height: root.settings-window-mode ? parent.height : min(640px, parent.height - 20px);
+            background: ThemeState.dark ? #162032 : #f8fafc;
+            border-radius: root.settings-window-mode ? 0px : UiRadius.surface;
+            outline-enabled: !root.settings-window-mode;
+            outline-color: UiSurface.edge;
 
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: settings-dialog.content-inset; y: 18px;
-                width: parent.width - 2 * settings-dialog.content-inset; height: 27px;
-                text: UiStrings.settings; font-size: 20px; font-weight: 600; color: #22324a;
+                width: parent.width - 2 * settings-dialog.content-inset; height: 30px;
+                text: UiStrings.settings; font-size: 22px; font-weight: 600; color: WorkbenchStyle.text;
             }
             // Match the compact connection-mode switch, centered in the tab row.
             FlatSurface {
                 x: settings-dialog.content-inset; y: 62px;
-                width: parent.width - 2 * settings-dialog.content-inset; height: 28px;
+                width: parent.width - 2 * settings-dialog.content-inset; height: 34px;
                 background: WorkbenchStyle.field-surface; border-radius: UiRadius.control;
                 border-width: 1px; border-color: WorkbenchStyle.accent;
                 outline-color: UiSurface.edge;
@@ -3491,7 +3534,7 @@ export component MainWindow inherits Window {
                     accessible-role: button; accessible-label: label;
                     accessible-action-default => { tab-touch.clicked(); }
                     Text {
-                        text: label; font-size: 12px; font-weight: 500;
+                        text: label; font-size: 14px; font-weight: 500;
                         color: root.settings-tab == index ? white : WorkbenchStyle.muted;
                         animate color { duration: 180ms; }
                         horizontal-alignment: center; vertical-alignment: center;
@@ -3503,10 +3546,10 @@ export component MainWindow inherits Window {
                 }
             }
             if root.settings-tab == 0: settings-scroll := ScrollView {
-                x: settings-dialog.content-inset; y: 108px;
+                x: settings-dialog.content-inset; y: 112px;
                 width: parent.width - 2 * settings-dialog.content-inset
                     + settings-dialog.scrollbar-gutter;
-                height: max(0px, parent.height - 174px - settings-dialog.error-space);
+                height: max(0px, parent.height - 182px - settings-dialog.error-space);
                 content-width: self.visible-width;
                 content-height: settings-content.preferred-height;
                 content-y <=> root.settings-scroll-y;
@@ -3524,10 +3567,19 @@ export component MainWindow inherits Window {
                         spacing: 14px;
                         SettingsGroup {
                             title: GalleryStrings.texts[114];
-                            rows: 1 + (root.slint-backend-options.length > 0 ? 1 : 0) + (root.immersive-fullscreen-available ? 1 : 0);
+                            rows: 2 + (root.slint-backend-options.length > 0 ? 1 : 0) + (root.immersive-fullscreen-available ? 1 : 0);
                             SettingsRow {
-                                label: UiStrings.language; divider: root.immersive-fullscreen-available || root.slint-backend-options.length > 0;
-                                SettingsSelect { x: parent.width - 192px; y: 4px; width: 180px; model: root.language-options; current-index <=> root.language-index; }
+                                label: UiStrings.language; divider: true;
+                                SettingsSelect { x: parent.width - 200px; y: 6px; width: 188px; model: root.language-options; current-index <=> root.language-index; }
+                            }
+                            SettingsToggleRow {
+                                label: "Giao diện tối";
+                                divider: root.immersive-fullscreen-available || root.slint-backend-options.length > 0;
+                                checked <=> root.dark-theme-draft;
+                                clicked => {
+                                    ThemeState.dark = root.dark-theme-draft;
+                                    root.dark-theme-preview(root.dark-theme-draft);
+                                }
                             }
                             if root.immersive-fullscreen-available: SettingsHintToggleRow {
                                 label: UiStrings.immersive-fullscreen;
@@ -3649,7 +3701,7 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 6 + (root.privacy-setting-available ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
+                            rows: 7 + (root.privacy-setting-available ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
                                 + (root.vb-cable-setup-visible ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
                                 + (root.portable-service-settings-visible ? 1 : 0);
@@ -3684,6 +3736,20 @@ export component MainWindow inherits Window {
                                 }
                             }
                             SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
+                            SettingsRow {
+                                label: root.language-index == 0 ? "隐私屏显示名称" : root.language-index == 12 ? "Tên hiển thị màn hình bảo mật" : "Privacy screen display text";
+                                label-reserve: privacy-text-btn.width + 28px;
+                                privacy-text-btn := SettingsButton {
+                                    x: parent.width - self.width - 12px; y: 4px;
+                                    width: 176px; height: 28px;
+                                    text: "Tùy chỉnh chữ & màu";
+                                    clicked => {
+                                        root.privacy-text-edit-buf = root.privacy-screen-text-draft;
+                                        root.privacy-color-edit-buf = root.privacy-screen-color-index;
+                                        root.privacy-text-editor-open = true;
+                                    }
+                                }
+                            }
                             SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
                             SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
                             SettingsRow {
@@ -3715,6 +3781,68 @@ export component MainWindow inherits Window {
                                         ? UiStrings.repair-service : UiStrings.install-service;
                                     enabled: !root.portable-service-installing;
                                     clicked => { root.open-portable-service(); }
+                                }
+                            }
+                        }
+                        SettingsGroup {
+                            title: "Bảo mật & Truy cập riêng";
+                            rows: 5;
+                            SettingsRow {
+                                label: "Độ dài mật khẩu (LAN)"; divider: true;
+                                label-reserve: pw-len-select.width + 28px;
+                                pw-len-select := SettingsSelect {
+                                    x: parent.width - self.width - 12px; y: 6px; width: 150px;
+                                    model: ["5 chữ số", "6 chữ số", "8 chữ số"];
+                                    current-index <=> root.password-length-index;
+                                }
+                            }
+                            SettingsRow {
+                                label: "Loại mật khẩu"; divider: true;
+                                label-reserve: pw-type-select.width + 28px;
+                                pw-type-select := SettingsSelect {
+                                    x: parent.width - self.width - 12px; y: 6px; width: 150px;
+                                    model: ["Chữ & số", "Chỉ số"];
+                                    current-index <=> root.password-type-index;
+                                }
+                            }
+                            SettingsToggleRow {
+                                label: "Tự đổi mật khẩu khi mở lại";
+                                checked <=> root.auto-refresh-password-on-start;
+                            }
+                            SettingsRow {
+                                label: "Mật khẩu riêng (Truy cập từ xa)"; divider: true;
+                                label-reserve: admin-pw-btn.width + 28px;
+                                admin-pw-btn := SettingsButton {
+                                    x: parent.width - self.width - 14px; y: 5px;
+                                    width: 150px;
+                                    text: root.admin-password-draft == "" ? "Thiết lập" : "Đổi / Xóa";
+                                    clicked => {
+                                        root.admin-setup-target = 0;
+                                        root.admin-setup-pw1 = root.admin-password-draft;
+                                        root.admin-setup-pw2 = root.admin-password-draft;
+                                        root.admin-setup-pw1-visible = false;
+                                        root.admin-setup-pw2-visible = false;
+                                        root.admin-setup-error = "";
+                                        root.admin-password-setup-open = true;
+                                    }
+                                }
+                            }
+                            SettingsRow {
+                                label: "Mật khẩu bảo vệ Cài đặt"; divider: false;
+                                label-reserve: settings-pw-btn.width + 28px;
+                                settings-pw-btn := SettingsButton {
+                                    x: parent.width - self.width - 14px; y: 5px;
+                                    width: 150px;
+                                    text: root.settings-password-draft == "" ? "Thiết lập" : "Đổi / Xóa";
+                                    clicked => {
+                                        root.admin-setup-target = 1;
+                                        root.admin-setup-pw1 = "";
+                                        root.admin-setup-pw2 = "";
+                                        root.admin-setup-pw1-visible = false;
+                                        root.admin-setup-pw2-visible = false;
+                                        root.admin-setup-error = "";
+                                        root.admin-password-setup-open = true;
+                                    }
                                 }
                             }
                         }
@@ -3769,14 +3897,27 @@ export component MainWindow inherits Window {
                 width: parent.width - 2 * settings-dialog.content-inset; height: 32px; spacing: 10px;
                 Rectangle { horizontal-stretch: 1; }
                 SettingsButton {
-                    width: max(80px, self.label-width); text: UiStrings.cancel;
-                    clicked => { root.cancel-settings(); root.settings-open = false; root.self-host-settings-open = false; }
+                    width: max(80px, self.label-width); destructive: true; text: UiStrings.cancel;
+                    clicked => {
+                        root.cancel-settings();
+                        ThemeState.dark = root.dark-theme-draft;
+                        root.dark-theme-preview(root.dark-theme-draft);
+                        root.settings-open = false;
+                        root.self-host-settings-open = false;
+                        if root.settings-window-mode { root.close-settings-window(); }
+                    }
                 }
                 SettingsButton {
                     width: max(92px, self.label-width); primary: true;
                     text: GalleryStrings.texts[34];
                     enabled: !root.receive-folder-pending;
-                    clicked => { if root.save-settings() { root.settings-open = false; root.self-host-settings-open = false; } }
+                    clicked => {
+                        if root.save-settings() {
+                            root.settings-open = false;
+                            root.self-host-settings-open = false;
+                            if root.settings-window-mode { root.close-settings-window(); }
+                        }
+                    }
                 }
             }
             if root.window-active && root.settings-tab == 0 && root.settings-toggle-hint-visible: Rectangle {
@@ -3910,7 +4051,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "CrossDesk " + root.current-version;
+            header-status: "VNView " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -3971,10 +4112,320 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.admin-password-setup-open: Rectangle {
+        background: #15223850;
+        z: 220;
+        TouchArea { clicked => { admin-pw1-editor.focus(); } }
+        DialogSurface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(420px, parent.width - 32px);
+            height: admin-setup-box.preferred-height;
+            admin-setup-box := VerticalLayout {
+                padding: 22px; spacing: 12px;
+                Text {
+                    text: root.admin-setup-target == 0 ? "Mật khẩu riêng (Truy cập từ xa)" : "Mật khẩu bảo vệ Cài đặt";
+                    font-size: 17px; font-weight: 700; color: WorkbenchStyle.text;
+                }
+                Text {
+                    text: root.admin-setup-target == 0
+                        ? "Dùng riêng cho kết nối Chế độ IP / LAN từ điện thoại hoặc máy khác (tách biệt hoàn toàn, không ảnh hưởng mật khẩu tự đổi của Chế độ ID). Để trống cả 2 ô nếu muốn xóa."
+                        : "Dùng để khóa bảo vệ mục Cài đặt, không liên quan mật khẩu truy cập từ xa. Để trống cả 2 ô nếu muốn xóa.";
+                    font-size: 13px; font-weight: 500; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px; height: 36px;
+                    admin-pw1-editor := RoundedLineEdit {
+                        horizontal-stretch: 1; height: 36px;
+                        input-type: root.admin-setup-pw1-visible ? InputType.text : InputType.password;
+                        text <=> root.admin-setup-pw1;
+                        placeholder-text: "Nhập mật khẩu riêng mới";
+                        normal-outline-color: root.admin-setup-error != "" ? UiSurface.error : UiSurface.edge;
+                        edited => { root.admin-setup-error = ""; }
+                        accepted => { admin-pw2-editor.focus(); }
+                    }
+                    WorkbenchButton {
+                        width: 34px; height: 36px; quiet: true;
+                        icon: root.admin-setup-pw1-visible ? FontAwesomeIcons.eye : FontAwesomeIcons.eye-slash;
+                        tooltip: root.admin-setup-pw1-visible ? "Ẩn mật khẩu" : "Xem mật khẩu";
+                        clicked => { root.admin-setup-pw1-visible = !root.admin-setup-pw1-visible; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px; height: 36px;
+                    admin-pw2-editor := RoundedLineEdit {
+                        horizontal-stretch: 1; height: 36px;
+                        input-type: root.admin-setup-pw2-visible ? InputType.text : InputType.password;
+                        text <=> root.admin-setup-pw2;
+                        placeholder-text: "Xác nhận lại mật khẩu riêng";
+                        normal-outline-color: root.admin-setup-error != "" ? UiSurface.error : UiSurface.edge;
+                        edited => { root.admin-setup-error = ""; }
+                    }
+                    WorkbenchButton {
+                        width: 34px; height: 36px; quiet: true;
+                        icon: root.admin-setup-pw2-visible ? FontAwesomeIcons.eye : FontAwesomeIcons.eye-slash;
+                        tooltip: root.admin-setup-pw2-visible ? "Ẩn mật khẩu" : "Xem mật khẩu";
+                        clicked => { root.admin-setup-pw2-visible = !root.admin-setup-pw2-visible; }
+                    }
+                }
+                if root.admin-setup-error != "": Text {
+                    text: root.admin-setup-error; color: UiSurface.error; font-size: 13px; font-weight: 600; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 10px; alignment: end;
+                    SecondaryButton {
+                        text: UiStrings.cancel;
+                        clicked => { root.admin-password-setup-open = false; }
+                    }
+                    PrimaryButton {
+                        text: UiStrings.save;
+                        clicked => {
+                            if root.admin-setup-pw1 != root.admin-setup-pw2 {
+                                root.admin-setup-error = "Hai lần nhập mật khẩu không khớp!";
+                            } else {
+                                if root.admin-setup-target == 0 {
+                                    root.admin-password-draft = root.admin-setup-pw1;
+                                } else {
+                                    root.settings-password-draft = root.admin-setup-pw1;
+                                }
+                                root.admin-password-setup-open = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Timer { interval: 1ms; running: true; triggered => { self.running = false; admin-pw1-editor.focus(); } }
+    }
+
+    if root.settings-unlock-open: Rectangle {
+        background: #15223850;
+        z: 48;
+        TouchArea { clicked => { settings-unlock-editor.focus(); } }
+        DialogSurface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(380px, parent.width - 40px);
+            height: settings-unlock-box.preferred-height;
+            settings-unlock-box := VerticalLayout {
+                padding: 22px; spacing: 12px;
+                Text {
+                    text: "Xác thực mật khẩu Cài đặt";
+                    font-size: 17px; font-weight: 700; color: WorkbenchStyle.text;
+                }
+                Text {
+                    text: "Nhập mật khẩu bảo vệ để mở Cài đặt.";
+                    font-size: 13px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+                settings-unlock-editor := RoundedLineEdit {
+                    input-type: InputType.password;
+                    text <=> root.settings-unlock-input;
+                    placeholder-text: "Mật khẩu Cài đặt";
+                    normal-outline-color: root.settings-unlock-error != "" ? UiSurface.error : UiSurface.edge;
+                    edited => { root.settings-unlock-error = ""; }
+                    accepted => {
+                        if root.verify-settings-password(root.settings-unlock-input) {
+                            root.settings-unlock-open = false;
+                            root.open-settings-window();
+                        } else {
+                            root.settings-unlock-error = "Mật khẩu Cài đặt không đúng";
+                        }
+                    }
+                }
+                if root.settings-unlock-error != "": Text {
+                    text: root.settings-unlock-error; color: UiSurface.error; font-size: 12px; font-weight: 600; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: end;
+                    SecondaryButton { text: UiStrings.cancel; clicked => { root.settings-unlock-open = false; } }
+                    PrimaryButton {
+                        text: UiStrings.ok;
+                        clicked => {
+                            if root.verify-settings-password(root.settings-unlock-input) {
+                                root.settings-unlock-open = false;
+                                root.open-settings-window();
+                            } else {
+                                root.settings-unlock-error = "Mật khẩu Cài đặt không đúng";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Timer { interval: 1ms; running: true; triggered => { self.running = false; settings-unlock-editor.focus(); } }
+    }
+
+    if root.privacy-text-editor-open: Rectangle {
+        background: #0f172a99;
+        z: 225;
+        TouchArea { clicked => { focus-sink.focus(); } }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(460px, parent.width - 32px);
+            height: priv-pop.preferred-height + 40px;
+            background: WorkbenchStyle.surface;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: UiSurface.edge;
+            priv-pop := VerticalLayout {
+                x: 20px; y: 20px; width: parent.width - 40px;
+                height: self.preferred-height; spacing: 12px;
+                Text {
+                    text: "Tùy chỉnh màn hình bảo mật";
+                    font-size: 16px; font-weight: 700; color: WorkbenchStyle.text;
+                }
+                Text {
+                    text: "Nhập nội dung hiển thị ở giữa màn hình (hỗ trợ xuống dòng bằng Enter, căn lề/thụt dòng bằng khoảng trắng):";
+                    font-size: 12px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+                TextEdit {
+                    height: 120px;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    text <=> root.privacy-text-edit-buf;
+                }
+                Text {
+                    text: "Chọn màu chữ hiển thị:";
+                    font-size: 12px; font-weight: 600; color: WorkbenchStyle.text;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    for swatch[idx] in [#ffffff, #ef4444, #facc15, #22c55e, #38bdf8, #f97316, #c084fc, #cbd5e1]: Rectangle {
+                        width: 30px; height: 30px; border-radius: 15px;
+                        background: swatch;
+                        border-width: root.privacy-color-edit-buf == idx ? 3px : 1px;
+                        border-color: root.privacy-color-edit-buf == idx ? #2563eb : #64748b80;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.privacy-color-edit-buf = idx; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px; alignment: end;
+                    SecondaryButton {
+                        text: "Mặc định";
+                        clicked => {
+                            root.privacy-text-edit-buf = "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM\n\n\nĐã khoá bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khẩn cấp Liên Hệ  0901756639... !";
+                            root.privacy-color-edit-buf = 0;
+                        }
+                    }
+                    SecondaryButton {
+                        text: UiStrings.cancel;
+                        clicked => { root.privacy-text-editor-open = false; }
+                    }
+                    PrimaryButton {
+                        text: UiStrings.save;
+                        clicked => {
+                            root.privacy-screen-text-draft = root.privacy-text-edit-buf;
+                            root.privacy-screen-color-index = root.privacy-color-edit-buf;
+                            root.save-privacy-display(root.privacy-text-edit-buf, root.privacy-color-edit-buf);
+                            root.privacy-text-editor-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.license-prompt-open && !root.license-active && !root.about-open: Rectangle {
+        background: #0f172acc;
+        z: 45;
+        TouchArea { clicked => { focus-sink.focus(); } }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(460px, parent.width - 32px);
+            height: gate-layout.preferred-height + 40px;
+            background: WorkbenchStyle.surface;
+            border-radius: 14px;
+            border-width: 1.5px;
+            border-color: #2563eb66;
+            gate-layout := VerticalLayout {
+                x: 20px; y: 20px; width: parent.width - 40px;
+                height: self.preferred-height; spacing: 14px;
+                Rectangle {
+                    height: 46px;
+                    border-radius: 10px;
+                    background: #2563eb18;
+                    HorizontalLayout {
+                        x: 12px; width: parent.width - 24px;
+                        Text {
+                            text: "🔐  Kích hoạt bản quyền VNView";
+                            font-size: 16px; font-weight: 700; color: #2563eb;
+                            vertical-alignment: center; horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 112px; height: 24px; y: 11px;
+                            border-radius: 12px; background: #dc262620;
+                            Text {
+                                text: "Chưa kích hoạt";
+                                font-size: 11px; font-weight: 700; color: #dc2626;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Vui lòng nhập License Key để bắt đầu kết nối điều khiển từ xa.";
+                    font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 40px; border-radius: 8px; background: #64748b14;
+                    HorizontalLayout {
+                        x: 10px; width: parent.width - 20px; spacing: 8px;
+                        Text {
+                            text: "Mã máy: " + root.license-hwid;
+                            font-size: 12px; font-weight: 700; color: WorkbenchStyle.text;
+                            vertical-alignment: center; horizontal-stretch: 1;
+                        }
+                        SettingsButton {
+                            y: 5px; height: 30px; width: 90px; text: "Sao chép";
+                            clicked => { root.copy-license-hwid(); }
+                        }
+                    }
+                }
+                RoundedLineEdit {
+                    height: 38px;
+                    placeholder-text: "Nhập License Key (VD: DUYNAM-XXXX-XXXX-XXXX)";
+                    text <=> root.license-key-draft;
+                    accepted => {
+                        if (!root.license-busy) { root.activate-license(root.license-key-draft); }
+                    }
+                }
+                if root.license-error-text != "": Text {
+                    text: root.license-error-text;
+                    font-size: 12px; font-weight: 600; color: #dc2626; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 10px; alignment: end;
+                    SettingsButton {
+                        width: 96px; text: "Đóng";
+                        clicked => { root.license-prompt-open = false; }
+                    }
+                    SettingsButton {
+                        width: 120px; text: "Giới thiệu";
+                        clicked => {
+                            root.about-page = AboutPage.overview;
+                            root.about-open = true;
+                        }
+                    }
+                    SettingsButton {
+                        width: 146px; primary: true;
+                        enabled: !root.license-busy;
+                        text: root.license-busy ? "Đang kiểm tra..." : "Kích hoạt Key";
+                        clicked => { root.activate-license(root.license-key-draft); }
+                    }
+                }
+            }
+        }
+    }
+
     if root.about-open: Rectangle {
         // Use the same bounds throughout the About navigation stack.
-        private property <length> dialog-width: min(480px, self.width - 40px);
-        private property <length> dialog-height: min(520px, self.height - 32px);
+        private property <length> dialog-width: min(560px, self.width - 32px);
+        private property <length> dialog-height: min(560px, self.height - 32px);
         background: #15223850;
         z: 46;
         TouchArea { clicked => { focus-sink.focus(); } }
@@ -4037,7 +4488,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
-                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
+                                text: "VNView"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -4047,76 +4498,190 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if root.update-available: FlatSurface {
-                        height: update-summary.preferred-height + 24px;
-                        background: WorkbenchStyle.field-surface;
-                        border-radius: UiRadius.control;
-                        outline-color: UiSurface.edge;
-                        update-summary := VerticalLayout {
-                            x: 12px; y: 12px; width: parent.width - 24px;
-                            height: self.preferred-height;
-                            padding: 0px; spacing: 10px;
-                            if root.update-available: HorizontalLayout {
-                                spacing: 12px;
-                                height: max(32px, version-link.preferred-height);
+                    FlatSurface {
+                        height: license-box.preferred-height + 28px;
+                        background: WorkbenchStyle.surface;
+                        border-radius: UiRadius.surface;
+                        outline-color: root.license-active ? #16a34a66 : #2563eb66;
+                        license-box := VerticalLayout {
+                            x: 14px; y: 14px; width: parent.width - 28px;
+                            height: self.preferred-height; spacing: 10px;
+                            Rectangle {
+                                height: 38px; border-radius: 8px;
+                                background: root.license-active ? #16a34a18 : #2563eb18;
+                                HorizontalLayout {
+                                    x: 10px; width: parent.width - 20px; spacing: 8px;
+                                    Text {
+                                        text: "Bản quyền phần mềm (License Key)";
+                                        font-size: 14px; font-weight: 700;
+                                        color: root.license-active ? #15803d : #1d4ed8;
+                                        horizontal-stretch: 1; vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        width: 112px; height: 24px; y: 7px; border-radius: 12px;
+                                        background: root.license-active ? #16a34a28 : #dc262622;
+                                        Text {
+                                            text: root.license-active ? "● Đã kích hoạt" : "● Chưa kích hoạt";
+                                            font-size: 11px; font-weight: 700;
+                                            color: root.license-active ? #16a34a : #dc2626;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 36px; border-radius: 8px; background: #64748b12;
+                                HorizontalLayout {
+                                    x: 10px; width: parent.width - 20px; spacing: 8px;
+                                    Text {
+                                        text: "Mã máy: " + root.license-hwid;
+                                        font-size: 12px; font-weight: 600; color: WorkbenchStyle.text;
+                                        horizontal-stretch: 1; vertical-alignment: center;
+                                    }
+                                    SettingsButton {
+                                        y: 4px; height: 28px; width: 88px; text: "Sao chép";
+                                        clicked => { root.copy-license-hwid(); }
+                                    }
+                                }
+                            }
+                            if root.license-active && (root.license-plan != "" || root.license-expires != ""): HorizontalLayout {
+                                spacing: 8px;
                                 Rectangle {
-                                    min-width: 0px; horizontal-stretch: 1;
-                                    accessible-role: button;
-                                    accessible-label: UiStrings.release-notes + " " + root.latest-version;
-                                    accessible-action-default => { version-touch.clicked(); }
-                                    version-link := Text {
-                                        width: parent.width; height: parent.height;
-                                        text: UiStrings.update-available + ": " + root.latest-version;
-                                        color: version-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
-                                        font-size: 13px; font-weight: 500; wrap: word-wrap;
-                                        vertical-alignment: center;
-                                    }
-                                    version-touch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.about-open = false; root.update-open = true; }
+                                    height: 26px; width: 110px; border-radius: 6px; background: #2563eb1c;
+                                    Text {
+                                        text: "Gói: " + (root.license-plan != "" ? root.license-plan : "PRO");
+                                        font-size: 12px; font-weight: 700; color: #2563eb;
+                                        horizontal-alignment: center; vertical-alignment: center;
                                     }
                                 }
-                                SettingsButton {
-                                    width: max(116px, release-notes-button-metrics.preferred-width + 24px);
-                                    text: UiStrings.view-release-notes;
-                                    clicked => { root.about-open = false; root.update-open = true; }
-                                    release-notes-button-metrics := Text { visible: false; text: UiStrings.view-release-notes; font-size: 12px; }
+                                if root.license-expires != "": Rectangle {
+                                    height: 26px; horizontal-stretch: 1; border-radius: 6px; background: #0d94881a;
+                                    Text {
+                                        text: "Hạn: " + root.license-expires;
+                                        font-size: 12px; font-weight: 600; color: #0f766e;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
                                 }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                RoundedLineEdit {
+                                    height: 36px;
+                                    horizontal-stretch: 1;
+                                    placeholder-text: "Nhập License Key để kích hoạt...";
+                                    text <=> root.license-key-draft;
+                                    enabled: !root.license-active && !root.license-busy;
+                                }
+                                if !root.license-active: SettingsButton {
+                                    width: 124px; primary: true;
+                                    enabled: !root.license-busy;
+                                    text: root.license-busy ? "Đang xử lý..." : "Kích hoạt";
+                                    clicked => { root.activate-license(root.license-key-draft); }
+                                }
+                                if root.license-active: SettingsButton {
+                                    width: 124px;
+                                    enabled: !root.license-busy;
+                                    text: root.license-busy ? "Đang xử lý..." : "Hủy kích hoạt";
+                                    clicked => { root.deactivate-license(); }
+                                }
+                            }
+                            if root.license-error-text != "": Text {
+                                text: root.license-error-text;
+                                font-size: 12px; font-weight: 600; color: #dc2626; wrap: word-wrap;
+                            }
+                            if root.license-active && root.license-status-text != "": Text {
+                                text: root.license-status-text;
+                                font-size: 12px; font-weight: 600; color: #16a34a; wrap: word-wrap;
                             }
                         }
                     }
-                    if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                        active: root.window-active;
-                        open-link(url) => { root.open-about-link(url); }
-                    }
-                    SponsorshipSection {
-                        open-afdian => { root.open-afdian-sponsor(); }
-                        open-kofi => { root.open-kofi-sponsor(); }
-                        open-github => { root.open-github-sponsor(); }
-                    }
-                    VerticalLayout {
-                        spacing: 5px;
-                        Text { text: UiStrings.copyright; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
-                        Text { text: UiStrings.license; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
-                    }
-                    AboutNavigationGroup {
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.software-license;
-                            detail: "GPL v3";
-                            clicked => { root.about-component-index = 0; root.about-page = AboutPage.component; }
+                    FlatSurface {
+                        height: guide-features.preferred-height + 24px;
+                        background: WorkbenchStyle.surface;
+                        border-radius: UiRadius.surface;
+                        outline-color: UiSurface.edge;
+                        guide-features := VerticalLayout {
+                            x: 14px; y: 12px; width: parent.width - 28px;
+                            height: self.preferred-height; spacing: 8px;
+                            Text { text: "Hướng dẫn & Tính năng"; font-size: 15px; font-weight: 700; color: WorkbenchStyle.text; wrap: word-wrap; }
+                            Text {
+                                text: "Phiên làm việc từ xa hiện cung cấp tùy chọn 120 và 144 FPS trong Cài đặt Video. Trạng thái Mạng hiển thị riêng biệt tốc độ khung hình mục tiêu, tốc độ khung hình đã giải mã và tốc độ khung hình hiển thị, giúp dễ dàng hơn trong việc xác định vị trí mất khung hình trong phiên làm việc.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Phiên làm việc trên máy tính để bàn hiện ưu tiên H.265 khi cả hai thiết bị đều hỗ trợ định dạng này. Điện thoại và máy tính bảng có khả năng giải mã HEVC bằng phần cứng cũng có thể nhận video H.265. Bộ điều khiển web có thể nhận H.265 hoặc AV1 khi trình duyệt hỗ trợ codec đó.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "DeskHub hiện hỗ trợ kết nối IP trực tiếp. Chọn Thêm → Thêm bằng IP, sau đó nhập địa chỉ IP hoặc tên máy chủ và mật khẩu kết nối trực tiếp để thêm máy chủ đó vào tường và kết nối. Bạn có thể bao gồm một cổng tùy chỉnh trong địa chỉ.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Android, iOS và HarmonyOS đều có thêm chế độ chơi game cảm ứng. Cần điều khiển ảo điều khiển chuyển động bằng WASD, và các nút hành động có thể được gán cho các phím bàn phím hoặc nút chuột. Di chuyển từng điều khiển độc lập hoặc dùng hai ngón tay để thay đổi kích thước từ 50% đến 300%. Trên các thiết bị hỗ trợ nhập liệu chuột tương đối, vuốt vào vùng trống để tiếp tục xoay camera.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Các bộ điều khiển di động hiện hỗ trợ bàn phím và chuột ngoài, bao gồm tổ hợp phím, kéo và cuộn. Chúng cũng có thể truyền trực tiếp dữ liệu cảm ứng đa điểm đến các ứng dụng từ xa trên các máy chủ tương thích.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Máy chủ desktop giờ đây sẽ điều chỉnh tốc độ chụp màn hình theo tốc độ khung hình được yêu cầu bởi bộ điều khiển, giảm thiểu chi phí chụp ảnh trên các desktop không hoạt động và trong các phiên có tốc độ khung hình thấp. Âm thanh từ xa vẫn được bật khi cửa sổ phiên mất tiêu điểm hoặc bị thu nhỏ.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Đã thêm giao diện tiếng Thổ Nhĩ Kỳ và tiếng Do Thái. Giờ đây, người dùng có thể đổi tên hoặc xóa nhóm thiết bị trên cả máy tính để bàn và thiết bị di động.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
                         }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.components;
-                            clicked => { root.about-page = AboutPage.components; }
+                    }
+                    FlatSurface {
+                        height: guide-fixes.preferred-height + 24px;
+                        background: WorkbenchStyle.surface;
+                        border-radius: UiRadius.surface;
+                        outline-color: UiSurface.edge;
+                        guide-fixes := VerticalLayout {
+                            x: 14px; y: 12px; width: parent.width - 28px;
+                            height: self.preferred-height; spacing: 8px;
+                            Text { text: "Sửa lỗi"; font-size: 15px; font-weight: 700; color: WorkbenchStyle.text; wrap: word-wrap; }
+                            Text {
+                                text: "• Khắc phục các trường hợp màn hình bảo mật ngừng che phủ máy chủ sau khi màn hình bị ngắt kết nối hoặc kết nối lại, hoặc sau khi quá trình chụp màn hình được khôi phục. Chế độ bảo mật tự động cũng được áp dụng lại khi bộ điều khiển kết nối lại.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "• Đã khắc phục lỗi macOS không khôi phục được độ phân giải HiDPI đã chọn khi kết nối lại. Đã sửa lỗi xử lý phím Caps Lock, các phím bổ trợ và tổ hợp phím Control + Mũi tên.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "• Đã khắc phục lỗi lệch vị trí con trỏ sau khi thay đổi hiển thị của Windows, các sự cố về con trỏ trên màn hình nền bảo mật của Windows và lỗi thiếu các ký tự tiếng Trung, tiếng Nhật hoặc tiếng Hàn hiển thị dưới dạng các ô vuông.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "• Đã khắc phục lỗi nhấp chuột trái ngoài ý muốn trong quá trình sử dụng cử chỉ trên bàn di chuột Android và lỗi chọn độ phân giải từ xa không có hiệu lực trên iOS và HarmonyOS.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "• Khắc phục lỗi kết nối IP trực tiếp với ánh xạ cổng Docker và một số bản dịch địa chỉ VPN.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
                         }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.source;
-                            clicked => { root.about-page = AboutPage.source; }
+                    }
+                    FlatSurface {
+                        height: guide-upgrade.preferred-height + 24px;
+                        background: WorkbenchStyle.surface;
+                        border-radius: UiRadius.surface;
+                        outline-color: UiSurface.edge;
+                        guide-upgrade := VerticalLayout {
+                            x: 14px; y: 12px; width: parent.width - 28px;
+                            height: self.preferred-height; spacing: 8px;
+                            Text { text: "Ghi chú nâng cấp"; font-size: 15px; font-weight: 700; color: WorkbenchStyle.text; wrap: word-wrap; }
+                            Text {
+                                text: "• Tùy chọn màn hình bảo mật tự động và khóa khi ngắt kết nối hiện mặc định là tắt. Bản nâng cấp sẽ giữ lại các tùy chọn đã lưu. Bạn có thể bật một trong hai tùy chọn này trong cài đặt của máy chủ. Chức năng khóa khi ngắt kết nối sẽ có hiệu lực khi bộ điều khiển cuối cùng ngắt kết nối.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "• Để đạt được tốc độ khung hình 120 hoặc 144 FPS, hãy nâng cấp cả bộ điều khiển và máy chủ lên phiên bản " + root.current-version + ". Tốc độ khung hình hiển thị cũng phụ thuộc vào tốc độ làm mới của thiết bị, hiệu năng mã hóa và giải mã, cũng như điều kiện mạng.";
+                                font-size: 13px; color: WorkbenchStyle.text; wrap: word-wrap;
+                            }
                         }
                     }
                 }
@@ -4126,32 +4691,9 @@ export component MainWindow inherits Window {
                 width: parent.width - 48px; height: self.preferred-height;
                 spacing: 16px;
                 SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
-                if root.update-status-text != "": Text {
-                    text: root.update-status-text;
-                    color: (root.update-check-status == UpdateCheckStatus.failed || root.update-check-status == UpdateCheckStatus.certificate-error) ? #b3261e
-                        : root.update-check-status == UpdateCheckStatus.up-to-date ? WorkbenchStyle.success : WorkbenchStyle.muted;
-                    font-size: 12px; wrap: word-wrap;
-                }
                 HorizontalLayout {
                     alignment: end; spacing: 8px;
-                    if root.update-available: WorkbenchButton {
-                        width: max(80px, about-update-button-metrics.preferred-width + 24px);
-                        height: 32px;
-                        primary: true;
-                        text-size: 12px;
-                        text: root.update-action-text;
-                        enabled: !root.update-install-busy;
-                        clicked => { root.open-download(); root.about-open = false; root.update-open = true; }
-                        about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
-                    }
-                    SettingsButton {
-                        width: max(116px, check-button-metrics.preferred-width + 24px);
-                        text: UiStrings.check-for-updates;
-                        enabled: root.update-check-status != UpdateCheckStatus.checking;
-                        clicked => { root.check-for-updates(); }
-                        check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
-                    }
-                    SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
+                    SettingsButton { width: 116px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
             }
         }
@@ -4632,6 +5174,98 @@ export component MainWindow inherits Window {
                             accessible-label: UiStrings.ok;
                             accessible-action-default => { root.dismiss-lan-access-warning(); }
                             clicked => { root.dismiss-lan-access-warning(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.chat-available && !root.chat-open: WorkbenchButton {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 36px;
+        height: 32px;
+        z: 38;
+        primary: root.chat-unread > 0;
+        text: root.chat-unread > 0 ? "Chat (" + root.chat-unread + ")" : "Chat";
+        clicked => {
+            root.chat-open = true;
+            root.chat-unread = 0;
+        }
+    }
+
+    if root.chat-open: DialogSurface {
+        x: max(12px, parent.width - self.width - 16px);
+        y: max(12px, parent.height - self.height - 36px);
+        width: min(320px, parent.width - 24px);
+        height: min(340px, parent.height - 48px);
+        z: 45;
+        TouchArea { scroll-event(event) => { accept } }
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            HorizontalLayout {
+                height: 26px; spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Chat với người điều khiển";
+                    font-size: 13px; font-weight: 700; color: WorkbenchStyle.text;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    width: 24px; height: 24px;
+                    icon: FontAwesomeIcons.xmark;
+                    clicked => { root.chat-open = false; }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 4px; spacing: 6px; alignment: start;
+                    if root.chat-messages.length == 0: Text {
+                        text: "Chưa có tin nhắn.";
+                        font-size: 12px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                    }
+                    for msg in root.chat-messages: HorizontalLayout {
+                        alignment: msg.from-self ? end : start;
+                        Rectangle {
+                            width: min(230px, main-msg-txt.preferred-width + 18px);
+                            height: main-msg-txt.preferred-height + 12px;
+                            border-radius: 10px;
+                            background: msg.from-self ? #2563eb : #e2e8f0;
+                            main-msg-txt := Text {
+                                x: 9px; y: 6px;
+                                width: parent.width - 18px;
+                                text: msg.text;
+                                font-size: 12px;
+                                color: msg.from-self ? white : #1e293b;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                main-chat-input := RoundedLineEdit {
+                    horizontal-stretch: 1; height: 32px;
+                    text <=> root.chat-draft;
+                    placeholder-text: "Nhập tin nhắn trả lời...";
+                    accepted => {
+                        if root.chat-draft != "" {
+                            root.send-chat(root.chat-draft);
+                            root.chat-draft = "";
+                        }
+                    }
+                }
+                PrimaryButton {
+                    width: 58px; height: 32px;
+                    text: "Gửi";
+                    enabled: root.chat-draft != "";
+                    clicked => {
+                        if root.chat-draft != "" {
+                            root.send-chat(root.chat-draft);
+                            root.chat-draft = "";
+                            main-chat-input.focus();
                         }
                     }
                 }

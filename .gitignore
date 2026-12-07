@@ -16,3 +16,6 @@ xcuserdata/
 
 # CLI npm dependencies
 node_modules/
+
+# Built Windows installers
+apps/desktop/scripts/windows/*.exe

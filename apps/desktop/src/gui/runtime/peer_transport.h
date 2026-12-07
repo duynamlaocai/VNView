@@ -13,11 +13,15 @@
 
 namespace crossdesk {
 
+class RdBridgeSession;
+
 // A managed GUI has a local endpoint instead of another signaling login.
 // Viewer peers and direct LAN peers continue to use MiniRTC normally.
 void BindLocalPeer(MiniRtcPeerPtr*, std::function<bool(nlohmann::json)> send);
 void UnbindLocalPeer(MiniRtcPeerPtr*);
 bool IsLocalPeer(MiniRtcPeerPtr*);
+void BindRdBridge(RdBridgeSession* session);
+void UnbindRdBridge();
 int PeerSendReliableDataFrameToPeer(MiniRtcPeerPtr*, const char*, size_t,
                                   const char*, const char*, size_t);
 int PeerSendAudioFrameToPeer(MiniRtcPeerPtr*, const MiniRtcAudioFrame*,

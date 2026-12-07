@@ -238,7 +238,7 @@ bool GuiRuntime::AttachExistingGuiIdentity(std::string& error) {
       QuerySharedIdentityVersion(version) && preference != true &&
       (!preference.has_value() || !version.has_value());
   if (incomplete_setup) {
-    const auto service = platform::SiblingExecutablePath(L"crossdesk_service.exe");
+    const auto service = platform::SiblingExecutablePath(L"vnview_service.exe");
     if (QueryCrossDeskServiceRegistration(service.wstring()) != ServiceRegistrationState::current ||
         !StartAndWaitForCrossDeskService()) {
       LOG_WARN("Incomplete unattended setup; using the standalone peer with the imported profile");

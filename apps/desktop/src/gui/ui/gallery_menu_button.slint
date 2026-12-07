@@ -1,4 +1,4 @@
-import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
+import { SurfaceSeparator, FlatSurface, UiSurface, ThemeState } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { CompactButton, FontAwesomeIcons, ControlStyle } from "common.slint";
 import { WorkbenchTooltip } from "workbench_controls.slint";
@@ -91,7 +91,7 @@ export component GalleryMenuButton inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
         }
         if root.compact-trigger: FlatSurface {
-            background: more-touch.pressed || popup.is-open ? ControlStyle.selected : more-touch.has-hover ? ControlStyle.hover : white;
+            background: more-touch.pressed || popup.is-open ? ControlStyle.selected : more-touch.has-hover ? ControlStyle.hover : (ThemeState.dark ? #1e293b : white);
             border-radius: UiRadius.menu;
             outline-color: trigger-focus.has-focus ? UiSurface.focus : UiSurface.edge;
             animate background, outline-color { duration: 120ms; }
@@ -119,7 +119,7 @@ export component GalleryMenuButton inherits Rectangle {
         popup-focus := FocusScope {
             key-pressed(event) => { return root.handle-key(event); }
             FlatSurface {
-                background: white; outline-color: UiSurface.edge; border-radius: UiRadius.menu;
+                background: ThemeState.dark ? #1e293b : white; outline-color: UiSurface.edge; border-radius: UiRadius.menu;
                 clip: true;
                 if root.destructive-index > 0: SurfaceSeparator {
                     x: 10px; y: root.menu-padding + root.destructive-index * root.row-height + (root.divider-spacing - 1px) / 2;
@@ -128,7 +128,7 @@ export component GalleryMenuButton inherits Rectangle {
                 for item[index] in root.items: Rectangle {
                     private property <bool> destructive: index == root.destructive-index;
                     private property <bool> has-icon: index < root.item-icons.length && root.item-icons[index] != "";
-                    private property <color> foreground: !item.enabled ? #92979f : self.destructive ? #c43c43 : #30343b;
+                    private property <color> foreground: !item.enabled ? #92979f : self.destructive ? #ef4444 : (ThemeState.dark ? #f8fafc : #30343b);
                     x: root.menu-padding;
                     y: root.menu-padding + index * root.row-height
                         + (root.destructive-index > 0 && index >= root.destructive-index ? root.divider-spacing : 0px);

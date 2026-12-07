@@ -1,4 +1,4 @@
-import { FlatSurface, UiSurface } from "ui_surface.slint";
+import { FlatSurface, UiSurface, ThemeState } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 
 // Keep codec names readable in narrow status panels without changing row height.
@@ -56,18 +56,18 @@ export global FloatingBarStyle {
 
 // Fields and selection controls share a muted fill.
 export global ControlStyle {
-    out property <color> surface: #dce6f3;
-    out property <color> hover: #cedef1;
-    out property <color> pressed: #bfd2ec;
-    out property <color> selected: #bcd4f7;
-    out property <color> selected-hover: #adcaf1;
-    out property <color> selected-pressed: #99bce8;
-    out property <color> selected-text: #1d4e9e;
-    out property <color> disabled: #f0f2f5;
-    out property <color> icon: #52657f;
-    out property <color> input-surface: #dee7f2;
-    out property <color> input-focused: #e5ecf5;
-    out property <color> input-placeholder: #566a84;
+    out property <color> surface: ThemeState.dark ? #273549 : #dce6f3;
+    out property <color> hover: ThemeState.dark ? #334155 : #cedef1;
+    out property <color> pressed: ThemeState.dark ? #3b4c63 : #bfd2ec;
+    out property <color> selected: ThemeState.dark ? #284b82 : #bcd4f7;
+    out property <color> selected-hover: ThemeState.dark ? #315a99 : #adcaf1;
+    out property <color> selected-pressed: ThemeState.dark ? #3b69b0 : #99bce8;
+    out property <color> selected-text: ThemeState.dark ? #93c5fd : #1d4e9e;
+    out property <color> disabled: ThemeState.dark ? #1e293b : #f0f2f5;
+    out property <color> icon: ThemeState.dark ? #cbd5e1 : #52657f;
+    out property <color> input-surface: ThemeState.dark ? #263348 : #dee7f2;
+    out property <color> input-focused: ThemeState.dark ? #2d3d57 : #e5ecf5;
+    out property <color> input-placeholder: ThemeState.dark ? #94a3b8 : #566a84;
     // These tints over white match the field fills for standard LineEdit.
     out property <color> input-tint: #235eaa26;
     out property <color> input-focus-tint: #235eaa1e;
@@ -75,13 +75,13 @@ export global ControlStyle {
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
 export global ButtonStyle {
-    out property <color> surface: #ffffff;
-    out property <color> hover: #f0f5ff;
-    out property <color> pressed: #dfe9fa;
-    out property <color> border: #b8c7db;
-    out property <color> hover-border: #7e9fd1;
-    out property <color> pressed-border: #6488bf;
-    out property <color> disabled-border: #dce2eb;
+    out property <color> surface: ThemeState.dark ? #273549 : #ffffff;
+    out property <color> hover: ThemeState.dark ? #334155 : #f0f5ff;
+    out property <color> pressed: ThemeState.dark ? #3b4c63 : #dfe9fa;
+    out property <color> border: ThemeState.dark ? #475569 : #b8c7db;
+    out property <color> hover-border: ThemeState.dark ? #6488bf : #7e9fd1;
+    out property <color> pressed-border: ThemeState.dark ? #7e9fd1 : #6488bf;
+    out property <color> disabled-border: ThemeState.dark ? #334155 : #dce2eb;
     out property <color> selected: #3564e3;
     out property <color> selected-hover: #4574f0;
     out property <color> selected-pressed: #254cc0;
@@ -90,13 +90,13 @@ export global ButtonStyle {
 // ImGui loads a 32px font atlas and applies per-window font scales. These
 // logical sizes reproduce those visual tiers on Slint's HiDPI renderer.
 export global ImGuiFontStyle {
-    out property <length> base: 12px;
-    out property <length> section-title: 18px;
-    out property <length> panel-label: 17px;
-    out property <length> field-value: 22px;
-    out property <length> prominent: 16px;
-    out property <length> body: 11px;
-    out property <length> small: 10px;
+    out property <length> base: 14px;
+    out property <length> section-title: 20px;
+    out property <length> panel-label: 18px;
+    out property <length> field-value: 24px;
+    out property <length> prominent: 18px;
+    out property <length> body: 13px;
+    out property <length> small: 12px;
 }
 
 // Font Awesome 6 Free Solid glyphs used by the legacy ImGui client. The font
@@ -313,8 +313,11 @@ export component CompactComboBox inherits FlatSurface {
         width: parent.width - self.x - (root.show-arrow ? 28px : self.x);
         height: parent.height;
         text: root.model[root.current-index];
-        color: root.enabled && root.option-enabled(root.current-index) ? #202124 : #8b8f95;
-        font-size: root.subtle ? 12px : ImGuiFontStyle.body;
+        color: root.enabled && root.option-enabled(root.current-index)
+            ? (ThemeState.dark ? #f1f5f9 : #202124)
+            : (ThemeState.dark ? #94a3b8 : #8b8f95);
+        font-size: root.subtle ? 14px : ImGuiFontStyle.body;
+        font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
         accessible-role: none;
@@ -370,7 +373,7 @@ export component CompactComboBox inherits FlatSurface {
             width: parent.width;
             height: parent.height * root.popup-progress;
             opacity: root.popup-progress;
-            background: white;
+            background: ThemeState.dark ? #1e293b : white;
             outline-color: root.normal-outline-color;
             border-radius: UiRadius.menu;
             clip: true;
@@ -390,15 +393,15 @@ export component CompactComboBox inherits FlatSurface {
                     width: parent.width;
                     height: 23px;
                     border-radius: UiRadius.control;
-                    background: !self.selectable ? white : index == root.current-index
+                    background: !self.selectable ? (ThemeState.dark ? #1e293b : white) : index == root.current-index
                         ? (option-touch.pressed ? ButtonStyle.pressed : ButtonStyle.hover)
-                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : white;
+                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : (ThemeState.dark ? #1e293b : white);
                     Text {
                         x: 6px; width: parent.width - 28px; height: parent.height; text: choice;
-                        color: !parent.selectable ? #8b8f95 : index == root.current-index ? ControlStyle.selected-text : #202124;
+                        color: !parent.selectable ? (ThemeState.dark ? #94a3b8 : #8b8f95) : index == root.current-index ? ControlStyle.selected-text : (ThemeState.dark ? #f1f5f9 : #202124);
                         accessible-role: none;
-                        font-weight: index == root.current-index ? 600 : 400;
-                        font-size: root.subtle ? 12px : ImGuiFontStyle.body; overflow: elide; vertical-alignment: center;
+                        font-weight: index == root.current-index ? 700 : 600;
+                        font-size: root.subtle ? 14px : ImGuiFontStyle.body; overflow: elide; vertical-alignment: center;
                     }
                     if index == root.current-index: Text {
                         x: parent.width - 20px; width: 14px; height: parent.height;
@@ -508,8 +511,9 @@ export component CompactButton inherits FlatSurface {
     animate background, outline-color { duration: 100ms; }
     Text {
         text: root.text;
-        color: root.enabled ? #24272d : #8e9298;
+        color: root.enabled ? (ThemeState.dark ? #f8fafc : #24272d) : #8e9298;
         font-size: root.text-size;
+        font-weight: 600;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -550,26 +554,24 @@ export component PrimaryButton inherits FlatSurface {
 
 export component SecondaryButton inherits FlatSurface {
     in property <string> text;
-    in property <length> text-size: 12px;
+    in property <length> text-size: 13px;
     in property <bool> enabled: true;
     callback clicked;
 
-    min-width: 72px;
-    height: 32px;
-    background: !root.enabled ? ControlStyle.disabled
-              : touch.pressed ? ButtonStyle.pressed
-              : touch.has-hover ? ButtonStyle.hover : ButtonStyle.surface;
-    outline-color: !root.enabled ? ButtonStyle.disabled-border
-        : touch.pressed ? ButtonStyle.pressed-border
-        : touch.has-hover ? ButtonStyle.hover-border : ButtonStyle.border;
+    min-width: 76px;
+    height: 34px;
+    background: !root.enabled ? #64748b
+              : touch.pressed ? #991b1b
+              : touch.has-hover ? #b91c1c : #dc2626;
+    outline-enabled: false;
     border-radius: UiRadius.control;
-    animate background, outline-color { duration: 100ms; }
+    animate background { duration: 100ms; }
 
     Text {
         text: root.text;
-        color: root.enabled ? #303f55 : #949aa5;
+        color: white;
         font-size: root.text-size;
-        font-weight: 500;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -623,7 +625,7 @@ export component SectionTitle inherits Text {
 }
 
 export component DialogSurface inherits FlatSurface {
-    background: white;
+    background: ThemeState.dark ? #1e293b : white;
     outline-color: UiSurface.edge;
     border-radius: UiRadius.surface;
 }

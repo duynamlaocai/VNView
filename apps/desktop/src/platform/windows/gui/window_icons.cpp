@@ -1,6 +1,7 @@
 #include "window_icons.h"
 
 #include <commctrl.h>
+#include <dwmapi.h>
 
 #include <memory>
 #include <utility>
@@ -95,6 +96,18 @@ bool ConfigureWindowsWindowIcons(HWND window) {
   auto* installed = icons.release();
   installed->Apply(window);
   return true;
+}
+
+void ApplyWindowsDarkTitleBar(HWND window, bool dark) {
+  if (!window) return;
+  const BOOL use_dark = dark ? TRUE : FALSE;
+  // DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win10 2004+/Win11, 19 on older Win10).
+  if (FAILED(DwmSetWindowAttribute(window, 20, &use_dark, sizeof(use_dark)))) {
+    DwmSetWindowAttribute(window, 19, &use_dark, sizeof(use_dark));
+  }
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
 }
 
 }  // namespace crossdesk

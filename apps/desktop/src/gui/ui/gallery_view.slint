@@ -1,4 +1,5 @@
-import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
+import { SurfaceSeparator, FlatSurface, UiSurface, ThemeState } from "ui_surface.slint";
+import { WorkbenchStyle } from "workbench_controls.slint";
 import { UiRadius } from "ui_radius.slint";
 import { GalleryStrings } from "device_strings.slint";
 import { RemoteCursor, AdjustedPointer } from "remote_cursor.slint";
@@ -192,7 +193,7 @@ export component GalleryView inherits Rectangle {
     callback edit-alias(string, string);
     callback edit-groups(string, string, string);
     callback remove-device(string);
-    background: white;
+    background: WorkbenchStyle.canvas;
     changed adding => { if root.adding { root.action("release", ""); } }
     changed importing => { root.action(root.importing ? "release" : "recent-close", ""); }
     function show-device-details(tile: GalleryTile, x: length, y: length) {
@@ -393,7 +394,7 @@ export component GalleryView inherits Rectangle {
             visible: root.count > 0;
             x: 0px; y: 0px;
             width: grid.table-width; height: grid.table-height;
-            background: white;
+            background: WorkbenchStyle.surface;
         }
         // One stable pointer owner survives page model replacements and cell resizing.
         private property <int> column-line: clamp(round(self.mouse-x / root.card-width), 0, root.columns);
@@ -879,7 +880,7 @@ export component GalleryView inherits Rectangle {
         x: clamp(grid.x + root.drag-x + 14px, 8px, parent.width - self.width - 8px);
         y: clamp(grid.y + root.drag-y + 14px, 8px, footer.y - self.height - 12px);
         width: 224px; height: max(54px, drag-hint.y + drag-hint.height + 9px); z: 10;
-        background: white; outline-color: UiSurface.focus; border-radius: UiRadius.surface;
+        background: WorkbenchStyle.surface; outline-color: UiSurface.focus; border-radius: UiRadius.surface;
         Rectangle {
             x: 8px; y: 9px; width: 64px; height: 36px;
             background: root.dragged-tile.online ? #24272d : DeviceCardStyle.offline-preview;
@@ -922,7 +923,7 @@ export component GalleryView inherits Rectangle {
         add-dialog := FlatSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: 400px; height: 306px;
-            background: white; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            background: WorkbenchStyle.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
             // Measure both target labels so switching connection types preserves field alignment.
             private property <length> field-x: 18px + max(66px, id-label.preferred-width,
                 ip-label.preferred-width, password-label.preferred-width, group-label.preferred-width) + 12px;
@@ -974,7 +975,7 @@ export component GalleryView inherits Rectangle {
         TouchArea {}
         FlatSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 440px; height: 378px;
-            background: white; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            background: WorkbenchStyle.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
             Text { x: 18px; y: 16px; height: 24px; text: GalleryStrings.texts[155]; font-size: 16px; }
             Text { x: 18px; y: 44px; width: 404px; height: 18px; text: GalleryStrings.texts[198]; color: #62666d; font-size: 11px; }
             ImGuiCheckBox { x: 18px; y: 74px; enabled: root.recent-available > 0; checked: root.recent-devices.length > 0 && root.recent-selected == root.recent-available; }
@@ -1031,11 +1032,11 @@ export component GalleryView inherits Rectangle {
         FlatSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: 360px; height: confirmation-list.height + 118px;
-            background: white; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            background: WorkbenchStyle.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
             Text {
                 x: 20px; y: 18px; width: parent.width - 132px; height: 24px;
                 text: root.action-code == "disconnect" ? GalleryStrings.texts[96] : root.action-name;
-                color: #24272d; font-size: 16px; font-weight: 600; vertical-alignment: center;
+                color: WorkbenchStyle.text; font-size: 16px; font-weight: 600; vertical-alignment: center;
             }
             Rectangle {
                 x: parent.width - 108px; y: 20px; width: 88px; height: 22px;

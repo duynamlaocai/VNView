@@ -6,6 +6,8 @@
 
 #include "runtime/peer_transport.h"
 
+#include "network/rd_bridge_session.h"
+
 #ifdef _WIN32
 #include <map>
 #include <mutex>
@@ -49,8 +51,26 @@ void UnbindLocalPeer(MiniRtcPeerPtr*) {}
 bool IsLocalPeer(MiniRtcPeerPtr*) { return false; }
 #endif
 
+static std::mutex g_rd_mutex;
+static RdBridgeSession* g_rd_bridge = nullptr;
+static RdBridgeSession* FindRdBridge(MiniRtcPeerPtr* peer) {
+  std::lock_guard lock(g_rd_mutex);
+  return (g_rd_bridge && g_rd_bridge->HasPeer(peer)) ? g_rd_bridge : nullptr;
+}
+void BindRdBridge(RdBridgeSession* session) {
+  std::lock_guard lock(g_rd_mutex);
+  g_rd_bridge = session;
+}
+void UnbindRdBridge() {
+  std::lock_guard lock(g_rd_mutex);
+  g_rd_bridge = nullptr;
+}
+
 int PeerSendReliableDataFrameToPeer(MiniRtcPeerPtr* peer, const char* data,
     size_t size, const char* stream, const char* id, size_t id_size) {
+  if (auto* rd = FindRdBridge(peer)) {
+    return rd->SendData(peer, data, size, stream, id, id_size, true);
+  }
   if (auto send = FindLocalSender(peer)) {
     if (!data || !size || !stream || !id || !id_size) return -1;
     return send({{"op", "data"}, {"id", std::string(id, id_size)},
@@ -60,6 +80,9 @@ int PeerSendReliableDataFrameToPeer(MiniRtcPeerPtr* peer, const char* data,
 }
 int PeerSendAudioFrameToPeer(MiniRtcPeerPtr* peer, const MiniRtcAudioFrame* frame,
     const char* stream, const char* id, size_t size) {
+  if (auto* rd = FindRdBridge(peer)) {
+    return rd->SendAudio(peer, frame, stream, id, size);
+  }
   if (auto send = FindLocalSender(peer)) {
     if (!frame || !frame->data || !frame->size || !stream || !id || !size) return -1;
     return send({{"op", "audio"}, {"id", std::string(id, size)},
@@ -69,6 +92,9 @@ int PeerSendAudioFrameToPeer(MiniRtcPeerPtr* peer, const MiniRtcAudioFrame* fram
 }
 int PeerSendVideoFrameToPeer(MiniRtcPeerPtr* peer, const MiniRtcVideoFrame* frame,
     const char* stream, const char* id, size_t size) {
+  if (auto* rd = FindRdBridge(peer)) {
+    return rd->SendVideo(peer, frame, stream, id, size);
+  }
   // The persistent host owns video. A GUI capturing for a direct LAN viewer
   // must not send that second capture into its mirrored cloud connections.
   return IsLocalPeer(peer) ? 0 : MiniRtcSendVideoFrameToPeer(peer, frame, stream, id, size);
@@ -85,6 +111,11 @@ int PeerReconnectSignal(MiniRtcPeerPtr* peer) {
   return MiniRtcReconnectSignal(peer);
 }
 int PeerDisconnectPeerConnection(MiniRtcPeerPtr* peer, const char* host, const char* id) {
+  if (auto* rd = FindRdBridge(peer)) {
+    rd->Disconnect(id ? id : "");
+    rd->UnregisterPeer(peer);
+    return 0;
+  }
   if (auto send = FindLocalSender(peer))
     return send({{"op", "disconnect"}, {"id", id}}) ? 0 : -1;
   return MiniRtcDisconnectPeerConnection(peer, host, id);

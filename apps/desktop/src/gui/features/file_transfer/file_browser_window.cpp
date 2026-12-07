@@ -66,8 +66,8 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
   window_->set_chinese(chinese_);
   UpdateActionLabels(language);
   SetPeerName("");
-  window_->set_local_role(S(controller ? Tr("控制端", "Controller") : Tr("被控端", "Host")));
-  window_->set_remote_role(S(controller ? Tr("被控端", "Host") : Tr("控制端", "Controller")));
+  window_->set_local_role(S(controller ? Tr("控制端", "Máy điều khiển") : Tr("被控端", "Máy chủ")));
+  window_->set_remote_role(S(controller ? Tr("被控端", "Máy chủ") : Tr("控制端", "Máy điều khiển")));
   window_->set_local_entries(panes_[0].rows); window_->set_local_tree(panes_[0].tree);
   window_->set_remote_entries(panes_[1].rows); window_->set_remote_tree(panes_[1].tree);
   window_->set_tasks(tasks_);
@@ -198,7 +198,7 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
   Navigate(false, ""); Navigate(true, "");
 }
 void FileBrowserWindow::SetPeerName(const std::string& name) {
-  const auto text = S(name.empty() ? Tr("远端设备", "Remote device") : name);
+  const auto text = S(name.empty() ? Tr("远端设备", "Thiết bị từ xa") : name);
   if (window_->get_peer_name() != text) window_->set_peer_name(text);
 }
 void FileBrowserWindow::UpdateActionLabels(int language) {
@@ -343,8 +343,8 @@ void FileBrowserWindow::UpdatePane(bool remote) {
   }
   ui::UpdateModelRows(*pane.rows, std::move(rows));
   const auto summary = pane.busy
-      ? pane.loading.empty() ? Tr("正在读取目录…", "Loading folder…") : pane.loading
-      : std::to_string(pane.rows->row_count()) + Tr(" 项", " items");
+      ? pane.loading.empty() ? Tr("正在读取目录…", "Đang đọc thư mục…") : pane.loading
+      : std::to_string(pane.rows->row_count()) + Tr(" 项", " mục");
   const bool up = pane.loaded && !pane.parent.empty() && pane.path != pane.parent;
   const bool all = selectable > 0 && pane.selected.size() == selectable;
   if (remote) {
@@ -384,8 +384,8 @@ void FileBrowserWindow::UpdateTree(bool remote) {
             self(self, std::string(entry.path), std::string(entry.name), depth + 1);
     }
   };
-  if (!pane.home.empty()) append(append, pane.home, Tr("主目录", "Home"), 0);
-  append(append, "@roots", Tr("磁盘", "Drives"), 0);
+  if (!pane.home.empty()) append(append, pane.home, Tr("主目录", "Thư mục chính"), 0);
+  append(append, "@roots", Tr("磁盘", "Ổ đĩa"), 0);
   if (pane.loaded && pane.path != "@roots" && pane.path != pane.home &&
       std::none_of(rows.begin(), rows.end(), [&](const auto& row) { return std::string(row.path) == pane.path; }))
     append(append, pane.path, Name(pane.path), 0);
@@ -511,13 +511,13 @@ ui::BrowserTask FileBrowserWindow::TaskRow(const FileInfo& task) const {
       (task.rate_bps ? "  ·  " + Size(task.rate_bps / 8) + "/s" : "");
   row.detail = S(detail);
   switch (task.status) {
-    case Status::Queued: row.status = S(Tr("排队中", "Queued")); break;
-    case Status::Sending: row.status = S(Tr("发送中 ", "Sending ") + std::to_string(int(row.progress * 100)) + "%"); break;
-    case Status::Receiving: row.status = S(Tr("接收中 ", "Receiving ") + std::to_string(int(row.progress * 100)) + "%"); break;
-    case Status::Completed: row.status = S(Tr("已完成", "Completed")); break;
-    case Status::Failed: row.status = S(Tr("失败 · 请重试", "Failed · Retry")); break;
-    case Status::Cancelling: row.status = S(Tr("正在取消", "Cancelling")); break;
-    case Status::Cancelled: row.status = S(Tr("已取消", "Cancelled")); break;
+    case Status::Queued: row.status = S(Tr("排队中", "Đang chờ")); break;
+    case Status::Sending: row.status = S(Tr("发送中 ", "Đang gửi ") + std::to_string(int(row.progress * 100)) + "%"); break;
+    case Status::Receiving: row.status = S(Tr("接收中 ", "Đang nhận ") + std::to_string(int(row.progress * 100)) + "%"); break;
+    case Status::Completed: row.status = S(Tr("已完成", "Hoàn tất")); break;
+    case Status::Failed: row.status = S(Tr("失败 · 请重试", "Thất bại · Thử lại")); break;
+    case Status::Cancelling: row.status = S(Tr("正在取消", "Đang hủy")); break;
+    case Status::Cancelled: row.status = S(Tr("已取消", "Đã hủy")); break;
   }
   if (task.batch) {
     const auto& batch = *task.batch;
@@ -564,9 +564,9 @@ void FileBrowserWindow::UpdateTasks(std::chrono::steady_clock::time_point now) {
       for (const auto* child : children[id]) rows.push_back(TaskRow(*child));
     }
   }
-  const auto summary = std::to_string(count) + Tr(" 项", " items") +
-      (active ? " · " + std::to_string(active) + Tr(" 项进行中", " active") : "") +
-      (failed ? " · " + std::to_string(failed) + Tr(" 项失败", " failed") : "");
+  const auto summary = std::to_string(count) + Tr(" 项", " mục") +
+      (active ? " · " + std::to_string(active) + Tr(" 项进行中", " đang chạy") : "") +
+      (failed ? " · " + std::to_string(failed) + Tr(" 项失败", " thất bại") : "");
   window_->set_task_summary(S(summary));
   ui::UpdateModelRows(*tasks_, std::move(rows));
 }

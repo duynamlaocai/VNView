@@ -3,15 +3,15 @@
 
   <assemblyIdentity
       version="1.0.0.0"
-      name="CrossDesk"
+      name="DUltraview"
       type="win32" />
 
-  <description>CrossDesk Application</description>
+  <description>DUltraview Application</description>
 
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

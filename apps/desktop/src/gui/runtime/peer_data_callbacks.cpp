@@ -193,6 +193,41 @@ void PeerEventHandler::OnReceiveDataBuffer(
       return;
     }
   }
+  if (json_str.find("\"remote_mouse_speed\"") != std::string::npos) {
+    const auto request = nlohmann::json::parse(json_str, nullptr, false);
+    if (request.is_object() && request.value("type", nlohmann::json{}) == "remote_mouse_speed") {
+      if (source_id == runtime->control_data_label_ && runtime->IsAuthorizedController(remote_id)) {
+#ifdef _WIN32
+        const int percent = std::clamp(request.value("percent", 100), 25, 300);
+        if (runtime->original_windows_mouse_speed_ < 0) {
+          UINT current = 10;
+          if (SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &current, 0)) {
+            runtime->original_windows_mouse_speed_ = static_cast<int>(current);
+          }
+        }
+        const UINT speed = static_cast<UINT>(std::clamp((percent + 5) / 10, 1, 20));
+        SystemParametersInfoW(SPI_SETMOUSESPEED, 0, reinterpret_cast<PVOID>(static_cast<UINT_PTR>(speed)), SPIF_SENDCHANGE);
+#endif
+      }
+      return;
+    }
+  }
+  if (json_str.find("\"chat_message\"") != std::string::npos) {
+    const auto msg = nlohmann::json::parse(json_str, nullptr, false);
+    if (msg.is_object() && msg.value("type", nlohmann::json{}) == "chat_message") {
+      const std::string text = msg.value("text", std::string{});
+      if (!text.empty() && source_id == runtime->control_data_label_) {
+#ifdef _WIN32
+        if (runtime->unattended_host_ && runtime->local_host_) {
+          runtime->local_host_->Send({{"op", "chat_message"}, {"remote_id", remote_id}, {"text", text}});
+          return;
+        }
+#endif
+        runtime->PushChatMessage(remote_id, false, text);
+      }
+      return;
+    }
+  }
   const auto preview_json =
       json_str.find("\"deskhub_preview") != std::string::npos
           ? nlohmann::json::parse(json_str, nullptr, false)
@@ -699,6 +734,32 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
         LOG_WARN("Remote lock workstation request failed, error={}",
                  GetLastError());
         return InputOutcome::failed;
+      }
+      return InputOutcome::applied;
+    } else if (remote_action.c.flag == ServiceCommandFlag::shutdown_host ||
+               remote_action.c.flag == ServiceCommandFlag::reboot_host) {
+      const bool reboot =
+          remote_action.c.flag == ServiceCommandFlag::reboot_host;
+      HANDLE token = nullptr;
+      if (OpenProcessToken(GetCurrentProcess(),
+                           TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+        TOKEN_PRIVILEGES tp{};
+        if (LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME,
+                                  &tp.Privileges[0].Luid)) {
+          tp.PrivilegeCount = 1;
+          tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+          AdjustTokenPrivileges(token, FALSE, &tp, 0, nullptr, nullptr);
+        }
+        CloseHandle(token);
+      }
+      const UINT flags = (reboot ? EWX_REBOOT : EWX_SHUTDOWN) | EWX_FORCEIFHUNG;
+      if (!ExitWindowsEx(flags, SHTDN_REASON_MAJOR_OTHER)) {
+        if (!InitiateSystemShutdownExW(nullptr, nullptr, 0, TRUE,
+                                       reboot ? TRUE : FALSE,
+                                       SHTDN_REASON_MAJOR_OTHER)) {
+          LOG_WARN("Remote power command failed, error={}", GetLastError());
+          return InputOutcome::failed;
+        }
       }
       return InputOutcome::applied;
     }

@@ -1,4 +1,8 @@
 #include <algorithm>
+#include <cwchar>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <display_stream_id.h>
 
@@ -25,6 +29,29 @@ void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
 void GuiRuntime::InitializeLan() {
   if (unattended_host_ || stopping_ || lan_ ||
       !config_center_->IsIpDirectEnabled()) return;
+#ifdef _WIN32
+  static bool firewall_rule_applied = false;
+  if (!firewall_rule_applied) {
+    firewall_rule_applied = true;
+    wchar_t exe_path[MAX_PATH] = {};
+    if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) > 0) {
+      wchar_t cmd[1024] = {};
+      std::swprintf(cmd, std::size(cmd),
+          L"cmd.exe /c netsh advfirewall firewall delete rule name=\"VNView LAN\" >nul 2>&1 & "
+          L"netsh advfirewall firewall add rule name=\"VNView LAN\" dir=in action=allow program=\"%ls\" enable=yes profile=any >nul 2>&1",
+          exe_path);
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      si.dwFlags = STARTF_USESHOWWINDOW;
+      si.wShowWindow = SW_HIDE;
+      PROCESS_INFORMATION pi{};
+      if (CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      }
+    }
+  }
+#endif
 #if defined(__linux__) && !defined(__OHOS__)
   if (HeadlessConsole::Instance().active()) return;
 #endif
@@ -139,6 +166,9 @@ void GuiRuntime::InitializeLan() {
   try {
     lan_ = std::make_unique<lan::SessionManager>(
         path_manager_->GetConfigPath() / "lan", std::move(hooks));
+    lan_->SetAdminPasswordProvider([this] {
+      return config_center_ ? config_center_->GetAdminPassword() : std::string{};
+    });
   } catch (const std::exception& error) {
     lan_error_ = error.what();
     LOG_ERROR("LAN initialization failed: {}", error.what());

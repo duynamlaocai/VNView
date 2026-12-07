@@ -31,7 +31,8 @@ class ConfigCenter {
   enum class LANGUAGE {
     CHINESE = 0, ENGLISH = 1, RUSSIAN = 2, TRADITIONAL_CHINESE = 3,
     JAPANESE = 4, KOREAN = 5, GERMAN = 6, FRENCH = 7, SPANISH = 8,
-    BRAZILIAN_PORTUGUESE = 9, TURKISH = 10, HEBREW = 11, SYSTEM = 12
+    BRAZILIAN_PORTUGUESE = 9, TURKISH = 10, HEBREW = 11, VIETNAMESE = 12,
+    SYSTEM = 13
   };
   // config.ini and numeric console commands reserve 10 for "follow system".
   static constexpr int kSystemLanguageSetting = 10;
@@ -93,6 +94,8 @@ class ConfigCenter {
   int SetPrivacyScreen(bool enable_privacy_screen);
   int SetPrivacyLocalUnlock(bool allowed);
   int SetPrivacyScreenMode(PrivacyScreenMode mode);
+  int SetPrivacyScreenText(const std::string& text);
+  int SetPrivacyScreenColor(int color_index);
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
   bool IsAutoVirtualDisplay() const { return auto_virtual_display_.load(); }
@@ -114,6 +117,12 @@ class ConfigCenter {
   int SetPortableServicePromptSuppressed(bool suppressed);
   int SetLastPresentedRelease(const std::string& version);
   int SetFileTransferSavePath(const std::string& path);
+  int SetDarkTheme(bool enabled);
+  int SetPasswordLength(int length);
+  int SetPasswordDigitsOnly(bool digits_only);
+  int SetAutoRefreshPasswordOnStart(bool enabled);
+  int SetAdminPassword(const std::string& password);
+  int SetSettingsPassword(const std::string& password);
 
   // read config
 
@@ -141,6 +150,12 @@ class ConfigCenter {
   std::vector<StartingBitrateCorrection> TakeInvalidStartingBitrates();
   bool IsReceiverPaddingProbingDisabled() const;
   bool IsForceRelay() const;
+  bool IsDarkTheme() const { return dark_theme_.load(); }
+  int GetPasswordLength() const { return password_length_.load(); }
+  bool IsPasswordDigitsOnly() const { return password_digits_only_.load(); }
+  bool IsAutoRefreshPasswordOnStart() const { return auto_refresh_password_on_start_.load(); }
+  std::string GetAdminPassword() const;
+  std::string GetSettingsPassword() const;
   bool IsEnableSrtp() const;
   std::string GetSignalServerHost() const;
   int GetSignalServerPort() const;
@@ -152,6 +167,8 @@ class ConfigCenter {
   bool IsEnablePrivacyScreen() const;
   bool IsPrivacyLocalUnlockAllowed() const;
   PrivacyScreenMode GetPrivacyScreenMode() const { return privacy_screen_mode_.load(); }
+  std::string GetPrivacyScreenText() const;
+  int GetPrivacyScreenColor() const { return privacy_screen_color_.load(); }
   bool IsLockOnDisconnect() const;
   bool IsTrustedDevicesOnly() const;
   bool IsSaveRemotePreviews() const;
@@ -187,7 +204,7 @@ class ConfigCenter {
   std::unique_ptr<IniStorage> ini_;
   const char* section_ = "Settings";
 
-  LANGUAGE language_ = LANGUAGE::SYSTEM;
+  LANGUAGE language_ = LANGUAGE::VIETNAMESE;
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
   std::atomic<bool> ip_direct_only_{false};
@@ -201,15 +218,17 @@ class ConfigCenter {
   static constexpr bool kDefaultDisableReceiverPaddingProbing = true;
   bool disable_receiver_padding_probing_ = kDefaultDisableReceiverPaddingProbing;
   std::string signal_server_host_ = "";
-  std::string signal_server_host_default_ = "api.crossdesk.cn";
+  std::string signal_server_host_default_ = "rs-sg.rustdesk.com";
   int signal_server_port_ = 0;
-  int server_port_default_ = 9099;
+  int server_port_default_ = 21116;
   bool enable_self_hosted_ = false;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;
   std::atomic<bool> enable_privacy_screen_{false};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
   std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
+  mutable std::mutex privacy_screen_text_mutex_;
+  std::string privacy_screen_text_;
 #ifdef __APPLE__
   std::atomic<bool> auto_virtual_display_{true};
   std::atomic<bool> macos_immersive_fullscreen_{true};
@@ -227,6 +246,13 @@ class ConfigCenter {
   std::map<std::string, int> device_wheel_sensitivity_;
   bool portable_service_prompt_suppressed_ = false;
   std::string last_presented_release_;
+  std::atomic<bool> dark_theme_{false};
+  std::atomic<int> password_length_{6};
+  std::atomic<bool> password_digits_only_{false};
+  std::atomic<bool> auto_refresh_password_on_start_{true};
+  std::string admin_password_;
+  std::string settings_password_;
+  std::atomic<int> privacy_screen_color_{0};
   std::string file_transfer_save_path_ = "";
 };
 }  // namespace crossdesk

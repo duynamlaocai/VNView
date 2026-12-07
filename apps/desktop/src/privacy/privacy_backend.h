@@ -13,8 +13,10 @@
 namespace crossdesk {
 
 struct PrivacyScreenText {
-  std::string unlock_hint = "To turn off the privacy screen, press";
-  std::string locked_hint = "Privacy screen is on. Local unlocking is disabled.";
+  std::string unlock_hint = "Nhấn tổ hợp phím để tắt màn hình bảo mật";
+  std::string locked_hint = "Màn hình bảo mật đang bật. Đã tắt mở khóa cục bộ.";
+  std::string brand_text;
+  int brand_color_index = 0;
   bool allow_local_unlock = true;
   bool black_screen = false;
   bool display_off = false;  // Selected when starting privacy; held until recovery.

@@ -87,6 +87,9 @@ class SessionManager {
     return identity_.PortFor(identity_.listen_all() ? kAllInterfaces : address);
   }
   void Configure(const std::string& address, unsigned port);
+  void SetAdminPasswordProvider(std::function<std::string()> provider) {
+    admin_password_provider_ = std::move(provider);
+  }
   bool password_pending() const { return reset_job_.valid(); }
   void ResetPassword();
   void SetPassword(std::string password);
@@ -127,6 +130,7 @@ class SessionManager {
   MiniRtcPeerPtr* controller_peer_ = nullptr;
   Identity identity_;
   Hooks hooks_;
+  std::function<std::string()> admin_password_provider_;
   Transport transport_;
   std::vector<Interface> interfaces_;
   std::map<uint64_t, SessionPtr> sessions_;

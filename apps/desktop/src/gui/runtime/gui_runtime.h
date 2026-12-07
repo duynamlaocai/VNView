@@ -397,6 +397,27 @@ class GuiRuntime : protected gui_detail::GuiState {
       (*wake)();
   }
 
+  struct ChatMessageItem {
+    std::string remote_id;
+    bool from_self = false;
+    std::string text;
+  };
+  std::mutex chat_mutex_;
+  std::deque<ChatMessageItem> pending_chat_messages_;
+  std::string last_chat_remote_id_;
+  int original_windows_mouse_speed_ = -1;
+  void PushChatMessage(const std::string& remote_id, bool from_self, const std::string& text) {
+    std::lock_guard<std::mutex> lock(chat_mutex_);
+    last_chat_remote_id_ = remote_id;
+    pending_chat_messages_.push_back({remote_id, from_self, text});
+  }
+  std::deque<ChatMessageItem> DrainChatMessages() {
+    std::lock_guard<std::mutex> lock(chat_mutex_);
+    std::deque<ChatMessageItem> out;
+    out.swap(pending_chat_messages_);
+    return out;
+  }
+
  private:
   friend class ClipboardController;
   friend class SessionDeviceManager;
