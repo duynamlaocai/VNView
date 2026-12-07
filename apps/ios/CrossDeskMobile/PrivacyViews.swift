@@ -1,11 +1,47 @@
 import SwiftUI
 
+struct CompatNavigationStack<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+    var body: some View {
+        NavigationView {
+            content
+        }
+        .navigationViewStyle(.stack)
+    }
+}
+
+struct CompatLabeledContent<Content: View>: View {
+    let title: String
+    let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            content
+        }
+    }
+}
+
+extension CompatLabeledContent where Content == AnyView {
+    init(_ title: String, value: String) {
+        self.title = title
+        self.content = AnyView(Text(value).foregroundStyle(.secondary))
+    }
+}
+
 struct PrivacyConsentView: View {
     @ObservedObject var session: RemoteSessionModel
     @State private var hasReadPolicy = false
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 PrivacyPolicyDocument()
                     .padding(.horizontal, 20)
@@ -145,7 +181,7 @@ private struct PrivacyAuthorizationView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent(NSLocalizedString("授权状态", comment: ""), value: session.hasNetworkConsent ? NSLocalizedString("已授权", comment: "") : NSLocalizedString("未授权", comment: ""))
+                CompatLabeledContent(NSLocalizedString("授权状态", comment: ""), value: session.hasNetworkConsent ? NSLocalizedString("已授权", comment: "") : NSLocalizedString("未授权", comment: ""))
                 NavigationLink(NSLocalizedString("隐私政策", comment: "")) { PrivacyPolicyView() }
             } footer: {
                 if !session.hasNetworkConsent {

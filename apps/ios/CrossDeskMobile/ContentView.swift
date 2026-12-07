@@ -42,7 +42,7 @@ struct ContentView: View {
                 RemoteSessionView(session: session)
                     .transition(.opacity)
             } else {
-                NavigationStack {
+                CompatNavigationStack {
                     ConnectionHomeView(session: session)
                         .navigationTitle("")
                         .navigationBarTitleDisplayMode(.inline)
@@ -880,7 +880,7 @@ private struct RecentGroupEditor: View {
     private var trimmedGroup: String { newGroup.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     ForEach([""] + groups, id: \.self) { group in
@@ -1217,10 +1217,10 @@ private struct ServerSettingsView: View {
             DisclosureGroup(isExpanded: $serverConfigurationExpanded) {
                 Toggle(NSLocalizedString("使用自定义服务器", comment: ""), isOn: $usesCustomServer)
                 if usesCustomServer {
-                    LabeledContent(NSLocalizedString("地址", comment: "")) {
+                    CompatLabeledContent(NSLocalizedString("地址", comment: "")) {
                         TextField(NSLocalizedString("填写服务器地址", comment: ""), text: $customServerHost)
                             .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                            .disableAutocorrection(true)
                             .keyboardType(.URL)
                             .multilineTextAlignment(.trailing)
                             .focused($focusedServerField, equals: .host)
@@ -1228,7 +1228,7 @@ private struct ServerSettingsView: View {
                             .onSubmit { focusedServerField = .port }
                             .accessibilityLabel(NSLocalizedString("服务器地址", comment: ""))
                     }
-                    LabeledContent(NSLocalizedString("端口", comment: "")) {
+                    CompatLabeledContent(NSLocalizedString("端口", comment: "")) {
                         TextField(NSLocalizedString("填写端口", comment: ""), text: $customServerPort)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)

@@ -82,7 +82,7 @@ struct ThirdPartyLicensesView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent(NSLocalizedString("版本", comment: ""), value: appUpdates.currentVersion)
+                CompatLabeledContent(NSLocalizedString("版本", comment: ""), value: appUpdates.currentVersion)
                 if appUpdates.updateAvailable, let appStoreURL = appUpdates.appStoreURL {
                     Link(destination: appStoreURL) {
                         HStack {
@@ -214,7 +214,7 @@ private struct SourceCodeView: View {
         List {
             Section(NSLocalizedString("本版本源码与构建说明", comment: "")) {
                 if let source = SourceMetadata.bundled {
-                    LabeledContent(NSLocalizedString("源码版本", comment: ""), value: source.tag ?? String(source.revision.prefix(12)))
+                    CompatLabeledContent(NSLocalizedString("源码版本", comment: ""), value: source.tag ?? String(source.revision.prefix(12)))
                         .textSelection(.enabled)
                     if source.isModified {
                         Text(NSLocalizedString("开发版本包含尚未发布的修改，以下链接为基础版本源码。", comment: ""))
@@ -243,9 +243,9 @@ private struct ComponentLicenseView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent(NSLocalizedString("版本", comment: ""), value: component.displayVersion)
+                CompatLabeledContent(NSLocalizedString("版本", comment: ""), value: component.displayVersion)
                     .textSelection(.enabled)
-                LabeledContent(NSLocalizedString("许可", comment: ""), value: component.license)
+                CompatLabeledContent(NSLocalizedString("许可", comment: ""), value: component.license)
                 Link(NSLocalizedString("查看源码", comment: ""), destination: component.resolvedSourceURL)
                 if let buildSourceURL = component.resolvedBuildSourceURL {
                     Link(NSLocalizedString("构建配方与项目补丁", comment: ""), destination: buildSourceURL)

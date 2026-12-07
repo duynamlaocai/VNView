@@ -102,7 +102,7 @@ struct RemoteShortcutManager: View {
     @State private var error = ""
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     Text(NSLocalizedString("本地编辑，输入不会发送到远端", comment: "")).font(.footnote).foregroundStyle(.secondary)
@@ -182,7 +182,7 @@ private struct RemoteShortcutEditor: View {
     }
     private var preview: RemoteShortcut { RemoteShortcut(id: "", name: name, platform: platform, group: "mine", key: key, modifiers: RemoteShortcut.modifierKeys.filter(modifiers.contains)) }
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section { Text(NSLocalizedString("本地编辑，输入不会发送到远端", comment: "")).font(.footnote).foregroundStyle(.secondary) }
                 TextField(NSLocalizedString("名称", comment: ""), text: $name)

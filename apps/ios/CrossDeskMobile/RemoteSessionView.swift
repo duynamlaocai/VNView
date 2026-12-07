@@ -1998,7 +1998,7 @@ private struct DisplayResolutionList: View {
 
     var body: some View {
         let modes = Set(display.modes).sorted { ($0.width, $0.height) > ($1.width, $1.height) }
-        NavigationStack {
+        CompatNavigationStack {
             List(modes, id: \.self) { mode in
                 Button {
                     select(mode)
