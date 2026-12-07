@@ -66,8 +66,11 @@ struct AnnouncementInboxView: View {
             }
             Section {
                 ForEach(inbox.state.items) { item in
-                    NavigationLink(value: HomeDestination.announcement(
-                        AnnouncementSelection(id: item.id, revision: item.revision))) {
+                    NavigationLink {
+                        AnnouncementDetailView(
+                            inbox: inbox,
+                            selection: AnnouncementSelection(id: item.id, revision: item.revision))
+                    } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Circle()
                                 .fill(item.read ? Color.clear : Color.accentColor)
@@ -76,7 +79,7 @@ struct AnnouncementInboxView: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 7) {
                                 Text(verbatim: item.title)
-                                    .fontWeight(item.read ? .regular : .semibold)
+                                    .font(Font.body.weight(item.read ? .regular : .semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(2)
                                 Text(AnnouncementDate.string(item))

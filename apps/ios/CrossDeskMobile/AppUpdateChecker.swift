@@ -174,7 +174,7 @@ final class AppUpdateChecker: ObservableObject {
     static func lookupCountry(storefrontCountry: String?, fallbackRegion: String?) -> String? {
         // StoreKit uses ISO alpha-3; Lookup expects alpha-2. Foundation canonicalizes aliases.
         guard let source = storefrontCountry ?? fallbackRegion else { return nil }
-        let country = Locale(identifier: "und_" + source).region?.identifier.lowercased() ?? ""
+        let country = Locale(identifier: "und_" + source).regionCode?.lowercased() ?? ""
         guard country.utf8.count == 2, country.utf8.allSatisfy({ (97...122).contains($0) }) else { return nil }
         return country
     }
@@ -202,7 +202,7 @@ final class AppUpdateChecker: ObservableObject {
             let storefront = await Storefront.current
             guard !Task.isCancelled else { return }
             guard let country = lookupCountry(storefrontCountry: storefront?.countryCode,
-                                              fallbackRegion: Locale.current.region?.identifier),
+                                              fallbackRegion: Locale.current.regionCode),
                   let url = lookupURL(appStoreID: appStoreID, country: country) else {
                 completion(nil)
                 return

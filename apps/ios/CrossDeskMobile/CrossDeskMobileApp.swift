@@ -47,8 +47,12 @@ enum AppOrientation {
             scene.windows.forEach {
                 $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
-                NSLog("CrossDesk orientation update failed: %@", error.localizedDescription)
+            if #available(iOS 16.0, *) {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
+                    NSLog("CrossDesk orientation update failed: %@", error.localizedDescription)
+                }
+            } else {
+                UIViewController.attemptRotationToDeviceOrientation()
             }
         }
     }

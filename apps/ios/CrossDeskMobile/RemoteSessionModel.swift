@@ -514,12 +514,11 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var signalHasError = false
     private var presenceIsForeground = false
     private var awaitingPresenceSnapshot = true
-    private var presenceUpdatedAt: [String: ContinuousClock.Instant] = [:]
-    private var lastPresenceRefreshAt: ContinuousClock.Instant?
+    private var presenceUpdatedAt: [String: TimeInterval] = [:]
+    private var lastPresenceRefreshAt: TimeInterval?
     private var presenceTimer: Timer?
-    private let presenceClock = ContinuousClock()
-    private static let presenceRefreshInterval: Duration = .seconds(30)
-    private static let presenceMaxAge: Duration = .seconds(60)
+    private static let presenceRefreshInterval: TimeInterval = 30
+    private static let presenceMaxAge: TimeInterval = 60
 
     private var bridgeConfiguration: SignalServerConfiguration?
 
@@ -1014,7 +1013,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         guard hasNetworkConsent, signalConnected, presenceIsForeground, !awaitingPresenceSnapshot,
               recentConnectionPresence[identifier] == true,
               let updatedAt = presenceUpdatedAt[identifier] else { return false }
-        return updatedAt.duration(to: presenceClock.now) < Self.presenceMaxAge
+        return (ProcessInfo.processInfo.systemUptime - updatedAt) < Self.presenceMaxAge
     }
 
     private var recentDeviceIDs: [String] {
@@ -1023,7 +1022,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     private func refreshRecentConnectionPresence() {
         guard hasNetworkConsent, signalConnected, presenceIsForeground else { return }
-        lastPresenceRefreshAt = presenceClock.now
+        lastPresenceRefreshAt = ProcessInfo.processInfo.systemUptime
         bridge.requestPresence(remoteIDs: recentDeviceIDs,
                                subscribe: true)
     }
@@ -1052,9 +1051,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     private func maintainPresence() {
         guard hasNetworkConsent, signalConnected, presenceIsForeground else { return }
-        let now = presenceClock.now
+        let now = ProcessInfo.processInfo.systemUptime
         let expired = presenceUpdatedAt.compactMap { identifier, updatedAt in
-            updatedAt.duration(to: now) >= Self.presenceMaxAge ? identifier : nil
+            (now - updatedAt) >= Self.presenceMaxAge ? identifier : nil
         }
         if !expired.isEmpty {
             var updated = recentConnectionPresence
@@ -1064,7 +1063,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             }
             recentConnectionPresence = updated
         }
-        if lastPresenceRefreshAt.map({ $0.duration(to: now) >= Self.presenceRefreshInterval }) ?? true {
+        if lastPresenceRefreshAt.map({ (now - $0) >= Self.presenceRefreshInterval }) ?? true {
             refreshRecentConnectionPresence()
         }
     }
@@ -1676,7 +1675,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             presenceUpdatedAt = [:]
             awaitingPresenceSnapshot = false
         }
-        let now = presenceClock.now
+        let now = ProcessInfo.processInfo.systemUptime
         let watched = Set(recentDeviceIDs)
         for (remoteID, online) in presence
             where watched.contains(remoteID) || pendingPresenceRemoteID == remoteID {

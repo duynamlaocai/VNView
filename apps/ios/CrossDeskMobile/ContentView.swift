@@ -46,22 +46,8 @@ struct ContentView: View {
                     ConnectionHomeView(session: session)
                         .navigationTitle("")
                         .navigationBarTitleDisplayMode(.inline)
-                        // Keep inbox and detail in the same value-based stack.
-                        // Mixing an isPresented inbox with a value-based detail
-                        // can reinsert the inbox above the detail on updates.
-                        .navigationDestination(for: HomeDestination.self) { destination in
-                            switch destination {
-                            case .settings:
-                                ServerSettingsView(session: session)
-                            case .announcements:
-                                AnnouncementInboxView(session: session, inbox: session.announcements)
-                            case .announcement(let selection):
-                                AnnouncementDetailView(inbox: session.announcements, selection: selection)
-                            }
-                        }
                 }
-                .toolbarBackground(Color(.systemGroupedBackground), for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
+                .compatToolbarBackgroundGrouped()
                 .transition(.opacity)
             }
         }
@@ -73,8 +59,7 @@ struct ContentView: View {
             set: { if !$0 { session.dismissPrivacyNotice() } }
         )) {
             PrivacyConsentView(session: session)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
+                .compatLargeSheet()
                 .interactiveDismissDisabled()
         }
         .alert(NSLocalizedString("连接提示", comment: ""), isPresented: Binding(
@@ -397,14 +382,18 @@ private struct ConnectionHomeView: View {
             }
         }
         ToolbarItem(placement: announcementPlacement) {
-            NavigationLink(value: HomeDestination.announcements) {
+            NavigationLink {
+                AnnouncementInboxView(session: session, inbox: session.announcements)
+            } label: {
                 AnnouncementBadge(inbox: session.announcements)
             }
             .foregroundStyle(.primary)
             .disabled(session.isConnecting)
         }
         ToolbarItem(placement: .navigationBarTrailing) {
-            NavigationLink(value: HomeDestination.settings) {
+            NavigationLink {
+                ServerSettingsView(session: session)
+            } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 40, height: 40)
@@ -1068,6 +1057,7 @@ struct VideoSettingSegments: UIViewRepresentable {
         control.isEnabled = context.environment.isEnabled
     }
 
+    @available(iOS 16.0, *)
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Control, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
         return CGSize(width: width, height: uiView.intrinsicContentSize.height)
@@ -1387,5 +1377,29 @@ private struct ServerSettingsView: View {
         customServerHost = host
         customServerPort = String(portNumber)
         session.setCustomServer(SignalServerConfiguration(host: host, signalPort: portNumber))
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func compatToolbarBackgroundGrouped() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .toolbarBackground(Color(.systemGroupedBackground), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatLargeSheet() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
+        } else {
+            self
+        }
     }
 }
