@@ -42,7 +42,7 @@ permissions:
 jobs:
   build:
     name: Build on iOS (arm64)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 120
     outputs:
       version: ${{ steps.ios_version.outputs.version }}
