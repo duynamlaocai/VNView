@@ -309,11 +309,7 @@ private struct ConnectionHomeView: View {
     var body: some View {
         homeScrollContent
         .toolbar {
-            if #available(iOS 26.0, *) {
-                navigationToolbar.sharedBackgroundVisibility(.hidden)
-            } else {
-                navigationToolbar
-            }
+            navigationToolbar
         }
         .background {
             KeyboardDismissTapView {
