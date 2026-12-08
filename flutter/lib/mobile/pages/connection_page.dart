@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:auto_size_text_field/auto_size_text_field.dart';
 import 'package:flutter/material.dart';
@@ -79,22 +80,349 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       behavior: HitTestBehavior.translucent,
-      child: CustomScrollView(
-        slivers: [
-          SliverList(
-              delegate: SliverChildListDelegate([
-            _buildRemoteIDTextField(),
-          ])),
-          SliverFillRemaining(
-            hasScrollBody: true,
-            child: PeerTabPage(),
-          )
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            decoration: BoxDecoration(
+              color: theme.cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withOpacity(0.08)
+                    : Colors.black.withOpacity(0.06),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _topIconButton(
+                      context: context,
+                      icon: Icons.power_settings_new_rounded,
+                      onTap: () => _showWolDialog(context),
+                    ),
+                    const SizedBox(width: 8),
+                    _topIconButton(
+                      context: context,
+                      icon: Icons.settings_outlined,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(
+                                elevation: 0,
+                                centerTitle: true,
+                                leading: IconButton(
+                                  icon: const Icon(Icons.arrow_back_ios_new,
+                                      size: 18),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                ),
+                                title: Text(translate('Settings')),
+                              ),
+                              body: SettingsPage(),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Điều khiển từ xa',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : const Color(0xFF111827),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _buildRemoteIDTextField(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              decoration: BoxDecoration(
+                color: theme.cardColor,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withOpacity(0.08)
+                      : Colors.black.withOpacity(0.06),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: PeerTabPage(),
+            ),
+          ),
         ],
       ),
-    ).marginOnly(top: 2, left: 10, right: 10);
+    ).marginOnly(top: 4, left: 10, right: 10);
+  }
+
+  Widget _topIconButton({
+    required BuildContext context,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Material(
+      color: theme.cardColor,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withOpacity(0.1)
+                  : Colors.black.withOpacity(0.06),
+            ),
+          ),
+          child: Icon(
+            icon,
+            size: 22,
+            color: theme.iconTheme.color,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendWolTarget(String raw) async {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      showToast('Vui lòng nhập ID thiết bị hoặc địa chỉ MAC');
+      return;
+    }
+    final macHex = trimmed.replaceAll(RegExp(r'[:-]'), '');
+    if (RegExp(r'^[0-9A-Fa-f]{12}$').hasMatch(macHex)) {
+      final macBytes = <int>[
+        for (int i = 0; i < 12; i += 2)
+          int.parse(macHex.substring(i, i + 2), radix: 16),
+      ];
+      final packet = <int>[
+        ...List.filled(6, 0xFF),
+        for (int i = 0; i < 16; i++) ...macBytes,
+      ];
+      try {
+        final socket =
+            await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+        socket.broadcastEnabled = true;
+        socket.send(packet, InternetAddress('255.255.255.255'), 9);
+        socket.send(packet, InternetAddress('255.255.255.255'), 7);
+        socket.close();
+        showToast('Đã gửi lệnh bật máy tới MAC $trimmed');
+      } catch (e) {
+        showToast('Không gửi được gói Wake-on-LAN: $e');
+      }
+      return;
+    }
+    final cleanId = trimmed.replaceAll(' ', '');
+    await bind.mainWol(id: cleanId);
+    showToast('Đã gửi lệnh bật máy tới ID $cleanId');
+  }
+
+  Future<void> _showWolDialog(BuildContext context) async {
+    final wolController = TextEditingController();
+    final savedPeers = await getAllPeers();
+    if (!mounted) return;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Bật máy từ xa (Wake-on-LAN)',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: wolController,
+                style: const TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Nhập ID thiết bị hoặc MAC (AA:BB:CC:DD:EE:FF)',
+                  hintStyle: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  filled: true,
+                  fillColor: isDark
+                      ? const Color(0xFF3A3A3C)
+                      : const Color(0xFFF2F2F7),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                ),
+              ),
+              if (savedPeers.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Thiết bị đã lưu',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white70 : const Color(0xFF4B5563),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: savedPeers.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final peer = savedPeers[idx];
+                      final label = peer.alias.isNotEmpty
+                          ? peer.alias
+                          : (peer.username.isNotEmpty
+                              ? peer.username
+                              : peer.id);
+                      return Material(
+                        color: isDark
+                            ? const Color(0xFF2C2C2E)
+                            : const Color(0xFFF9FAFB),
+                        borderRadius: BorderRadius.circular(12),
+                        child: ListTile(
+                          dense: true,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                          leading: const Icon(Icons.computer_rounded, size: 20),
+                          title: Text(
+                            label,
+                            style: const TextStyle(
+                              fontFamily: 'VNFont',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          subtitle: Text(
+                            peer.id,
+                            style: const TextStyle(
+                              fontFamily: 'VNFont',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.power_settings_new_rounded,
+                                color: Color(0xFFE11D24)),
+                            onPressed: () async {
+                              await _sendWolTarget(peer.id);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            },
+                          ),
+                          onTap: () async {
+                            await _sendWolTarget(peer.id);
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                'Lưu ý: Máy tính đích cần bật Wake-on-LAN trong BIOS và card mạng cùng mạng LAN.',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white54 : Colors.black54,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Đóng',
+              style: TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: MyTheme.accent,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              final target = wolController.text;
+              await _sendWolTarget(target);
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text(
+              'Bật máy',
+              style: TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    wolController.dispose();
   }
 
   /// Callback for the connect button.
@@ -119,21 +447,24 @@ class _ConnectionPageState extends State<ConnectionPage> {
   /// UI for the remote ID TextField.
   /// Search for a peer and connect to it if the id exists.
   Widget _buildRemoteIDTextField() {
-    final w = SizedBox(
-      height: 84,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-        child: Ink(
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            borderRadius: BorderRadius.all(Radius.circular(13)),
-          ),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.only(left: 16, right: 16),
-                  child: Autocomplete<Peer>(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final w = Container(
+      height: 54,
+      padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withOpacity(0.08)
+              : Colors.black.withOpacity(0.06),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Autocomplete<Peer>(
+                    optionsViewOpenDirection: OptionsViewOpenDirection.down,
                     optionsBuilder: (TextEditingValue textEditingValue) {
                       if (textEditingValue.text == '') {
                         return const Iterable<Peer>.empty();
@@ -202,6 +533,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         minFontSize: 18,
                         autocorrect: false,
                         enableSuggestions: false,
+                        textAlign: TextAlign.center,
+                        textAlignVertical: TextAlignVertical.center,
                         keyboardType: isIOS
                             ? const TextInputType.numberWithOptions(
                                 signed: true)
@@ -210,24 +543,21 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           _idController.id = text;
                         },
                         style: const TextStyle(
-                          fontFamily: 'WorkSans',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 30,
+                          fontFamily: 'VNFont',
+                          fontWeight: FontWeight.w700,
+                          fontSize: 20,
                           color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
-                          labelText: translate('Remote ID'),
-                          // hintText: 'Enter your remote ID',
+                          isDense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 12),
+                          hintText: translate('Remote ID'),
                           border: InputBorder.none,
-                          helperStyle: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: MyTheme.darkGray,
-                          ),
-                          labelStyle: const TextStyle(
+                          hintStyle: const TextStyle(
+                            fontFamily: 'VNFont',
                             fontWeight: FontWeight.w600,
-                            fontSize: 16,
-                            letterSpacing: 0.2,
+                            fontSize: 15,
                             color: MyTheme.darkGray,
                           ),
                         ),
@@ -302,30 +632,44 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                                 ))))));
                     },
                   ),
-                ),
-              ),
-              Obx(() => Visibility(
-                    visible: !_idEmpty.value,
-                    child: IconButton(
-                        onPressed: () {
-                          setState(() {
-                            _idController.clear();
-                          });
-                        },
-                        icon: Icon(Icons.clear, color: MyTheme.darkGray)),
-                  )),
-              SizedBox(
-                width: 60,
-                height: 60,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_forward,
-                      color: MyTheme.darkGray, size: 45),
+                  ),
+                  Obx(() => Visibility(
+                        visible: !_idEmpty.value,
+                        child: IconButton(
+                            onPressed: () {
+                              setState(() {
+                                _idController.clear();
+                              });
+                            },
+                            icon: Icon(Icons.clear,
+                                size: 20, color: MyTheme.darkGray)),
+                      )),
+          Obx(() => SizedBox(
+                height: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _idEmpty.value
+                        ? const Color(0xFFBFDBFE)
+                        : MyTheme.accent,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: onConnect,
+                  child: Text(
+                    translate('Connect'),
+                    style: const TextStyle(
+                      fontFamily: 'VNFont',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ),
+              )),
+        ],
       ),
     );
     final child = Column(children: [

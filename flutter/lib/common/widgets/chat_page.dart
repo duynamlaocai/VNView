@@ -90,7 +90,9 @@ final appBarActions = [
     return ChangeNotifierProvider.value(
       value: chatModel,
       child: Container(
-        color: Color(0xFFB2DFFA), //hophere Theme.of(context).scaffoldBackgroundColor,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF1C1C1E)
+            : const Color(0xFFF6F7FB),
         child: Consumer<ChatModel>(
           builder: (context, chatModel, child) {
             final readOnly = type == ChatPageType.mobileMain &&
@@ -108,46 +110,52 @@ final appBarActions = [
               children: [
                 LayoutBuilder(builder: (context, constraints) {
 
-				  final hasMessages = chatModel.messages[chatModel.currentKey]?.chatMessages.isNotEmpty ?? false;
-				  
-				  // Show empty state when no messages
-				if (!hasMessages) {
-				  return Center(
-				    child: CustomPaint(
-				      painter: _CloudPainter(),
-				      child: Padding(
-				        padding: const EdgeInsets.fromLTRB(44, 26, 44, 50),
-				        child: Column(
-				          mainAxisSize: MainAxisSize.min,
-				          children: [
-				            SvgPicture.asset(
-				              'assets/featured.svg',
-				              height: 100,
-				            ).paddingOnly(bottom: 10),
-				            Text(
-				              translate('Chat sessions will show here.'),
-				              textAlign: TextAlign.center,
-				              style: TextStyle(
-				                color: Colors.grey[600],
-				              ),
-				            ),
-				            SizedBox(height: 8),
-				            Text(
-				              translate('Connect to a device to start chatting.'),
-				              textAlign: TextAlign.center,
-				              style: TextStyle(
-				                fontSize: 14,
-				                color: Colors.grey[600],
-				              ),
-				            ),
-				          ],
-				        ),
-				      ),
-				    ),
-				  ).marginSymmetric(horizontal: 16);
-				}
-				  
-				  
+                  final hasMessages = chatModel
+                          .messages[chatModel.currentKey]?.chatMessages
+                          .isNotEmpty ??
+                      false;
+
+                  // Show empty state without input only when readOnly (no active session)
+                  if (!hasMessages && readOnly) {
+                    return Center(
+                      child: CustomPaint(
+                        painter: _CloudPainter(),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(44, 26, 44, 50),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SvgPicture.asset(
+                                'assets/featured.svg',
+                                height: 100,
+                              ).paddingOnly(bottom: 10),
+                              Text(
+                                translate('Chat sessions will show here.'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'VNFont',
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                translate('Connect to a device to start chatting.'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'VNFont',
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ).marginSymmetric(horizontal: 16);
+                  }
+
                   final chat = DashChat(
                     onSend: chatModel.send,
                     currentUser: chatModel.me,
@@ -159,48 +167,90 @@ final appBarActions = [
                       focusNode: chatModel.inputNode,
                       textController: chatModel.textController,
                       inputTextStyle: TextStyle(
+                          fontFamily: 'VNFont',
+                          fontWeight: FontWeight.w600,
                           fontSize: 14,
                           color: Theme.of(context).textTheme.titleLarge?.color),
                       inputDecoration: InputDecoration(
                         isDense: true,
                         hintText: translate('Write a message'),
+                        hintStyle: const TextStyle(
+                          fontFamily: 'VNFont',
+                          fontWeight: FontWeight.w600,
+                        ),
                         filled: true,
-                        fillColor: Theme.of(context).colorScheme.background,
-                        contentPadding: EdgeInsets.all(10),
+                        fillColor: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF2C2C2E)
+                            : Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10.0),
-                          borderSide: const BorderSide(
+                          borderRadius: BorderRadius.circular(20.0),
+                          borderSide: BorderSide(
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white.withOpacity(0.12)
+                                : Colors.black.withOpacity(0.08),
                             width: 1,
-                            style: BorderStyle.solid,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20.0),
+                          borderSide: BorderSide(
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white.withOpacity(0.12)
+                                : Colors.black.withOpacity(0.08),
+                            width: 1,
                           ),
                         ),
                       ),
                       sendButtonBuilder: defaultSendButton(
                         padding:
                             EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-                        color: MyTheme.accent,
-                        icon: Icons.send_rounded,
+                        color: const Color(0xFF007AFF),
+                        icon: Icons.arrow_upward_rounded,
                       ),
                     ),
                     messageOptions: MessageOptions(
                       showOtherUsersAvatar: false,
                       showOtherUsersName: false,
                       textColor: MyTheme.darkGray,
-                      maxWidth: constraints.maxWidth * 0.7,
+                      maxWidth: constraints.maxWidth * 0.72,
                       messageTextBuilder: (message, _, __) {
-                        final isOwnMessage = message.user.id.isBlank!;
+                        final isOwnMessage =
+                            message.user.id == chatModel.me.id;
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        final textColor = isOwnMessage
+                            ? Colors.white
+                            : (isDark
+                                ? Colors.white
+                                : const Color(0xFF111827));
+                        final timeColor = isOwnMessage
+                            ? Colors.white.withOpacity(0.78)
+                            : (isDark
+                                ? Colors.white60
+                                : const Color(0xFF6B7280));
                         return Column(
                           crossAxisAlignment: isOwnMessage
                               ? CrossAxisAlignment.end
                               : CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(message.text,
-                                style: TextStyle(color: Colors.black)),
+                            Text(
+                              message.text,
+                              style: TextStyle(
+                                fontFamily: 'VNFont',
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                color: textColor,
+                              ),
+                            ),
                             Text(
                               "${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}",
                               style: TextStyle(
-                                color: Colors.black,
-                                fontSize: 9,
+                                fontFamily: 'VNFont',
+                                fontWeight: FontWeight.w600,
+                                color: timeColor,
+                                fontSize: 9.5,
                               ),
                             ).marginOnly(top: 3),
                           ],
@@ -208,19 +258,45 @@ final appBarActions = [
                       },
                       messageDecorationBuilder:
                           (message, previousMessage, nextMessage) {
-                        final isOwnMessage = message.user.id.isBlank!;
+                        final isOwnMessage =
+                            message.user.id == chatModel.me.id;
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
                         return defaultMessageDecoration(
-                          color:
-                              isOwnMessage ? MyTheme.accent : Colors.white,
-                          borderTopLeft: 8,
-                          borderTopRight: 8,
-                          borderBottomRight: isOwnMessage ? 2 : 8,
-                          borderBottomLeft: isOwnMessage ? 8 : 2,
+                          color: isOwnMessage
+                              ? const Color(0xFF007AFF)
+                              : (isDark
+                                  ? const Color(0xFF2C2C2E)
+                                  : const Color(0xFFE5E5EA)),
+                          borderTopLeft: 16,
+                          borderTopRight: 16,
+                          borderBottomRight: isOwnMessage ? 4 : 16,
+                          borderBottomLeft: isOwnMessage ? 16 : 4,
                         );
                       },
                     ),
                   );
-                  return SelectionArea(child: chat);
+                  return Stack(
+                    children: [
+                      if (!hasMessages)
+                        Positioned.fill(
+                          bottom: 64,
+                          child: Center(
+                            child: Text(
+                              'Nhập tin nhắn để bắt đầu trò chuyện...',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'VNFont',
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: Colors.grey[700],
+                              ),
+                            ).paddingSymmetric(horizontal: 16),
+                          ),
+                        ),
+                      SelectionArea(child: chat),
+                    ],
+                  );
                 }),
               ],
             ).paddingOnly(bottom: 8);

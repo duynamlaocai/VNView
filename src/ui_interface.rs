@@ -510,6 +510,15 @@ pub fn set_option(key: String, value: String) {
         }
         ipc::set_options(options.clone()).ok();
     }
+    #[cfg(all(windows, not(any(target_os = "android", target_os = "ios", feature = "flutter"))))]
+    if key == "privacy-mode-text"
+        || key == "privacy-mode-detail"
+        || key == "privacy-mode-fg-color"
+        || key == "privacy-mode-bg-color"
+        || key == "privacy-mode-bg-image"
+    {
+        std::thread::spawn(crate::privacy_mode::update_privacy_mode_image);
+    }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if key == "invite_code" && !value.is_empty() {
         std::thread::spawn(wake_server_dashboard);
@@ -649,6 +658,55 @@ pub fn is_installed_lower_version() -> bool {
 
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn save_privacy_options(
+    title: String,
+    detail: String,
+    fg: String,
+    bg: String,
+    bg_img: String,
+) {
+    {
+        let mut options = OPTIONS.lock().unwrap();
+        let pairs = [
+            ("privacy-mode-text", &title),
+            ("privacy-mode-detail", &detail),
+            ("privacy-mode-fg-color", &fg),
+            ("privacy-mode-bg-color", &bg),
+            ("privacy-mode-bg-image", &bg_img),
+        ];
+        for (k, v) in pairs {
+            if v.is_empty() {
+                options.remove(k);
+            } else {
+                options.insert(k.to_owned(), v.clone());
+            }
+            Config::set_option(k.to_owned(), v.clone());
+        }
+        ipc::set_options(options.clone()).ok();
+    }
+    #[cfg(all(windows, not(any(target_os = "android", target_os = "ios", feature = "flutter"))))]
+    std::thread::spawn(move || {
+        crate::privacy_mode::update_privacy_mode_image_with(title, detail, fg, bg, bg_img);
+    });
+}
+
+pub fn ensure_tray() {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            use std::os::windows::process::CommandExt;
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.arg("--tray").creation_flags(0x08000000);
+            cmd.spawn().ok();
+        }
+    }
+}
+
+pub fn hide_to_tray(x: i32, y: i32, w: i32, h: i32) {
+    LocalConfig::set_size(x, y, w, h);
+    ensure_tray();
+}
+
 pub fn closing(x: i32, y: i32, w: i32, h: i32) {
     crate::server::graceful_shutdown_server();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -656,12 +714,9 @@ pub fn closing(x: i32, y: i32, w: i32, h: i32) {
     LocalConfig::set_size(x, y, w, h);
 	#[cfg(target_os = "windows")]
 	{
-		let (_, _, _, exe) = crate::platform::get_install_info();
-	    if crate::platform::is_installed() {
-			if !crate::check_process("--tray", false) {
-				if !crate::check_process("", false) {
-					std::process::Command::new(&exe).arg("--tray").spawn().ok();
-				}
+		if !crate::check_process("--tray", false) {
+			if let Ok(exe) = std::env::current_exe() {
+				std::process::Command::new(&exe).arg("--tray").spawn().ok();
 			}
 		}
 	}

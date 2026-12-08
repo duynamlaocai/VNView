@@ -44,7 +44,7 @@ pub const CONFIG_OPTION_ALLOW_LINUX_HEADLESS: &str = "allow-linux-headless";
 
 #[cfg(target_os = "macos")]
 lazy_static::lazy_static! {
-    pub static ref ORG: Arc<RwLock<String>> = Arc::new(RwLock::new("com.hoptodesk".to_owned()));
+    pub static ref ORG: Arc<RwLock<String>> = Arc::new(RwLock::new("com.vnview".to_owned()));
 }
 
 type Size = (i32, i32, i32, i32);
@@ -60,7 +60,7 @@ lazy_static::lazy_static! {
     static ref MEMORY_ONLY_OPTIONS: RwLock<Vec<String>> = Default::default();
     static ref TRUSTED_DEVICES: RwLock<(Vec<TrustedDevice>, bool)> = Default::default();
     static ref ONLINE: Arc<Mutex<HashMap<String, i64>>> = Default::default();
-	pub static ref APP_NAME: Arc<RwLock<String>> = Arc::new(RwLock::new("HopToDesk".to_owned()));
+	pub static ref APP_NAME: Arc<RwLock<String>> = Arc::new(RwLock::new("VNview".to_owned()));
     static ref KEY_PAIR: Arc<Mutex<Option<(Vec<u8>, Vec<u8>)>>> = Default::default();
     static ref USER_DEFAULT_CONFIG: RwLock<(UserDefaultConfig, Instant)> = RwLock::new((UserDefaultConfig::load(), Instant::now()));
     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();
@@ -338,6 +338,8 @@ pub struct PeerConfig {
     #[serde(flatten)]
     pub show_my_cursor: ShowMyCursor,
     #[serde(flatten)]
+    pub hide_pc_cursor: HidePcCursor,
+    #[serde(flatten)]
     pub sync_init_clipboard: SyncInitClipboard,
     // Mouse wheel or touchpad scroll mode
     #[serde(
@@ -417,6 +419,7 @@ impl Default for PeerConfig {
             keyboard_mode: Default::default(),
             view_only: Default::default(),
             show_my_cursor: Default::default(),
+            hide_pc_cursor: Default::default(),
             reverse_mouse_wheel: Self::default_reverse_mouse_wheel(),
             displays_as_individual_windows: Self::default_displays_as_individual_windows(),
             use_all_my_displays_for_the_remote_session:
@@ -1917,6 +1920,13 @@ serde_field_bool!(
     "show_my_cursor",
     default_show_my_cursor,
     "ShowMyCursor::default_show_my_cursor"
+);
+
+serde_field_bool!(
+    HidePcCursor,
+    "hide_pc_cursor",
+    default_hide_pc_cursor,
+    "HidePcCursor::default_hide_pc_cursor"
 );
 
 serde_field_bool!(

@@ -1043,6 +1043,19 @@ mod raise {
     pub fn when_mapped(_: &Window) {}
 }
 
+static SHOW_MAIN_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MAIN_WAKE_PROXY: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<()>>> =
+    std::sync::Mutex::new(None);
+
+pub fn request_show_main() {
+    SHOW_MAIN_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Ok(guard) = MAIN_WAKE_PROXY.lock() {
+        if let Some(proxy) = guard.as_ref() {
+            proxy.send_event(()).ok();
+        }
+    }
+}
+
 fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
     match cmd {
         // Publish the target state immediately: script sequences read
@@ -1124,7 +1137,7 @@ fn apply_window_command(w: &Window, cmd: host::WindowCommand) {
 }
 
 fn load_app_icon() -> Option<winit::window::Icon> {
-    static ICON_PNG: &[u8] = include_bytes!("../../../res/32x32.png");
+    static ICON_PNG: &[u8] = include_bytes!("../../../res/128x128.png");
     let img = image::load_from_memory(crate::app_icon_png().unwrap_or(ICON_PNG))
         .ok()?
         .to_rgba8();
@@ -3078,6 +3091,8 @@ pub fn run_window_source(
             host::set_workarea_rect((wx / sf, wy / sf, ww / sf, wh / sf));
         }
     }
+    let is_cm = matches!(&source, PageSource::Archive { page, .. } if page == "cm.html")
+        || matches!(&source, PageSource::Path { page, .. } if page.file_name().and_then(|n| n.to_str()) == Some("cm.html"));
     let LoadedPage {
         engine,
         mut interp,
@@ -3103,6 +3118,9 @@ pub fn run_window_source(
     let frame_pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
         let proxy = std::sync::Mutex::new(event_loop.create_proxy());
+        if let Ok(mut guard) = MAIN_WAKE_PROXY.lock() {
+            *guard = Some(event_loop.create_proxy());
+        }
         let pending = frame_pending.clone();
         let waker: crate::video::FrameWaker = Arc::new(move || {
             if !pending.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -3116,6 +3134,9 @@ pub fn run_window_source(
     {
         // Wake the UI loop when the io thread queues an off-thread call_method.
         let proxy = std::sync::Mutex::new(event_loop.create_proxy());
+        if let Ok(mut guard) = MAIN_WAKE_PROXY.lock() {
+            *guard = Some(event_loop.create_proxy());
+        }
         let waker: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(move || {
             if let Ok(p) = proxy.lock() {
                 p.send_event(()).ok();
@@ -3189,6 +3210,9 @@ pub fn run_window_source(
     {
         use winit::platform::windows::WindowBuilderExtWindows;
         builder = builder.with_drag_and_drop(false);
+        if is_cm {
+            builder = builder.with_skip_taskbar(true);
+        }
     }
     builder = with_desktop_app_id(builder);
     if let Some((x, y, _, _)) = initial_move {
@@ -3706,6 +3730,11 @@ pub fn run_window_source(
             }
             // view.windowState / view.windowTopmost assignments drive the OS window
             // they were issued on (main or the chat child).
+            if SHOW_MAIN_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                apply_window_command(&window, host::WindowCommand::State(1));
+                apply_window_command(&window, host::WindowCommand::Activate);
+                window.request_redraw();
+            }
             for (target, cmd) in host::take_window_commands() {
                 if target == main_id {
                     apply_window_command(&window, cmd);

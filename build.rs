@@ -274,13 +274,15 @@ fn main() {
     }
 
 
-    #[cfg(all(windows, feature = "packui"))]
-    build_manifest();
-    #[cfg(windows)]
-    //static_vcruntime::metabuild();
-    //#[cfg(windows)]
-    build_windows();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+    #[cfg(all(windows, feature = "packui"))]
+    if target_os == "windows" {
+        build_manifest();
+    }
+    #[cfg(windows)]
+    if target_os == "windows" {
+        build_windows();
+    }
     if target_os == "macos" {
         #[cfg(target_os = "macos")]
         build_mac();
@@ -296,4 +298,7 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=res/icon.ico");
+    println!("cargo:rerun-if-changed=res/128x128.png");
+    println!("cargo:rerun-if-changed=res/PrivacyMode.png");
 }

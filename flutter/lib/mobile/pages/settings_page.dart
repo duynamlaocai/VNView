@@ -10,8 +10,6 @@ import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:settings_ui/settings_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common.dart';
 import '../../common/widgets/dialog.dart';
@@ -19,7 +17,6 @@ import '../../common/widgets/login.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
-import '../widgets/app_update.dart';
 import '../widgets/dialog.dart';
 import 'home_page.dart';
 
@@ -36,8 +33,6 @@ class SettingsPage extends StatefulWidget implements PageShape {
   @override
   State<SettingsPage> createState() => _SettingsState();
 }
-
-const url = 'https://www.hoptodesk.com/';
 
 enum KeepScreenOn {
   never,
@@ -98,6 +93,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _useHopToDeskNetwork = true;
   var _customApiUrl = "";
   var _localNetworkHost = "";
+  var _backgroundDisconnectMinutes = "5";
 
   _SettingsState() {
     _enableAbr = option2bool(
@@ -132,6 +128,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     _customApiUrl = bind.mainGetOptionSync(key: kOptionCustomApiUrl);
     _localNetworkHost = bind.mainGetLocalNetworkHost();
     _useHopToDeskNetwork = _customApiUrl.isEmpty && _localNetworkHost.isEmpty;
+    final bgMin = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+    _backgroundDisconnectMinutes = bgMin.isEmpty ? '5' : bgMin;
   }
 
   @override
@@ -630,84 +628,125 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
         !disabledSettings &&
         !outgoingOnly &&
         !hideSecuritySettings;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final settingsTheme = SettingsThemeData(
+      settingsListBackground: theme.scaffoldBackgroundColor,
+      settingsSectionBackground: theme.cardColor,
+      titleTextColor: MyTheme.accent,
+      leadingIconsColor: theme.iconTheme.color,
+      dividerColor: theme.dividerColor.withOpacity(0.15),
+    );
     final settings = SettingsList(
+      lightTheme: settingsTheme,
+      darkTheme: settingsTheme,
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
       sections: [
         if (isBrandedBuild) customClientSection,
-        if (!bind.isDisableAccount())
-          /*SettingsSection(
-            title: Text(translate('Account')),
-            tiles: [
-              SettingsTile(
-                title: Obx(() => Text(gFFI.userModel.userName.value.isEmpty
-                    ? translate('Login')
-                    : '${translate('Logout')} (${gFFI.userModel.userName.value})')),
-                leading: Icon(Icons.person),
-                onPressed: (context) {
-                  if (gFFI.userModel.userName.value.isEmpty) {
-                    loginDialog();
-                  } else {
-                    logOutConfirmDialog();
-                  }
-                },
+        SettingsSection(
+          title: Text(
+            translate("Settings"),
+            style: const TextStyle(
+              fontFamily: 'VNFont',
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          tiles: [
+            SettingsTile.navigation(
+              title: Text(
+                translate('Language'),
+                style: const TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ],
-          ),*/
-        SettingsSection(title: Text(translate("Settings")), tiles: [
-          if (!disabledSettings)
-/*            SettingsTile(
-                title: Text(translate('ID/Relay Server')),
-                leading: Icon(Icons.cloud),
-                onPressed: (context) {
-                  showServerSettings(gFFI.dialogManager);
-                }),*/
-          SettingsTile(
-              title: Text(translate('Language')),
               leading: Icon(Icons.translate),
               onPressed: (context) {
                 showLanguageSettings(gFFI.dialogManager);
-              }),
-          SettingsTile(
-            title: Text(translate(
-                Theme.of(context).brightness == Brightness.light
-                    ? 'Light Theme'
-                    : 'Dark Theme')),
-            leading: Icon(Theme.of(context).brightness == Brightness.light
-                ? Icons.dark_mode
-                : Icons.light_mode),
-            onPressed: (context) {
-              showThemeSettings(gFFI.dialogManager);
-            },
-          ),
-          if (bind.mainGetBuildinOption(key: kOptionDisplayName).isEmpty)
-            SettingsTile(
-              title: Text(translate('Display Name')),
-              leading: Icon(Icons.badge),
-              value: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(displayNameLabel()),
-              ),
-              onPressed: (context) => showDisplayName(() {
-                if (mounted) setState(() {});
-              }),
+              },
             ),
-          if (isAndroid || isIOS)
-            SettingsTile(
-              title: Text(translate('Dashboard')),
-              leading: Icon(Icons.dashboard),
-              value: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(dashboardStatusLabel(_dashboardLinking)),
+            SettingsTile.navigation(
+              title: Text(
+                translate(!isDark ? 'Light Theme' : 'Dark Theme'),
+                style: const TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              onPressed: (context) => showDashboardLink(
-                refresh: () {
+              leading: Icon(!isDark ? Icons.dark_mode : Icons.light_mode),
+              onPressed: (context) {
+                showThemeSettings(gFFI.dialogManager);
+              },
+            ),
+            SettingsTile.navigation(
+              title: const Text(
+                'Giữ kết nối ẩn',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              description: Text(
+                _backgroundDisconnectMinutes == '0'
+                    ? 'Vô hiệu hóa (không bao giờ ngắt)'
+                    : '$_backgroundDisconnectMinutes phút',
+                style: const TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              leading: const Icon(Icons.timer_outlined),
+              onPressed: (context) => _showBackgroundDisconnectDialog(),
+            ),
+            if (bind.mainGetBuildinOption(key: kOptionDisplayName).isEmpty)
+              SettingsTile.navigation(
+                title: Text(
+                  translate('Display Name'),
+                  style: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                description: Text(
+                  displayNameLabel(),
+                  style: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                leading: Icon(Icons.badge),
+                onPressed: (context) => showDisplayName(() {
                   if (mounted) setState(() {});
-                },
-                setLinking: (v) {
-                  if (mounted) setState(() => _dashboardLinking = v);
-                },
+                }),
               ),
-            )
-        ]),
+            if (isAndroid || isIOS)
+              SettingsTile.navigation(
+                title: Text(
+                  translate('Dashboard'),
+                  style: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                description: Text(
+                  dashboardStatusLabel(_dashboardLinking),
+                  style: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                leading: Icon(Icons.dashboard),
+                onPressed: (context) => showDashboardLink(
+                  refresh: () {
+                    if (mounted) setState(() {});
+                  },
+                  setLinking: (v) {
+                    if (mounted) setState(() => _dashboardLinking = v);
+                  },
+                ),
+              ),
+          ],
+        ),
         if (isAndroid)
           /*SettingsSection(title: Text(translate('Hardware Codec')), tiles: [
             SettingsTile.switchTile(
@@ -781,7 +820,16 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             !disabledSettings &&
             !outgoingOnly &&
             !hideSecuritySettings)
-          SettingsSection(title: Text('2FA'), tiles: tfaTiles),
+          SettingsSection(
+            title: Text(
+              translate('2FA'),
+              style: const TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            tiles: tfaTiles,
+          ),
         if ((isAndroid || isIOS) &&
             !disabledSettings &&
             !outgoingOnly &&
@@ -911,56 +959,84 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
           title: Text(translate("About")),
           tiles: [
             SettingsTile(
-                onPressed: isIOS ? null : (context) async {
-                  if (await canLaunchUrl(Uri.parse(url))) {
-                    await launchUrl(Uri.parse(url));
-                  }
-                },
-                title: Text(translate("Version: ") +
-                    version +
-                    (appBuildId > 0 ? ' ($appBuildId)' : '')),
-                value: isIOS ? null : Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('hoptodesk.com',
-                      style: TextStyle(
-                        decoration: TextDecoration.underline,
-                      )),
-                ),
-                leading: Icon(Icons.info)),
-            if (canCheckForAppUpdates)
-              SettingsTile(
-                  onPressed: (context) => checkForAppUpdates(),
-                  title: Text(translate('Check for updates')),
-                  leading: Icon(Icons.system_update)),
-/*            
-			SettingsTile(
-                title: Text(translate("Build Date")),
-                value: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_buildDate),
-                ),
-                leading: Icon(Icons.query_builder)),
-            if (isAndroid)
-              SettingsTile(
-                onPressed: (context) => onCopyFingerprint(_fingerprint),
-                title: Text(translate("Fingerprint")),
-                value: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_fingerprint),
-                ),
-                leading: Icon(Icons.fingerprint)),
-            SettingsTile(
-              title: Text(translate("Privacy Statement")),
-              onPressed: (context) =>
-                  launchUrlString('https://rustdesk.com/privacy.html'),
-              leading: Icon(Icons.privacy_tip),
-            )
-*/            
+              title: Text(translate("Version: ") +
+                  version +
+                  (appBuildId > 0 ? ' ($appBuildId)' : '')),
+              leading: Icon(Icons.info_outline),
+            ),
           ],
         ),
       ],
     );
-    return settings;
+    final boldTextTheme = theme.textTheme.apply(
+      fontFamily: 'VNFont',
+    ).copyWith(
+      bodyLarge: theme.textTheme.bodyLarge?.copyWith(
+          fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+      bodyMedium: theme.textTheme.bodyMedium?.copyWith(
+          fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+      bodySmall: theme.textTheme.bodySmall?.copyWith(
+          fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+      titleMedium: theme.textTheme.titleMedium?.copyWith(
+          fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+      titleSmall: theme.textTheme.titleSmall?.copyWith(
+          fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+    );
+    return Theme(
+      data: theme.copyWith(textTheme: boldTextTheme),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontFamily: 'VNFont',
+          fontWeight: FontWeight.w700,
+        ),
+        child: settings,
+      ),
+    );
+  }
+
+  void _showBackgroundDisconnectDialog() {
+    var current = _backgroundDisconnectMinutes;
+    final options = <(String, String)>[
+      ('1 phút', '1'),
+      ('2 phút', '2'),
+      ('3 phút', '3'),
+      ('5 phút', '5'),
+      ('10 phút', '10'),
+      ('Vô hiệu hóa', '0'),
+    ];
+    gFFI.dialogManager.show((setDialogState, close, context) {
+      return CustomAlertDialog(
+        title: const Text(
+          'Giữ kết nối ẩn',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((opt) {
+            return getRadio(
+              Text(opt.$1),
+              opt.$2,
+              current,
+              (v) async {
+                if (v == null) return;
+                setDialogState(() => current = v);
+                await bind.mainSetLocalOption(
+                  key: kOptionBackgroundDisconnectMinutes,
+                  value: v,
+                );
+                if (mounted) {
+                  setState(() => _backgroundDisconnectMinutes = v);
+                }
+                Future.delayed(const Duration(milliseconds: 150), close);
+              },
+            );
+          }).toList(),
+        ),
+      );
+    }, backDismiss: true, clickMaskDismiss: true);
   }
 
   Future<bool> canStartOnBoot() async {
@@ -984,7 +1060,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             trailing: Icon(Icons.arrow_forward_ios),
             onPressed: (context) {
               Navigator.push(context, MaterialPageRoute(builder: (context) {
-                return _DisplayPage();
+                return DisplaySettingsPage();
               }));
             })
       ],
@@ -1069,21 +1145,6 @@ void showAbout(OverlayDialogManager dialogManager) {
       title: Text('${translate('About')} $appName'),
       content: Wrap(direction: Axis.vertical, spacing: 12, children: [
         Text('Version: $version'),
-        if (!isIOS)
-        InkWell(
-              onTap: () async {
-                const url = 'https://www.hoptodesk.com/';
-                if (await canLaunchUrl(Uri.parse(url))) {
-                  await launchUrl(Uri.parse(url));
-                }
-              },
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('hoptodesk.com',
-                    style: TextStyle(
-                      decoration: TextDecoration.underline,
-                    )),
-              )),
       ]),
       actions: [],
     );
@@ -1109,14 +1170,14 @@ class ScanButton extends StatelessWidget {
 }
 */
 
-class _DisplayPage extends StatefulWidget {
-  const _DisplayPage();
+class DisplaySettingsPage extends StatefulWidget {
+  const DisplaySettingsPage({super.key});
 
   @override
-  State<_DisplayPage> createState() => __DisplayPageState();
+  State<DisplaySettingsPage> createState() => _DisplaySettingsPageState();
 }
 
-class __DisplayPageState extends State<_DisplayPage> {
+class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   @override
   Widget build(BuildContext context) {
     final Map codecsJson = jsonDecode(bind.mainSupportedHwdecodings());
@@ -1131,15 +1192,38 @@ class __DisplayPageState extends State<_DisplayPage> {
       if (h265) _RadioEntry('H265', 'h265')
     ];
     RxBool showCustomImageQuality = false.obs;
+    final theme = Theme.of(context);
+    final settingsTheme = SettingsThemeData(
+      settingsListBackground: theme.scaffoldBackgroundColor,
+      settingsSectionBackground: theme.cardColor,
+      titleTextColor: MyTheme.accent,
+      leadingIconsColor: theme.iconTheme.color,
+      dividerColor: theme.dividerColor.withOpacity(0.15),
+    );
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
             onPressed: () => Navigator.pop(context),
             icon: Icon(Icons.arrow_back_ios)),
-        title: Text(translate('Display Settings')),
+        title: Text(
+          translate('Display Settings'),
+          style: const TextStyle(
+            fontFamily: 'VNFont',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         centerTitle: true,
       ),
-      body: SettingsList(sections: [
+      body: DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontFamily: 'VNFont',
+          fontWeight: FontWeight.w700,
+        ),
+        child: SettingsList(
+          lightTheme: settingsTheme,
+          darkTheme: settingsTheme,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          sections: [
         SettingsSection(
           tiles: [
             _getPopupDialogRadioEntry(
@@ -1198,11 +1282,18 @@ class __DisplayPageState extends State<_DisplayPage> {
           ],
         ),
         SettingsSection(
-          title: Text(translate('Other Default Options')),
+          title: Text(
+            translate('Other Default Options'),
+            style: const TextStyle(
+              fontFamily: 'VNFont',
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           tiles:
               otherDefaultSettings().map((e) => otherRow(e.$1, e.$2)).toList(),
         ),
       ]),
+      ),
     );
   }
 
@@ -1211,7 +1302,13 @@ class __DisplayPageState extends State<_DisplayPage> {
     final isOptFixed = isOptionFixed(key);
     return SettingsTile.switchTile(
       initialValue: value,
-      title: Text(translate(label)),
+      title: Text(
+        translate(label),
+        style: const TextStyle(
+          fontFamily: 'VNFont',
+          fontWeight: FontWeight.w700,
+        ),
+      ),
       onToggle: isOptFixed
           ? null
           : (b) async {

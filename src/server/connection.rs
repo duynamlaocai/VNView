@@ -308,6 +308,8 @@ pub struct Connection {
     // by peer
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     show_my_cursor: bool,
+    #[cfg(windows)]
+    hide_pc_cursor: bool,
     // by peer
     disable_clipboard: bool,
     disable_audio: bool,
@@ -723,6 +725,8 @@ impl Connection {
             disable_keyboard: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             show_my_cursor: false,
+            #[cfg(windows)]
+            hide_pc_cursor: false,
             tx_input,
             video_ack_required: false,
             lr: Default::default(),
@@ -5916,6 +5920,14 @@ impl Connection {
                 }
             }
         }
+        #[cfg(windows)]
+        if let Ok(q) = o.hide_pc_cursor.enum_value() {
+            if q != BoolOption::NotSet && self.is_authed_remote_conn() {
+                let hide = q == BoolOption::Yes;
+                self.hide_pc_cursor = hide;
+                super::input_service::set_hide_pc_cursor(hide);
+            }
+        }
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -7143,6 +7155,10 @@ impl Drop for Connection {
         {
             self.release_pressed_modifiers();
             release_mouse_owner(self.inner.id());
+        }
+        #[cfg(windows)]
+        if self.hide_pc_cursor {
+            super::input_service::set_hide_pc_cursor(false);
         }
     }
 }

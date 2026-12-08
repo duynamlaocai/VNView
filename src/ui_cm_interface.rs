@@ -128,6 +128,7 @@ pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     #[allow(dead_code)]
     fn change_language(&self);
     fn show_elevation(&self, show: bool);    
+    fn show_cm(&self) {}
     fn update_voice_call_state(&self, client: &Client);
     fn update_link_dashboard_state(&self, client: &Client);
     fn file_transfer_log(&self, action: &str, log: &str);
@@ -551,6 +552,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 Data::ClickTime(ms) => {
                                     CLICK_TIME.store(ms, Ordering::SeqCst);
+                                }
+                                Data::ShowCm => {
+                                    self.cm.ui_handler.show_cm();
                                 }
                                 Data::ChatMessage { text } => {
                                     self.cm.new_message(self.conn_id, text);

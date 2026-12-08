@@ -358,17 +358,33 @@ class MyTheme {
   static ThemeData lightTheme = ThemeData(
     // https://stackoverflow.com/questions/77537315/after-upgrading-to-flutter-3-16-the-app-bar-background-color-button-size-and
     useMaterial3: false,
+    fontFamily: 'VNFont',
     brightness: Brightness.light,
-    hoverColor: Color.fromARGB(255, 224, 224, 224),    
-    scaffoldBackgroundColor: Color(0xFFEEEEEE),
+    hoverColor: Color.fromARGB(255, 224, 224, 224),
+    scaffoldBackgroundColor: Color(0xFFF5F5F7),
+    cardColor: Colors.white,
+    cardTheme: CardTheme(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.black.withOpacity(0.06), width: 1),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
     dialogBackgroundColor: Colors.white,
     dialogTheme: DialogTheme(
-      elevation: 15,
+      elevation: 18,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
+        borderRadius: BorderRadius.circular(20.0),
         side: BorderSide(
           width: 1,
-          color: grayBg,
+          color: Colors.black.withOpacity(0.08),
         ),
       ),
     ),
@@ -383,12 +399,51 @@ class MyTheme {
           )
         : null,
     textTheme: const TextTheme(
-        titleLarge: TextStyle(fontSize: 19, color: Colors.black87),
-        titleSmall: TextStyle(fontSize: 14, color: Colors.black87),
-        bodySmall: TextStyle(fontSize: 12, color: Colors.black87, height: 1.25),
-        bodyMedium:
-            TextStyle(fontSize: 14, color: Colors.black87, height: 1.25),
-        labelLarge: TextStyle(fontSize: 16.0, color: MyTheme.accent80)),
+        titleLarge: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87),
+        titleMedium: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87),
+        titleSmall: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87),
+        bodyLarge: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87),
+        bodySmall: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+            height: 1.25),
+        bodyMedium: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87,
+            height: 1.25),
+        labelLarge: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 16.0,
+            fontWeight: FontWeight.w700,
+            color: MyTheme.accent80),
+        labelMedium: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 12,
+            fontWeight: FontWeight.w700),
+        labelSmall: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 11,
+            fontWeight: FontWeight.w700)),
     hintColor: Color(0xFFAAAAAA),
     primarySwatch: Colors.blue,
     visualDensity: VisualDensity.adaptivePlatformDensity,
@@ -411,8 +466,9 @@ class MyTheme {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: MyTheme.accent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
+          borderRadius: BorderRadius.circular(12.0),
         ),
       ),
     ),
@@ -421,7 +477,7 @@ class MyTheme {
         backgroundColor: grayBg,
         foregroundColor: Colors.black87,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
+          borderRadius: BorderRadius.circular(12.0),
         ),
       ),
     ),
@@ -436,10 +492,10 @@ class MyTheme {
         primary: Colors.blue, secondary: accent, background: grayBg),
     popupMenuTheme: PopupMenuThemeData(
         color: Colors.white,
+        elevation: 10,
         shape: RoundedRectangleBorder(
-          side: BorderSide(
-              color: isDesktop ? Color(0xFFECECEC) : Colors.transparent),
-          borderRadius: BorderRadius.all(Radius.circular(8.0)),
+          side: BorderSide(color: Colors.black.withOpacity(0.08)),
+          borderRadius: BorderRadius.all(Radius.circular(14.0)),
         )),
   ).copyWith(
     extensions: <ThemeExtension<dynamic>>[
@@ -449,17 +505,32 @@ class MyTheme {
   );
   static ThemeData darkTheme = ThemeData(
     useMaterial3: false,
+    fontFamily: 'VNFont',
     brightness: Brightness.dark,
     hoverColor: Color.fromARGB(255, 45, 46, 53),
-    scaffoldBackgroundColor: Color(0xFF18191E),
-    dialogBackgroundColor: Color(0xFF18191E),
-    dialogTheme: DialogTheme(
-      elevation: 15,
+    scaffoldBackgroundColor: Color(0xFF1C1C1E),
+    cardTheme: CardTheme(
+      elevation: 0,
+      color: Color(0xFF2C2C2E),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.white.withOpacity(0.08), width: 1),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Color(0xFF2C2C2E),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    dialogBackgroundColor: Color(0xFF2C2C2E),
+    dialogTheme: DialogTheme(
+      elevation: 18,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20.0),
         side: BorderSide(
           width: 1,
-          color: Color(0xFF24252B),
+          color: Colors.white.withOpacity(0.1),
         ),
       ),
     ),
@@ -474,15 +545,34 @@ class MyTheme {
           )
         : null,
     textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: 19),
-      titleSmall: TextStyle(fontSize: 14),
-      bodySmall: TextStyle(fontSize: 12, height: 1.25),
-      bodyMedium: TextStyle(fontSize: 14, height: 1.25),
+      titleLarge: TextStyle(
+          fontFamily: 'VNFont', fontSize: 19, fontWeight: FontWeight.w700),
+      titleMedium: TextStyle(
+          fontFamily: 'VNFont', fontSize: 16, fontWeight: FontWeight.w700),
+      titleSmall: TextStyle(
+          fontFamily: 'VNFont', fontSize: 14, fontWeight: FontWeight.w700),
+      bodyLarge: TextStyle(
+          fontFamily: 'VNFont', fontSize: 15, fontWeight: FontWeight.w700),
+      bodySmall: TextStyle(
+          fontFamily: 'VNFont',
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          height: 1.25),
+      bodyMedium: TextStyle(
+          fontFamily: 'VNFont',
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          height: 1.25),
       labelLarge: TextStyle(
+        fontFamily: 'VNFont',
         fontSize: 16.0,
-        fontWeight: FontWeight.bold,
+        fontWeight: FontWeight.w700,
         color: accent80,
       ),
+      labelMedium: TextStyle(
+          fontFamily: 'VNFont', fontSize: 12, fontWeight: FontWeight.w700),
+      labelSmall: TextStyle(
+          fontFamily: 'VNFont', fontSize: 11, fontWeight: FontWeight.w700),
     ),
     cardColor: Color(0xFF252525),
     primarySwatch: Colors.blue,
@@ -511,22 +601,23 @@ class MyTheme {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: MyTheme.accent,
+        elevation: 0,
         foregroundColor: Colors.white,
         disabledForegroundColor: Colors.white70,
         disabledBackgroundColor: Colors.white10,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
+          borderRadius: BorderRadius.circular(12.0),
         ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: Color(0xFF24252B),
+        backgroundColor: Color(0xFF2C2C2E),
         side: BorderSide(color: Colors.white12, width: 0.5),
         disabledForegroundColor: Colors.white70,
         foregroundColor: Colors.white70,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
+          borderRadius: BorderRadius.circular(12.0),
         ),
       ),
     ),
@@ -543,10 +634,12 @@ class MyTheme {
       background: Color(0xFF24252B),
     ),
     popupMenuTheme: PopupMenuThemeData(
+        color: Color(0xFF2C2C2E),
+        elevation: 10,
         shape: RoundedRectangleBorder(
-      side: BorderSide(color: Colors.white24),
-      borderRadius: BorderRadius.all(Radius.circular(8.0)),
-    )),
+          side: BorderSide(color: Colors.white.withOpacity(0.12)),
+          borderRadius: BorderRadius.all(Radius.circular(14.0)),
+        )),
   ).copyWith(
     extensions: <ThemeExtension<dynamic>>[
       ColorThemeExtension.dark,
@@ -1581,12 +1674,77 @@ Future<void> initGlobalFFI() async {
   Get.put<FFI>(_globalFFI, permanent: true);
 }
 
+const Map<String, String> _viOverrides = {
+  'Chat': 'Trò chuyện',
+  '2FA': 'Xác thực 2 lớp (2FA)',
+  'Codec': 'Bộ giải mã',
+  'Default Codec': 'Bộ giải mã mặc định',
+  'Auto': 'Tự động',
+  'View Mode': 'Chế độ xem',
+  'Follow remote cursor': 'Theo dõi con trỏ từ xa',
+  'Follow remote window focus': 'Theo dõi cửa sổ đang chọn',
+  'Show quality monitor': 'Hiển thị trạng thái mạng',
+  'Mute': 'Tắt tiếng',
+  'Lock after session end': 'Khóa màn hình sau khi ngắt',
+  'Privacy mode': 'Màn hình riêng tư',
+  'Touch mode': 'Chế độ cảm ứng',
+  'True color (4:4:4)': 'Màu chân thực (4:4:4)',
+  'Reverse mouse wheel': 'Đảo chiều cuộn chuột',
+  'swap-left-right-mouse': 'Đổi nút chuột trái/phải',
+  'Version: ': 'Phiên bản: ',
+  'Version': 'Phiên bản',
+  'WOL': 'Bật máy từ xa (WoL)',
+  'Write a message': 'Nhập tin nhắn...',
+  'Remote ID': 'ID từ xa',
+  'Connect': 'Kết nối',
+  'Other Default Options': 'Tùy chọn mặc định khác',
+  'Follow System': 'Theo hệ thống',
+  'Default': 'Mặc định',
+  'Add to Dashboard': 'Thêm vào Bảng điều khiển',
+  'Dashboard': 'Bảng điều khiển',
+  'Not linked': 'Chưa liên kết',
+  'Linked': 'Đã liên kết',
+  'Linking...': 'Đang liên kết...',
+  'Unlink': 'Hủy liên kết',
+  'Link': 'Liên kết',
+  'Invite code': 'Mã mời',
+  'Paste': 'Dán',
+  'Close': 'Đóng',
+  'Cancel': 'Hủy',
+  'Not set': 'Chưa đặt',
+  'Dashboard ID': 'ID Bảng điều khiển',
+  'Linked to': 'Đã liên kết với',
+  'This device is linked to your dashboard.':
+      'Thiết bị này đã được liên kết với bảng điều khiển của bạn.',
+  'Enter your dashboard invite code to manage this device from the dashboard.':
+      'Nhập mã mời bảng điều khiển để quản lý thiết bị này từ bảng điều khiển.',
+  'Keeping this device linked enables continuous monitoring but may use additional battery. For always-on devices, keep it plugged in.':
+      'Giữ liên kết thiết bị cho phép theo dõi liên tục nhưng có thể hao pin hơn. Với thiết bị bật liên tục, hãy cắm sạc.',
+  'Use HopToDesk Network': 'Sử dụng mạng VNview',
+  'Use Default Network': 'Sử dụng mạng mặc định',
+  'Using Custom Network URL:': 'Đang dùng URL mạng tùy chỉnh:',
+  'Custom Network Settings': 'Cài đặt mạng tùy chỉnh',
+  'For a local network connection, use Direct IP Access.':
+      'Để kết nối mạng nội bộ, hãy dùng Truy cập trực tiếp qua IP.',
+  'Allow Direct Connections': 'Cho phép kết nối trực tiếp',
+  'Custom Network URL': 'URL mạng tùy chỉnh',
+  'Enter your custom network settings URL:':
+      'Nhập URL cài đặt mạng tùy chỉnh:',
+};
+
 String translate(String name) {
   if (name.startsWith('Failed to') && name.contains(': ')) {
     return name.split(': ').map((x) => translate(x)).join(': ');
   }
   final text = platformFFI.translate(name, localeName);
-  return isBrandedBuild ? text.replaceAll('HopToDesk', appName) : text;
+  final resolved =
+      (localeName.startsWith('vi') || text == name) && _viOverrides.containsKey(name)
+          ? _viOverrides[name]!
+          : text;
+  return isBrandedBuild
+      ? resolved.replaceAll(
+          RegExp(r'hoptodesk(?!\.com)', caseSensitive: false), appName)
+      : resolved;
 }
 
 bool option2bool(String option, String value) {

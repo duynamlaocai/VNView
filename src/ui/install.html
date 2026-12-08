@@ -5,12 +5,34 @@
 			@import url(index.css);			
             div.content {
                 size: *;
-                background: color(bg);
-                padding:2em 8em;
-                border-spacing: 1em;
+                background: #F8FAFC;
+                color: #0F172A;
+                padding: 20px 36px;
+                border-spacing: 8px;
+                overflow-y: auto;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            html.darktheme div.content {
+                background: #0F172A;
+                color: #F8FAFC;
+            }
+            html.darktheme div.content button.outline {
+                color: #F8FAFC;
+                border-color: #475569;
+                background: #1E293B;
+            }
+            html.darktheme div.content input {
+                background: #1E293B;
+                color: #F8FAFC;
+                border: 1px solid #475569;
+            }
+            html.darktheme div.content .link {
+                color: #60A5FA;
             }
             input {
-                font-size: 1em;
+                font-size: 15px;
+                font-weight: 600;
             }
         </style>
         <script type="text/tiscript">

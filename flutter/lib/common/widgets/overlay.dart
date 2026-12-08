@@ -55,8 +55,10 @@ class DraggableChatWindow extends StatelessWidget {
             height: height,
             chatModel: chatModel,
             builder: (context, onPanUpdate) {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
               final child = Scaffold(
                 resizeToAvoidBottomInset: false,
+                backgroundColor: Colors.transparent,
                 appBar: CustomAppBar(
                   onPanUpdate: onPanUpdate,
                   appBar: (isDesktop || isWebDesktop)
@@ -66,28 +68,59 @@ class DraggableChatWindow extends StatelessWidget {
                 body: ChatPage(chatModel: chatModel),
               );
               return Container(
-                  decoration:
-                      BoxDecoration(border: Border.all(color: MyTheme.border)),
-                  child: child);
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF1C1C1E)
+                      : const Color(0xFFF6F7FB),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withOpacity(0.12)
+                        : Colors.black.withOpacity(0.08),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.22),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: child,
+                ),
+              );
             });
   }
 
   Widget _buildMobileAppBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = isDark ? Colors.white : const Color(0xFF111827);
     return Container(
-      color: Theme.of(context).colorScheme.primary,
-      height: 50,
+      height: 48,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark
+                ? Colors.white.withOpacity(0.08)
+                : Colors.black.withOpacity(0.06),
+          ),
+        ),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
                 translate("Chat"),
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontFamily: 'WorkSans',
-                    fontWeight: FontWeight.bold,
-                    fontSize: 20),
+                style: TextStyle(
+                    color: fg,
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17),
               )),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -96,18 +129,19 @@ class DraggableChatWindow extends StatelessWidget {
                   onPressed: () {
                     chatModel.hideChatWindowOverlay();
                   },
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down,
-                    color: Colors.white,
+                  icon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: fg,
                   )),
               IconButton(
                   onPressed: () {
                     chatModel.hideChatWindowOverlay();
                     chatModel.hideChatIconOverlay();
                   },
-                  icon: const Icon(
-                    Icons.close,
-                    color: Colors.white,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: fg,
                   ))
             ],
           )

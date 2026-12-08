@@ -24,6 +24,7 @@ pub use dom::Element;
 pub use host::{Archive, Host, HostHandler};
 pub use value::{FromValue, Value};
 pub use window::Window;
+pub use engine::window::request_show_main;
 
 pub type WindowBuilder = window::Builder;
 
@@ -68,7 +69,7 @@ pub fn set_app_title(title: &str) {
 }
 
 pub(crate) fn app_title() -> String {
-    APP_TITLE.get().cloned().unwrap_or_else(|| "HopToDesk".to_string())
+    APP_TITLE.get().cloned().unwrap_or_else(|| concat!("VNview ", env!("CARGO_PKG_VERSION")).to_string())
 }
 
 static APP_ICON_PNG: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();

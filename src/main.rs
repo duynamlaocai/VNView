@@ -40,25 +40,8 @@ static PNG_DATA: &[u8] = include_bytes!("../res/PrivacyMode.png");
 
 #[cfg(windows)]
 fn share_privacy_mode_image() {
-    let name = b"Local\\PrivacyModeImage\0".as_ptr() as *const i8;
-    unsafe {
-        if !OpenFileMappingA(FILE_MAP_READ, 0, name).is_null() || GetLastError() == ERROR_ACCESS_DENIED {
-            return;
-        }
-        let png = hbb_common::brand::file("res/PrivacyMode.png").unwrap_or(PNG_DATA);
-        let size = png.len();
-        let handle = CreateFileMappingA(INVALID_HANDLE_VALUE, ptr::null_mut(), PAGE_READWRITE, 0, size as u32, name);
-        if handle.is_null() {
-            eprintln!("Failed to create file mapping, error: {}", GetLastError());
-            return;
-        }
-        let view = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
-        if view.is_null() {
-            eprintln!("Failed to map view, error: {}", GetLastError());
-            return;
-        }
-        ptr::copy_nonoverlapping(png.as_ptr(), view as *mut u8, size);
-    }
+    let png = hbb_common::brand::file("res/PrivacyMode.png").unwrap_or(PNG_DATA);
+    libhoptodesk::privacy_mode::share_privacy_mode_image(png);
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]

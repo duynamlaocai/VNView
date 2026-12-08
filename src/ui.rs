@@ -58,6 +58,19 @@ static DLL_BYTESPH: &[u8] = include_bytes!("../../privacyhelper.exe");
 struct UI {}
 
 pub fn start(args: &mut [String]) {
+    if args.is_empty() {
+        let already_running = Runtime::new().ok().map_or(false, |rt| {
+            rt.block_on(async {
+                if let Ok(mut c) = crate::ipc::connect(200, "_ui").await {
+                    return c.send(&crate::ipc::Data::ShowCm).await.is_ok();
+                }
+                false
+            })
+        });
+        if already_running {
+            return;
+        }
+    }
 	#[cfg(target_os = "macos")]
     crate::platform::delegate::show_dock();
     #[cfg(windows)]
@@ -119,6 +132,32 @@ pub fn start(args: &mut [String]) {
         frame.event_handler(UI {});
         frame.set_host_handler(UIHostHandler {});
         page = "index.html";
+        #[cfg(windows)]
+        {
+            std::thread::spawn(move || {
+                if let Ok(rt) = Runtime::new() {
+                    rt.block_on(async move {
+                        if let Ok(mut incoming) = crate::ipc::new_listener("_ui").await {
+                            while let Some(Ok(stream)) = incoming.next().await {
+                                let mut conn = crate::ipc::Connection::new(stream);
+                                if let Ok(Some(data)) = conn.next_timeout(500).await {
+                                    match data {
+                                        crate::ipc::Data::ShowCm => {
+                                            wireui::request_show_main();
+                                        }
+                                        crate::ipc::Data::Close => {
+                                            crate::server::graceful_shutdown_server();
+                                            std::process::exit(0);
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        }
         // Start pulse audio local server.
         #[cfg(target_os = "linux")]
         std::thread::spawn(crate::ipc::start_pa);
@@ -944,6 +983,18 @@ impl UI {
         is_installed_lower_version()
     }
 
+    fn ensure_tray(&mut self) {
+        crate::ui_interface::ensure_tray();
+    }
+
+    fn save_privacy_options(&mut self, t: String, d: String, fg: String, bg: String, img: String) {
+        crate::ui_interface::save_privacy_options(t, d, fg, bg, img);
+    }
+
+    fn hide_to_tray(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        crate::ui_interface::hide_to_tray(x, y, w, h);
+    }
+
     fn closing(&mut self, x: i32, y: i32, w: i32, h: i32) {
         crate::server::input_service::fix_key_down_timeout_at_exit();
         closing(x, y, w, h);
@@ -1593,6 +1644,9 @@ impl wireui::EventHandler for UI {
         fn set_guest_password(String);
         fn get_remote_id();
         fn set_remote_id(String);
+        fn ensure_tray();
+        fn save_privacy_options(String, String, String, String, String);
+        fn hide_to_tray(i32, i32, i32, i32);
         fn closing(i32, i32, i32, i32);
         fn get_size();
         fn new_remote(String, String, bool);

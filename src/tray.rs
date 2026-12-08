@@ -81,6 +81,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     let tray_menu = Menu::new();
     let quit_i = MenuItem::new(translate("Exit".to_owned()), true, None);
     let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
+    let cm_i = MenuItem::new("Hiện khung kết nối".to_owned(), true, None);
     let name_i = MenuItem::new("", false, None);
     let name_sep = PredefinedMenuItem::separator();
     let has_dashboard = crate::dashboard::is_linked() && !hbb_common::config::is_help_desk_hidden();
@@ -94,7 +95,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         None
     };
-    let mut menu_items: Vec<&dyn IsMenuItem> = vec![&open_i];
+    let mut menu_items: Vec<&dyn IsMenuItem> = vec![&open_i, &cm_i];
     if let Some(ref ti) = ticket_i {
         menu_items.push(ti);
     }
@@ -251,9 +252,37 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
 
         if let Ok(event) = menu_channel.try_recv() {
             if event.id == quit_i.id() {
-                    *control_flow = ControlFlow::Exit;
+                if let Ok(rt) = hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    rt.block_on(async {
+                        if let Ok(mut c) = crate::ipc::connect(200, "_ui").await {
+                            hbb_common::allow_err!(c.send(&Data::Close).await);
+                        }
+                    });
+                }
+                crate::server::graceful_shutdown_server();
+                *control_flow = ControlFlow::Exit;
             } else if event.id == open_i.id() {
 				open_func();
+            } else if event.id == cm_i.id() {
+                std::thread::spawn(|| {
+                    let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    if let Ok(rt) = rt {
+                        rt.block_on(async {
+                            if let Ok(mut c) = crate::ipc::connect(500, "_cm").await {
+                                hbb_common::allow_err!(c.send(&Data::ShowCm).await);
+                            }
+                            #[cfg(windows)]
+                            if let Some(sid) = crate::platform::get_current_process_session_id() {
+                                let p = crate::ipc::session_cm_postfix(sid);
+                                if let Ok(mut c) = crate::ipc::connect(500, &p).await {
+                                    hbb_common::allow_err!(c.send(&Data::ShowCm).await);
+                                }
+                            }
+                        });
+                    }
+                });
             } else if site_i.as_ref().map_or(false, |si| event.id == si.id())
                 && crate::ui_interface::server_settings_locked()
             {
@@ -288,7 +317,37 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         if last_click.elapsed() < std::time::Duration::from_secs(1) {
                             return;
                         }
-                        open_func();
+                        if session_count > 0 {
+                            std::thread::spawn(|| {
+                                let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
+                                    .enable_all()
+                                    .build();
+                                if let Ok(rt) = rt {
+                                    rt.block_on(async {
+                                        let mut shown = false;
+                                        if let Ok(mut c) = crate::ipc::connect(300, "_cm").await {
+                                            if c.send(&Data::ShowCm).await.is_ok() {
+                                                shown = true;
+                                            }
+                                        }
+                                        #[cfg(windows)]
+                                        if let Some(sid) = crate::platform::get_current_process_session_id() {
+                                            let p = crate::ipc::session_cm_postfix(sid);
+                                            if let Ok(mut c) = crate::ipc::connect(300, &p).await {
+                                                if c.send(&Data::ShowCm).await.is_ok() {
+                                                    shown = true;
+                                                }
+                                            }
+                                        }
+                                        if !shown {
+                                            crate::run_me::<&str>(vec![]).ok();
+                                        }
+                                    });
+                                }
+                            });
+                        } else {
+                            open_func();
+                        }
                         last_click = std::time::Instant::now();
                     }
                 }

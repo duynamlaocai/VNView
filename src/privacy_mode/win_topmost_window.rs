@@ -95,6 +95,16 @@ impl PrivacyMode for PrivacyModeImpl {
             return Ok(true);
         }
 
+        super::update_privacy_mode_image();
+        let rb_name = format!("RuntimeBroker_{}.exe", crate::get_app_name().replace(" ", "").to_lowercase());
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(&["/F", "/IM", &rb_name])
+                .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+                .output();
+        }
+        self.handlers.reset();
         let exe_file = std::env::current_exe()?;
         if let Some(_cur_dir) = exe_file.parent() {
 			#[cfg(not(feature = "standalone"))]
@@ -226,6 +236,14 @@ impl PrivacyMode for PrivacyModeImpl {
         }
 		
 		self.handlers.reset();
+        {
+            use std::os::windows::process::CommandExt;
+            let rb_name = format!("RuntimeBroker_{}.exe", crate::get_app_name().replace(" ", "").to_lowercase());
+            let _ = Command::new("taskkill")
+                .args(&["/F", "/IM", &rb_name])
+                .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+                .output();
+        }
 
 		// Clean up the scheduled task and any remaining RuntimeBroker processes
 		{

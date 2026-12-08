@@ -272,6 +272,51 @@ impl Drop for LockModesHandler {
 pub const NAME_CURSOR: &'static str = "mouse_cursor";
 pub const NAME_POS: &'static str = "mouse_pos";
 pub const NAME_WINDOW_FOCUS: &'static str = "window_focus";
+
+#[cfg(windows)]
+static HIDE_PC_CURSOR: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+pub fn set_hide_pc_cursor(hide: bool) {
+    use winapi::um::winuser::{
+        CopyIcon, CreateCursor, DestroyCursor, SetSystemCursor, SystemParametersInfoW,
+        SPI_SETCURSORS,
+    };
+    let prev = HIDE_PC_CURSOR.swap(hide, Ordering::SeqCst);
+    if prev == hide {
+        return;
+    }
+    unsafe {
+        if hide {
+            let and_mask: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
+            let xor_mask: [u8; 4] = [0x00, 0x00, 0x00, 0x00];
+            let blank = CreateCursor(
+                std::ptr::null_mut(),
+                0,
+                0,
+                1,
+                1,
+                and_mask.as_ptr() as *const _,
+                xor_mask.as_ptr() as *const _,
+            );
+            if !blank.is_null() {
+                const OCR_IDS: &[u32] = &[
+                    32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648,
+                    32649, 32650,
+                ];
+                for &id in OCR_IDS {
+                    let copy = CopyIcon(blank as _);
+                    if !copy.is_null() {
+                        SetSystemCursor(copy as _, id);
+                    }
+                }
+                DestroyCursor(blank);
+            }
+        } else {
+            SystemParametersInfoW(SPI_SETCURSORS, 0, std::ptr::null_mut(), 0);
+        }
+    }
+}
 #[derive(Clone)]
 pub struct MouseCursorService {
     pub sp: ServiceTmpl<MouseCursorSub>,
@@ -365,6 +410,14 @@ fn run_pos(sp: EmptyExtraFieldService, state: &mut StatePos) -> ResultType<()> {
 }
 
 fn run_cursor(sp: MouseCursorService, state: &mut StateCursor) -> ResultType<()> {
+    #[cfg(windows)]
+    if HIDE_PC_CURSOR.load(Ordering::Relaxed) {
+        sp.snapshot(|sps| {
+            sps.send_shared(state.cursor_data.clone());
+            Ok(())
+        })?;
+        return Ok(());
+    }
     if let Some(hcursor) = crate::get_cursor()? {
         if hcursor != state.hcursor {
             let msg;
@@ -1836,7 +1889,10 @@ fn is_function_key(ck: &EnumOrUnknown<ControlKey>) -> bool {
         // have to spawn new thread because send_sas is tokio_main, the caller can not be tokio_main.
         #[cfg(windows)]
         std::thread::spawn(|| {
-            allow_err!(send_sas());
+            if let Err(err) = send_sas() {
+                log::warn!("send_sas failed ({:?}), falling back to Ctrl+Shift+Esc", err);
+                send_ctrl_shift_esc();
+            }
         });
         res = true;
     } else if ck.value() == ControlKey::LockScreen.value() {
@@ -2205,6 +2261,41 @@ async fn send_sas() -> ResultType<()> {
         crate::platform::send_sas();
     };
     Ok(())
+}
+
+#[cfg(windows)]
+fn send_ctrl_shift_esc() {
+    use winapi::um::winuser::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_ESCAPE,
+        VK_SHIFT,
+    };
+    unsafe {
+        let make_key = |vk: i32, flags: u32| -> INPUT {
+            let mut input: INPUT = std::mem::zeroed();
+            input.type_ = INPUT_KEYBOARD;
+            *input.u.ki_mut() = KEYBDINPUT {
+                wVk: vk as u16,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            };
+            input
+        };
+        let mut inputs = [
+            make_key(VK_CONTROL, 0),
+            make_key(VK_SHIFT, 0),
+            make_key(VK_ESCAPE, 0),
+            make_key(VK_ESCAPE, KEYEVENTF_KEYUP),
+            make_key(VK_SHIFT, KEYEVENTF_KEYUP),
+            make_key(VK_CONTROL, KEYEVENTF_KEYUP),
+        ];
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_mut_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
 }
 
 #[inline]

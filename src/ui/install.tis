@@ -16,20 +16,20 @@ var install_path = "";
 class Install: Reactor.Component {
     function render() {
         return <div .content>
-            <div style="font-size: 2em;">{translate('Installation')}</div>
-            <div style="margin: 2em 0;">{translate('Installation Path')} {": "}</div>
-			<div style="margin: 2em 0;"><input|text disabled style='width:350px; height:34px; font-size: 16px;' value={view.install_path()} #path_input />
-            <button .button .outline #path style="margin-left: 1em" title={translate('Change Path')}>{translate('Change Path')}</button>
+            <div style="font-size: 1.7em; font-weight: 800; margin-bottom: 6px;">{translate('Installation')}</div>
+            <div style="margin: 8px 0 4px 0; font-weight: 700;">{translate('Installation Path')}:</div>
+			<div style="margin: 6px 0 12px 0;"><input|text disabled style='width:360px; height:36px; font-size: 15px; padding: 0 10px;' value={view.install_path()} #path_input />
+            <button .button .outline #path style="margin-left: 10px" title={translate('Change Path')}>{translate('Change Path')}</button>
             </div>
-            <div><button|checkbox #startmenu checked>{translate('Create start menu shortcuts')}</button></div>
-            <div><button|checkbox #desktopicon checked>{translate('Create desktop icon')}</button></div>
-            <div #privacypolicy tabindex="0" .link style="margin-top: 2em;">{translate('Privacy Policy')}</div>
-            <div style="height: 1px; background: gray; margin-top: 1em" />
+            <div style="margin: 6px 0;"><button|checkbox #startmenu checked>{translate('Create start menu shortcuts')}</button></div>
+            <div style="margin: 6px 0;"><button|checkbox #desktopicon checked>{translate('Create desktop icon')}</button></div>
+            <div #privacypolicy tabindex="0" .link style="margin-top: 10px; font-weight: 700;">{translate('Privacy Policy')}</div>
+            <div style="height: 1px; background: #475569; margin: 12px 0;" />
             <div style="text-align: right;">
                 <progress style={"color:" + color} style="display: none" /> 
-                <button .button id="cancel" .outline style="margin-right: 2em;" title={translate('Cancel')}>{translate('Cancel')}</button>
+                <button .button id="cancel" .outline style="margin-right: 12px;" title={translate('Cancel')}>{translate('Cancel')}</button>
                 <button .button id="submit" title={translate('Accept and Install')}>{translate('Accept and Install')}</button>
-                {handler.show_run_without_install() && <button .button #run-without-install .outline style="margin-left: 2em;" title={translate('Run without install')}>
+                {handler.show_run_without_install() && <button .button #run-without-install .outline style="margin-left: 12px;" title={translate('Run without install')}>
                     {translate('Run without install')}
                 </button>}
             </div>

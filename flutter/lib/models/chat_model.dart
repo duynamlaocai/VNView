@@ -207,6 +207,12 @@ class ChatModel with ChangeNotifier {
       gFFI.chatModel.changeCurrentKey(gFFI.chatModel.latestReceivedKey!);
       gFFI.chatModel.mobileClearClientUnread(gFFI.chatModel.currentKey.connId);
     }
+    final screenSize = MediaQuery.of(overlayState.context).size;
+    final topPad = MediaQuery.of(overlayState.context).padding.top;
+    final defaultTopRight = Offset(
+      (screenSize.width - 290 - 12).clamp(12.0, double.infinity),
+      topPad + 12,
+    );
     final overlay = OverlayEntry(builder: (context) {
       return Listener(
           onPointerDown: (_) {
@@ -216,9 +222,12 @@ class ChatModel with ChangeNotifier {
             }
           },
           child: DraggableChatWindow(
-              position: chatInitPos ?? chatWindowPosition,
-              width: 250,
-              height: 350,
+              position: chatInitPos ??
+                  (draggablePositions.chatWindow.isInvalid()
+                      ? defaultTopRight
+                      : chatWindowPosition),
+              width: 290,
+              height: 390,
               chatModel: this));
     });
     overlayState.insert(overlay);
@@ -264,6 +273,11 @@ class ChatModel with ChangeNotifier {
       if (isConnManager) {
         if (!_isShowCMSidePage) {
           await toggleCMChatPage(key);
+        } else {
+          await windowManager.show();
+          await windowManager.setSizeAlignment(
+              kConnectionManagerWindowSizeOpenChat, Alignment.topRight);
+          windowOnTop(null);
         }
       } else {
         if (_isChatOverlayHide()) {

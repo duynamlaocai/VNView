@@ -35,6 +35,7 @@ var system_error = "";
 var showingupdate = "";
 var updateShownVersion = "";
 var settingsPanelOpen = false;
+var titlebarMenuOpen = false;
 var directBase = "";
 var passwordSettingsOpen = false;
 var dashboard_linked = handler.get_option("dashboard_user_id") != "";
@@ -341,23 +342,8 @@ class MyIdMenu: Reactor.Component {
 					<div .about-version>Version: " + versionLabel() + "</div> \
 				</div> \
 			</div> \
-			<div .about-links> \
-				<div .link .custom-event url='https://www.hoptodesk.com'>Website</div> \
-				<div .link .custom-event url='https://www.hoptodesk.com/privacy'>Privacy Statement</div> \
-				" + (handler.is_custom_build() ? "" : "<div .link .custom-event url='send-logs'>" + translate("Send Logs") + "</div>") + " \
 			</div> \
-			<div .about-links> \
-				<div .link .custom-event url='https://www.gnu.org/licenses/agpl-3.0.en.html'><span style='text-decoration: none'>This software is licensed under&nbsp;</span>AGPL 3.0</div> \
-				<div .link .custom-event url='https://gitlab.com/hoptodesk/hoptodesk/'><span style='text-decoration: none'>Source code is available&nbsp;</span>here</div> \
-			</div> \
-			<div .about-copyright>Copyright &copy; HopToDesk. Originally forked from RustDesk.</div> \
-			</div> \
-			", "", function(el) {
-                if (el && el.attributes) {
-                    if (el.attributes['url'] == "send-logs") showSendLogs();
-                    else handler.open_url(el.attributes['url']);
-                };
-            }, 340, 500, false, "size: *;");
+			", "", function(el) {}, 340, 260, false, "size: *;");
     }
 	
     function showUpdatePopup() {
@@ -571,28 +557,42 @@ class App: Reactor.Component
 		var prefer_ip = handler.get_option("show-local-ip") == "Y";
 		var show_ip = prefer_ip && local_ip != "";
 		var is_outgoing_only = handler.is_outgoing_only();
-		var settings_gear = <svg #settings-gear tabindex="0" title={translate('Settings')} viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>;
+		var titlebar_logo = <svg .titlebar-logo viewBox="0 0 128 128"><rect x="4" y="4" width="120" height="120" rx="28" fill="#F4F5F7" stroke="#D2D6DC" stroke-width="4"/><polygon points="52,22 78,48 52,74 26,48" fill="#F4F5F7" stroke="#646C76" stroke-width="6" stroke-linejoin="round"/><polygon points="74,22 100,48 74,74 48,48" fill="#E11D24"/><text x="64" y="109" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="30" fill="#14181F">DN</text></svg>;
+		var hamburger_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>;
 
         return
             <div .app>
                     <MyIdMenu />
-                    <div .top-bar>
-                        <div .brand-name>HopToDesk</div>
-                        {!isquicksupport && !is_linux && !handler.is_installed() ? <button #install-btn title={translate('install_tip')}>{translate('Install')}</button> : ""}
+                    <div .custom-titlebar role="window-caption">
+                        {titlebar_logo}
+                        <span .titlebar-title>{"VNview " + versionLabel()}</span>
+                        <div style="width: *;" />
                         {is_osx && (!is_can_screen_recording || !handler.is_process_trusted(false)) ? <button .button #mac-enable-perms title={translate('Enable Permissions')}>{translate('Enable Permissions')}</button> : ""}
                         {is_osx && !service_stopped && is_can_screen_recording && handler.is_process_trusted(false) && handler.is_installed() && !handler.is_installed_daemon(false) ? <button #mac-install-daemon title={translate('install_daemon_tip')}>{translate('Install')}</button> : ""}
-                        <div style="width: *;" />
                         {(handler.get_option("dashboard_user_id") != "" && !handler.is_help_desk_hidden()) ?
                             <svg #ticket-icon tabindex="0" title={translate("Open support tickets")} viewBox="0 0 24 24"><path fill="currentColor" d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
                             : ""
                         }
-                        <ConnectStatus @{this.connect_status} />
+                        <div .titlebar-controls>
+                            <button #titlebar-menu-btn .titlebar-btn tabindex="0" title={translate('Menu')}>{hamburger_svg}</button>
+                            <button #win-min .titlebar-btn tabindex="0" title="Minimize">&#x2500;</button>
+                            <button #win-max .titlebar-btn tabindex="0" title="Maximize">&#x25A1;</button>
+                            <button #win-close .titlebar-btn .titlebar-close tabindex="0" title="Close">&#x2715;</button>
+                        </div>
                     </div>
+                    {titlebarMenuOpen ? <div .tb-dropdown>
+                        <div #tb-menu-settings .tb-dropdown-item tabindex="0">{translate('Settings')}</div>
+                        <div #tb-menu-theme .tb-dropdown-item .tb-dropdown-toggle tabindex="0">
+                            <span>{translate('Dark Mode')}</span>
+                            <div class={"toggle-switch " + (handler.get_option("allow-darktheme") == "Y" ? "toggle-on" : "toggle-off")}><div .toggle-knob /></div>
+                        </div>
+                        <div #tb-menu-about .tb-dropdown-item tabindex="0">{translate('About') + " VNview"}</div>
+                    </div> : ""}
                     <SiteOffRow />
                     <div .main-content>
                         <div .cards-row>
                             <div .card-device style={is_outgoing_only ? "display:none" : ""}>
-                                <div .card-header>{translate('This Device')}<div style="width:*;" />{is_outgoing_only ? "" : settings_gear}</div>
+                                <div .card-header>{translate('This Device')}</div>
                                 <div .card-body>
                                     <div .id-section>
                                         <div .id-label .clickable #id-mode-toggle tabindex="0" title={show_ip ? translate('Switch to ID') : (prefer_ip ? translate('No local IP available - showing ID') : translate('Switch to local IP'))}>
@@ -615,7 +615,7 @@ class App: Reactor.Component
                                 </div>
                             </div>
                             <div .card-remote style={isquicksupport ? "display:none" : ""}>
-                                <div .card-header>{translate('Remote Control')}{is_outgoing_only ? <div style="width:*;" /> : ""}{is_outgoing_only ? settings_gear : ""}</div>
+                                <div .card-header>{translate('Remote Control')}</div>
                                 <div .card-body>
                                     <div .id-label>{translate('Partner ID')}</div>
                                     <ID @{this.remote_id} />
@@ -632,10 +632,8 @@ class App: Reactor.Component
                                 </div>
                             </div>
                         </div>
-                        {isquicksupport ? <img .footer-featured .qs-featured src="" /> : ""}
                         <div .sessions-area id="right-pane" style={isquicksupport ? "display:none" : ""}>
 							<MultipleSessions @{this.multipleSessions} />
-							<center><img .footer-featured src="" /></center>
                         </div>
                                                     
                         <div #launch-update tabindex="0" style="display:none" .update_available .link url='https://www.hoptodesk.com/'>{translate('New Update Available')}</div>
@@ -646,12 +644,10 @@ class App: Reactor.Component
                         {system_error ? <SystemError /> : ""}
                         {is_linux && !system_error ? <EmptyMe /> : ""}
                     </div>
-                    {!settingsPanelOpen && !passwordSettingsOpen ? <div .page-footer>
-                        <span>{handler.get_app_name() + " " + versionLabel()}</span>
+                    {!passwordSettingsOpen ? <div .page-footer>
+                        <ConnectStatus @{this.connect_status} />
                         <div style="width:*;" />
-                        {!handler.is_custom_build() ? <span #open-dashboard .link tabindex="0">{translate('Dashboard')}</span> : ""}
                     </div> : ""}
-                {settingsPanelOpen ? this.renderSettingsPanel() : ""}
                 {passwordSettingsOpen ? this.renderPasswordSettings() : ""}
             </div>;
     }
@@ -809,9 +805,8 @@ class App: Reactor.Component
         if (curLang == "default") curLangName = "Default";
         var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
 
-        return <div style="position:absolute;left:0;top:0;size:*;z-index:99;">
-            <div #settings-backdrop style="size:*;background:rgba(0,0,0,0.3);" />
-            <div #settings-panel role="dialog" aria-label={translate("Settings")} style={isquicksupport ? "position:absolute;left:0;top:0;width:*;height:*;z-index:1;" : "position:absolute;left:0;top:0;width:280px;height:*;z-index:1;"}>
+        return <div #settings-tab-page role="tabpanel" aria-label={translate("Settings")}>
+            <div #settings-panel .settings-tab-card>
                 <div .settings-header>
                     <span .settings-title>{translate("Settings")}</span>
                     <div style="width:*;" />
@@ -867,6 +862,16 @@ class App: Reactor.Component
                         <div class={settingRowClass("multi-monitor-layout") + " setting-action"} tabindex="0" id="action-multi-monitor" title={translate("Multiple Monitors") + " - " + multiMonitorLabel()}><span .setting-name>{translate("Multiple Monitors")}</span><span .setting-value>{multiMonitorLabel()}</span></div>
                         {!handler.is_incoming_only() ? <div class={settingRowClass("default-view-style") + " setting-action"} tabindex="0" id="action-default-view-style" title={translate("Default View Style") + " - " + defaultViewStyleLabel()}><span .setting-name>{translate("Default View Style")}</span><span .setting-value>{defaultViewStyleLabel()}</span></div> : ""}
                         {!handler.is_incoming_only() ? <div class={settingRowClass("confirm-session-close")} tabindex="0" id="toggle-confirm-session-close" title={translate("Confirm before closing a session") + " - " + (confirmCloseOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Confirm before closing a session")}</span><div class={"toggle-switch " + toggleClass(confirmCloseOn)}><div .toggle-knob /></div></div> : ""}
+                    </div>
+                    <div .settings-section>
+                        <div .section-label>Chế độ bảo mật (Privacy Mode)</div>
+                        <div .setting-row style="height:auto;min-height:48px;padding-top:8px;padding-bottom:8px;">
+                            <div style="width:*;flow:vertical;border-spacing:3px;">
+                                <span .setting-name>Màn hình bảo mật</span>
+                                <span .pm-preview-muted>{(handler.get_option("privacy-mode-text") || "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM") + (handler.get_option("privacy-mode-bg-image") ? " • [Ảnh nền]" : "")}</span>
+                            </div>
+                            <button #pm-open-edit-btn .pm-edit-small tabindex="0">Chỉnh sửa</button>
+                        </div>
                     </div>
                     <div .settings-section>
                         <div .section-label>{translate("Recording")}</div>
@@ -980,6 +985,46 @@ class App: Reactor.Component
 		if (isEnterKey(evt) || evt.keyCode == Event.VK_SPACE) {
 			showDeviceNamePrompt();
 		}
+	}
+
+	event click $(#titlebar-menu-btn) (_, me) {
+		titlebarMenuOpen = !titlebarMenuOpen;
+		app.update();
+	}
+
+	event click $(#tb-menu-settings) {
+		titlebarMenuOpen = false;
+		app.update();
+		openSettingsPopup();
+	}
+
+	event click $(#tb-menu-theme) {
+		titlebarMenuOpen = false;
+		var dark = handler.get_option("allow-darktheme") == "Y";
+		handler.set_option("allow-darktheme", dark ? "" : "Y");
+		applyDarkTheme(!dark);
+		if (settingsPopup) {
+			try { settingsPopup.setTheme(!dark); } catch(e) {}
+		}
+		app.update();
+	}
+
+	event click $(#tb-menu-about) {
+		titlebarMenuOpen = false;
+		app.update();
+		showAbout();
+	}
+
+	event click $(#win-min) {
+		view.windowState = View.WINDOW_MINIMIZED;
+	}
+
+	event click $(#win-max) {
+		view.windowState = (view.windowState == View.WINDOW_MAXIMIZED) ? View.WINDOW_SHOWN : View.WINDOW_MAXIMIZED;
+	}
+
+	event click $(#win-close) {
+		view.close();
 	}
 
 	event click $(svg#settings-gear) {
@@ -1245,6 +1290,9 @@ function watch_screen_recording() {
     self.timer(1s, watch_screen_recording);
 }
 
+var password_visible = false;
+var pw_copied_state = false;
+
 class PasswordEyeArea : Reactor.Component {
     render() {
         if (!key_confirmed) {
@@ -1260,13 +1308,14 @@ class PasswordEyeArea : Reactor.Component {
             return <div #passwordbox .passwordbox readonly title={translate('Use permanent password')}>&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;</div>;
         }
         var value = password_cache[0] || handler.temporary_password() || "";
+        var shown = password_visible ? value : "&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;";
         return
-            <div #passwordbox .passwordbox tabindex="0" readonly title={translate('Password (Click to Copy)')}>{value}</div>;
+            <div #passwordbox .passwordbox tabindex="0" readonly title={translate('Password (Click to Copy)')}>{password_visible ? value : "\u2022\u2022\u2022\u2022\u2022\u2022"}</div>;
     }
 
     event click $(#passwordbox) (_, me) {
         if (handler.get_option('verification-method') == 'use-permanent-password' || handler.get_option('hide-password') == 'Y') return;
-        var pw = password_cache[0] || "";
+        var pw = password_cache[0] || handler.temporary_password() || "";
         if (pw && pw != "-") { handler.copy_text(pw); }
     }
 }
@@ -1329,13 +1378,22 @@ class PasswordArea: Reactor.Component {
 				<div .sso-badge>SSO Mode</div>
 			</div>;
 		}
+		var eye_svg = password_visible
+			? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+			: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>;
+		var copy_svg = <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>;
+		var regen_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>;
+		var pw_actions = key_confirmed ? <div .pw-actions-row>
+			<div #pw-eye-toggle .pw-icon-btn tabindex="0" title={password_visible ? translate('Hide') : translate('Show')}>{eye_svg}</div>
+			<div #pw-copy-pill class={pw_copied_state ? "pw-pill copied" : "pw-pill"} tabindex="0" title={translate('Copy')}>{copy_svg}{pw_copied_state ? translate('Copied') : translate('Copy')}</div>
+			<div #pw-regen-pill .pw-pill tabindex="0" title={translate('Refresh')}>{regen_svg}{translate('Refresh')}</div>
+			<div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div>
+		</div> : "";
 		if (isunattended) {
 			return
 			<div .password-area>
-				<div .pw-label>{translate('Password')}</div>
-				<div .pw-value-row>
-					<PasswordEyeArea />
-					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
+				<div .pw-label-row>
+					<div .pw-label>{translate('Password')}</div>
 					<div style="width:*;" />
 					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
@@ -1345,14 +1403,16 @@ class PasswordArea: Reactor.Component {
 						</label>
 					</div>
 				</div>
+				<div .pw-value-row>
+					<PasswordEyeArea />
+					{pw_actions}
+				</div>
 			</div>;
 		} else {
 			return
 			<div .password-area>
-				<div .pw-label>{translate('Password')}</div>
-				<div .pw-value-row>
-					<PasswordEyeArea />
-					{key_confirmed ? <div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div> : ""}
+				<div .pw-label-row>
+					<div .pw-label>{translate('Password')}</div>
 					<div style="width:*;" />
 					<div .pw-toggle-inline style={unattendedStyle}>
 						<span id="unattendedlabel">{translate('Unattended Access')}</span>
@@ -1362,8 +1422,37 @@ class PasswordArea: Reactor.Component {
 						</label>
 					</div>
 				</div>
+				<div .pw-value-row>
+					<PasswordEyeArea />
+					{pw_actions}
+				</div>
 			</div>;
 		}
+    }
+
+    event click $(#pw-eye-toggle) {
+        password_visible = !password_visible;
+        passwordArea.update();
+    }
+
+    event click $(#pw-copy-pill) {
+        var pw = password_cache[0] || handler.temporary_password() || "";
+        if (pw && pw != "-") {
+            handler.copy_text(pw);
+            pw_copied_state = true;
+            passwordArea.update();
+            self.timer(1500ms, function() {
+                pw_copied_state = false;
+                passwordArea.update();
+            });
+        }
+    }
+
+    event click $(#pw-regen-pill) {
+        if (serverSettingLocked("password")) return;
+        handler.update_temporary_password();
+        password_cache[0] = handler.temporary_password();
+        passwordArea.update();
     }
 
     event click $(#edit-pill) {
@@ -1478,19 +1567,30 @@ event keydown (evt) {
 
 $(body).content(<div style="size:*"><App /><div #msgbox /></div>);
 
+function bringMainToTop() {
+    view.windowState = View.WINDOW_SHOWN;
+    view.windowTopmost = true;
+    view.windowTopmost = false;
+}
+
 function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
-    handler.closing(x, y, w, h);
-    if (handler.is_close_protected()) {
+    var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
+    if (handler.is_close_protected() || !isquicksupport) {
+        handler.hide_to_tray(x, y, w, h);
         view.windowState = View.WINDOW_HIDDEN;
         return false;
     }
+    handler.closing(x, y, w, h);
     return true;
 }
 
 function self.ready() {
     var r = handler.get_size();
-	var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());	
+	var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
+    if (!isquicksupport) {
+        handler.ensure_tray();
+    }
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
 		if (r[2] >= sw && r[3] >= sh) {
@@ -1546,18 +1646,63 @@ function showAbout() {
     myIdMenu.showAbout();
 }
 
+var settingsPopup = null;
+
+function openSettingsPopup() {
+    directBase = handler.direct_connections_blocker();
+    if (settingsPopup) {
+        try {
+            settingsPopup.windowState = View.WINDOW_SHOWN;
+            settingsPopup.refreshSettings();
+            return;
+        } catch(e) {
+            settingsPopup = null;
+        }
+    }
+    var params = {
+        type: View.FRAME_WINDOW,
+        width: scaleIt(500),
+        height: scaleIt(640),
+        client: true,
+        caption: translate("Settings") + " — VNview",
+        url: self.url("settings.html"),
+        parameters: {
+            dark: isDarkTheme(),
+            icon: handler.get_icon(),
+            renderContent: function() { return app.renderSettingsPanel(); },
+            onRowClick: function(id) {
+                if (!id) return;
+                if (serverSettingLocked(id)) return;
+                if (id.indexOf("toggle-") == 0) {
+                    handleSettingsToggle(id);
+                } else {
+                    handleSettingsAction(id);
+                }
+                if (settingsPopup) {
+                    try { settingsPopup.refreshSettings(); } catch(e) {}
+                }
+            },
+            getOption: function(k) {
+                return handler.get_option(k);
+            },
+            onSavePrivacy: function(t, d, fg, bg, img) {
+                handler.save_privacy_options((t || "").trim(), (d || "").trim(), (fg || "").trim(), (bg || "").trim(), (img || "").trim());
+                if (settingsPopup) {
+                    try { settingsPopup.refreshSettings(); } catch(e) {}
+                }
+            },
+            onClose: function() { settingsPopup = null; },
+        },
+    };
+    settingsPopup = view.window(params);
+}
+
 function showSettings() {
-    showSettingsPanel();
+    openSettingsPopup();
 }
 
 function showSettingsPanel() {
-    settingsPanelOpen = !settingsPanelOpen;
-    if (settingsPanelOpen) directBase = handler.direct_connections_blocker();
-    app.update();
-    if (settingsPanelOpen) {
-        var close = $(#settings-panel .settings-close);
-        if (close) close.state.focus = true;
-    }
+    openSettingsPopup();
 }
 
 function closeSettingsPanel() {
@@ -1823,6 +1968,33 @@ function handleSettingsAction(id) {
             handler.request_microphone_access();
         }
         return;
+    } else if (actionId == "privacy-text") {
+        var cur = handler.get_option("privacy-mode-text") || "VNview — Chế độ bảo mật";
+        msgbox("custom-server", "Nội dung chế độ bảo mật", <div .form>
+            <div><span>Nhập nội dung hiển thị:</span><input|text #pm_text value={cur} style="width:100%;margin-top:6px;" /></div>
+        </div>, "", function(res=null) {
+            if (!res) return;
+            handler.set_option("privacy-mode-text", (res.pm_text || "").trim());
+            if (settingsPopup) { try { settingsPopup.refreshSettings(); } catch(e) {} }
+        });
+    } else if (actionId == "privacy-fg") {
+        var cur = handler.get_option("privacy-mode-fg-color") || "#FFFFFF";
+        msgbox("custom-server", "Màu chữ chế độ bảo mật", <div .form>
+            <div><span>Mã màu Hex (VD: #FFFFFF, #EF4444, #38BDF8, #FACC15):</span><input|text #pm_fg value={cur} style="width:100%;margin-top:6px;" /></div>
+        </div>, "", function(res=null) {
+            if (!res) return;
+            handler.set_option("privacy-mode-fg-color", (res.pm_fg || "").trim());
+            if (settingsPopup) { try { settingsPopup.refreshSettings(); } catch(e) {} }
+        });
+    } else if (actionId == "privacy-bg") {
+        var cur = handler.get_option("privacy-mode-bg-color") || "#111827";
+        msgbox("custom-server", "Màu nền chế độ bảo mật", <div .form>
+            <div><span>Mã màu Hex (VD: #111827, #0F172A, #334155, #450A0A):</span><input|text #pm_bg value={cur} style="width:100%;margin-top:6px;" /></div>
+        </div>, "", function(res=null) {
+            if (!res) return;
+            handler.set_option("privacy-mode-bg-color", (res.pm_bg || "").trim());
+            if (settingsPopup) { try { settingsPopup.refreshSettings(); } catch(e) {} }
+        });
     } else if (actionId == "dashboard-link") {
         showDashboardLinkDialog();
     } else if (actionId == "identity-key") {

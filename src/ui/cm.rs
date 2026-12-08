@@ -106,6 +106,10 @@ impl InvokeUiCM for CmUiHandler {
         self.call("showElevation", &make_args!(show));
     }
 
+    fn show_cm(&self) {
+        self.call("bring_to_top", &[]);
+    }
+
     fn update_voice_call_state(&self, client: &crate::ui_cm_interface::Client) {
         self.call(
             "updateVoiceCallState",
@@ -214,6 +218,15 @@ impl CmConnectionManager {
 
     fn get_icon(&mut self) -> String {
         super::get_icon()
+    }
+
+    fn ensure_tray(&self) {
+        #[cfg(windows)]
+        if !crate::check_process("--tray", false) {
+            if let Ok(exe) = std::env::current_exe() {
+                std::process::Command::new(&exe).arg("--tray").spawn().ok();
+            }
+        }
     }
 
     fn check_click_time(&mut self, id: i32) {
@@ -348,6 +361,7 @@ impl wireui::EventHandler for CmConnectionManager {
         fn check_click_time(i32);
         fn get_click_time();
         fn get_icon();
+        fn ensure_tray();
         fn close(i32);
         fn remove_disconnected_connection(i32);
         fn quit();

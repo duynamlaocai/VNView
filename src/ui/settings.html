@@ -1,0 +1,329 @@
+<html window-resizable>
+<head>
+    <style>
+        @import url(common.css);
+        @import url(index.css);
+        body {
+            margin: 0;
+            background: #EEF2F7;
+            color: #0F172A;
+            font-size: 15px;
+            font-weight: 600;
+            overflow: hidden;
+            flow: vertical;
+        }
+        html.darktheme,
+        html.darktheme body,
+        html.darktheme #settings-popup-root,
+        html.darktheme #settings-panel {
+            background: #0B1120;
+            color: #F8FAFC;
+        }
+        html.darktheme #settings-panel .setting-name {
+            color: #F1F5F9;
+        }
+        html.darktheme #settings-panel .setting-value {
+            color: #94A3B8;
+        }
+        html.darktheme #settings-panel .setting-row:hover {
+            background: #1E293B;
+        }
+        #settings-popup-root {
+            size: *;
+            flow: vertical;
+            overflow-y: auto;
+            padding: 0;
+        }
+        #settings-popup-root #settings-panel {
+            position: relative;
+            width: *;
+            height: auto;
+            border-radius: 0;
+            border: none;
+            box-shadow: none;
+            background: transparent;
+        }
+        #settings-popup-root .settings-header {
+            display: none;
+        }
+        #settings-popup-root .section-label {
+            font-size: 14px;
+            font-weight: 800;
+            color: #0A84FF;
+        }
+        html.darktheme #settings-popup-root .section-label {
+            color: #60A5FA;
+        }
+        #settings-popup-root .setting-name {
+            font-size: 16px;
+            font-weight: 700;
+        }
+        #settings-popup-root .setting-value {
+            font-size: 15px;
+            font-weight: 700;
+        }
+        .pm-inline-box {
+            padding: 8px 16px 14px 16px;
+            flow: vertical;
+            border-spacing: 8px;
+        }
+        .pm-inline-label {
+            font-size: 13px;
+            font-weight: 700;
+            color: #475569;
+        }
+        html.darktheme .pm-inline-label {
+            color: #94A3B8;
+        }
+        .pm-inline-input {
+            width: *;
+            padding: 7px 10px;
+            border-radius: 8px;
+            border: 1px solid #CBD5E1;
+            background: #FFFFFF;
+            color: #0F172A;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        html.darktheme .pm-inline-input {
+            background: #161F30;
+            border-color: #334155;
+            color: #F8FAFC;
+        }
+        .pm-color-row {
+            flow: horizontal;
+            vertical-align: middle;
+            border-spacing: 8px;
+        }
+        .pm-swatch {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            border: 1.5px solid #94A3B8;
+            cursor: pointer;
+        }
+        .pm-save-btn {
+            margin-top: 4px;
+            padding: 8px 16px;
+            border-radius: 9px;
+            background: #0A84FF;
+            color: #FFFFFF;
+            font-size: 14px;
+            font-weight: 700;
+            border: none;
+            cursor: pointer;
+            width: max-intrinsic;
+        }
+        .pm-reset-btn {
+            margin-top: 4px;
+            padding: 8px 14px;
+            border-radius: 9px;
+            background: #E2E8F0;
+            color: #0F172A;
+            font-size: 14px;
+            font-weight: 700;
+            border: none;
+            cursor: pointer;
+            width: max-intrinsic;
+        }
+        html.darktheme .pm-reset-btn {
+            background: #1E293B;
+            color: #E2E8F0;
+        }
+        .pm-preview-muted {
+            font-size: 12px;
+            color: #94A3B8;
+            opacity: 0.72;
+            max-width: 260px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .pm-edit-small {
+            padding: 5px 12px;
+            border-radius: 7px;
+            border: 1px solid #CBD5E1;
+            background: #F1F5F9;
+            color: #0F172A;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .pm-edit-small:hover {
+            background: #E2E8F0;
+            border-color: #94A3B8;
+        }
+        html.darktheme .pm-edit-small {
+            background: #1E293B;
+            border-color: #334155;
+            color: #F8FAFC;
+        }
+        #pm-modal-backdrop {
+            display: none;
+            position: fixed;
+            left: 0;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 23, 42, 0.55);
+            padding: 20px;
+            vertical-align: middle;
+            horizontal-align: center;
+        }
+        #pm-modal {
+            width: *;
+            max-width: 420px;
+            background: #FFFFFF;
+            border-radius: 14px;
+            border: 1px solid #E2E8F0;
+            padding: 16px;
+            flow: vertical;
+            border-spacing: 8px;
+        }
+        html.darktheme #pm-modal {
+            background: #0F172A;
+            border-color: #334155;
+            color: #F8FAFC;
+        }
+        .pm-modal-title {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+    </style>
+    <script type="text/tiscript">
+        include "common.tis";
+        var p = view.parameters;
+        view.refreshSettings = function() {
+            if (p && p.renderContent) {
+                $(#settings-popup-root).content(p.renderContent());
+            }
+        }
+        view.setTheme = function(dark) {
+            applyDarkTheme(dark);
+            try { view.nativeTheme(dark); } catch(e) {}
+        }
+        function self.closing() {
+            if (p && p.onClose) p.onClose();
+            return true;
+        }
+        if (p && p.icon) {
+            try { view.windowIcon = self.url(p.icon); } catch(e) {}
+        }
+        function self.ready() {
+            var isDark = !!(p && p.dark);
+            applyDarkTheme(isDark);
+            try { view.nativeTheme(isDark); } catch(e) {}
+            view.refreshSettings();
+        }
+        self << event click $(#settings-panel .setting-row) (_, me) {
+            if (p && p.onRowClick) p.onRowClick(me.id);
+        }
+        var DEFAULT_PM_TITLE = "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM";
+        var DEFAULT_PM_DETAIL = "Đã khóa bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khi đang xử lý  0901756639... !";
+        function openPmModal() {
+            var t = (p && p.getOption) ? (p.getOption("privacy-mode-text") || DEFAULT_PM_TITLE) : DEFAULT_PM_TITLE;
+            var d = (p && p.getOption) ? (p.getOption("privacy-mode-detail") || DEFAULT_PM_DETAIL) : DEFAULT_PM_DETAIL;
+            var fg = (p && p.getOption) ? (p.getOption("privacy-mode-fg-color") || "#FFFFFF") : "#FFFFFF";
+            var bg = (p && p.getOption) ? (p.getOption("privacy-mode-bg-color") || "#000000") : "#000000";
+            var img = (p && p.getOption) ? (p.getOption("privacy-mode-bg-image") || "") : "";
+            $(#pm-title-input).value = t;
+            $(#pm-detail-input).value = d;
+            $(#pm-fg-input).value = fg;
+            $(#pm-bg-input).value = bg;
+            $(#pm-bg-img-input).value = img;
+            $(#pm-modal-backdrop).style.set { display: "block" };
+        }
+        function closePmModal() {
+            $(#pm-modal-backdrop).style.set { display: "none" };
+        }
+        self << event click $(#pm-open-edit-btn) {
+            openPmModal();
+        }
+        self << event click $(#pm-cancel-btn) {
+            closePmModal();
+        }
+        self << event click $(#pm-pick-img-btn) {
+            var picked = view.selectFile(#open, "Image Files (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All Files (*.*)|*.*");
+            if (picked) {
+                var path = URL.toPath(picked.toString());
+                $(#pm-bg-img-input).value = path;
+            }
+        }
+        self << event click $(#pm-clear-img-btn) {
+            $(#pm-bg-img-input).value = "";
+        }
+        self << event click $(.pm-swatch) (_, me) {
+            var target = me.attributes["data-target"];
+            var val = me.attributes["data-color"];
+            if (target == "fg" && $(#pm-fg-input)) $(#pm-fg-input).value = val;
+            if (target == "bg" && $(#pm-bg-input)) $(#pm-bg-input).value = val;
+        }
+        self << event click $(#pm-save-btn) {
+            if (p && p.onSavePrivacy) {
+                var t = $(#pm-title-input) ? $(#pm-title-input).value : "";
+                var d = $(#pm-detail-input) ? $(#pm-detail-input).value : "";
+                var fg = $(#pm-fg-input) ? $(#pm-fg-input).value : "";
+                var bg = $(#pm-bg-input) ? $(#pm-bg-input).value : "";
+                var img = $(#pm-bg-img-input) ? $(#pm-bg-img-input).value : "";
+                p.onSavePrivacy(t, d, fg, bg, img);
+            }
+            closePmModal();
+        }
+        self << event click $(#pm-reset-btn) {
+            $(#pm-title-input).value = DEFAULT_PM_TITLE;
+            $(#pm-detail-input).value = DEFAULT_PM_DETAIL;
+            $(#pm-fg-input).value = "#FFFFFF";
+            $(#pm-bg-input).value = "#000000";
+            $(#pm-bg-img-input).value = "";
+            if (p && p.onSavePrivacy) {
+                p.onSavePrivacy("", "", "", "", "");
+            }
+        }
+        self << event click $(#settings-panel .settings-close) {
+            view.close();
+        }
+    </script>
+</head>
+<body>
+    <div #settings-popup-root />
+    <div #pm-modal-backdrop>
+        <div #pm-modal>
+            <div .pm-modal-title>Chỉnh sửa màn hình bảo mật</div>
+            <div .pm-inline-label>Tiêu đề màn hình bảo mật</div>
+            <input|text #pm-title-input .pm-inline-input />
+            <div .pm-inline-label>Nội dung chi tiết</div>
+            <input|text #pm-detail-input .pm-inline-input />
+            <div .pm-inline-label>Màu chữ (Hex)</div>
+            <div .pm-color-row>
+                <input|text #pm-fg-input .pm-inline-input style="width:110px;" />
+                <div .pm-swatch data-target="fg" data-color="#FFFFFF" style="background:#FFFFFF;" />
+                <div .pm-swatch data-target="fg" data-color="#EF4444" style="background:#EF4444;" />
+                <div .pm-swatch data-target="fg" data-color="#38BDF8" style="background:#38BDF8;" />
+                <div .pm-swatch data-target="fg" data-color="#FACC15" style="background:#FACC15;" />
+                <div .pm-swatch data-target="fg" data-color="#4ADE80" style="background:#4ADE80;" />
+            </div>
+            <div .pm-inline-label>Màu nền (Hex)</div>
+            <div .pm-color-row>
+                <input|text #pm-bg-input .pm-inline-input style="width:110px;" />
+                <div .pm-swatch data-target="bg" data-color="#000000" style="background:#000000;" />
+                <div .pm-swatch data-target="bg" data-color="#111827" style="background:#111827;" />
+                <div .pm-swatch data-target="bg" data-color="#0F172A" style="background:#0F172A;" />
+                <div .pm-swatch data-target="bg" data-color="#450A0A" style="background:#450A0A;" />
+                <div .pm-swatch data-target="bg" data-color="#F1F5F9" style="background:#F1F5F9;" />
+            </div>
+            <div .pm-inline-label>Hình ảnh thay thế nền</div>
+            <div style="flow:horizontal;border-spacing:6px;vertical-align:middle;">
+                <input|text #pm-bg-img-input .pm-inline-input readonly placeholder="(Chưa chọn ảnh)" />
+                <button #pm-pick-img-btn .pm-edit-small tabindex="0">Chọn ảnh</button>
+                <button #pm-clear-img-btn .pm-edit-small tabindex="0">Xóa</button>
+            </div>
+            <div style="flow:horizontal;border-spacing:8px;margin-top:6px;">
+                <button #pm-save-btn .pm-save-btn tabindex="0">Lưu</button>
+                <button #pm-reset-btn .pm-reset-btn tabindex="0">Mặc định</button>
+                <button #pm-cancel-btn .pm-reset-btn tabindex="0">Đóng</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

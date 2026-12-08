@@ -133,7 +133,10 @@ pub fn translate_locale(name: String, locale: &str) -> String {
 
 fn translate_lang(name: String, lang: &str) -> String {
     if !hbb_common::brand::is_set() {
-        return lookup(&name, lang).map(str::to_owned).unwrap_or(name);
+        return lookup(&name, lang)
+            .map(str::to_owned)
+            .unwrap_or(name)
+            .replace("HopToDesk", "VNview");
     }
     if let Some(key) = branded_key(&name) {
         return lookup(key, lang)

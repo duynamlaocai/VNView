@@ -2553,6 +2553,14 @@ impl LoginConfigHandler {
                 BoolOption::No
             }
             .into();
+        } else if name == "hide-pc-cursor" {
+            config.hide_pc_cursor.v = !config.hide_pc_cursor.v;
+            option.hide_pc_cursor = if config.hide_pc_cursor.v {
+                BoolOption::Yes
+            } else {
+                BoolOption::No
+            }
+            .into();
         } else {
             let is_set = self
                 .options
@@ -2638,6 +2646,9 @@ impl LoginConfigHandler {
         if self.get_toggle_option("show-my-cursor") {
             msg.show_my_cursor = BoolOption::Yes.into();
         }
+        if self.get_toggle_option("hide-pc-cursor") {
+            msg.hide_pc_cursor = BoolOption::Yes.into();
+        }
         if self.get_toggle_option("follow-remote-cursor") {
             msg.follow_remote_cursor = BoolOption::Yes.into();
         }
@@ -2721,6 +2732,8 @@ impl LoginConfigHandler {
             self.config.view_only.v
         } else if name == "show-my-cursor" {
             self.config.show_my_cursor.v
+        } else if name == "hide-pc-cursor" {
+            self.config.hide_pc_cursor.v
         } else if name == "follow-remote-cursor" {
             self.config.follow_remote_cursor.v
         } else if name == "follow-remote-window" {

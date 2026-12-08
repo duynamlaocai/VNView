@@ -10,6 +10,36 @@ body {
     behavior: connection-manager;
 }
 
+.cm-pin-btn, .cm-hide-btn {
+    pointer-events: auto;
+    width: 26px;
+    height: 26px;
+    margin: 0 !important;
+    padding: 4px !important;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #475569;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.cm-pin-btn:hover, .cm-hide-btn:hover {
+    background: #E2E8F0;
+    color: #0A84FF;
+}
+
+.cm-pin-btn.pinned {
+    background: #DBEAFE;
+    color: #0A84FF;
+}
+
+.cm-pin-btn svg, .cm-hide-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+}
+
 div.content {
     flow: horizontal;
     size: *;
@@ -17,8 +47,29 @@ div.content {
 
 div.right-panel {
     background: color(bg);
-    border-left: color(border) 1px solid;
+    border-right: color(border) 1px solid;
     size: *;
+}
+
+#cm-bubble {
+    size: *;
+    padding: 8px;
+    margin: 0;
+    border-radius: 14px;
+    background: color(bg);
+    border: 1.5px solid color(border);
+    cursor: pointer;
+}
+
+#cm-bubble:hover {
+    border-color: #0A84FF;
+}
+
+#cm-bubble-icon {
+    size: *;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: 50% 50%;
 }
 
 div.chat-header {
@@ -128,8 +179,11 @@ button.window#minimize {
 
 div.window-buttons {
     position: relative;
-    width: 42px;
+    width: 72px;
+    margin-right: 10px;
     height: 100%;
+    flow: horizontal;
+    vertical-align: middle;
 }
 
 div.tab-arrows {
@@ -162,6 +216,73 @@ div.left-panel {
     flow: vertical;
     position: relative;
     background: color(gray-bg);
+}
+
+div.left-panel.compact {
+    width: 175px;
+    height: *;
+}
+
+div.left-panel.compact > div.scroll {
+    padding: 6px;
+    border-spacing: 6px;
+}
+
+div.left-panel.compact div.who {
+    padding: 8px 22px 8px 8px;
+    border-spacing: 6px;
+}
+
+div.left-panel.compact div.avatar {
+    size: 30px;
+    font-size: 15px;
+    line-height: 30px;
+}
+
+div.left-panel.compact div.who div.name {
+    font-size: 0.88em;
+}
+
+div.left-panel.compact div.who div.peer-id,
+div.left-panel.compact div.who div.disclaimer {
+    font-size: 0.75em;
+}
+
+div.left-panel.compact div.perm {
+    padding: 3px 6px;
+    font-size: 0.78em;
+}
+
+div.left-panel.compact div.buttons.footer {
+    padding: 0 6px 6px;
+    border-spacing: 4px;
+}
+
+div.left-panel.compact div.buttons.footer > button {
+    height: 32px;
+    font-size: 0.85em;
+    padding: 0 4px;
+}
+
+div.right-panel div.chat-header span {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+div.right-panel div.chatbox div.name {
+    font-size: 13px;
+    font-weight: 700;
+}
+
+div.right-panel div.chatbox div.text {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45em;
+}
+
+div.right-panel div.chatbox div.send input {
+    font-size: 14px;
+    font-weight: 600;
 }
 
 div.left-panel > div.scroll {

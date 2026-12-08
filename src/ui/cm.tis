@@ -69,6 +69,10 @@ class Body: Reactor.Component
     }
 
     function render() {
+        if (cm_collapsed) {
+            var bubble_svg = <svg viewBox="0 0 40 40" style="size:32px;display:block;margin:*;"><rect x="2" y="2" width="36" height="36" rx="9" fill="#E11D48"/><polygon points="20,9 31,20 20,31 9,20" fill="#FFFFFF"/><polygon points="20,14 26,20 20,26 14,20" fill="#E11D48"/></svg>;
+            return <button #cm-bubble tabindex="-1">{bubble_svg}</button>;
+        }
         if (connections.length == 0)
           return <div style="size:*; margin: * 0; text-align: center;">
                 Waiting for new connection ...
@@ -99,7 +103,11 @@ class Body: Reactor.Component
             {has_chat ? <div class={this.security_code ? "keylock link active" : "keylock link"} tabindex="0" title={translate('View Security Code')}>{cm_shield}</div> : ""}
         </div>;
         return <div .content style="size:*">
-            <div .left-panel>
+            <div .right-panel style={right_style}>
+                {has_chat ? <div .chat-header><span>{translate('Chat')}</span><div .close-chat tabindex="0" title={translate('Close')}>{svg_close}</div></div> : ""}
+                {has_chat ? <ChatBox msgs={c.msgs} callback={callback} /> : ""}
+            </div>
+            <div class={show_chat ? "left-panel compact" : "left-panel"}>
                 <div .scroll>
                 {ti_verified ?
                     <div .brand>
@@ -195,10 +203,6 @@ class Body: Reactor.Component
                     </div>
                     </div>
                 }
-            </div>
-            <div .right-panel style={right_style}>
-                {has_chat ? <div .chat-header><span>{translate('Chat')}</span><div .close-chat tabindex="0" title={translate('Close')}>{svg_close}</div></div> : ""}
-                {has_chat ? <ChatBox msgs={c.msgs} callback={callback} /> : ""}
             </div>
         </div>;
     }
@@ -508,6 +512,23 @@ if (is_osx) {
 } else {
     $(div.window-toolbar).content(<Header />);
     setWindowButontsAndIcon(true);
+    var pin_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>;
+    var hide_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>;
+    $(div.window-buttons).content(<div style="flow:horizontal;vertical-align:middle;border-spacing:6px;">
+        <button #cm-pin-btn .cm-pin-btn tabindex="-1" title="Ghim nổi lên trên">{pin_svg}</button>
+        <button #cm-hide-btn .cm-hide-btn tabindex="-1" title="Thu nhỏ thành biểu tượng nổi">{hide_svg}</button>
+    </div>);
+    self << event click $(#cm-pin-btn) (_, me) {
+        cm_pinned = !cm_pinned;
+        view.windowTopmost = cm_pinned;
+        me.attributes.toggleClass("pinned", cm_pinned);
+    };
+    self << event click $(#cm-hide-btn) {
+        collapse_cm();
+    };
+    self << event click $(#cm-bubble) {
+        expand_cm();
+    };
 }
 
 event click $(.chaticon) {
@@ -539,12 +560,21 @@ function adaptSizeForChat() {
     $(div.right-panel).style.set {
         display: show_chat ? "block" : "none",
     };
-    if (view.windowState == View.WINDOW_MINIMIZED) return;
+    var lp = $(div.left-panel);
+    if (lp) lp.attributes.toggleClass("compact", show_chat);
+    if (cm_collapsed || view.windowState == View.WINDOW_MINIMIZED) return;
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
-    if (show_chat && w < scaleIt(600)) {
-        view.move(x - (scaleIt(600) - w), y, scaleIt(600), h);
-    } else if (!show_chat && w > scaleIt(450)) {
-        view.move(x + (w - scaleIt(300)), y, scaleIt(300), h);
+    var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+    if (h < scaleIt(420)) h = scaleIt(460);
+    if (show_chat) {
+        var tw = scaleIt(620);
+        if (w < tw) {
+            if (x + tw > sx + sw) x = sx + sw - tw - scaleIt(16);
+            if (x < sx) x = sx + scaleIt(16);
+            view.move(x, y, tw, h);
+        }
+    } else if (w > scaleIt(450)) {
+        view.move(x, y, scaleIt(300), h);
     }
 }
 
@@ -573,20 +603,65 @@ function update() {
 
 var cm_silent = false;
 var cm_closed = false;
+var cm_pinned = false;
+var cm_collapsed = false;
+var saved_cm_box = null;
+
+function collapse_cm() {
+    if (cm_collapsed) return;
+    var cur_box = view.box(#rectw, #border, #screen);
+    if (cur_box[2] > scaleIt(150) && cur_box[3] > scaleIt(150)) {
+        saved_cm_box = cur_box;
+    }
+    cm_collapsed = true;
+    $(header).style.set { display: "none" };
+    body.update();
+    var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+    view.windowMinSize = (48, 48);
+    view.windowTopmost = true;
+    view.move(sx + sw - scaleIt(64), sy + sh - scaleIt(130), scaleIt(52), scaleIt(52));
+}
+
+function expand_cm(top_right_chat = false) {
+    if (!cm_collapsed) return;
+    cm_collapsed = false;
+    $(header).style.set { display: "block" };
+    view.windowMinSize = (300, 200);
+    var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
+    var bx = (saved_cm_box && saved_cm_box[2] >= scaleIt(280)) ? saved_cm_box[0] : sx + sw - scaleIt(320);
+    var by = (saved_cm_box && saved_cm_box[3] >= scaleIt(320)) ? saved_cm_box[1] : sy + scaleIt(20);
+    var bw = (saved_cm_box && saved_cm_box[2] >= scaleIt(280)) ? saved_cm_box[2] : scaleIt(300);
+    var bh = (saved_cm_box && saved_cm_box[3] >= scaleIt(320)) ? saved_cm_box[3] : scaleIt(460);
+    if (show_chat) {
+        if (bw < scaleIt(620)) bw = scaleIt(620);
+        if (bh < scaleIt(460)) bh = scaleIt(460);
+        if (top_right_chat) {
+            bx = sx + sw - bw - scaleIt(20);
+            by = sy + scaleIt(20);
+        }
+    }
+    view.move(bx, by, bw, bh);
+    view.windowTopmost = cm_pinned;
+    body.update();
+    self.timer(1ms, adjustHeader);
+}
 
 function minimize_cm() {
-    cm_closed = false;
-    view.windowState = View.WINDOW_MINIMIZED;
+    if (cm_pinned) return;
+    collapse_cm();
 }
 
 function bring_to_top(idx=-1) {
+    if (cm_collapsed) {
+        expand_cm();
+    }
     if (cm_closed || view.windowState == View.WINDOW_HIDDEN || view.windowState == View.WINDOW_MINIMIZED) {
         cm_closed = false;
         view.windowState = View.WINDOW_SHOWN;
         if (idx >= 0) body.cur = idx;
     }
     view.windowTopmost = true;
-    view.windowTopmost = false;
+    if (!cm_pinned) view.windowTopmost = false;
 }
 
 handler.addConnection = function(id, is_file_transfer, is_view_camera, port_forward,
@@ -719,10 +794,22 @@ handler.newMessage = function(id, text) {
     var conn = connections[idx];
     if (!conn) return;
     conn.msgs.push({name: conn.name, text: text, time: getNowStr()});
-    bring_to_top(idx);
+    var wasCollapsed = cm_collapsed;
+    var shouldAdapt = false;
     if (idx == body.cur) {
-        var shouldAdapt = !show_chat;
+        shouldAdapt = !show_chat;
         show_chat = true;
+    }
+    if (wasCollapsed) {
+        expand_cm(true);
+        if (cm_closed || view.windowState == View.WINDOW_HIDDEN || view.windowState == View.WINDOW_MINIMIZED) {
+            cm_closed = false;
+            view.windowState = View.WINDOW_SHOWN;
+        }
+        view.windowTopmost = true;
+        if (!cm_pinned) view.windowTopmost = false;
+    } else {
+        bring_to_top(idx);
         if (shouldAdapt) adaptSizeForChat();
     }
     conn.unreaded += 1;

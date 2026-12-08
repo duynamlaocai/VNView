@@ -22,6 +22,8 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
+import '../widgets/remote_control_panel.dart';
+import '../widgets/virtual_mouse_pad.dart';
 import 'soft_keyboard_edit.dart';
 
 final initText = '1' * 1024;
@@ -70,6 +72,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _physicalFocusNode = FocusNode();
   final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
+  var _showControlPanel = false;
+  var _showVirtualMouse = true;
+  var _hidePcCursor = false;
+  bool _defaultAudioMuted = false;
+  Timer? _bgDisconnectTimer;
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -93,6 +100,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       isSharedPassword: widget.isSharedPassword,
       tokenex: widget.tokenex,
     );
+    if (!_defaultAudioMuted) {
+      _defaultAudioMuted = true;
+      if (!bind.sessionGetToggleOptionSync(
+          sessionId: sessionId, arg: 'disable-audio')) {
+        bind.sessionToggleOption(
+            sessionId: sessionId, value: 'disable-audio');
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       gFFI.dialogManager
@@ -110,6 +125,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         .changeCurrentKey(MessageKey(widget.id, ChatModel.clientModeID));
     _blockableOverlayState.applyFfi(gFFI);
     gFFI.imageModel.addCallbackOnFirstImage((String peerId) {
+      if (!bind.sessionGetToggleOptionSync(
+          sessionId: gFFI.sessionId, arg: 'disable-audio')) {
+        bind.sessionToggleOption(
+            sessionId: gFFI.sessionId, value: 'disable-audio');
+      }
       gFFI.recordingModel
           .updateStatus(bind.sessionGetIsRecording(sessionId: gFFI.sessionId));
       if (gFFI.recordingModel.start) {
@@ -138,6 +158,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _tvToolbarScope.dispose();
     await gFFI.close();
     _timer?.cancel();
+    _bgDisconnectTimer?.cancel();
     _iosPhysicalKeyboardRefocusTimer?.cancel();
     gFFI.dialogManager.dismissAll();
     await SystemChrome.setPreferredOrientations([]);
@@ -157,7 +178,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _bgDisconnectTimer?.cancel();
+      _bgDisconnectTimer = null;
       trySyncClipboard();
+    } else if (state == AppLifecycleState.paused) {
+      final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
+      _bgDisconnectTimer?.cancel();
+      if (minutes > 0) {
+        _bgDisconnectTimer = Timer(Duration(minutes: minutes), () {
+          if (mounted) {
+            closeConnection();
+          }
+        });
+      }
     }
   }
 
@@ -340,17 +374,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
   }
   
-  Widget _bottomWidget() => _showGestureHelp
-      ? getGestureHelp()
-      : (_showBar && gFFI.ffiModel.pi.displays.isNotEmpty
-          ? getBottomAppBar()
-          : Offstage());
+  Widget _bottomWidget() => _showGestureHelp ? getGestureHelp() : Offstage();
 
   @override
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    final showActionButton = keyboardIsVisible || _showGestureHelp;
 
     return WillPopScope(
       onWillPop: () async {
@@ -618,6 +648,67 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           if (showCursorPaint) {
             paints.add(CursorPaint(widget.id));
           }
+          if (_showVirtualMouse) {
+            paints.add(VirtualMousePad(ffi: gFFI));
+          }
+          paints.add(Obx(() {
+            final kbVisible =
+                keyboardVisibilityController.isVisible && _showEdit;
+            if (gFFI.ffiModel.pi.isSet.isFalse ||
+                gFFI.ffiModel.pi.displays.isEmpty ||
+                kbVisible ||
+                _showGestureHelp) {
+              return const Offstage();
+            }
+            return RemoteControlPanel(
+              id: widget.id,
+              ffi: gFFI,
+              visible: _showControlPanel,
+              showVirtualMouse: _hidePcCursor,
+              onToggleVirtualMouse: () async {
+                final nextHide = !_hidePcCursor;
+                setState(() => _hidePcCursor = nextHide);
+                final curHide = bind.sessionGetToggleOptionSync(
+                    sessionId: sessionId, arg: 'hide-pc-cursor');
+                if (curHide != nextHide) {
+                  await bind.sessionToggleOption(
+                      sessionId: sessionId, value: 'hide-pc-cursor');
+                }
+                final curRemote = bind.sessionGetToggleOptionSync(
+                    sessionId: sessionId, arg: 'show-remote-cursor');
+                if (!curRemote) {
+                  await bind.sessionToggleOption(
+                      sessionId: sessionId, value: 'show-remote-cursor');
+                  try {
+                    ShowRemoteCursorState.find(widget.id).value = true;
+                  } catch (_) {}
+                }
+              },
+              onClose: () => setState(() => _showControlPanel = false),
+              onToggleVisible: () =>
+                  setState(() => _showControlPanel = !_showControlPanel),
+              onOpenKeyboard: openKeyboard,
+              onOpenDisplayOptions: () {
+                setState(() => _showEdit = false);
+                showOptions(context, widget.id, gFFI.dialogManager);
+              },
+              onOpenChat: () async {
+                final isSupportVoiceCall = await gFFI.invokeMethod(
+                    "get_value", "KEY_IS_SUPPORT_VOICE_CALL");
+                if (!mounted) return;
+                if (isAndroid && isSupportVoiceCall == true) {
+                  showChatOptions(widget.id);
+                } else {
+                  onPressedTextChat(widget.id);
+                }
+              },
+              onOpenMoreActions: () {
+                setState(() => _showEdit = false);
+                showActions(widget.id);
+              },
+              onDisconnect: () => clientClose(sessionId, gFFI.dialogManager),
+            );
+          }));
           return paints;
         }()));
   }

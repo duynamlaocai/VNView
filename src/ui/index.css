@@ -6,7 +6,10 @@ html {
 
 body {
     overflow: hidden;
-	font-family: 'opensans-semb', Helvetica, Verdana;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    color: #0F172A;
 }
 
 @media platform != "OSX" {
@@ -19,24 +22,24 @@ body {
 .app {
     flow: vertical;
     size: *;
-    background: #F0F4F8;
+    background: #E9EEF5;
 }
 
 .top-bar {
     flow: horizontal;
     width: *;
-    padding: 8px 16px;
+    padding: 12px 20px;
     vertical-align: middle;
     border-spacing: 10px;
-    background: white;
+    background: rgba(255, 255, 255, 0.96);
     border-bottom: 1px solid #E2E8F0;
 }
 
 .brand-name {
-    font-size: 1.2em;
-    font-weight: bold;
-    color: #1E3A5F;
-    letter-spacing: 0.5px;
+    font-size: 1.35em;
+    font-weight: 700;
+    color: #0F172A;
+    letter-spacing: -0.3px;
 }
 
 .top-bar button {
@@ -44,24 +47,164 @@ body {
 }
 
 .brand-logo {
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     vertical-align: middle;
 }
 
-svg#settings-gear {
-    width: 20px;
-    height: 20px;
-    cursor: pointer;
-    color: #64748B;
-    background: none;
+.custom-titlebar {
+    flow: horizontal;
+    width: *;
+    height: 38px;
+    padding: 0 4px 0 12px;
+    vertical-align: middle;
+    border-spacing: 8px;
+    background: #EEF2F7;
+    border-bottom: 1px solid #D5DEE9;
 }
 
-svg#settings-gear:hover, svg#settings-gear:focus {
-    color: #1E3A5F;
-    outline: 1px solid #2C8CFF;
-    outline-offset: 2px;
-    border-radius: 4px;
+.titlebar-logo {
+    width: 22px;
+    height: 22px;
+    vertical-align: middle;
+}
+
+.titlebar-title {
+    font-size: 0.92em;
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: -0.2px;
+}
+
+.titlebar-controls {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 2px;
+}
+
+.titlebar-btn {
+    flow: horizontal;
+    vertical-align: middle;
+    horizontal-align: center;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #1E293B;
+    background: transparent;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.titlebar-btn:hover, .titlebar-btn:focus {
+    background: #EFF3F8;
+    color: #0A84FF;
+}
+
+.titlebar-btn.titlebar-close:hover {
+    background: #EF4444;
+    color: #FFFFFF;
+}
+
+.titlebar-btn svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+}
+
+.tb-dropdown {
+    position: absolute;
+    top: 40px;
+    right: 98px;
+    width: 210px;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+    padding: 6px;
+    z-index: 200;
+    flow: vertical;
+    border-spacing: 2px;
+}
+
+.tb-dropdown-item {
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #0F172A;
+    cursor: pointer;
+}
+
+.tb-dropdown-item:hover, .tb-dropdown-item:focus {
+    background: #EFF6FF;
+    color: #0A84FF;
+}
+
+.tb-dropdown-toggle {
+    flow: horizontal;
+    vertical-align: middle;
+}
+
+.tb-dropdown-toggle > span {
+    width: *;
+}
+
+.tb-dropdown-toggle .toggle-switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: #CBD5E1;
+}
+
+.tb-dropdown-toggle .toggle-switch.toggle-on {
+    background: #0A84FF;
+}
+
+.tb-dropdown-toggle .toggle-knob {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.tb-dropdown-toggle .toggle-switch.toggle-on .toggle-knob {
+    left: 18px;
+}
+
+.connect-status {
+    font-weight: 800;
+    font-size: 15px;
+    color: #0F172A;
+}
+
+.connect-status-icon {
+    width: 10px;
+    height: 10px;
+}
+
+#settings-tab-page {
+    size: *;
+    padding: 14px 20px 20px 20px;
+    background: #F5F7FA;
+    flow: vertical;
+}
+
+.settings-tab-card {
+    size: *;
+    background: #FFFFFF;
+    border-radius: 16px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    flow: vertical;
+    overflow: hidden;
 }
 
 .main-content {
@@ -83,22 +226,23 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     min-width: 140px;
     width: *;
     height: *;
-    background: white;
-    border-radius: 12px;
+    background: #F4F7FB;
+    border-radius: 16px;
+    border: 1px solid #D5DEE9;
     padding: 0;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
     flow: vertical;
 }
 
 .card-header {
     flow: horizontal;
     vertical-align: middle;
-    font-size: 0.75em;
-    font-weight: 600;
+    font-size: 0.9em;
+    font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 1px;
-    color: #64748B;
-    padding: 12px 16px 8px 16px;
+    letter-spacing: 0.6px;
+    color: #1E293B;
+    padding: 14px 18px 10px 18px;
     border-bottom: 1px solid #F1F5F9;
 }
 
@@ -221,11 +365,11 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 }
 
 .id-label {
-    font-size: 0.65em;
-    color: #94A3B8;
+    font-size: 0.85em;
+    color: #334155;
     text-transform: uppercase;
-    letter-spacing: 1.5px;
-    font-weight: 600;
+    letter-spacing: 0.8px;
+    font-weight: 700;
 }
 
 .id-label.clickable {
@@ -257,10 +401,12 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 }
 
 .idbox {
-    font-family: 'opensans-semb', Helvetica, Verdana;
-    color: #1E3A5F;
-    font-size: 1.5em;
-    height: 1.3em;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    color: #0F172A;
+    font-size: 1.9em;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    height: 1.35em;
     user-select: all;
     white-space: nowrap;
     padding: 0;
@@ -286,13 +432,20 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 }
 
 .password-area {
-    border-spacing: 3px;
+    border-spacing: 6px;
+    margin-top: 6px;
+}
+
+.pw-label-row {
+    flow: horizontal;
+    vertical-align: middle;
+    width: *;
 }
 
 .pw-value-row {
     flow: horizontal-wrap;
     vertical-align: middle;
-    border-spacing: 6px;
+    border-spacing: 8px;
 }
 
 .pw-toggle-inline {
@@ -303,22 +456,25 @@ svg#settings-gear:hover, svg#settings-gear:focus {
 }
 
 .pw-label {
-    font-size: 0.85em;
-    color: #64748B;
-    font-weight: 600;
+    font-size: 0.9em;
+    color: #334155;
+    font-weight: 700;
 }
 
 #unattendedlabel {
-    font-size: 0.8em;
-    color: #64748B;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: #334155;
     margin-right: 6px;
 }
 
 .passwordbox {
-    font-family: 'opensans-semb', Helvetica, Verdana;
-    color: #1E3A5F;
-    font-size: 1.5em;
-    height: 1.3em;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    color: #0F172A;
+    font-size: 1.85em;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    height: 1.35em;
     user-select: all;
     white-space: nowrap;
     padding: 0;
@@ -327,28 +483,68 @@ svg#settings-gear:hover, svg#settings-gear:focus {
     cursor: pointer;
 }
 
+.pw-actions-row {
+    flow: horizontal-wrap;
+    vertical-align: middle;
+    border-spacing: 6px;
+}
+
+.pw-icon-btn {
+    flow: horizontal;
+    vertical-align: middle;
+    horizontal-align: center;
+    background: #EFF6FF;
+    border-radius: 10px;
+    padding: 5px 8px;
+    cursor: pointer;
+    color: #0A84FF;
+    border: 1px solid #DBEAFE;
+}
+
+.pw-icon-btn:hover, .pw-icon-btn:focus {
+    background: #DBEAFE;
+}
+
+.pw-icon-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: #0A84FF;
+}
+
 .pw-pill {
     flow: horizontal;
     vertical-align: middle;
     border-spacing: 4px;
-    background: #E3F2FD;
-    border-radius: 12px;
-    padding: 3px 10px 3px 7px;
+    background: #EFF6FF;
+    border: 1px solid #DBEAFE;
+    border-radius: 10px;
+    padding: 4px 11px 4px 8px;
     cursor: pointer;
-    font-size: 0.75em;
-    color: #1565C0;
-    font-weight: 700;
-    margin-left: 6px;
+    font-size: 0.8em;
+    color: #0A84FF;
+    font-weight: 600;
+    margin-left: 0;
 }
 
 .pw-pill:hover {
-    background: #BBDEFB;
+    background: #DBEAFE;
+}
+
+.pw-pill.copied, .pw-pill.copied:hover {
+    background: #E8F5E9;
+    border-color: #BBF7D0;
+    color: #16A34A;
+}
+
+.pw-pill.copied svg {
+    color: #16A34A;
+    stroke: #16A34A;
 }
 
 .pw-pill svg {
-    width: 12px;
-    height: 12px;
-    stroke: #1565C0;
+    width: 13px;
+    height: 13px;
+    stroke: #0A84FF;
     vertical-align: middle;
 }
 
@@ -765,22 +961,26 @@ menu#remote-context li.check-option.selected span {
 }
 
 div.sessions-bar {
-    color: color(light-text);
+    color: #0F172A;
     padding-top: 0;
     border-top: none;
-    margin-bottom: 0.5em;
+    margin-bottom: 0.6em;
     position: relative;
     flow: horizontal;
-    background: white;
-    border-radius: 10px;
-    padding: 4px;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 6px 10px;
     overflow: hidden;
     vertical-align: middle;
 }
 
 div.sessions-tab span {
     display: inline-block;
-    padding: 6px 8px;
+    padding: 7px 14px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #1E293B;
     cursor: pointer;
     @ELLIPSIS;
 }
@@ -791,26 +991,42 @@ div.sessions-tab svg {
 
 div.sessions-tab span.active {
     cursor: default;
-    border-radius: 8px;
-    background: white;
-    color: #2D81D4;
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    border-radius: 9px;
+    background: #FFFFFF;
+    color: #0A84FF;
+    font-weight: 800;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
 }
 
 div.search-id {
-    min-width: 100px;
-    width: 100px;
+    min-width: 165px;
+    width: 175px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 10px;
     padding: 0;
     position: relative;
-    border-radius: 8px;
+}
+
+#remote_id {
+    border-radius: 12px;
+    border: 1.5px solid #CBD5E1;
+    padding: 8px 14px;
+    font-weight: 700;
+}
+
+#remote_id:focus {
+    border-color: #0A84FF;
 }
 
 div.search-id input {
-    font-size: 1em;
-    height: 20px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #1E293B;
+    background: transparent;
+    height: 28px;
     border: none;
-    padding-left: 26px;
+    padding-left: 28px;
     width: *;
     border-radius: 8px;
     overflow: hidden;
@@ -818,9 +1034,9 @@ div.search-id input {
 
 div.search-id span {
     position: absolute;
-    top: 0px;
+    top: 2px;
     padding: 6px;
-    color: color(border);
+    color: #475569;
 }
 
 div.search-id svg {
@@ -1049,14 +1265,130 @@ html.darktheme svg#settings-gear:hover, html.darktheme svg#settings-gear:focus {
     border-radius: 4px;
 }
 
-html.darktheme .card-device, html.darktheme .card-remote {
+html.darktheme .app {
+    background: #0B1120;
+}
+
+html.darktheme .custom-titlebar {
+    background: #111827;
+    border-bottom-color: #1E293B;
+}
+
+html.darktheme .titlebar-title,
+html.darktheme .titlebar-btn {
+    color: #E2E8F0;
+}
+
+html.darktheme .titlebar-btn:hover,
+html.darktheme .titlebar-btn:focus {
     background: #1E293B;
+    color: #60A5FA;
+}
+
+html.darktheme .titlebar-btn.titlebar-close:hover {
+    background: #EF4444;
+    color: #FFFFFF;
+}
+
+html.darktheme .tb-dropdown {
+    background: #1E293B;
+    border-color: #334155;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+html.darktheme .tb-dropdown-item {
+    color: #F1F5F9;
+}
+
+html.darktheme .tb-dropdown-item:hover,
+html.darktheme .tb-dropdown-item:focus {
+    background: #334155;
+    color: #60A5FA;
+}
+
+html.darktheme .card-device, html.darktheme .card-remote {
+    background: #161F30;
+    border-color: #263349;
     box-shadow: none;
 }
 
 html.darktheme .card-header {
     color: #94A3B8;
-    border-bottom-color: #334155;
+    border-bottom: none;
+}
+
+html.darktheme .idbox,
+html.darktheme .passwordbox {
+    color: #F8FAFC;
+}
+
+html.darktheme .id-label,
+html.darktheme .pw-label,
+html.darktheme #unattendedlabel {
+    color: #94A3B8;
+}
+
+html.darktheme #remote_id {
+    background: #0F172A;
+    border-color: #334155;
+    color: #F8FAFC;
+}
+
+html.darktheme .pw-icon-btn,
+html.darktheme .pw-pill,
+html.darktheme .copy-pill,
+html.darktheme .invite-pill {
+    background: #1E293B;
+    border-color: #334155;
+    color: #60A5FA;
+}
+
+html.darktheme .pw-icon-btn:hover,
+html.darktheme .pw-pill:hover,
+html.darktheme .copy-pill:hover,
+html.darktheme .invite-pill:hover {
+    background: #263349;
+}
+
+html.darktheme .pw-icon-btn svg,
+html.darktheme .pw-pill svg,
+html.darktheme .copy-pill svg,
+html.darktheme .invite-pill svg {
+    color: #60A5FA;
+    stroke: #60A5FA;
+}
+
+html.darktheme .sessions-area {
+    background: #161F30;
+    border: 1px solid #263349;
+}
+
+html.darktheme div.sessions-tab span {
+    color: #CBD5E1;
+}
+
+html.darktheme div.sessions-tab span.active {
+    background: #263349;
+    color: #60A5FA;
+    box-shadow: none;
+}
+
+html.darktheme div.search-id {
+    background: #0F172A;
+    border-color: #334155;
+}
+
+html.darktheme div.page-footer {
+    background: #111827;
+    border-top-color: #1E293B;
+    color: #94A3B8;
+}
+
+html.darktheme div.connect-status {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: #94A3B8;
 }
 
 html.darktheme .id-label {
@@ -1148,7 +1480,9 @@ html.darktheme .main-content {
 }
 
 html.darktheme div.sessions-bar {
-    background: #1E293B;
+    background: transparent;
+    border: none;
+    padding: 2px 0;
 }
 
 html.darktheme div.sessions-tab span.active {
@@ -1402,7 +1736,8 @@ div.connect-status {
     border: none;
     background: transparent;
     padding: 0 8px;
-    font-size: 0.7em;
+    font-size: 12px;
+    font-weight: 500;
     color: #64748B;
     white-space: nowrap;
 }
@@ -1906,12 +2241,12 @@ li:disabled, li:disabled:hover {
 }
 
 .section-label {
-    font-size: 0.75em;
-    font-weight: bold;
-    color: #94A3B8;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0A84FF;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    padding: 8px 16px 4px;
+    padding: 10px 16px 4px;
 }
 
 .setting-row {
@@ -2045,10 +2380,12 @@ div.page-footer {
     right: 0;
     bottom: 0;
     flow: horizontal;
-    padding: 4px 12px 5px 12px;
-    font-size: 0.7em;
-    color: #94A3B8;
-    background: #F0F4F8;
+    padding: 6px 16px 8px 16px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0F172A;
+    background: #EEF2F7;
+    border-top: 1px solid #D5DEE9;
 }
 
 html.darktheme div.page-footer {

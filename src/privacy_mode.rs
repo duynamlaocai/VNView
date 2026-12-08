@@ -495,3 +495,307 @@ pub fn is_in_privacy_mode() -> bool {
         .map(|pm| pm.pre_conn_id() != INVALID_PRIVACY_MODE_CONN_ID)
         .unwrap_or(false)
 }
+
+#[cfg(windows)]
+mod win_privacy_image {
+    use hbb_common::config::Config;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use windows::Win32::Foundation::{COLORREF, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC,
+        DeleteObject, DrawTextW, FillRect, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER, DT_NOPREFIX,
+        DT_VCENTER, DT_WORDBREAK, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION,
+        FONT_QUALITY, FW_BOLD, FW_NORMAL, HGDIOBJ, TRANSPARENT,
+    };
+
+    const MAX_MAP_BYTES: usize = 2 * 1024 * 1024;
+    static MAP_VIEW: AtomicUsize = AtomicUsize::new(0);
+    static DEFAULT_PNG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+    fn parse_hex_colorref(hex: &str, default_rgb: (u8, u8, u8)) -> COLORREF {
+        let s = hex.trim().trim_start_matches('#');
+        let (r, g, b) = if s.len() == 6 {
+            let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(default_rgb.0);
+            let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(default_rgb.1);
+            let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(default_rgb.2);
+            (r, g, b)
+        } else {
+            default_rgb
+        };
+        COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
+    }
+
+    fn draw_bg_image(bits: *mut std::ffi::c_void, dst_w: i32, dst_h: i32, path: &str) -> bool {
+        let Ok(bytes) = std::fs::read(path) else {
+            return false;
+        };
+        let Some((src_w, src_h, rgba)) = wireui::engine::paint::decode_image(&bytes) else {
+            return false;
+        };
+        if src_w == 0 || src_h == 0 || rgba.len() < (src_w as usize * src_h as usize * 4) {
+            return false;
+        }
+        let sw = src_w as f64;
+        let sh = src_h as f64;
+        let dw = dst_w as f64;
+        let dh = dst_h as f64;
+        let scale = (dw / sw).max(dh / sh);
+        let crop_w = dw / scale;
+        let crop_h = dh / scale;
+        let off_x = (sw - crop_w) * 0.5;
+        let off_y = (sh - crop_h) * 0.5;
+        unsafe {
+            let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (dst_w * dst_h * 4) as usize);
+            for y in 0..dst_h {
+                let sy = ((off_y + (y as f64 + 0.5) / scale) as usize).min(src_h as usize - 1);
+                let row_dst = (y as usize) * (dst_w as usize) * 4;
+                let row_src = sy * (src_w as usize) * 4;
+                for x in 0..dst_w {
+                    let sx = ((off_x + (x as f64 + 0.5) / scale) as usize).min(src_w as usize - 1);
+                    let sp = row_src + sx * 4;
+                    let dp = row_dst + (x as usize) * 4;
+                    dst[dp] = rgba[sp + 2];     // B
+                    dst[dp + 1] = rgba[sp + 1]; // G
+                    dst[dp + 2] = rgba[sp];     // R
+                    dst[dp + 3] = 255;          // A
+                }
+            }
+        }
+        true
+    }
+
+    fn render_custom_png_sized(
+        w: i32,
+        h: i32,
+        title: &str,
+        detail: &str,
+        fg_hex: &str,
+        bg_hex: &str,
+        bg_image: &str,
+    ) -> Option<Vec<u8>> {
+        let bg = parse_hex_colorref(bg_hex, (0, 0, 0));
+        let fg = parse_hex_colorref(fg_hex, (255, 255, 255));
+        let s = w as f64 / 3440.0;
+
+        unsafe {
+            let hdc = CreateCompatibleDC(None);
+            if hdc.is_invalid() {
+                return None;
+            }
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let hbm = CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+            if bits.is_null() {
+                let _ = DeleteObject(HGDIOBJ(hbm.0));
+                let _ = DeleteDC(hdc);
+                return None;
+            }
+            let old_bm = SelectObject(hdc, HGDIOBJ(hbm.0));
+
+            let has_img = !bg_image.is_empty() && draw_bg_image(bits, w, h, bg_image);
+            if !has_img {
+                let brush = CreateSolidBrush(bg);
+                let full_rc = RECT { left: 0, top: 0, right: w, bottom: h };
+                FillRect(hdc, &full_rc, brush);
+                let _ = DeleteObject(HGDIOBJ(brush.0));
+            }
+
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, fg);
+
+            let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
+            let hfont = CreateFontW(
+                (72.0 * s) as i32, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0,
+                DEFAULT_CHARSET, FONT_OUTPUT_PRECISION(0), FONT_CLIP_PRECISION(0), FONT_QUALITY(0), 0,
+                windows::core::PCWSTR(face.as_ptr()),
+            );
+            let old_font = SelectObject(hdc, HGDIOBJ(hfont.0));
+
+            let mut main_u16: Vec<u16> = title.encode_utf16().collect();
+            let mut main_rc = RECT {
+                left: (160.0 * s) as i32,
+                top: (460.0 * s) as i32,
+                right: w - (160.0 * s) as i32,
+                bottom: (650.0 * s) as i32,
+            };
+            DrawTextW(hdc, &mut main_u16, &mut main_rc, DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_NOPREFIX);
+
+            let hsub = CreateFontW(
+                (42.0 * s) as i32, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0,
+                DEFAULT_CHARSET, FONT_OUTPUT_PRECISION(0), FONT_CLIP_PRECISION(0), FONT_QUALITY(0), 0,
+                windows::core::PCWSTR(face.as_ptr()),
+            );
+            SelectObject(hdc, HGDIOBJ(hsub.0));
+            let mut sub_u16: Vec<u16> = detail.encode_utf16().collect();
+            let mut sub_rc = RECT {
+                left: (200.0 * s) as i32,
+                top: (660.0 * s) as i32,
+                right: w - (200.0 * s) as i32,
+                bottom: (960.0 * s) as i32,
+            };
+            DrawTextW(hdc, &mut sub_u16, &mut sub_rc, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+
+            SelectObject(hdc, old_font);
+            let _ = DeleteObject(HGDIOBJ(hfont.0));
+            let _ = DeleteObject(HGDIOBJ(hsub.0));
+
+            let px_count = (w * h) as usize;
+            let src = std::slice::from_raw_parts(bits as *const u8, px_count * 4);
+            let mut rgba = Vec::with_capacity(px_count * 4);
+            for chunk in src.chunks_exact(4) {
+                rgba.push(chunk[2]);
+                rgba.push(chunk[1]);
+                rgba.push(chunk[0]);
+                rgba.push(255);
+            }
+
+            SelectObject(hdc, old_bm);
+            let _ = DeleteObject(HGDIOBJ(hbm.0));
+            let _ = DeleteDC(hdc);
+
+            let mut out = Vec::new();
+            repng::encode(&mut out, w as u32, h as u32, &rgba).ok()?;
+            Some(out)
+        }
+    }
+
+    fn render_custom_png(
+        title: &str,
+        detail: &str,
+        fg_hex: &str,
+        bg_hex: &str,
+        bg_image: &str,
+    ) -> Option<Vec<u8>> {
+        render_custom_png_sized(1920, 804, title, detail, fg_hex, bg_hex, bg_image)
+    }
+
+    fn ensure_mapped() -> *mut u8 {
+        let cur = MAP_VIEW.load(Ordering::SeqCst);
+        if cur != 0 {
+            return cur as *mut u8;
+        }
+        unsafe {
+            let name = b"Local\\PrivacyModeImage\0".as_ptr() as *const i8;
+            let mut handle = winapi::um::winbase::OpenFileMappingA(0xF001F, 0, name);
+            if handle.is_null() {
+                handle = winapi::um::winbase::CreateFileMappingA(
+                    winapi::um::handleapi::INVALID_HANDLE_VALUE,
+                    std::ptr::null_mut(),
+                    winapi::um::winnt::PAGE_READWRITE,
+                    0,
+                    MAX_MAP_BYTES as u32,
+                    name,
+                );
+            }
+            if handle.is_null() {
+                return std::ptr::null_mut();
+            }
+            let view = winapi::um::memoryapi::MapViewOfFile(handle, 0xF001F, 0, 0, MAX_MAP_BYTES);
+            if view.is_null() {
+                return std::ptr::null_mut();
+            }
+            MAP_VIEW.store(view as usize, Ordering::SeqCst);
+            view as *mut u8
+        }
+    }
+
+    pub fn share(default_png: &[u8]) {
+        {
+            let mut guard = DEFAULT_PNG.lock().unwrap();
+            if guard.is_empty() {
+                *guard = default_png.to_vec();
+            }
+        }
+        ensure_mapped();
+        update();
+    }
+
+    pub fn update() {
+        let custom_text = Config::get_option("privacy-mode-text");
+        let custom_detail = Config::get_option("privacy-mode-detail");
+        let custom_fg = Config::get_option("privacy-mode-fg-color");
+        let custom_bg = Config::get_option("privacy-mode-bg-color");
+        let custom_bg_img = Config::get_option("privacy-mode-bg-image");
+        update_with(custom_text, custom_detail, custom_fg, custom_bg, custom_bg_img);
+    }
+
+    pub fn update_with(
+        custom_text: String,
+        custom_detail: String,
+        custom_fg: String,
+        custom_bg: String,
+        custom_bg_img: String,
+    ) {
+        let ptr = ensure_mapped();
+        if ptr.is_null() {
+            return;
+        }
+        let custom_png = if !custom_text.is_empty()
+            || !custom_detail.is_empty()
+            || !custom_fg.is_empty()
+            || !custom_bg.is_empty()
+            || !custom_bg_img.is_empty()
+        {
+            let txt = if custom_text.is_empty() {
+                "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM"
+            } else {
+                &custom_text
+            };
+            let detail = if custom_detail.is_empty() {
+                "Đã khóa bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khi đang xử lý  0901756639... !"
+            } else {
+                &custom_detail
+            };
+            let fg = if custom_fg.is_empty() { "#FFFFFF" } else { &custom_fg };
+            let bg = if custom_bg.is_empty() { "#000000" } else { &custom_bg };
+            render_custom_png(txt, detail, fg, bg, &custom_bg_img)
+        } else {
+            None
+        };
+
+        let guard = DEFAULT_PNG.lock().unwrap();
+        let bytes: &[u8] = match custom_png.as_deref() {
+            Some(b) if b.len() <= MAX_MAP_BYTES => b,
+            _ => &guard,
+        };
+        if !bytes.is_empty() && bytes.len() <= MAX_MAP_BYTES {
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn share_privacy_mode_image(default_png: &[u8]) {
+    win_privacy_image::share(default_png);
+}
+
+#[cfg(windows)]
+pub fn update_privacy_mode_image() {
+    win_privacy_image::update();
+}
+
+#[cfg(windows)]
+pub fn update_privacy_mode_image_with(
+    title: String,
+    detail: String,
+    fg: String,
+    bg: String,
+    bg_img: String,
+) {
+    win_privacy_image::update_with(title, detail, fg, bg, bg_img);
+}

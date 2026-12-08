@@ -4,7 +4,7 @@ import Foundation
 /// Both the extension and main app use a memory-mapped file in the App Group container
 /// to transfer screen frame data efficiently.
 
-let kAppGroupIdentifier = "group.com.hoptodesk.app"
+let kAppGroupIdentifier = "group.com.vnview.app"
 let kSharedFrameFileName = "screen_frame.bin"
 let kDarwinNotificationName = "com.hoptodesk.app.newframe"
 let kBroadcastStartedNotificationName = "com.hoptodesk.app.broadcaststarted"

@@ -1363,7 +1363,7 @@ pub fn init_brand() {
         Ok(()) => {
             #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
             {
-                wireui::set_app_title(&hbb_common::brand::text("HopToDesk"));
+                wireui::set_app_title(&hbb_common::brand::text("VNview"));
                 if let Some(icon) = hbb_common::brand::file("res/32x32.png") {
                     wireui::set_app_icon_png(icon);
                 }

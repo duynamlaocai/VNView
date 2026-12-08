@@ -135,6 +135,9 @@ pub mod htd_idd {
     }
 
     fn stage_package() -> ResultType<PathBuf> {
+        if DLL_BYTES.is_empty() {
+            hbb_common::bail!("Virtual display driver binary is not bundled in this build");
+        }
         let dir = PathBuf::from(CONFIG_DIR);
         std::fs::create_dir_all(&dir)?;
         for (name, bytes) in [

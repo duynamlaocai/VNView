@@ -721,7 +721,7 @@ class FfiModel with ChangeNotifier {
       showRelayHintDialog(sessionId, type, title, text, dialogManager, peerId);
     } else if (text == kMsgboxTextWaitingForImage) {
       showConnectedWaitingForImage(dialogManager, sessionId, type, title, text);
-    } else if (title == 'Privacy mode') {
+    } else if (title?.toString().toLowerCase() == 'privacy mode') {
       final hasRetry = evt['hasRetry'] == 'true';
       showPrivacyFailedDialog(
           sessionId, type, title, text, link, hasRetry, dialogManager);
@@ -860,8 +860,35 @@ class FfiModel with ChangeNotifier {
       String link,
       bool hasRetry,
       OverlayDialogManager dialogManager) {
-    if (text == 'no_need_privacy_mode_no_physical_displays_tip' ||
-        text == 'Enter privacy mode') {
+    final rawText = text.trim();
+    if (rawText == 'Privacy Mode started.' ||
+        rawText == 'Privacy Mode turned off.' ||
+        rawText == 'Enter privacy mode' ||
+        rawText.toLowerCase().contains('privacy mode started') ||
+        rawText.toLowerCase().contains('privacy mode turned off')) {
+      BotToast.showCustomText(
+        duration: const Duration(milliseconds: 1800),
+        onlyOne: true,
+        align: Alignment.center,
+        toastBuilder: (_) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.black.withOpacity(0.72),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            translate(text),
+            style: const TextStyle(
+              color: Color(0xFF22C55E),
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (text == 'no_need_privacy_mode_no_physical_displays_tip') {
       // There are display changes on the remote side,
       // which will cause some messages to refresh the canvas and dismiss dialogs.
       // So we add a delay here to ensure the dialog is displayed.
