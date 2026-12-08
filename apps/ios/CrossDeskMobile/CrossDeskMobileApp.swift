@@ -44,10 +44,10 @@ enum AppOrientation {
         CrossDeskAppDelegate.supportedOrientations = orientations
         guard UIApplication.shared.applicationState == .active else { return }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            scene.windows.forEach {
-                $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            }
             if #available(iOS 16.0, *) {
+                scene.windows.forEach {
+                    $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                }
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
                     NSLog("CrossDesk orientation update failed: %@", error.localizedDescription)
                 }

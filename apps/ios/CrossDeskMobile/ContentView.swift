@@ -250,40 +250,46 @@ private struct ConnectionHomeView: View {
             .map(\.element)
     }
 
+    @ViewBuilder
+    private func homePanels(isWide: Bool, windowWidth: CGFloat) -> some View {
+        remoteConnectionPanel
+            .frame(width: isWide ? 360 : nil)
+        recentConnectionsPanel(windowWidth: windowWidth)
+            .id(session.history.key)
+            .alert(NSLocalizedString("删除分组", comment: ""),
+                   isPresented: Binding(get: { groupToDelete != nil },
+                                        set: { if !$0 { groupToDelete = nil } }),
+                   presenting: groupToDelete) { group in
+                Button(NSLocalizedString("删除", comment: ""), role: .destructive) {
+                    session.deleteGroup(group.name, in: group.history)
+                }
+                Button(NSLocalizedString("取消", comment: ""), role: .cancel) {}
+            } message: { group in
+                Text(verbatim: group.name + "\n" + NSLocalizedString("组内设备和连接记录将保留。", comment: ""))
+            }
+            .frame(maxHeight: .infinity)
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
 
             GeometryReader { proxy in
                 let isWide = proxy.size.width >= MobileLayout.twoColumnBreakpoint
-                // AnyLayout keeps the fields, focus and scroll view alive when
-                // rotation or iPad multitasking crosses the layout breakpoint.
-                let layout = isWide
-                    ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
-                    : AnyLayout(VStackLayout(spacing: 20))
 
                 ScrollView(.vertical) {
-                    layout {
-                        remoteConnectionPanel
-                            .frame(width: isWide ? 360 : nil)
-                        recentConnectionsPanel(windowWidth: proxy.size.width)
-                            .id(session.history.key)
-                            .alert(NSLocalizedString("删除分组", comment: ""),
-                                   isPresented: Binding(get: { groupToDelete != nil },
-                                                        set: { if !$0 { groupToDelete = nil } }),
-                                   presenting: groupToDelete) { group in
-                                Button(NSLocalizedString("删除", comment: ""), role: .destructive) {
-                                    session.deleteGroup(group.name, in: group.history)
-                                }
-                                Button(NSLocalizedString("取消", comment: ""), role: .cancel) {}
-                            } message: { group in
-                                Text(verbatim: group.name + "\n" + NSLocalizedString("组内设备和连接记录将保留。", comment: ""))
+                    Group {
+                        if isWide {
+                            HStack(alignment: .top, spacing: 24) {
+                                homePanels(isWide: true, windowWidth: proxy.size.width)
                             }
-                            .frame(maxHeight: .infinity)
+                        } else {
+                            VStack(spacing: 20) {
+                                homePanels(isWide: false, windowWidth: proxy.size.width)
+                            }
+                        }
                     }
                     .frame(maxWidth: MobileLayout.homeMaximumWidth)
-                    // Short multitasking windows and the onscreen keyboard
-                    // must not squeeze the recent list below a usable height.
                     .frame(height: max(isWide ? 260 : 420, proxy.size.height - 36),
                            alignment: .top)
                     .frame(maxWidth: .infinity)
@@ -291,7 +297,6 @@ private struct ConnectionHomeView: View {
                     .padding(.top, 24)
                     .padding(.bottom, 12)
                 }
-                .scrollDismissesKeyboard(.interactively)
             }
 
             if session.isConnecting {
