@@ -1,4 +1,4 @@
-name: Build VNview iOS (TrollStore IPA + Sileo DEB)
+name: Build VNview iOS (TrollStore IPA + Cert IPA + AppStore IPA + Sileo DEB)
 
 on:
   workflow_dispatch:
@@ -55,19 +55,18 @@ jobs:
           flutter pub get
           flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.117' }}" --build-number="1"
 
-      - name: Prepare Cert IPA + TrollStore Entitlements & Fake-sign with ldid
+      - name: Package Cert IPA, AppStore IPA, TrollStore IPA, and Sileo DEBs
         run: |
           VER="${{ github.event.inputs.version || '1.46.117' }}"
-          mkdir -p out_cert/Payload out_ios/Payload
+          mkdir -p out_cert/Payload out_store/Payload out_ios/Payload
           cp -R flutter/build/ios/iphoneos/Runner.app out_cert/Payload/VNview.app
+          cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app
           cp -R flutter/build/ios/iphoneos/Runner.app out_ios/Payload/VNview.app
 
-          # 1. Package clean unsigned IPA for Certificate signers (ESign / Scarlet / Sideloadly / AltStore)
+          # 1. Clean unsigned IPA for Certificate signers (ESign / Scarlet / Feather / Sideloadly / AltStore)
           (cd out_cert && zip -qry "../VNview-${VER}-Cert.ipa" Payload)
 
-          # 2. Package clean App Store / TestFlight IPA (stripped of debug/TrollStore entitlements, ready for Apple Distribution signing)
-          mkdir -p out_store/Payload
-          cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app
+          # 2. Clean App Store / TestFlight IPA
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" out_store/Payload/VNview.app/Info.plist || true
           (cd out_store && zip -qry "../VNview-${VER}-AppStore.ipa" Payload)
 
@@ -103,19 +102,16 @@ EOF
 </plist>
 EOF
 
-          # Sign frameworks & dylibs
           find out_ios/Payload/VNview.app -type f \( -name "*.dylib" -o -path "*/Frameworks/*.framework/*" \) -perm +111 -exec ldid -S {} \; || true
           if [ -d "out_ios/Payload/VNview.app/PlugIns/BroadcastUploadExtension.appex" ]; then
             ldid -S/tmp/ext_ent.plist out_ios/Payload/VNview.app/PlugIns/BroadcastUploadExtension.appex
           fi
           ldid -S/tmp/vnview_ent.plist out_ios/Payload/VNview.app
 
-          # 1. Package TrollStore / Cert-signable IPA
-          cd out_ios
-          zip -qry "../VNview-${VER}-TrollStore.ipa" Payload
-          cd ..
+          # 3. Package TrollStore IPA
+          (cd out_ios && zip -qry "../VNview-${VER}-TrollStore.ipa" Payload)
 
-          # 2. Package Sileo Rootless DEB (iOS 15+ Dopamine / palera1n rootless, arm64)
+          # 4. Package Sileo Rootless DEB (iOS 15+ Dopamine / palera1n rootless, arm64)
           mkdir -p deb_rootless/DEBIAN deb_rootless/var/jb/Applications
           cp -R out_ios/Payload/VNview.app deb_rootless/var/jb/Applications/VNview.app
           cat > deb_rootless/DEBIAN/control << EOF
@@ -142,7 +138,7 @@ EOF
           chmod 0755 deb_rootless/DEBIAN/postinst deb_rootless/DEBIAN/prerm
           dpkg-deb -b deb_rootless "VNview-${VER}-Sileo-rootless.deb"
 
-          # 3. Package Sileo Rootful DEB (iOS 15+ palera1n rootful / checkra1n)
+          # 5. Package Sileo Rootful DEB (iOS 15+ palera1n rootful / checkra1n)
           mkdir -p deb_rootful/DEBIAN deb_rootful/Applications
           cp -R out_ios/Payload/VNview.app deb_rootful/Applications/VNview.app
           cat > deb_rootful/DEBIAN/control << EOF
@@ -169,42 +165,42 @@ EOF
           chmod 0755 deb_rootful/DEBIAN/postinst deb_rootful/DEBIAN/prerm
           dpkg-deb -b deb_rootful "VNview-${VER}-Sileo-rootful.deb"
 
-          # 4. Package Sileo Roothide DEB (iOS 15+ Dopamine Roothide / Bootstrap, iphoneos-arm64e)
+          # 6. Package Sileo Roothide DEB (iOS 15+ Dopamine Roothide / Bootstrap, iphoneos-arm64e)
           mkdir -p deb_roothide/DEBIAN deb_roothide/Applications
           cp -R out_ios/Payload/VNview.app deb_roothide/Applications/VNview.app
           cat > deb_roothide/DEBIAN/control << EOF
-          Package: com.vnview.app
-          Name: VNview
-          Version: ${VER}
-          Architecture: iphoneos-arm64e
-          Description: VNview Remote Desktop for iOS 15+ (Roothide Sileo)
-          Maintainer: VNview
-          Author: VNview
-          Section: Utilities
-          Depends: firmware (>= 15.0)
-          EOF
+Package: com.vnview.app
+Name: VNview
+Version: ${VER}
+Architecture: iphoneos-arm64e
+Description: VNview Remote Desktop for iOS 15+ (Roothide Sileo)
+Maintainer: VNview
+Author: VNview
+Section: Utilities
+Depends: firmware (>= 15.0)
+EOF
           cat > deb_roothide/DEBIAN/postinst << 'EOF'
-          #!/bin/sh
-          if command -v uicache >/dev/null 2>&1; then
-            uicache -p /Applications/VNview.app || true
-          elif [ -x /var/jb/usr/bin/uicache ]; then
-            /var/jb/usr/bin/uicache -p /Applications/VNview.app || true
-          fi
-          exit 0
-          EOF
+#!/bin/sh
+if command -v uicache >/dev/null 2>&1; then
+  uicache -p /Applications/VNview.app || true
+elif [ -x /var/jb/usr/bin/uicache ]; then
+  /var/jb/usr/bin/uicache -p /Applications/VNview.app || true
+fi
+exit 0
+EOF
           cat > deb_roothide/DEBIAN/prerm << 'EOF'
-          #!/bin/sh
-          if command -v uicache >/dev/null 2>&1; then
-            uicache -u /Applications/VNview.app || true
-          elif [ -x /var/jb/usr/bin/uicache ]; then
-            /var/jb/usr/bin/uicache -u /Applications/VNview.app || true
-          fi
-          exit 0
-          EOF
+#!/bin/sh
+if command -v uicache >/dev/null 2>&1; then
+  uicache -u /Applications/VNview.app || true
+elif [ -x /var/jb/usr/bin/uicache ]; then
+  /var/jb/usr/bin/uicache -u /Applications/VNview.app || true
+fi
+exit 0
+EOF
           chmod 0755 deb_roothide/DEBIAN/postinst deb_roothide/DEBIAN/prerm
           dpkg-deb -b deb_roothide "VNview-${VER}-Sileo-roothide.deb"
 
-      - name: Upload iOS Artifacts (IPA + Rootless DEB + Rootful DEB)
+      - name: Upload iOS Artifacts (IPA + Rootless/Rootful/Roothide DEB)
         uses: actions/upload-artifact@v4
         with:
           name: VNview-iOS-Builds
