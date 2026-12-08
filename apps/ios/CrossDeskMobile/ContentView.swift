@@ -270,7 +270,8 @@ private struct ConnectionHomeView: View {
             .frame(maxHeight: .infinity)
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var homeScrollContent: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
 
@@ -302,8 +303,11 @@ private struct ConnectionHomeView: View {
             if session.isConnecting {
                 connectionProgressOverlay
             }
-
         }
+    }
+
+    var body: some View {
+        homeScrollContent
         .toolbar {
             if #available(iOS 26.0, *) {
                 navigationToolbar.sharedBackgroundVisibility(.hidden)
@@ -327,8 +331,7 @@ private struct ConnectionHomeView: View {
                 session.connect(password: promptPassword,
                                 rememberPassword: promptRememberPassword, replacement: replacementKey)
             }
-            .presentationDetents([.height(340)])
-            .presentationDragIndicator(.visible)
+            .compatFixedSheet(height: 340)
         }
         .onValueChange(of: session.requestedPasswordPrompt) { prompt in
             guard let prompt else { return }
@@ -339,7 +342,7 @@ private struct ConnectionHomeView: View {
             RecentGroupEditor(device: device, groups: recentGroups) { groups in
                 session.editRecentConnection(device.id, groups: groups)
             }
-            .presentationDetents([.medium, .large])
+            .compatMediumLargeSheet()
         }
         .onValueChange(of: session.history) { _ in
             passwordPromptVisible = false
@@ -1403,6 +1406,27 @@ private extension View {
             self
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatFixedSheet(height: CGFloat) -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.visible)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatMediumLargeSheet() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .presentationDetents([.medium, .large])
         } else {
             self
         }
