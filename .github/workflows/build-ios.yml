@@ -33,6 +33,16 @@ jobs:
         with:
           channel: stable
 
+      - name: Setup vcpkg for arm64-ios (libyuv, libvpx, opus)
+        run: |
+          if [ ! -d "/Users/runner/vcpkg" ]; then
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git /Users/runner/vcpkg
+            /Users/runner/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          fi
+          /Users/runner/vcpkg/vcpkg install --triplet arm64-ios libyuv libvpx opus
+          echo "VCPKG_ROOT=/Users/runner/vcpkg" >> $GITHUB_ENV
+          echo "VCPKG_INSTALLED_ROOT=/Users/runner/vcpkg/installed" >> $GITHUB_ENV
+
       - name: Build Rust static library (aarch64-apple-ios)
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
@@ -62,36 +72,36 @@ jobs:
           (cd out_store && zip -qry "../VNview-${VER}-AppStore.ipa" Payload)
 
           cat > /tmp/vnview_ent.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>com.apple.developer.networking.wifi-info</key>
-            <true/>
-            <key>com.apple.security.application-groups</key>
-            <array>
-              <string>group.com.vnview.app</string>
-            </array>
-            <key>get-task-allow</key>
-            <true/>
-            <key>platform-application</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.developer.networking.wifi-info</key>
+  <true/>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.vnview.app</string>
+  </array>
+  <key>get-task-allow</key>
+  <true/>
+  <key>platform-application</key>
+  <true/>
+</dict>
+</plist>
+EOF
 
           cat > /tmp/ext_ent.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>com.apple.security.application-groups</key>
-            <array>
-              <string>group.com.vnview.app</string>
-            </array>
-          </dict>
-          </plist>
-          EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.vnview.app</string>
+  </array>
+</dict>
+</plist>
+EOF
 
           # Sign frameworks & dylibs
           find out_ios/Payload/VNview.app -type f \( -name "*.dylib" -o -path "*/Frameworks/*.framework/*" \) -perm +111 -exec ldid -S {} \; || true
@@ -109,26 +119,26 @@ jobs:
           mkdir -p deb_rootless/DEBIAN deb_rootless/var/jb/Applications
           cp -R out_ios/Payload/VNview.app deb_rootless/var/jb/Applications/VNview.app
           cat > deb_rootless/DEBIAN/control << EOF
-          Package: com.vnview.app
-          Name: VNview
-          Version: ${VER}
-          Architecture: iphoneos-arm64
-          Description: VNview Remote Desktop for iOS 15+ (A8+ arm64)
-          Maintainer: VNview
-          Author: VNview
-          Section: Utilities
-          Depends: firmware (>= 15.0)
-          EOF
+Package: com.vnview.app
+Name: VNview
+Version: ${VER}
+Architecture: iphoneos-arm64
+Description: VNview Remote Desktop for iOS 15+ (A8+ arm64)
+Maintainer: VNview
+Author: VNview
+Section: Utilities
+Depends: firmware (>= 15.0)
+EOF
           cat > deb_rootless/DEBIAN/postinst << 'EOF'
-          #!/bin/sh
-          /var/jb/usr/bin/uicache -p /var/jb/Applications/VNview.app || true
-          exit 0
-          EOF
+#!/bin/sh
+/var/jb/usr/bin/uicache -p /var/jb/Applications/VNview.app || true
+exit 0
+EOF
           cat > deb_rootless/DEBIAN/prerm << 'EOF'
-          #!/bin/sh
-          /var/jb/usr/bin/uicache -u /var/jb/Applications/VNview.app || true
-          exit 0
-          EOF
+#!/bin/sh
+/var/jb/usr/bin/uicache -u /var/jb/Applications/VNview.app || true
+exit 0
+EOF
           chmod 0755 deb_rootless/DEBIAN/postinst deb_rootless/DEBIAN/prerm
           dpkg-deb -b deb_rootless "VNview-${VER}-Sileo-rootless.deb"
 
@@ -136,26 +146,26 @@ jobs:
           mkdir -p deb_rootful/DEBIAN deb_rootful/Applications
           cp -R out_ios/Payload/VNview.app deb_rootful/Applications/VNview.app
           cat > deb_rootful/DEBIAN/control << EOF
-          Package: com.vnview.app
-          Name: VNview
-          Version: ${VER}
-          Architecture: iphoneos-arm
-          Description: VNview Remote Desktop for iOS 15+ (A8+ rootful)
-          Maintainer: VNview
-          Author: VNview
-          Section: Utilities
-          Depends: firmware (>= 15.0)
-          EOF
+Package: com.vnview.app
+Name: VNview
+Version: ${VER}
+Architecture: iphoneos-arm
+Description: VNview Remote Desktop for iOS 15+ (A8+ rootful)
+Maintainer: VNview
+Author: VNview
+Section: Utilities
+Depends: firmware (>= 15.0)
+EOF
           cat > deb_rootful/DEBIAN/postinst << 'EOF'
-          #!/bin/sh
-          /usr/bin/uicache -p /Applications/VNview.app || true
-          exit 0
-          EOF
+#!/bin/sh
+/usr/bin/uicache -p /Applications/VNview.app || true
+exit 0
+EOF
           cat > deb_rootful/DEBIAN/prerm << 'EOF'
-          #!/bin/sh
-          /usr/bin/uicache -u /Applications/VNview.app || true
-          exit 0
-          EOF
+#!/bin/sh
+/usr/bin/uicache -u /Applications/VNview.app || true
+exit 0
+EOF
           chmod 0755 deb_rootful/DEBIAN/postinst deb_rootful/DEBIAN/prerm
           dpkg-deb -b deb_rootful "VNview-${VER}-Sileo-rootful.deb"
 
