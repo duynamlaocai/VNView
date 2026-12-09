@@ -460,16 +460,16 @@ class _ConnectionPageState extends State<ConnectionPage> {
   Widget _buildRemoteIDTextField() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final w = Container(
-      height: 48,
+      height: 54,
       clipBehavior: Clip.antiAlias,
-      padding: const EdgeInsets.only(left: 12),
+      padding: const EdgeInsets.only(left: 14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: isDark
-              ? Colors.white.withOpacity(0.08)
-              : Colors.black.withOpacity(0.06),
+              ? Colors.white.withOpacity(0.10)
+              : Colors.black.withOpacity(0.08),
         ),
       ),
       child: Row(
@@ -542,7 +542,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       final field = AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,
-                        minFontSize: 18,
+                        minFontSize: 20,
                         autocorrect: false,
                         enableSuggestions: false,
                         textAlign: TextAlign.center,
@@ -557,13 +557,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         style: const TextStyle(
                           fontFamily: 'VNFont',
                           fontWeight: FontWeight.w700,
-                          fontSize: 20,
+                          fontSize: 25,
+                          letterSpacing: 1.0,
                           color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
                           isDense: true,
                           contentPadding:
-                              const EdgeInsets.symmetric(vertical: 12),
+                              const EdgeInsets.symmetric(vertical: 10),
                           hintText: translate('Remote ID'),
                           border: InputBorder.none,
                           hintStyle: const TextStyle(
@@ -647,14 +648,18 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   ),
                   Obx(() => Visibility(
                         visible: !_idEmpty.value,
-                        child: IconButton(
-                            onPressed: () {
-                              setState(() {
-                                _idController.clear();
-                              });
-                            },
-                            icon: Icon(Icons.clear,
-                                size: 20, color: MyTheme.darkGray)),
+                        child: SizedBox(
+                          width: 32,
+                          child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: () {
+                                setState(() {
+                                  _idController.clear();
+                                });
+                              },
+                              icon: Icon(Icons.clear,
+                                  size: 20, color: MyTheme.darkGray)),
+                        ),
                       )),
           Obx(() => SizedBox(
                 height: double.infinity,
@@ -665,13 +670,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         : MyTheme.accent,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
                     shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.only(
-                        topLeft: Radius.circular(10),
-                        bottomLeft: Radius.circular(10),
-                        topRight: Radius.circular(13),
-                        bottomRight: Radius.circular(13),
+                        topLeft: Radius.circular(16),
+                        bottomLeft: Radius.circular(16),
+                        topRight: Radius.circular(23),
+                        bottomRight: Radius.circular(23),
                       ),
                     ),
                   ),
