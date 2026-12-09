@@ -469,6 +469,11 @@ fn apply_window_icon(window: &Window) {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG, big);
             set_class_icon(GCLP_HICON, big);
         }
+        if small == 0 || big == 0 {
+            if let Some(icon) = load_app_icon() {
+                window.set_window_icon(Some(icon));
+            }
+        }
     }
 }
 

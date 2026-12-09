@@ -77,6 +77,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   var _hidePcCursor = false;
   bool _defaultAudioMuted = false;
   Timer? _bgDisconnectTimer;
+  Timer? _tiltHideTimer;
+  String? _tiltTargetOrientation;
+  static const _orientationChannel = MethodChannel('vnview_orientation');
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -139,6 +142,29 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           isKeyboardVisible: keyboardVisibilityController.isVisible);
     });
     if (isIOS) _textController.addListener(_onIOSTextChanged);
+    if (isAndroid) {
+      _orientationChannel.setMethodCallHandler((call) async {
+        if (call.method == 'on_tilt' && mounted) {
+          final target = call.arguments as String?;
+          final isLandscape =
+              MediaQuery.of(context).orientation == Orientation.landscape;
+          final matchesCurrent = (target == 'landscape' && isLandscape) ||
+              (target == 'portrait' && !isLandscape);
+          if (target != null && !matchesCurrent) {
+            _tiltHideTimer?.cancel();
+            setState(() => _tiltTargetOrientation = target);
+            _tiltHideTimer = Timer(const Duration(seconds: 4), () {
+              if (mounted) setState(() => _tiltTargetOrientation = null);
+            });
+          } else {
+            _tiltHideTimer?.cancel();
+            if (_tiltTargetOrientation != null) {
+              setState(() => _tiltTargetOrientation = null);
+            }
+          }
+        }
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -159,6 +185,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     await gFFI.close();
     _timer?.cancel();
     _bgDisconnectTimer?.cancel();
+    _tiltHideTimer?.cancel();
+    if (isAndroid) {
+      _orientationChannel.setMethodCallHandler(null);
+    }
     _iosPhysicalKeyboardRefocusTimer?.cancel();
     gFFI.dialogManager.dismissAll();
     await SystemChrome.setPreferredOrientations([]);
@@ -293,6 +323,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _handleNonIOSSoftKeyboardInput(String newValue) {
+    final val = _textController.value;
+    if (val.composing.isValid && !val.composing.isCollapsed) {
+      // Wait for Android IME (Telex/VNI/Gboard) to commit the word before sending over network
+      return;
+    }
     var oldValue = _value;
     _value = newValue;
     if (oldValue.isNotEmpty &&
@@ -340,7 +375,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (isIOS) {
       _handleIOSSoftKeyboardInput(newValue);
     } else {
-      _handleNonIOSSoftKeyboardInput(newValue);
+      final committed = committedText(_textController.value);
+      if (committed != _value) {
+        _handleNonIOSSoftKeyboardInput(committed);
+      }
     }
   }
   
@@ -650,6 +688,49 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
           if (_showVirtualMouse) {
             paints.add(VirtualMousePad(ffi: gFFI));
+          }
+          if (_tiltTargetOrientation != null &&
+              !(_showEdit && keyboardVisibilityController.isVisible) &&
+              !_showGestureHelp) {
+            paints.add(
+              Positioned(
+                left: 16,
+                bottom: 20,
+                child: Material(
+                  color: Colors.black.withOpacity(0.84),
+                  shape: const CircleBorder(),
+                  elevation: 4,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () async {
+                      final target = _tiltTargetOrientation;
+                      _tiltHideTimer?.cancel();
+                      setState(() => _tiltTargetOrientation = null);
+                      if (target == 'landscape') {
+                        await SystemChrome.setPreferredOrientations([
+                          DeviceOrientation.landscapeLeft,
+                          DeviceOrientation.landscapeRight,
+                        ]);
+                      } else {
+                        await SystemChrome.setPreferredOrientations([
+                          DeviceOrientation.portraitUp,
+                          DeviceOrientation.portraitDown,
+                        ]);
+                      }
+                    },
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        Icons.screen_rotation_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
           }
           paints.add(Obx(() {
             final kbVisible =

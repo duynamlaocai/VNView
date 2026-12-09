@@ -1,5 +1,6 @@
 void* get_rgba();
 void free_rgba(void*);
+const unsigned char* session_get_rgba(const char* session_uuid_str, unsigned long display);
 void set_by_name(const char*, const char*);
 const char* get_by_name(const char*, const char*);
 

@@ -2970,17 +2970,101 @@ pub fn is_local_input_blocked() -> bool {
     LOCAL_INPUT_BLOCKED.load(Ordering::SeqCst)
 }
 
-pub fn block_input(v: bool) -> (bool, String) {
-    let blocked = v;
-    let v = if v { TRUE } else { FALSE };
-    unsafe {
-        if BlockInput(v) == TRUE {
-            LOCAL_INPUT_BLOCKED.store(blocked, Ordering::SeqCst);
-            (true, "".to_owned())
-        } else {
-            (false, format!("Error: {}", io::Error::last_os_error()))
+static BLOCK_HOOK_THREAD_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const WM_EXIT_BLOCK_HOOK: u32 = 0x8002;
+
+unsafe extern "system" fn block_keyboard_ll_proc(
+    code: i32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if code >= 0 && LOCAL_INPUT_BLOCKED.load(Ordering::Relaxed) {
+        let kb = *(lparam as *const winapi::um::winuser::KBDLLHOOKSTRUCT);
+        // Bit 4 (0x10) = LLKHF_INJECTED: allow remote injected input, block physical keyboard
+        if (kb.flags & 0x10) == 0 {
+            return 1;
         }
     }
+    winapi::um::winuser::CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+unsafe extern "system" fn block_mouse_ll_proc(
+    code: i32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if code >= 0 && LOCAL_INPUT_BLOCKED.load(Ordering::Relaxed) {
+        let ms = *(lparam as *const winapi::um::winuser::MSLLHOOKSTRUCT);
+        // Bit 0 (0x01) = LLMHF_INJECTED: allow remote injected mouse, block physical mouse
+        if (ms.flags & 0x01) == 0 {
+            return 1;
+        }
+    }
+    winapi::um::winuser::CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+fn ensure_block_hooks(enable: bool) {
+    use winapi::um::winuser::{
+        DispatchMessageW, GetMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    };
+    if enable {
+        if BLOCK_HOOK_THREAD_ID.load(Ordering::SeqCst) != 0 {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || unsafe {
+            let tid = winapi::um::processthreadsapi::GetCurrentThreadId();
+            BLOCK_HOOK_THREAD_ID.store(tid, Ordering::SeqCst);
+            let hk_kb = SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(block_keyboard_ll_proc),
+                std::ptr::null_mut(),
+                0,
+            );
+            let hk_ms = SetWindowsHookExW(
+                WH_MOUSE_LL,
+                Some(block_mouse_ll_proc),
+                std::ptr::null_mut(),
+                0,
+            );
+            let _ = tx.send(());
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                if msg.message == WM_EXIT_BLOCK_HOOK {
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if !hk_kb.is_null() {
+                UnhookWindowsHookEx(hk_kb);
+            }
+            if !hk_ms.is_null() {
+                UnhookWindowsHookEx(hk_ms);
+            }
+            BLOCK_HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(300));
+    } else {
+        let tid = BLOCK_HOOK_THREAD_ID.swap(0, Ordering::SeqCst);
+        if tid != 0 {
+            unsafe {
+                PostThreadMessageW(tid, WM_EXIT_BLOCK_HOOK, 0, 0);
+            }
+        }
+    }
+}
+
+pub fn block_input(v: bool) -> (bool, String) {
+    let blocked = v;
+    let flag = if v { TRUE } else { FALSE };
+    LOCAL_INPUT_BLOCKED.store(blocked, Ordering::SeqCst);
+    ensure_block_hooks(blocked);
+    unsafe {
+        let _ = BlockInput(flag);
+    }
+    (true, "".to_owned())
 }
 
 pub fn add_recent_document(path: &str) {

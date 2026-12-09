@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string (e.g. 1.46.118)"
+        description: "Version string (e.g. 1.46.119)"
         required: false
-        default: "1.46.118"
+        default: "1.46.119"
   push:
     branches:
       - vnview-ios
@@ -34,6 +34,18 @@ jobs:
           flutter-version: "3.24.5"
           channel: stable
 
+      - name: Cache vcpkg arm64-ios & Rust target
+        uses: actions/cache@v4
+        with:
+          path: |
+            /Users/runner/vcpkg
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/aarch64-apple-ios
+          key: ios-vcpkg-rust-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ios-vcpkg-rust-
+
       - name: Setup vcpkg for arm64-ios (libyuv, libvpx, opus)
         run: |
           if [ ! -d "/Users/runner/vcpkg" ]; then
@@ -54,11 +66,11 @@ jobs:
         working-directory: flutter
         run: |
           flutter pub get
-          flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.118' }}" --build-number="1"
+          flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.119' }}" --build-number="1"
 
       - name: Package Cert IPA, AppStore IPA, TrollStore IPA, and Sileo DEBs
         run: |
-          VER="${{ github.event.inputs.version || '1.46.118' }}"
+          VER="${{ github.event.inputs.version || '1.46.119' }}"
           mkdir -p out_cert/Payload out_store/Payload out_ios/Payload
           cp -R flutter/build/ios/iphoneos/Runner.app out_cert/Payload/VNview.app
           cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app

@@ -1926,9 +1926,7 @@ impl Connection {
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
             );
-            if crate::platform::is_elevated(None).unwrap_or(false) {
-                platform_additions.insert("block_input".into(), json!(true));
-            }
+            platform_additions.insert("block_input".into(), json!(true));
         }
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         platform_additions.insert("relative_mouse".into(), json!(true));

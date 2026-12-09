@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.WindowManager
 import android.media.MediaCodecInfo
@@ -55,6 +56,9 @@ class MainActivity : FlutterActivity() {
     private val logTag = "mMainActivity"
     private var mainService: MainService? = null
     private var tvKeyFrame: TvKeyFrame? = null
+    private var orientationChannel: MethodChannel? = null
+    private var orientationListener: OrientationEventListener? = null
+    private var lastTiltOrientation: String? = null
 
     private val audioRecordHandle = AudioRecordHandle(this, { false })
     
@@ -71,6 +75,28 @@ class MainActivity : FlutterActivity() {
             channelTag
         )
         initFlutterChannel(flutterMethodChannel!!)
+        orientationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "vnview_orientation"
+        )
+        orientationListener?.disable()
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val tilted = when {
+                    orientation in 65..115 || orientation in 245..295 -> "landscape"
+                    orientation in 0..25 || orientation in 335..360 -> "portrait"
+                    else -> null
+                }
+                if (tilted != null && tilted != lastTiltOrientation) {
+                    lastTiltOrientation = tilted
+                    runOnUiThread {
+                        orientationChannel?.invokeMethod("on_tilt", tilted)
+                    }
+                }
+            }
+        }
+        orientationListener?.enable()
         thread {
             try {
                 setCodecInfo()
@@ -148,6 +174,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         Log.e(logTag, "onDestroy")
+        orientationListener?.disable()
+        orientationListener = null
         if (isFinishing) {
             FFI.closeAllSessions()
         }
@@ -498,5 +526,6 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         stopService(Intent(this, FloatingWindowService::class.java))
+        orientationListener?.enable()
     }
 }
