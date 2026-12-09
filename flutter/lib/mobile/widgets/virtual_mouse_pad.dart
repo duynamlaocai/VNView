@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/models/input_model.dart';
@@ -13,25 +14,28 @@ class VirtualMousePad extends StatefulWidget {
   State<VirtualMousePad> createState() => _VirtualMousePadState();
 }
 
-class _VirtualMousePadState extends State<VirtualMousePad> {
-  static const double _width = 58.0;
-  static const double _height = 100.0;
-  static const double _miniScale = 0.48;
-  static const Duration _idleDuration = Duration(seconds: 5);
+enum _MouseZone { none, center, left, right, topLock, wheel, close }
 
-  final GlobalKey _mouseKey = GlobalKey();
+class _VirtualMousePadState extends State<VirtualMousePad> {
+  static const double _padSize = 148.0;
+  static const double _miniSize = 44.0;
+  static const Duration _idleDuration = Duration(seconds: 6);
+
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
   bool _expanded = true;
   bool _leftDown = false;
   bool _rightDown = false;
+  bool _dragLocked = false;
+  bool _wheelActive = false;
+  _MouseZone _activeZone = _MouseZone.none;
   double _wheelAccum = 0.0;
+  double _leftDragDist = 0.0;
+  bool _leftDragging = false;
   Timer? _idleTimer;
   Timer? _leftDragTimer;
   Timer? _trailingMoveTimer;
   DateTime? _lastMoveSent;
-  bool _leftDragging = false;
-  double _leftDragDist = 0.0;
 
   InputModel get _input => widget.ffi.inputModel;
 
@@ -46,6 +50,12 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _idleTimer?.cancel();
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
+    if (_dragLocked || _leftDown) {
+      _input.tapUp(MouseButtons.left);
+    }
+    if (_rightDown) {
+      _input.tapUp(MouseButtons.right);
+    }
     _posNotifier.dispose();
     super.dispose();
   }
@@ -53,34 +63,62 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _resetIdleTimer() {
     _idleTimer?.cancel();
     _idleTimer = Timer(_idleDuration, () {
-      if (mounted && _expanded && !_leftDown && !_rightDown) {
-        setState(() => _expanded = false);
+      if (mounted &&
+          _expanded &&
+          !_leftDown &&
+          !_rightDown &&
+          !_dragLocked &&
+          !_wheelActive) {
+        _collapseToMini();
       }
     });
   }
 
-  void _wakeUp() {
-    if (!_expanded) {
-      setState(() => _expanded = true);
-    }
+  void _collapseToMini() {
+    final screen = MediaQuery.of(context).size;
+    final cur = _pos ?? Offset.zero;
+    final cx = cur.dx + (_padSize - _miniSize) * 0.5;
+    final cy = cur.dy + (_padSize - _miniSize) * 0.5;
+    final nx = cx.clamp(0.0, math.max(0.0, screen.width - _miniSize));
+    final ny = cy.clamp(0.0, math.max(0.0, screen.height - _miniSize));
+    _pos = Offset(nx, ny);
+    _posNotifier.value = _pos;
+    setState(() => _expanded = false);
+  }
+
+  void _expandFromMini() {
+    final screen = MediaQuery.of(context).size;
+    final cur = _pos ?? Offset.zero;
+    final ex = cur.dx - (_padSize - _miniSize) * 0.5;
+    final ey = cur.dy - (_padSize - _miniSize) * 0.5;
+    final nx = ex.clamp(0.0, math.max(0.0, screen.width - _padSize));
+    final ny = ey.clamp(0.0, math.max(0.0, screen.height - _padSize));
+    _pos = Offset(nx, ny);
+    _posNotifier.value = _pos;
+    setState(() => _expanded = true);
     _resetIdleTimer();
   }
 
   void _ensureInitPos(Size screen) {
     if (_pos == null) {
-      _pos = Offset(18, (screen.height - _height) * 0.45);
+      final w = _expanded ? _padSize : _miniSize;
+      final h = _expanded ? _padSize : _miniSize;
+      _pos = Offset(
+        (screen.width - w - 18).clamp(0.0, screen.width),
+        ((screen.height - h) * 0.55).clamp(0.0, screen.height),
+      );
       _posNotifier.value = _pos;
     }
   }
 
   Offset _globalTip() {
     final pos = _pos ?? Offset.zero;
-    return Offset(pos.dx - 16, pos.dy - 24);
+    return Offset(pos.dx - 10, pos.dy - 12);
   }
 
   void _sendCursorTipNow() {
     _lastMoveSent = DateTime.now();
-    final btns = _leftDown
+    final btns = (_leftDown || _dragLocked)
         ? kPrimaryMouseButton
         : (_rightDown ? kSecondaryMouseButton : 0);
     _input.handleMouse(
@@ -105,220 +143,221 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
-    final w = _expanded ? _width : _width * _miniScale;
-    final h = _expanded ? _height : _height * _miniScale;
-    final nx = (cur.dx + delta.dx).clamp(0.0, screen.width - w);
-    final ny = (cur.dy + delta.dy).clamp(0.0, screen.height - h);
+    final size = _expanded ? _padSize : _miniSize;
+    final nx = (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size));
+    final ny = (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size));
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     _moveCursorToMouseTip();
   }
 
-  Widget _buildBody(Size screen) {
-    return Container(
-      key: _mouseKey,
-      width: _width,
-      height: _height,
-      decoration: BoxDecoration(
-        color: const Color(0xFF474C54).withOpacity(0.90),
-        borderRadius: BorderRadius.circular(29),
-        border: Border.all(color: Colors.white24, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.35),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+  _MouseZone _hitTestExpanded(Offset local) {
+    // Top-right close button center around (128, 20), radius 16
+    if ((local - const Offset(128, 20)).distance <= 17) {
+      return _MouseZone.close;
+    }
+    // Top small circle (Drag-lock / hold-left) center (74, 19), radius 17
+    if ((local - const Offset(74, 19)).distance <= 17) {
+      return _MouseZone.topLock;
+    }
+    // Bottom small circle (Scroll wheel) center (74, 129), radius 17
+    if ((local - const Offset(74, 129)).distance <= 17) {
+      return _MouseZone.wheel;
+    }
+    const center = Offset(_padSize * 0.5, _padSize * 0.5);
+    final v = local - center;
+    final dist = v.distance;
+    // Center drag circle radius ~28
+    if (dist <= 29) {
+      return _MouseZone.center;
+    }
+    // Left / right crescents: ring radius 34..62, angles [-50..+50] & [130..230]
+    if (dist >= 31 && dist <= 64) {
+      final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
+      if (deg >= -52 && deg <= 52) {
+        return _MouseZone.right;
+      }
+      if (deg >= 128 || deg <= -128) {
+        return _MouseZone.left;
+      }
+    }
+    return _MouseZone.none;
+  }
+
+  void _toggleDragLock() {
+    _trailingMoveTimer?.cancel();
+    _sendCursorTipNow();
+    if (_dragLocked) {
+      setState(() => _dragLocked = false);
+      _input.tapUp(MouseButtons.left);
+    } else {
+      setState(() => _dragLocked = true);
+      _input.tapDown(MouseButtons.left);
+    }
+  }
+
+  void _releaseAllButtons() {
+    _leftDragTimer?.cancel();
+    _trailingMoveTimer?.cancel();
+    _sendCursorTipNow();
+    if (_leftDown) {
+      _leftDragging = false;
+      _leftDragDist = 0.0;
+      setState(() => _leftDown = false);
+      if (!_dragLocked) {
+        _input.tapUp(MouseButtons.left);
+      }
+    }
+    if (_rightDown) {
+      setState(() => _rightDown = false);
+      _input.tapUp(MouseButtons.right);
+    }
+    if (_wheelActive) {
+      setState(() => _wheelActive = false);
+      _wheelAccum = 0.0;
+    }
+    _activeZone = _MouseZone.none;
+  }
+
+  Widget _buildExpandedPad(Size screen) {
+    return SizedBox(
+      width: _padSize,
+      height: _padSize,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          final zone = _hitTestExpanded(e.localPosition);
+          if (zone == _MouseZone.none) return;
+          _resetIdleTimer();
+          _activeZone = zone;
+
+          switch (zone) {
+            case _MouseZone.close:
+              if (_dragLocked) {
+                _dragLocked = false;
+                _input.tapUp(MouseButtons.left);
+              }
+              _collapseToMini();
+              break;
+            case _MouseZone.topLock:
+              _toggleDragLock();
+              break;
+            case _MouseZone.center:
+              _trailingMoveTimer?.cancel();
+              _sendCursorTipNow();
+              break;
+            case _MouseZone.left:
+              if (_dragLocked) {
+                setState(() => _dragLocked = false);
+                _input.tapUp(MouseButtons.left);
+                _activeZone = _MouseZone.none;
+                break;
+              }
+              _leftDragTimer?.cancel();
+              _leftDragging = false;
+              _leftDragDist = 0.0;
+              _leftDragTimer = Timer(const Duration(milliseconds: 120), () {
+                if (mounted && _leftDown) {
+                  _leftDragging = true;
+                }
+              });
+              setState(() => _leftDown = true);
+              _trailingMoveTimer?.cancel();
+              _sendCursorTipNow();
+              _input.tapDown(MouseButtons.left);
+              break;
+            case _MouseZone.right:
+              setState(() => _rightDown = true);
+              _trailingMoveTimer?.cancel();
+              _sendCursorTipNow();
+              _input.tapDown(MouseButtons.right);
+              break;
+            case _MouseZone.wheel:
+              _wheelAccum = 0.0;
+              setState(() => _wheelActive = true);
+              break;
+            case _MouseZone.none:
+              break;
+          }
+        },
+        onPointerMove: (e) {
+          if (_activeZone == _MouseZone.none) return;
+          _resetIdleTimer();
+          switch (_activeZone) {
+            case _MouseZone.center:
+              if (e.delta != Offset.zero) {
+                _updatePos(e.delta, screen);
+              }
+              break;
+            case _MouseZone.left:
+              if (!_leftDown || e.delta == Offset.zero) return;
+              _leftDragDist += e.delta.distance;
+              if (!_leftDragging && _leftDragDist >= 4.0) {
+                _leftDragging = true;
+              }
+              if (_leftDragging) {
+                _updatePos(e.delta, screen);
+              }
+              break;
+            case _MouseZone.wheel:
+              _wheelAccum += e.delta.dy;
+              if (_wheelAccum.abs() >= 6) {
+                final step = _wheelAccum > 0 ? -1 : 1;
+                _wheelAccum = 0.0;
+                _sendCursorTipNow();
+                _input.scroll(step);
+              }
+              break;
+            default:
+              break;
+          }
+        },
+        onPointerUp: (_) => _releaseAllButtons(),
+        onPointerCancel: (_) => _releaseAllButtons(),
+        child: CustomPaint(
+          size: const Size(_padSize, _padSize),
+          painter: _AwesunMousePainter(
+            leftDown: _leftDown,
+            rightDown: _rightDown,
+            dragLocked: _dragLocked,
+            wheelActive: _wheelActive,
           ),
-        ],
+        ),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(29),
-        child: Column(
-          children: [
-            SizedBox(
-              height: 44,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Row(
-                    children: [
-                      // Left click + hold-to-drag-select
-                      Expanded(
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerDown: (_) {
-                            _resetIdleTimer();
-                            _leftDragTimer?.cancel();
-                            _leftDragging = false;
-                            _leftDragDist = 0.0;
-                            _leftDragTimer =
-                                Timer(const Duration(milliseconds: 120), () {
-                              if (mounted && _leftDown) {
-                                _leftDragging = true;
-                              }
-                            });
-                            setState(() => _leftDown = true);
-                            _trailingMoveTimer?.cancel();
-                            _sendCursorTipNow();
-                            _input.tapDown(MouseButtons.left);
-                          },
-                          onPointerMove: (e) {
-                            _resetIdleTimer();
-                            if (!_leftDown || e.delta == Offset.zero) return;
-                            _leftDragDist += e.delta.distance;
-                            if (!_leftDragging && _leftDragDist >= 4.0) {
-                              _leftDragging = true;
-                            }
-                            if (_leftDragging) {
-                              _updatePos(e.delta, screen);
-                            }
-                          },
-                          onPointerUp: (_) {
-                            _resetIdleTimer();
-                            _leftDragTimer?.cancel();
-                            _trailingMoveTimer?.cancel();
-                            _sendCursorTipNow();
-                            _leftDragging = false;
-                            _leftDragDist = 0.0;
-                            setState(() => _leftDown = false);
-                            _input.tapUp(MouseButtons.left);
-                          },
-                          onPointerCancel: (_) {
-                            _resetIdleTimer();
-                            _leftDragTimer?.cancel();
-                            _trailingMoveTimer?.cancel();
-                            _sendCursorTipNow();
-                            _leftDragging = false;
-                            _leftDragDist = 0.0;
-                            setState(() => _leftDown = false);
-                            _input.tapUp(MouseButtons.left);
-                          },
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: _leftDown
-                                  ? Colors.blueAccent.withOpacity(0.45)
-                                  : Colors.transparent,
-                              border: const Border(
-                                right: BorderSide(
-                                    color: Colors.black26, width: 0.7),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Right click
-                      Expanded(
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerDown: (_) {
-                            _resetIdleTimer();
-                            setState(() => _rightDown = true);
-                            _trailingMoveTimer?.cancel();
-                            _sendCursorTipNow();
-                            _input.tapDown(MouseButtons.right);
-                          },
-                          onPointerUp: (_) {
-                            _resetIdleTimer();
-                            setState(() => _rightDown = false);
-                            _input.tapUp(MouseButtons.right);
-                          },
-                          onPointerCancel: (_) {
-                            _resetIdleTimer();
-                            setState(() => _rightDown = false);
-                            _input.tapUp(MouseButtons.right);
-                          },
-                          child: Container(
-                            color: _rightDown
-                                ? Colors.blueAccent.withOpacity(0.45)
-                                : Colors.transparent,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  // Center scroll wheel
-                  Positioned(
-                    top: 8,
-                    child: Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (_) {
-                        _resetIdleTimer();
-                        _wheelAccum = 0;
-                      },
-                      onPointerMove: (e) {
-                        _resetIdleTimer();
-                        _wheelAccum += e.delta.dy;
-                        if (_wheelAccum.abs() >= 8) {
-                          final step = _wheelAccum > 0 ? -1 : 1;
-                          _wheelAccum = 0;
-                          _moveCursorToMouseTip();
-                          _input.scroll(step);
-                        }
-                      },
-                      onPointerUp: (_) => _wheelAccum = 0,
-                      child: Container(
-                        width: 14,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF282C33),
-                          borderRadius: BorderRadius.circular(7),
-                          border:
-                              Border.all(color: Colors.white12, width: 0.7),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: List.generate(
-                            4,
-                            (_) => Container(
-                              width: 6,
-                              height: 1.5,
-                              color: Colors.white54,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(height: 0.8, color: Colors.black26),
-            // Bottom drag handle: moves virtual mouse & remote cursor
-            Expanded(
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) => _resetIdleTimer(),
-                onPointerMove: (e) {
-                  _resetIdleTimer();
-                  _updatePos(e.delta, screen);
-                },
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 14,
-                        height: 2.2,
-                        decoration: BoxDecoration(
-                          color: Colors.white54,
-                          borderRadius: BorderRadius.circular(1),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Container(
-                        width: 3.5,
-                        height: 3.5,
-                        decoration: const BoxDecoration(
-                          color: Colors.white54,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+    );
+  }
+
+  Widget _buildMiniButton(Size screen) {
+    var moved = false;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) => moved = false,
+      onPointerMove: (e) {
+        if (e.delta.distance > 0.5) moved = true;
+        _updatePos(e.delta, screen);
+      },
+      onPointerUp: (_) {
+        if (!moved) _expandFromMini();
+      },
+      child: Container(
+        width: _miniSize,
+        height: _miniSize,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFF1F242D).withOpacity(0.75),
+          border: Border.all(color: Colors.white54, width: 1.4),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.35),
+              blurRadius: 8,
+              spreadRadius: 1,
             ),
           ],
+        ),
+        child: const Icon(
+          Icons.mouse_outlined,
+          color: Colors.white,
+          size: 21,
         ),
       ),
     );
@@ -329,36 +368,173 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final screen = MediaQuery.of(context).size;
     _ensureInitPos(screen);
 
-    final body = _expanded
-        ? _buildBody(screen)
-        : Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => _wakeUp(),
-            onPointerMove: (e) {
-              _wakeUp();
-              _updatePos(e.delta, screen);
-            },
-            child: Opacity(
-              opacity: 0.65,
-              child: Transform.scale(
-                scale: _miniScale,
-                alignment: Alignment.topLeft,
-                child: IgnorePointer(child: _buildBody(screen)),
-              ),
-            ),
-          );
+    final child =
+        _expanded ? _buildExpandedPad(screen) : _buildMiniButton(screen);
 
     return ValueListenableBuilder<Offset?>(
       valueListenable: _posNotifier,
-      builder: (_, pos, child) {
+      builder: (_, pos, w) {
         final p = pos ?? _pos!;
         return Positioned(
           left: p.dx,
           top: p.dy,
-          child: child!,
+          child: w!,
         );
       },
-      child: body,
+      child: child,
     );
   }
+}
+
+class _AwesunMousePainter extends CustomPainter {
+  final bool leftDown;
+  final bool rightDown;
+  final bool dragLocked;
+  final bool wheelActive;
+
+  const _AwesunMousePainter({
+    required this.leftDown,
+    required this.rightDown,
+    required this.dragLocked,
+    required this.wheelActive,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+
+    final baseColor = const Color(0xFFB8BDC6).withOpacity(0.72);
+    final activeColor = const Color(0xFF3B82F6).withOpacity(0.88);
+    final strokePaint = Paint()
+      ..color = Colors.white.withOpacity(0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    // 1. Center move circle
+    final centerPaint = Paint()
+      ..color = dragLocked
+          ? const Color(0xFF60A5FA).withOpacity(0.82)
+          : baseColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, 25, centerPaint);
+    canvas.drawCircle(center, 25, strokePaint);
+
+    // 2. Left crescent (140 deg to 220 deg)
+    _drawCrescent(
+      canvas,
+      center,
+      innerR: 34,
+      outerR: 54,
+      startAngle: 140 * math.pi / 180,
+      sweepAngle: 80 * math.pi / 180,
+      fillColor: leftDown ? activeColor : baseColor,
+      strokePaint: strokePaint,
+    );
+
+    // 3. Right crescent (-40 deg to +40 deg)
+    _drawCrescent(
+      canvas,
+      center,
+      innerR: 34,
+      outerR: 54,
+      startAngle: -40 * math.pi / 180,
+      sweepAngle: 80 * math.pi / 180,
+      fillColor: rightDown ? activeColor : baseColor,
+      strokePaint: strokePaint,
+    );
+
+    // 4. Top small circle (Drag-lock / Hold Left)
+    const topPos = Offset(74, 19);
+    canvas.drawCircle(
+      topPos,
+      11.5,
+      Paint()..color = dragLocked ? activeColor : baseColor,
+    );
+    canvas.drawCircle(topPos, 11.5, strokePaint);
+
+    // 5. Bottom small circle (Scroll wheel with horizontal ridges)
+    const botPos = Offset(74, 129);
+    canvas.drawCircle(
+      botPos,
+      11.5,
+      Paint()..color = wheelActive ? activeColor : baseColor,
+    );
+    canvas.drawCircle(botPos, 11.5, strokePaint);
+    final ridgePaint = Paint()
+      ..color = const Color(0xFF374151).withOpacity(0.75)
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    for (final dy in [-4.0, -1.3, 1.4, 4.1]) {
+      canvas.drawLine(
+        Offset(botPos.dx - 5.5, botPos.dy + dy),
+        Offset(botPos.dx + 5.5, botPos.dy + dy),
+        ridgePaint,
+      );
+    }
+
+    // 6. Top-right (x) collapse button
+    const closePos = Offset(128, 20);
+    canvas.drawCircle(
+      closePos,
+      10,
+      Paint()..color = const Color(0xFF1F242D).withOpacity(0.65),
+    );
+    canvas.drawCircle(closePos, 10, strokePaint);
+    final xPaint = Paint()
+      ..color = Colors.white70
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(closePos + const Offset(-3.5, -3.5),
+        closePos + const Offset(3.5, 3.5), xPaint);
+    canvas.drawLine(closePos + const Offset(3.5, -3.5),
+        closePos + const Offset(-3.5, 3.5), xPaint);
+  }
+
+  void _drawCrescent(
+    Canvas canvas,
+    Offset center, {
+    required double innerR,
+    required double outerR,
+    required double startAngle,
+    required double sweepAngle,
+    required Color fillColor,
+    required Paint strokePaint,
+  }) {
+    final midR = (innerR + outerR) * 0.5;
+    final thickness = outerR - innerR;
+    final paint = Paint()
+      ..color = fillColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = thickness
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: midR),
+      startAngle,
+      sweepAngle,
+      false,
+      paint,
+    );
+
+    // Subtle outer/inner highlight
+    final highlight = Paint()
+      ..color = strokePaint.color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: outerR - 0.5),
+      startAngle,
+      sweepAngle,
+      false,
+      highlight,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AwesunMousePainter oldDelegate) =>
+      oldDelegate.leftDown != leftDown ||
+      oldDelegate.rightDown != rightDown ||
+      oldDelegate.dragLocked != dragLocked ||
+      oldDelegate.wheelActive != wheelActive;
 }
