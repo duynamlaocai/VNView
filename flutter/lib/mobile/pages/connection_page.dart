@@ -485,7 +485,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final w = Container(
       height: 60,
       clipBehavior: Clip.antiAlias,
-      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+      padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
         borderRadius: BorderRadius.circular(26),
@@ -565,7 +565,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       final field = AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,
-                        minFontSize: 24,
+                        minFontSize: 16,
+                        maxLines: 1,
                         autocorrect: false,
                         enableSuggestions: false,
                         textAlign: TextAlign.center,
@@ -580,14 +581,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         style: const TextStyle(
                           fontFamily: 'VNFont',
                           fontWeight: FontWeight.w800,
-                          fontSize: 30,
-                          letterSpacing: 1.4,
+                          fontSize: 25,
+                          letterSpacing: 0.8,
                           color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 28, vertical: 10),
+                              horizontal: 6, vertical: 10),
                           hintText: translate('Remote ID'),
                           border: InputBorder.none,
                           hintStyle: const TextStyle(
