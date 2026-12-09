@@ -19,6 +19,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   static const Duration _idleDuration = Duration(seconds: 5);
 
   final GlobalKey _mouseKey = GlobalKey();
+  final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
   bool _expanded = true;
   bool _leftDown = false;
@@ -26,6 +27,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   double _wheelAccum = 0.0;
   Timer? _idleTimer;
   Timer? _leftDragTimer;
+  Timer? _trailingMoveTimer;
+  DateTime? _lastMoveSent;
   bool _leftDragging = false;
 
   InputModel get _input => widget.ffi.inputModel;
@@ -40,6 +43,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void dispose() {
     _idleTimer?.cancel();
     _leftDragTimer?.cancel();
+    _trailingMoveTimer?.cancel();
+    _posNotifier.dispose();
     super.dispose();
   }
 
@@ -60,23 +65,37 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   void _ensureInitPos(Size screen) {
-    _pos ??= Offset(18, (screen.height - _height) * 0.45);
+    if (_pos == null) {
+      _pos = Offset(18, (screen.height - _height) * 0.45);
+      _posNotifier.value = _pos;
+    }
   }
 
   Offset _globalTip() {
-    final box = _mouseKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && box.hasSize) {
-      return box.localToGlobal(const Offset(_width * 0.5, -2));
-    }
     final pos = _pos ?? Offset.zero;
-    return Offset(pos.dx + _width * 0.5, pos.dy - 2);
+    return Offset(pos.dx - 16, pos.dy - 24);
   }
 
-  void _moveCursorToMouseTip() {
+  void _sendCursorTipNow() {
+    _lastMoveSent = DateTime.now();
     _input.handleMouse(
       {'buttons': 0, 'type': 'mousemove'},
       _globalTip(),
     );
+  }
+
+  void _moveCursorToMouseTip() {
+    final now = DateTime.now();
+    if (_lastMoveSent == null ||
+        now.difference(_lastMoveSent!).inMilliseconds >= 16) {
+      _trailingMoveTimer?.cancel();
+      _sendCursorTipNow();
+    } else {
+      _trailingMoveTimer?.cancel();
+      _trailingMoveTimer = Timer(const Duration(milliseconds: 16), () {
+        if (mounted) _sendCursorTipNow();
+      });
+    }
   }
 
   void _updatePos(Offset delta, Size screen) {
@@ -85,7 +104,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final h = _expanded ? _height : _height * _miniScale;
     final nx = (cur.dx + delta.dx).clamp(0.0, screen.width - w);
     final ny = (cur.dy + delta.dy).clamp(0.0, screen.height - h);
-    setState(() => _pos = Offset(nx, ny));
+    _pos = Offset(nx, ny);
+    _posNotifier.value = _pos;
     _moveCursorToMouseTip();
   }
 
@@ -289,29 +309,37 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   Widget build(BuildContext context) {
     final screen = MediaQuery.of(context).size;
     _ensureInitPos(screen);
-    final pos = _pos!;
 
-    return Positioned(
-      left: pos.dx,
-      top: pos.dy,
-      child: _expanded
-          ? _buildBody(screen)
-          : Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) => _wakeUp(),
-              onPointerMove: (e) {
-                _wakeUp();
-                _updatePos(e.delta, screen);
-              },
-              child: Opacity(
-                opacity: 0.65,
-                child: Transform.scale(
-                  scale: _miniScale,
-                  alignment: Alignment.topLeft,
-                  child: IgnorePointer(child: _buildBody(screen)),
-                ),
+    final body = _expanded
+        ? _buildBody(screen)
+        : Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => _wakeUp(),
+            onPointerMove: (e) {
+              _wakeUp();
+              _updatePos(e.delta, screen);
+            },
+            child: Opacity(
+              opacity: 0.65,
+              child: Transform.scale(
+                scale: _miniScale,
+                alignment: Alignment.topLeft,
+                child: IgnorePointer(child: _buildBody(screen)),
               ),
             ),
+          );
+
+    return ValueListenableBuilder<Offset?>(
+      valueListenable: _posNotifier,
+      builder: (_, pos, child) {
+        final p = pos ?? _pos!;
+        return Positioned(
+          left: p.dx,
+          top: p.dy,
+          child: child!,
+        );
+      },
+      child: body,
     );
   }
 }

@@ -80,6 +80,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   DateTime? _pausedAt;
   Timer? _bgDisconnectTimer;
   Timer? _tiltHideTimer;
+  Timer? _iosInputCoalesceTimer;
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
 
@@ -172,6 +173,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    _iosInputCoalesceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
@@ -293,46 +295,52 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _handleIOSSoftKeyboardInput(String newValue) {
+    final val = _textController.value;
+    if (val.isComposingRangeValid && !val.composing.isCollapsed) {
+      return;
+    }
     var oldValue = _value;
     _value = newValue;
-    var i = newValue.length - 1;
-    for (; i >= 0 && newValue[i] != '1'; --i) {}
-    var j = oldValue.length - 1;
-    for (; j >= 0 && oldValue[j] != '1'; --j) {}
-    if (i < j) j = i;
-    var subNewValue = newValue.substring(j + 1);
-    var subOldValue = oldValue.substring(j + 1);
-
-    // get common prefix of subNewValue and subOldValue
-    var common = 0;
-    for (;
-        common < subOldValue.length &&
-            common < subNewValue.length &&
-            subNewValue[common] == subOldValue[common];
-        ++common) {}
-
-    // get newStr from subNewValue
-    var newStr = "";
-    if (subNewValue.length > common) {
-      newStr = subNewValue.substring(common);
+    if (oldValue.isNotEmpty &&
+        newValue.isNotEmpty &&
+        oldValue[0] == '1' &&
+        newValue[0] != '1') {
+      oldValue = '';
     }
-
-    // Delete the different part in the old value.
-    for (i = 0; i < subOldValue.length - common; ++i) {
+    final edit = computeSoftKeyboardEdit(oldValue, newValue);
+    final backspaces = edit.backspaces > kMaxSoftKeyboardBackspaces
+        ? kMaxSoftKeyboardBackspaces
+        : edit.backspaces;
+    for (var i = 0; i < backspaces; i++) {
       inputModel.inputKey('VK_BACK');
     }
+    final content = edit.inserted;
+    if (content.isNotEmpty) {
+      if (content == '\n' || content == ' ') {
+        inputChar(content);
+      } else {
+        bind.sessionInputString(sessionId: sessionId, value: content);
+      }
+    }
+  }
 
-    // Input the new string.
-    if (newStr.length > 1) {
-      bind.sessionInputString(sessionId: sessionId, value: newStr);
-    } else if (newStr.isNotEmpty) {
-      inputChar(newStr);
+  void _flushIOSTextInput() {
+    if (!mounted) return;
+    final val = _textController.value;
+    if (val.isComposingRangeValid && !val.composing.isCollapsed) {
+      return;
+    }
+    final committed = committedText(val);
+    if (committed != _value) {
+      _handleIOSSoftKeyboardInput(committed);
     }
   }
 
   void _onIOSTextChanged() {
-    final committed = committedText(_textController.value);
-    if (committed != _value) _handleIOSSoftKeyboardInput(committed);
+    // Coalesce rapid deleteBackward + insertText bursts from third-party iOS IMEs (e.g. Laban Key)
+    _iosInputCoalesceTimer?.cancel();
+    _iosInputCoalesceTimer =
+        Timer(const Duration(milliseconds: 12), _flushIOSTextInput);
   }
 
   void _handleNonIOSSoftKeyboardInput(String newValue) {

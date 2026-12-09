@@ -348,9 +348,13 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
         sessionId: _sessionId, arg: 'show-quality-monitor');
     final privacyModeState = PrivacyModeState.find(widget.id);
 
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final bottomPos =
+        isIOS ? (bottomInset > 0 ? bottomInset + 18.0 : 30.0) : 12.0;
+
     return Positioned(
       right: 12,
-      bottom: 12,
+      bottom: bottomPos,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -709,21 +713,25 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
               ),
             ),
           GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleVisible,
-            child: Container(
-              width: 54,
-              height: 30,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1F2937).withOpacity(0.9),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white24, width: 1),
-              ),
-              child: Icon(
-                widget.visible
-                    ? Icons.keyboard_arrow_down
-                    : Icons.keyboard_arrow_up,
-                color: Colors.white,
-                size: 22,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Container(
+                width: 56,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1F2937).withOpacity(0.9),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white24, width: 1),
+                ),
+                child: Icon(
+                  widget.visible
+                      ? Icons.keyboard_arrow_down
+                      : Icons.keyboard_arrow_up,
+                  color: Colors.white,
+                  size: 22,
+                ),
               ),
             ),
           ),
