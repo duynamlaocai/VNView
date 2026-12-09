@@ -221,8 +221,177 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     _refresh();
   }
 
+  Future<void> _showPowerMenu() async {
+    final pi = widget.ffi.ffiModel.pi;
+    final perms = widget.ffi.ffiModel.permissions;
+    if (pi.platform == kPeerPlatformAndroid) {
+      widget.onClose();
+      widget.ffi.inputModel.onMobilePower();
+      return;
+    }
+    if (perms['restart'] == false || widget.ffi.ffiModel.viewOnly) {
+      showToast(translate('No permission'));
+      return;
+    }
+    widget.onClose();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Nguồn máy tính',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+              leading: const Icon(Icons.power_settings_new,
+                  color: Color(0xFFE11D24)),
+              title: const Text(
+                'Tắt nguồn PC',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                if (pi.platform == kPeerPlatformWindows) {
+                  widget.ffi.inputModel.inputKey('VK_LWIN', down: true);
+                  await Future.delayed(const Duration(milliseconds: 50));
+                  widget.ffi.inputModel.inputKey('VK_R', press: true);
+                  await Future.delayed(const Duration(milliseconds: 50));
+                  widget.ffi.inputModel.inputKey('VK_LWIN', down: false);
+                  await Future.delayed(const Duration(milliseconds: 350));
+                  await bind.sessionInputString(
+                      sessionId: _sessionId, value: 'shutdown /s /t 0');
+                  await Future.delayed(const Duration(milliseconds: 120));
+                  widget.ffi.inputModel.inputKey('VK_RETURN', press: true);
+                  showToast('Đã gửi lệnh tắt nguồn PC');
+                } else {
+                  showRestartRemoteDevice(
+                    pi,
+                    widget.id,
+                    _sessionId,
+                    widget.ffi.dialogManager,
+                  );
+                }
+              },
+            ),
+            const SizedBox(height: 6),
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+              leading:
+                  const Icon(Icons.restart_alt, color: Color(0xFF2563EB)),
+              title: const Text(
+                'Khởi động lại PC',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                showRestartRemoteDevice(
+                  pi,
+                  widget.id,
+                  _sessionId,
+                  widget.ffi.dialogManager,
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showRotateMenu() async {
+    final isLandscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
+    widget.onClose();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Xoay màn hình',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+              selected: isLandscape,
+              selectedTileColor: const Color(0xFFDBEAFE),
+              leading: const Icon(Icons.stay_current_landscape_rounded),
+              title: const Text(
+                'Xoay ngang',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await SystemChrome.setPreferredOrientations([
+                  DeviceOrientation.landscapeLeft,
+                  DeviceOrientation.landscapeRight,
+                ]);
+              },
+            ),
+            const SizedBox(height: 6),
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+              selected: !isLandscape,
+              selectedTileColor: const Color(0xFFDBEAFE),
+              leading: const Icon(Icons.stay_current_portrait_rounded),
+              title: const Text(
+                'Xoay dọc',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await SystemChrome.setPreferredOrientations([
+                  DeviceOrientation.portraitUp,
+                  DeviceOrientation.portraitDown,
+                ]);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final maxPanelHeight =
+        (mq.size.height - mq.padding.top - mq.padding.bottom - 72)
+            .clamp(180.0, 540.0);
     final pi = widget.ffi.ffiModel.pi;
     final perms = widget.ffi.ffiModel.permissions;
     final touchMode = widget.ffi.ffiModel.touchMode;
@@ -242,6 +411,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
           if (widget.visible)
             Container(
               width: 320,
+              constraints: BoxConstraints(maxHeight: maxPanelHeight),
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               decoration: BoxDecoration(
@@ -477,36 +647,14 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                       _ControlTileData(
                         id: 'power',
                         icon: Icons.power_settings_new,
-                        label: 'Tắt nguồn',
-                        onTap: () {
-                          if (pi.platform == kPeerPlatformAndroid) {
-                            widget.ffi.inputModel.onMobilePower();
-                          } else if (perms['restart'] != false) {
-                            widget.onClose();
-                            showRestartRemoteDevice(
-                              pi,
-                              widget.id,
-                              _sessionId,
-                              widget.ffi.dialogManager,
-                            );
-                          }
-                        },
+                        label: 'Nguồn PC',
+                        onTap: _showPowerMenu,
                       ),
                       _ControlTileData(
-                        id: 'restart',
-                        icon: Icons.restart_alt,
-                        label: 'Khởi động lại',
-                        onTap: () {
-                          if (perms['restart'] != false) {
-                            widget.onClose();
-                            showRestartRemoteDevice(
-                              pi,
-                              widget.id,
-                              _sessionId,
-                              widget.ffi.dialogManager,
-                            );
-                          }
-                        },
+                        id: 'rotate',
+                        icon: Icons.screen_rotation_rounded,
+                        label: 'Xoay màn hình',
+                        onTap: _showRotateMenu,
                       ),
                       _ControlTileData(
                         id: 'more',
@@ -520,9 +668,12 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                     ];
 
                     final tiles = _applyOrder(rawTiles);
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
+                    return Flexible(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
                       itemCount: tiles.length,
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
@@ -579,6 +730,8 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                           },
                         );
                       },
+                        ),
+                      ),
                     );
                   }),
                   const SizedBox(height: 12),

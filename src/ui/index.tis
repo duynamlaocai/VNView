@@ -884,6 +884,7 @@ class App: Reactor.Component
                     <div .settings-section>
                         <div .section-label>{translate("Appearance")}</div>
                         <div class={settingRowClass("allow-darktheme")} tabindex="0" id="toggle-allow-darktheme" title={translate("Dark Theme") + " - " + (darkOn ? translate("On") : translate("Off"))}><span .setting-name>{translate("Dark Theme")}</span><div class={"toggle-switch " + toggleClass(darkOn)}><div .toggle-knob /></div></div>
+                        <div .setting-row tabindex="0" id="toggle-autostart" title="Khởi động cùng Windows"><span .setting-name>Khởi động cùng Windows</span><div class={"toggle-switch " + toggleClass(handler.is_autostart())}><div .toggle-knob /></div></div>
                         <div .setting-row .setting-action tabindex="0" id="action-language" title={translate("Language") + " - " + curLangName}><span .setting-name>{translate("Language")}</span><span .setting-value>{curLangName}</span></div>
                     </div>
                     <div .settings-section>
@@ -1590,6 +1591,9 @@ function self.ready() {
 	var isquicksupport = !handler.is_outgoing_only() && (handler.get_option('quicksupport') || handler.running_qs() || handler.is_incoming_only());
     if (!isquicksupport) {
         handler.ensure_tray();
+        if (handler.is_start_silent()) {
+            view.windowState = View.WINDOW_HIDDEN;
+        }
     }
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
@@ -1829,6 +1833,8 @@ function handleSettingsToggle(id, localInputConfirmed = false) {
             msgbox("custom-nocancel-dismissible", translate("Multi-user server mode"), translate("Multi-user server mode is on. Open HopToDesk as an administrator, set a new permanent password and set up two-factor authentication again."));
             return;
         }
+    } else if (optionId == "autostart") {
+        handler.set_autostart(!handler.is_autostart());
     } else if (optionId == "allow-darktheme") {
         handler.set_option("allow-darktheme", handler.get_option("allow-darktheme") == "Y" ? "" : "Y");
         updateTheme();

@@ -159,7 +159,23 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                 std::thread::spawn(|| crate::handle_url_scheme(String::new()));
             }
             #[cfg(not(target_os = "macos"))]
-            crate::run_me::<&str>(vec![]).ok();
+            {
+                std::thread::spawn(|| {
+                    let mut shown = false;
+                    if let Ok(rt) = hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                        rt.block_on(async {
+                            if let Ok(mut c) = crate::ipc::connect(300, "_ui").await {
+                                if c.send(&Data::ShowCm).await.is_ok() {
+                                    shown = true;
+                                }
+                            }
+                        });
+                    }
+                    if !shown {
+                        crate::run_me::<&str>(vec![]).ok();
+                    }
+                });
+            }
             return;
         }
         #[cfg(target_os = "macos")]
@@ -317,37 +333,7 @@ pub fn make_tray() -> hbb_common::ResultType<()> {
                         if last_click.elapsed() < std::time::Duration::from_secs(1) {
                             return;
                         }
-                        if session_count > 0 {
-                            std::thread::spawn(|| {
-                                let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
-                                    .enable_all()
-                                    .build();
-                                if let Ok(rt) = rt {
-                                    rt.block_on(async {
-                                        let mut shown = false;
-                                        if let Ok(mut c) = crate::ipc::connect(300, "_cm").await {
-                                            if c.send(&Data::ShowCm).await.is_ok() {
-                                                shown = true;
-                                            }
-                                        }
-                                        #[cfg(windows)]
-                                        if let Some(sid) = crate::platform::get_current_process_session_id() {
-                                            let p = crate::ipc::session_cm_postfix(sid);
-                                            if let Ok(mut c) = crate::ipc::connect(300, &p).await {
-                                                if c.send(&Data::ShowCm).await.is_ok() {
-                                                    shown = true;
-                                                }
-                                            }
-                                        }
-                                        if !shown {
-                                            crate::run_me::<&str>(vec![]).ok();
-                                        }
-                                    });
-                                }
-                            });
-                        } else {
-                            open_func();
-                        }
+                        open_func();
                         last_click = std::time::Instant::now();
                     }
                 }

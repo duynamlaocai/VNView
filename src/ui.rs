@@ -121,6 +121,7 @@ pub fn start(args: &mut [String]) {
 	
 	if args.is_empty()
 		|| args_string.is_empty()
+		|| args[0] == "--silent"
 		|| args[0] == "--qs"
 		|| (!args[0].starts_with("--") && std::env::current_exe().ok()
 			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().contains("-qs")))
@@ -983,6 +984,41 @@ impl UI {
         is_installed_lower_version()
     }
 
+    fn is_start_silent(&self) -> bool {
+        std::env::args().any(|a| a == "--silent")
+    }
+
+    fn is_autostart(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use winreg::enums::*;
+            use winreg::RegKey;
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            if let Ok(run) = hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run") {
+                return run.get_value::<String, _>("VNview").is_ok();
+            }
+        }
+        false
+    }
+
+    fn set_autostart(&self, enable: bool) {
+        #[cfg(windows)]
+        {
+            use winreg::enums::*;
+            use winreg::RegKey;
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            if let Ok((run, _)) = hkcu.create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run") {
+                if enable {
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = run.set_value("VNview", &format!("\"{}\" --silent", exe.display()));
+                    }
+                } else {
+                    let _ = run.delete_value("VNview");
+                }
+            }
+        }
+    }
+
     fn ensure_tray(&mut self) {
         crate::ui_interface::ensure_tray();
     }
@@ -1644,6 +1680,9 @@ impl wireui::EventHandler for UI {
         fn set_guest_password(String);
         fn get_remote_id();
         fn set_remote_id(String);
+        fn is_start_silent();
+        fn is_autostart();
+        fn set_autostart(bool);
         fn ensure_tray();
         fn save_privacy_options(String, String, String, String, String);
         fn hide_to_tray(i32, i32, i32, i32);

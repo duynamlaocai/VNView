@@ -353,6 +353,7 @@ pub fn core_main() -> Option<Vec<String>> {
         return None;
     }
     if args.is_empty()
+		|| args[0] == "--silent"
 		|| args[0] == "--qs"
 		|| crate::common::is_empty_uni_link(&args[0])
 		|| (!args[0].starts_with("--")

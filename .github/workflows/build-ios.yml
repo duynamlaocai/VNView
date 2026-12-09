@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string (e.g. 1.46.117)"
+        description: "Version string (e.g. 1.46.118)"
         required: false
-        default: "1.46.117"
+        default: "1.46.118"
   push:
     branches:
       - vnview-ios
@@ -15,7 +15,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,11 +53,11 @@ jobs:
         working-directory: flutter
         run: |
           flutter pub get
-          flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.117' }}" --build-number="1"
+          flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.118' }}" --build-number="1"
 
       - name: Package Cert IPA, AppStore IPA, TrollStore IPA, and Sileo DEBs
         run: |
-          VER="${{ github.event.inputs.version || '1.46.117' }}"
+          VER="${{ github.event.inputs.version || '1.46.118' }}"
           mkdir -p out_cert/Payload out_store/Payload out_ios/Payload
           cp -R flutter/build/ios/iphoneos/Runner.app out_cert/Payload/VNview.app
           cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app
