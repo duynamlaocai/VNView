@@ -16,7 +16,9 @@ class RemoteControlPanel extends StatefulWidget {
   final FFI ffi;
   final bool visible;
   final bool showVirtualMouse;
+  final bool showPcKeyboard;
   final VoidCallback onToggleVirtualMouse;
+  final VoidCallback onTogglePcKeyboard;
   final VoidCallback onClose;
   final VoidCallback onToggleVisible;
   final VoidCallback onOpenKeyboard;
@@ -31,7 +33,9 @@ class RemoteControlPanel extends StatefulWidget {
     required this.ffi,
     required this.visible,
     required this.showVirtualMouse,
+    required this.showPcKeyboard,
     required this.onToggleVirtualMouse,
+    required this.onTogglePcKeyboard,
     required this.onClose,
     required this.onToggleVisible,
     required this.onOpenKeyboard,
@@ -458,6 +462,16 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         onTap: () {
                           widget.onClose();
                           widget.onOpenKeyboard();
+                        },
+                      ),
+                      _ControlTileData(
+                        id: 'pc_keyboard',
+                        icon: Icons.keyboard_alt_outlined,
+                        label: 'Bàn phím PC',
+                        active: widget.showPcKeyboard,
+                        onTap: () {
+                          widget.onClose();
+                          widget.onTogglePcKeyboard();
                         },
                       ),
                       _ControlTileData(

@@ -26,6 +26,7 @@ import '../widgets/remote_control_panel.dart';
 import 'server_page.dart';
 import 'settings_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
+import '../widgets/pc_virtual_keyboard.dart';
 import 'soft_keyboard_edit.dart';
 
 final initText = '1' * 64;
@@ -74,6 +75,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _physicalFocusNode = FocusNode();
   final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
+  var _showPcKeyboard = false;
   final ValueNotifier<bool> _controlPanelVisible = ValueNotifier<bool>(false);
   var _showVirtualMouse = true;
   var _hidePcCursor = false;
@@ -482,6 +484,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
+    if (_showPcKeyboard) {
+      setState(() => _showPcKeyboard = false);
+    }
     gFFI.invokeMethod("enable_soft_keyboard", true);
     // destroy first, so that our _value trick can work
     _value = initText;
@@ -834,6 +839,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             if (gFFI.ffiModel.pi.isSet.isFalse ||
                 gFFI.ffiModel.pi.displays.isEmpty ||
                 kbVisible ||
+                _showPcKeyboard ||
                 _showGestureHelp) {
               return const Offstage();
             }
@@ -844,6 +850,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 ffi: gFFI,
                 visible: panelVisible,
                 showVirtualMouse: _hidePcCursor,
+                showPcKeyboard: _showPcKeyboard,
+                onTogglePcKeyboard: () {
+                  setState(() {
+                    _showPcKeyboard = !_showPcKeyboard;
+                    if (_showPcKeyboard) {
+                      _showEdit = false;
+                      _mobileFocusNode.unfocus();
+                    }
+                  });
+                },
                 onToggleVirtualMouse: () async {
                   final nextHide = !_hidePcCursor;
                   setState(() => _hidePcCursor = nextHide);
@@ -889,6 +905,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             );
           }));
+          if (_showPcKeyboard) {
+            paints.add(
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: PcVirtualKeyboard(
+                  ffi: gFFI,
+                  onClose: () => setState(() => _showPcKeyboard = false),
+                ),
+              ),
+            );
+          }
           return paints;
         }()));
   }
