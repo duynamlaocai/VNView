@@ -607,11 +607,11 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         id: 'keep_conn',
                         icon: Icons.timer_outlined,
                         label: 'Giữ kết nối',
-                        active: bind.mainGetLocalOptionSync(
+                        active: bind.mainGetLocalOption(
                                 key: kOptionBackgroundDisconnectMinutes) ==
                             '0',
                         onTap: () async {
-                          final cur = bind.mainGetLocalOptionSync(
+                          final cur = bind.mainGetLocalOption(
                               key: kOptionBackgroundDisconnectMinutes);
                           final next = cur == '0' ? '5' : '0';
                           await bind.mainSetLocalOption(
