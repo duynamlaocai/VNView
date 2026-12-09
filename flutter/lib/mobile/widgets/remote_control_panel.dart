@@ -708,25 +708,56 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 ],
               ),
             ),
+          if (!widget.visible)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onOpenKeyboard,
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(6, 4, 6, 0),
+                child: SizedBox(
+                  width: 44,
+                  height: 28,
+                  child: Icon(
+                    Icons.keyboard_rounded,
+                    color: Colors.white,
+                    size: 24,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black87,
+                        blurRadius: 4,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleVisible,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
               child: Container(
-                width: 56,
-                height: 32,
+                width: 44,
+                height: 26,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1F2937).withOpacity(0.9),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: Colors.white24, width: 1),
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white60, width: 1.2),
                 ),
                 child: Icon(
                   widget.visible
                       ? Icons.keyboard_arrow_down
                       : Icons.keyboard_arrow_up,
                   color: Colors.white,
-                  size: 22,
+                  size: 20,
+                  shadows: const [
+                    Shadow(
+                      color: Colors.black87,
+                      blurRadius: 4,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -19,6 +19,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/dialog.dart';
 import 'home_page.dart';
+import 'keyboard_settings_page.dart';
 import 'server_page.dart';
 import '../widgets/dialog.dart';
 
@@ -737,6 +738,23 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   );
                 },
               ),
+            SettingsTile.navigation(
+              title: const Text(
+                'Cài đặt bàn phím',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              leading: const Icon(Icons.keyboard_alt_outlined),
+              onPressed: (context) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const KeyboardSettingsPage(),
+                  ),
+                );
+              },
+            ),
             if (bind.mainGetBuildinOption(key: kOptionDisplayName).isEmpty)
               SettingsTile.navigation(
                 title: Text(

@@ -276,7 +276,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    if ((local - const Offset(147, 24)).distance <= 18) {
+    if ((local - const Offset(140, 31)).distance <= 18) {
       return _MouseZone.close;
     }
     if ((local - const Offset(86, 38.5)).distance <= 17) {
@@ -639,7 +639,7 @@ class _AwesunMousePainter extends CustomPainter {
     }
 
     // 6. Top-right (x) collapse button: NO fill, thin & translucent border + x
-    const closePos = Offset(147, 24);
+    const closePos = Offset(140, 31);
     final closeStroke = Paint()
       ..color = Colors.white.withOpacity(0.28)
       ..style = PaintingStyle.stroke
