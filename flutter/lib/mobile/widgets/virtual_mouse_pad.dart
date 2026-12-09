@@ -117,7 +117,17 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   Offset _globalTip() {
+    final screen = MediaQuery.of(context).size;
     final pos = _pos ?? Offset.zero;
+    if (_expanded) {
+      const minX = -30.0;
+      const minY = -30.0;
+      final maxX = math.max(minX + 1.0, screen.width - 70.0);
+      final maxY = math.max(minY + 1.0, screen.height - 70.0);
+      final tx = ((pos.dx - minX) / (maxX - minX)).clamp(0.0, 1.0) * screen.width;
+      final ty = ((pos.dy - minY) / (maxY - minY)).clamp(0.0, 1.0) * screen.height;
+      return Offset(tx, ty);
+    }
     return Offset(pos.dx - 10, pos.dy - 12);
   }
 
@@ -150,13 +160,16 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
-    final size = _expanded ? _padSize : _miniSize;
-    final nx = (cur.dx + delta.dx)
-        .clamp(0.0, math.max(0.0, screen.width - size))
-        .toDouble();
-    final ny = (cur.dy + delta.dy)
-        .clamp(0.0, math.max(0.0, screen.height - size))
-        .toDouble();
+    final minX = _expanded ? -30.0 : 0.0;
+    final minY = _expanded ? -30.0 : 0.0;
+    final maxX = _expanded
+        ? math.max(minX + 1.0, screen.width - 70.0)
+        : math.max(0.0, screen.width - _miniSize);
+    final maxY = _expanded
+        ? math.max(minY + 1.0, screen.height - 70.0)
+        : math.max(0.0, screen.height - _miniSize);
+    final nx = (cur.dx + delta.dx).clamp(minX, maxX).toDouble();
+    final ny = (cur.dy + delta.dy).clamp(minY, maxY).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     _moveCursorToMouseTip();
