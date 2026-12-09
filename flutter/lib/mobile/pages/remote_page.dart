@@ -717,6 +717,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         textInputAction: TextInputAction.newline,
                         autocorrect: false,
                         enableSuggestions: false,
+                        enableIMEPersonalizedLearning: false,
                         autofocus: true,
                         focusNode: _mobileFocusNode,
                         maxLines: null,

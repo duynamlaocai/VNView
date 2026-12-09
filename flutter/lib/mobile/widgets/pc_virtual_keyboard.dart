@@ -1,12 +1,14 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import 'vn_telex_engine.dart';
+import '../pages/keyboard_settings_page.dart';
+import 'vnview_input_engine.dart';
 
-enum _KeyboardPage { alpha, symbols1, symbols2, pcKeys }
+enum _KbMode { alpha, symbols1, symbols2, pcKeys }
 
 class PcVirtualKeyboard extends StatefulWidget {
   final FFI ffi;
@@ -23,43 +25,169 @@ class PcVirtualKeyboard extends StatefulWidget {
 }
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
-  _KeyboardPage _page = _KeyboardPage.alpha;
+  _KbMode _mode = _KbMode.alpha;
   bool _isVi = true;
+  bool _autoRestoreEn = true;
+  bool _commitByWord = true;
+  String _themeMode = 'dark';
+  String _bgImagePath = '';
+  double _keyHeight = 52.0;
+  double _fontSize = 22.0;
+  bool _boldFont = true;
+  double _keyGap = 1.2;
+
   bool _shift = false;
   bool _caps = false;
   DateTime? _lastShiftTap;
 
-  // PC modifier toggles (active in PC Keys mode or sticky)
   bool _ctrl = false;
   bool _alt = false;
   bool _win = false;
 
-  // Current word being composed & already mirrored onto PC
-  String _composing = '';
-  final List<String> _recentWords = [];
+  final VietTelexSession _telex = VietTelexSession();
+  final ValueNotifier<String> _composingText = ValueNotifier<String>('');
+  final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
+  final ValueNotifier<bool?> _spaceLangOverlay = ValueNotifier<bool?>(null);
+
   Timer? _repeatTimer;
+  Timer? _commaHoldTimer;
+  bool _commaHoldFired = false;
+  Timer? _spaceHoldTimer;
+  bool _spaceTapPending = false;
+  double _spaceDownX = 0;
+  Future<void> _txQueue = Future.value();
 
   InputModel get _input => widget.ffi.inputModel;
   get _sessionId => widget.ffi.sessionId;
+  bool get _isLight => _themeMode == 'light';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPrefs();
+  }
+
+  void _loadPrefs() {
+    _themeMode = KeyboardSettingsHelper.getThemeMode();
+    _bgImagePath = KeyboardSettingsHelper.getBgImagePath();
+    _keyHeight = KeyboardSettingsHelper.getKeyHeight();
+    _fontSize = KeyboardSettingsHelper.getFontSize();
+    _boldFont = KeyboardSettingsHelper.isBoldFont();
+    _keyGap = KeyboardSettingsHelper.getKeyGap();
+    _isVi = KeyboardSettingsHelper.isDefaultVi();
+    _autoRestoreEn = KeyboardSettingsHelper.isAutoRestoreEnglish();
+    _commitByWord = KeyboardSettingsHelper.isCommitByWord();
+  }
 
   @override
   void dispose() {
     _repeatTimer?.cancel();
+    _commaHoldTimer?.cancel();
+    _spaceHoldTimer?.cancel();
+    _composingText.dispose();
+    _pressedKey.dispose();
+    _spaceLangOverlay.dispose();
     super.dispose();
   }
 
-  void _sendKey(String name, {bool clearModifiers = true}) {
+  void _enqueue(Future<void> Function() task) {
+    _txQueue = _txQueue.then((_) async {
+      if (!mounted) return;
+      await task();
+    }).catchError((_) {});
+  }
+
+  Future<void> _sendKeyAsync(
+    String name, {
+    bool alt = false,
+    bool ctrl = false,
+    bool shift = false,
+    bool command = false,
+  }) async {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    bind.sessionInputKey(
+    await bind.sessionInputKey(
       sessionId: _sessionId,
       name: name,
       down: false,
       press: true,
-      alt: _alt,
-      ctrl: _ctrl,
-      shift: false,
-      command: _win,
+      alt: alt,
+      ctrl: ctrl,
+      shift: shift,
+      command: command,
     );
+  }
+
+  Future<void> _sendTextAsync(String text) async {
+    if (text.isEmpty) return;
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    final chars = text.split('');
+    if (chars.length <= 1) {
+      await bind.sessionInputString(sessionId: _sessionId, value: text);
+      return;
+    }
+    for (int i = 0; i < chars.length; i++) {
+      if (!mounted) return;
+      await bind.sessionInputString(sessionId: _sessionId, value: chars[i]);
+      if (i < chars.length - 1) {
+        await Future.delayed(const Duration(milliseconds: 4));
+      }
+    }
+  }
+
+  void _applyDiff(TelexDiff d) {
+    _composingText.value = _telex.currentText;
+    if (d.isEmpty) return;
+    _enqueue(() async {
+      for (int i = 0; i < d.backspaces; i++) {
+        await _sendKeyAsync('VK_BACK');
+      }
+      if (d.insert.isNotEmpty) {
+        if (d.backspaces > 0) {
+          await Future.delayed(const Duration(milliseconds: 10));
+        }
+        await _sendTextAsync(d.insert);
+      }
+    });
+  }
+
+  void _flushPendingSpace() {
+    if (_spaceTapPending) {
+      _spaceTapPending = false;
+      _spaceHoldTimer?.cancel();
+      _onSpace();
+    }
+  }
+
+  bool get _useWordBuffer => _isVi && _commitByWord;
+
+  void _commitBoundary() {
+    if (_useWordBuffer) {
+      final before = _telex.currentText;
+      final d = _telex.commitBoundary(isVi: _autoRestoreEn);
+      _composingText.value = '';
+      if (before.isEmpty) return;
+      final finalWord = d.isEmpty
+          ? before
+          : (before.substring(0, before.length - d.backspaces) + d.insert);
+      if (finalWord.isNotEmpty) {
+        _enqueue(() => _sendTextAsync(finalWord));
+      }
+      return;
+    }
+    final d = _telex.commitBoundary(isVi: _isVi && _autoRestoreEn);
+    if (!d.isEmpty) {
+      _applyDiff(d);
+    } else {
+      _composingText.value = '';
+    }
+  }
+
+  void _sendPcKey(String name, {bool clearModifiers = true}) {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    final alt = _alt;
+    final ctrl = _ctrl;
+    final win = _win;
+    _enqueue(() => _sendKeyAsync(name, alt: alt, ctrl: ctrl, command: win));
     if (clearModifiers && (_ctrl || _alt || _win)) {
       setState(() {
         _ctrl = false;
@@ -69,116 +197,66 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
-  void _sendRawText(String text) {
-    if (text.isEmpty) return;
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    bind.sessionInputString(sessionId: _sessionId, value: text);
-  }
-
-  void _syncComposing(String nextWord) {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    int common = 0;
-    final minLen = math.min(_composing.length, nextWord.length);
-    while (common < minLen && _composing[common] == nextWord[common]) {
-      common++;
-    }
-    final backspaces = _composing.length - common;
-    for (int i = 0; i < backspaces; i++) {
-      _input.inputKey('VK_BACK');
-    }
-    final suffix = nextWord.substring(common);
-    if (suffix.isNotEmpty) {
-      if (backspaces > 0) {
-        Future.delayed(const Duration(milliseconds: 15), () {
-          if (mounted) _sendRawText(suffix);
-        });
-      } else {
-        _sendRawText(suffix);
-      }
-    }
-    setState(() {
-      _composing = nextWord;
-    });
-  }
-
-  void _rememberWord(String w) {
-    final trimmed = w.trim();
-    if (trimmed.length < 2) return;
-    _recentWords.removeWhere((e) => e.toLowerCase() == trimmed.toLowerCase());
-    _recentWords.insert(0, trimmed);
-    if (_recentWords.length > 40) {
-      _recentWords.removeLast();
-    }
-  }
-
-  void _commitWord() {
-    if (_composing.isNotEmpty) {
-      _rememberWord(_composing);
-      setState(() => _composing = '');
-    }
-  }
-
-  void _onAlphaTap(String lower) {
+  void _onAlpha(String lower) {
+    _flushPendingSpace();
     if (_ctrl || _alt || _win) {
-      _commitWord();
-      _sendKey('VK_${lower.toUpperCase()}');
+      _commitBoundary();
+      _sendPcKey('VK_${lower.toUpperCase()}');
       return;
     }
-    final isUpper = _shift ^ _caps;
-    final ch = isUpper ? lower.toUpperCase() : lower;
-    final next = _isVi
-        ? VnTelexEngine.applyTelex(_composing, ch)
-        : (_composing + ch);
-    _syncComposing(next);
+    final upper = _shift ^ _caps;
+    final ch = upper ? lower.toUpperCase() : lower;
+    if (_useWordBuffer) {
+      _telex.feed(ch);
+      _composingText.value = _telex.currentText;
+    } else {
+      final d = _isVi ? _telex.feed(ch) : _telex.feedRaw(ch);
+      _applyDiff(d);
+    }
     if (_shift && !_caps) {
       setState(() => _shift = false);
     }
   }
 
-  void _onSuggestionTap(String word) {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _syncComposing(word);
-    _rememberWord(word);
-    Future.delayed(const Duration(milliseconds: 20), () {
-      if (mounted) _input.inputKey('VK_SPACE');
-    });
-    setState(() {
-      _composing = '';
-      if (_shift && !_caps) _shift = false;
-    });
-  }
-
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (_composing.isNotEmpty) {
-      _syncComposing(_composing.substring(0, _composing.length - 1));
-    } else {
-      _input.inputKey('VK_BACK');
+    _flushPendingSpace();
+    if (_useWordBuffer) {
+      if (!_telex.isEmpty) {
+        _telex.backspace();
+        _composingText.value = _telex.currentText;
+      } else {
+        _enqueue(() => _sendKeyAsync('VK_BACK'));
+      }
+      return;
     }
+    _applyDiff(_telex.backspace());
   }
 
   void _onSpace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _input.inputKey('VK_SPACE');
+    _commitBoundary();
+    _enqueue(() => _sendKeyAsync('VK_SPACE'));
   }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _input.inputKey('VK_RETURN');
+    _flushPendingSpace();
+    _commitBoundary();
+    _enqueue(() => _sendKeyAsync('VK_RETURN'));
   }
 
-  void _onPunctuation(String ch) {
+  void _onSymbol(String ch) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _sendRawText(ch);
+    _flushPendingSpace();
+    _commitBoundary();
+    _enqueue(() => _sendTextAsync(ch));
   }
 
   void _onShiftTap() {
     final now = DateTime.now();
     if (_lastShiftTap != null &&
-        now.difference(_lastShiftTap!).inMilliseconds < 350) {
+        now.difference(_lastShiftTap!).inMilliseconds < 320) {
       setState(() {
         _caps = !_caps;
         _shift = _caps;
@@ -200,7 +278,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void _startRepeat(VoidCallback action) {
     action();
     _repeatTimer?.cancel();
-    _repeatTimer = Timer(const Duration(milliseconds: 350), () {
+    _repeatTimer = Timer(const Duration(milliseconds: 340), () {
       _repeatTimer = Timer.periodic(
         const Duration(milliseconds: 55),
         (_) => action(),
@@ -213,227 +291,308 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     _repeatTimer = null;
   }
 
-  Widget _phoneKey({
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const KeyboardSettingsPage()),
+    );
+    if (!mounted) return;
+    setState(_loadPrefs);
+  }
+
+  Future<void> _showCommaMenu() async {
+    final open = await showModalBottomSheet<bool>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade400,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text(
+                'Cài đặt bàn phím',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () => Navigator.of(ctx).pop(true),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      ),
+    );
+    if (open == true && mounted) {
+      await _openSettings();
+    }
+  }
+
+  Color _keyColor({bool special = false, bool active = false, bool accent = false}) {
+    if (accent) return const Color(0xFF0A84FF);
+    if (active) return const Color(0xFF3B82F6);
+    if (_themeMode == 'photo') {
+      return special
+          ? Colors.black.withOpacity(0.56)
+          : Colors.black.withOpacity(0.42);
+    }
+    if (_themeMode == 'light') {
+      return special ? const Color(0xFFCBD5E1) : const Color(0xFFFFFFFF);
+    }
+    if (_themeMode == 'navy') {
+      return special ? const Color(0xFF162033) : const Color(0xFF1E293B);
+    }
+    return special ? const Color(0xFF27272A) : const Color(0xFF3F3F46);
+  }
+
+  Widget _keyTile({
     required String label,
     required VoidCallback onTap,
-    String? hint,
-    VoidCallback? onLongPress,
+    String? badge,
+    VoidCallback? onHold,
     int flex = 10,
     bool special = false,
     bool active = false,
     bool accent = false,
     bool repeatable = false,
     IconData? icon,
-    double fontSize = 20,
+    double? fontSize,
   }) {
-    final bg = accent
-        ? const Color(0xFF0A84FF)
-        : (active
-            ? const Color(0xFF4F8EF7)
-            : (special ? const Color(0xFF3A3A3E) : const Color(0xFF56565B)));
+    final tag = '${label}_${badge ?? ''}_$flex';
+    final baseBg = _keyColor(special: special, active: active, accent: accent);
+    final fg = (accent || active || !_isLight)
+        ? Colors.white
+        : const Color(0xFF111827);
 
-    final content = Container(
-      height: 45,
-      margin: const EdgeInsets.symmetric(horizontal: 2.3, vertical: 3.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(7),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            offset: Offset(0, 1.2),
-            blurRadius: 0.5,
+    final box = ValueListenableBuilder<String?>(
+      valueListenable: _pressedKey,
+      builder: (_, pressed, __) {
+        final isDown = pressed == tag;
+        return Container(
+          height: _keyHeight,
+          margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
+          decoration: BoxDecoration(
+            color: isDown ? baseBg.withOpacity(0.70) : baseBg,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: _isLight
+                  ? Colors.black.withOpacity(0.08)
+                  : Colors.white.withOpacity(0.10),
+              width: 0.7,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x33000000),
+                offset: Offset(0, 1.2),
+                blurRadius: 0.5,
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Center(
-            child: icon != null
-                ? Icon(icon, color: Colors.white, size: 20)
-                : Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.clip,
+          child: Stack(
+            children: [
+              Center(
+                child: icon != null
+                    ? Icon(icon, color: fg, size: 22)
+                    : Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: fontSize ?? _fontSize,
+                          fontWeight: _boldFont
+                              ? FontWeight.w700
+                              : (special ? FontWeight.w600 : FontWeight.w500),
+                        ),
+                      ),
+              ),
+              if (badge != null)
+                Positioned(
+                  top: 2,
+                  right: 4,
+                  child: Text(
+                    badge,
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: fontSize,
-                      fontWeight:
-                          special ? FontWeight.w600 : FontWeight.w400,
-                      fontFamily: 'VNFont',
+                      color: fg.withOpacity(0.55),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-          ),
-          if (hint != null)
-            Positioned(
-              top: 2,
-              right: 4,
-              child: Text(
-                hint,
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.48),
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
                 ),
-              ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
 
     return Expanded(
       flex: flex,
       child: repeatable
           ? Listener(
-              onPointerDown: (_) => _startRepeat(onTap),
-              onPointerUp: (_) => _stopRepeat(),
-              onPointerCancel: (_) => _stopRepeat(),
-              child: content,
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) {
+                _pressedKey.value = tag;
+                _startRepeat(onTap);
+              },
+              onPointerUp: (_) {
+                _pressedKey.value = null;
+                _stopRepeat();
+              },
+              onPointerCancel: (_) {
+                _pressedKey.value = null;
+                _stopRepeat();
+              },
+              child: box,
             )
-          : Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(7),
-                onTap: onTap,
-                onLongPress: onLongPress,
-                child: content,
-              ),
+          : Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) {
+                _pressedKey.value = tag;
+                if (onHold == null) {
+                  onTap();
+                } else {
+                  _commaHoldFired = false;
+                  _commaHoldTimer?.cancel();
+                  _commaHoldTimer =
+                      Timer(const Duration(milliseconds: 340), () {
+                    _commaHoldFired = true;
+                    onHold();
+                  });
+                }
+              },
+              onPointerUp: (_) {
+                _pressedKey.value = null;
+                if (onHold != null) {
+                  _commaHoldTimer?.cancel();
+                  if (!_commaHoldFired) {
+                    onTap();
+                  }
+                }
+              },
+              onPointerCancel: (_) {
+                _pressedKey.value = null;
+                _commaHoldTimer?.cancel();
+              },
+              child: box,
             ),
     );
   }
 
-  Widget _buildSuggestionBar() {
-    final suggestions = VnTelexEngine.suggest(
-      _composing,
-      isVi: _isVi,
-      recent: _recentWords,
-      limit: 8,
-    );
+  Widget _buildTopBar() {
+    final barBg = _themeMode == 'photo'
+        ? Colors.black.withOpacity(0.32)
+        : (_isLight
+            ? const Color(0xFFF1F5F9)
+            : (_themeMode == 'navy'
+                ? const Color(0xFF0B1120)
+                : const Color(0xFF141417)));
+    final pillBg = _keyColor(special: true);
+    final fg = _isLight ? const Color(0xFF111827) : Colors.white;
 
     return Container(
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E1E22),
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: barBg,
         border: Border(
-          bottom: BorderSide(color: Color(0xFF2E2E34), width: 0.8),
+          bottom: BorderSide(
+            color: _isLight
+                ? Colors.black.withOpacity(0.08)
+                : Colors.white.withOpacity(0.08),
+            width: 0.7,
+          ),
         ),
       ),
       child: Row(
         children: [
-          // Toggle PC keys pad
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () {
               setState(() {
-                _page = _page == _KeyboardPage.pcKeys
-                    ? _KeyboardPage.alpha
-                    : _KeyboardPage.pcKeys;
+                _mode =
+                    _mode == _KbMode.pcKeys ? _KbMode.alpha : _KbMode.pcKeys;
               });
             },
             child: Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 9),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: _page == _KeyboardPage.pcKeys
+                color: _mode == _KbMode.pcKeys
                     ? const Color(0xFF0A84FF)
-                    : const Color(0xFF323237),
+                    : pillBg,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                _page == _KeyboardPage.pcKeys ? 'ABC' : 'PC',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                _mode == _KbMode.pcKeys ? 'ABC' : 'PC',
+                style: TextStyle(
+                  color: _mode == _KbMode.pcKeys ? Colors.white : fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
                   fontFamily: 'VNFont',
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 5),
-          // Language switch VI / EN
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () {
-              _commitWord();
-              setState(() => _isVi = !_isVi);
-            },
-            child: Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _isVi
-                    ? const Color(0xFF1F4E78)
-                    : const Color(0xFF323237),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _isVi ? 'VI' : 'EN',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'VNFont',
-                ),
-              ),
-            ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _isVi
+                ? ValueListenableBuilder<String>(
+                    valueListenable: _composingText,
+                    builder: (_, comp, __) {
+                      if (comp.isEmpty) return const SizedBox.shrink();
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: GestureDetector(
+                          onTap: _commitBoundary,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: pillBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              comp,
+                              style: TextStyle(
+                                color: fg,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                : const SizedBox.shrink(),
           ),
           const SizedBox(width: 6),
-          // Word suggestions (VI + EN)
-          Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: suggestions.length,
-              separatorBuilder: (_, __) => Container(
-                width: 1,
-                margin: const EdgeInsets.symmetric(vertical: 6),
-                color: Colors.white.withOpacity(0.12),
-              ),
-              itemBuilder: (context, index) {
-                final word = suggestions[index];
-                final isFirst = index == 0 && _composing.isNotEmpty;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: () => _onSuggestionTap(word),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    child: Text(
-                      word,
-                      style: TextStyle(
-                        color: isFirst
-                            ? const Color(0xFF60A5FA)
-                            : Colors.white.withOpacity(0.92),
-                        fontSize: 15,
-                        fontWeight:
-                            isFirst ? FontWeight.w700 : FontWeight.w500,
-                        fontFamily: 'VNFont',
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(width: 4),
-          // Close keyboard
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: widget.onClose,
             child: Container(
-              width: 32,
-              height: 30,
+              width: 34,
+              height: 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFF323237),
+                color: pillBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.keyboard_hide_rounded,
-                color: Colors.white70,
+                color: fg.withOpacity(0.85),
                 size: 18,
               ),
             ),
@@ -443,44 +602,210 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     );
   }
 
-  Widget _buildAlphaPage() {
-    const row1 = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
-    const row1Hints = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
-    const row2 = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
-    const row3 = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
+  Widget _buildSpaceBar() {
+    final bg = _keyColor();
+    final fg = _isLight ? const Color(0xFF111827) : Colors.white;
+    return Expanded(
+      flex: 48,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) {
+              _pressedKey.value = 'space_bar';
+              _spaceDownX = e.position.dx;
+              _spaceTapPending = true;
+              _spaceHoldTimer?.cancel();
+              _spaceHoldTimer = Timer(const Duration(milliseconds: 260), () {
+                if (!mounted) return;
+                _spaceTapPending = false;
+                HapticFeedback.selectionClick();
+                _spaceLangOverlay.value = _isVi;
+              });
+            },
+            onPointerMove: (e) {
+              if (_spaceLangOverlay.value == null) return;
+              final dx = e.position.dx - _spaceDownX;
+              if (dx < -16 && _spaceLangOverlay.value != true) {
+                HapticFeedback.selectionClick();
+                _spaceLangOverlay.value = true;
+              } else if (dx > 16 && _spaceLangOverlay.value != false) {
+                HapticFeedback.selectionClick();
+                _spaceLangOverlay.value = false;
+              }
+            },
+            onPointerUp: (_) {
+              _pressedKey.value = null;
+              _spaceHoldTimer?.cancel();
+              final chosen = _spaceLangOverlay.value;
+              if (chosen != null) {
+                _spaceLangOverlay.value = null;
+                if (chosen != _isVi) {
+                  _commitBoundary();
+                  setState(() => _isVi = chosen);
+                }
+              } else if (_spaceTapPending) {
+                _spaceTapPending = false;
+                _onSpace();
+              }
+            },
+            onPointerCancel: (_) {
+              _pressedKey.value = null;
+              _spaceHoldTimer?.cancel();
+              _spaceTapPending = false;
+              _spaceLangOverlay.value = null;
+            },
+            child: ValueListenableBuilder<String?>(
+              valueListenable: _pressedKey,
+              builder: (_, pressed, __) {
+                final isDown = pressed == 'space_bar';
+                return Container(
+                  height: _keyHeight,
+                  margin:
+                      EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
+                  decoration: BoxDecoration(
+                    color: isDown ? bg.withOpacity(0.70) : bg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _isLight
+                          ? Colors.black.withOpacity(0.08)
+                          : Colors.white.withOpacity(0.10),
+                      width: 0.7,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x33000000),
+                        offset: Offset(0, 1.2),
+                        blurRadius: 0.5,
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Text(
+                      'VNVIEW',
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          ValueListenableBuilder<bool?>(
+            valueListenable: _spaceLangOverlay,
+            builder: (_, langVi, __) {
+              if (langVi == null) return const SizedBox.shrink();
+              return Positioned(
+                bottom: _keyHeight + 10,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F2937),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: Colors.white.withOpacity(0.2), width: 1),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black54,
+                          blurRadius: 10,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: langVi
+                                ? const Color(0xFF0A84FF)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            'Tiếng Việt',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'VNFont',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: !langVi
+                                ? const Color(0xFF0A84FF)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            'English',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'VNFont',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAlphaView() {
+    const r1 = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
+    const r2 = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
+    const r3 = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
     final upper = _shift ^ _caps;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Row 1
         Row(
           children: [
-            for (int i = 0; i < row1.length; i++)
-              _phoneKey(
-                label: upper ? row1[i].toUpperCase() : row1[i],
-                hint: row1Hints[i],
-                onTap: () => _onAlphaTap(row1[i]),
-                onLongPress: () => _onPunctuation(row1Hints[i]),
+            for (final c in r1)
+              _keyTile(
+                label: upper ? c.toUpperCase() : c,
+                onTap: () => _onAlpha(c),
               ),
           ],
         ),
-        // Row 2
         Row(
           children: [
             const Spacer(flex: 5),
-            for (final ch in row2)
-              _phoneKey(
-                label: upper ? ch.toUpperCase() : ch,
-                onTap: () => _onAlphaTap(ch),
+            for (final c in r2)
+              _keyTile(
+                label: upper ? c.toUpperCase() : c,
+                onTap: () => _onAlpha(c),
               ),
             const Spacer(flex: 5),
           ],
         ),
-        // Row 3
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: _caps ? '⇪' : '⇧',
               icon: _caps
                   ? Icons.keyboard_capslock_rounded
@@ -490,12 +815,12 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               active: _shift || _caps,
               onTap: _onShiftTap,
             ),
-            for (final ch in row3)
-              _phoneKey(
-                label: upper ? ch.toUpperCase() : ch,
-                onTap: () => _onAlphaTap(ch),
+            for (final c in r3)
+              _keyTile(
+                label: upper ? c.toUpperCase() : c,
+                onTap: () => _onAlpha(c),
               ),
-            _phoneKey(
+            _keyTile(
               label: '⌫',
               icon: Icons.backspace_outlined,
               flex: 15,
@@ -505,51 +830,37 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ],
         ),
-        // Row 4
         Row(
           children: [
-            _phoneKey(
-              label: '?123',
-              flex: 15,
+            _keyTile(
+              label: '123',
+              flex: 14,
               special: true,
-              fontSize: 14,
-              onTap: () => setState(() => _page = _KeyboardPage.symbols1),
+              fontSize: 15,
+              onTap: () => setState(() => _mode = _KbMode.symbols1),
             ),
-            _phoneKey(
-              label: _isVi ? 'VI' : 'EN',
-              flex: 12,
-              special: true,
-              fontSize: 13.5,
-              onTap: () {
-                _commitWord();
-                setState(() => _isVi = !_isVi);
-              },
-            ),
-            _phoneKey(
+            _keyTile(
               label: ',',
-              flex: 10,
+              badge: _isVi ? 'VI' : 'EN',
+              flex: 11,
               special: true,
               fontSize: 20,
-              onTap: () => _onPunctuation(','),
+              onTap: () => _onSymbol(','),
+              onHold: _showCommaMenu,
             ),
-            _phoneKey(
-              label: _isVi ? 'Tiếng Việt (Telex)' : 'English',
-              flex: 36,
-              fontSize: 13.5,
-              onTap: _onSpace,
-            ),
-            _phoneKey(
+            _buildSpaceBar(),
+            _keyTile(
               label: '.',
-              flex: 10,
+              flex: 11,
               special: true,
               fontSize: 20,
-              onTap: () => _onPunctuation('.'),
+              onTap: () => _onSymbol('.'),
             ),
-            _phoneKey(
-              label: '↵',
-              icon: Icons.keyboard_return_rounded,
-              flex: 17,
-              accent: true,
+            _keyTile(
+              label: 'NHẬP',
+              flex: 16,
+              special: true,
+              fontSize: 13.5,
               onTap: _onEnter,
             ),
           ],
@@ -558,7 +869,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     );
   }
 
-  Widget _buildSymbolsPage(bool secondary) {
+  Widget _buildSymbolsView(bool secondary) {
     final r1 = secondary
         ? ['~', '`', '|', '•', '√', 'π', '÷', '×', '§', '∆']
         : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
@@ -575,31 +886,29 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         Row(
           children: [
             for (final s in r1)
-              _phoneKey(label: s, onTap: () => _onPunctuation(s), fontSize: 18),
+              _keyTile(label: s, onTap: () => _onSymbol(s), fontSize: 19),
           ],
         ),
         Row(
           children: [
             for (final s in r2)
-              _phoneKey(label: s, onTap: () => _onPunctuation(s), fontSize: 18),
+              _keyTile(label: s, onTap: () => _onSymbol(s), fontSize: 19),
           ],
         ),
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: secondary ? '123' : '=\\<',
               flex: 15,
               special: true,
               fontSize: 13.5,
               onTap: () => setState(() {
-                _page = secondary
-                    ? _KeyboardPage.symbols1
-                    : _KeyboardPage.symbols2;
+                _mode = secondary ? _KbMode.symbols1 : _KbMode.symbols2;
               }),
             ),
             for (final s in r3)
-              _phoneKey(label: s, onTap: () => _onPunctuation(s), fontSize: 18),
-            _phoneKey(
+              _keyTile(label: s, onTap: () => _onSymbol(s), fontSize: 19),
+            _keyTile(
               label: '⌫',
               icon: Icons.backspace_outlined,
               flex: 15,
@@ -611,38 +920,38 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         ),
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: 'ABC',
               flex: 16,
               special: true,
               fontSize: 14,
-              onTap: () => setState(() => _page = _KeyboardPage.alpha),
+              onTap: () => setState(() => _mode = _KbMode.alpha),
             ),
-            _phoneKey(
+            _keyTile(
               label: ',',
               flex: 10,
               special: true,
               fontSize: 20,
-              onTap: () => _onPunctuation(','),
+              onTap: () => _onSymbol(','),
             ),
-            _phoneKey(
-              label: 'Space',
+            _keyTile(
+              label: 'VNVIEW',
               flex: 47,
               fontSize: 13.5,
               onTap: _onSpace,
             ),
-            _phoneKey(
+            _keyTile(
               label: '.',
               flex: 10,
               special: true,
               fontSize: 20,
-              onTap: () => _onPunctuation('.'),
+              onTap: () => _onSymbol('.'),
             ),
-            _phoneKey(
-              label: '↵',
-              icon: Icons.keyboard_return_rounded,
+            _keyTile(
+              label: 'NHẬP',
               flex: 17,
-              accent: true,
+              special: true,
+              fontSize: 13.5,
               onTap: _onEnter,
             ),
           ],
@@ -651,174 +960,161 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     );
   }
 
-  Widget _buildPcKeysPage() {
-    void sendCombo(String key, {bool ctrl = false, bool alt = false}) {
+  Widget _buildPcKeysView() {
+    void sendCombo(String key, {bool ctrl = false}) {
       if (!_input.keyboardPerm || _input.isViewCamera) return;
-      _commitWord();
-      bind.sessionInputKey(
-        sessionId: _sessionId,
-        name: key,
-        down: false,
-        press: true,
-        alt: alt,
-        ctrl: ctrl,
-        shift: false,
-        command: false,
-      );
+      _commitBoundary();
+      _enqueue(() => _sendKeyAsync(key, ctrl: ctrl));
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Row 1: Esc, F1-F6, Del
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: 'Esc',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('VK_ESCAPE'),
+              onTap: () => _sendPcKey('VK_ESCAPE'),
             ),
             for (int f = 1; f <= 6; f++)
-              _phoneKey(
+              _keyTile(
                 label: 'F$f',
                 fontSize: 13.5,
-                onTap: () => _sendKey('VK_F$f'),
+                onTap: () => _sendPcKey('VK_F$f'),
               ),
-            _phoneKey(
+            _keyTile(
               label: 'Del',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('VK_DELETE'),
+              onTap: () => _sendPcKey('VK_DELETE'),
             ),
           ],
         ),
-        // Row 2: Tab, F7-F12, PrtSc
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: 'Tab',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('VK_TAB'),
+              onTap: () => _sendPcKey('VK_TAB'),
             ),
             for (int f = 7; f <= 12; f++)
-              _phoneKey(
+              _keyTile(
                 label: 'F$f',
                 fontSize: 13.5,
-                onTap: () => _sendKey('VK_F$f'),
+                onTap: () => _sendPcKey('VK_F$f'),
               ),
-            _phoneKey(
+            _keyTile(
               label: 'Prt',
               special: true,
               fontSize: 12.5,
-              onTap: () => _sendKey('VK_SNAPSHOT'),
+              onTap: () => _sendPcKey('VK_SNAPSHOT'),
             ),
           ],
         ),
-        // Row 3: Modifiers + Navigation
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: 'Ctrl',
               special: true,
               active: _ctrl,
               fontSize: 13,
               onTap: () => setState(() => _ctrl = !_ctrl),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Alt',
               special: true,
               active: _alt,
               fontSize: 13,
               onTap: () => setState(() => _alt = !_alt),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Win',
               special: true,
               active: _win,
               fontSize: 13,
               onTap: () => setState(() => _win = !_win),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Home',
               fontSize: 12,
-              onTap: () => _sendKey('VK_HOME'),
+              onTap: () => _sendPcKey('VK_HOME'),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'End',
               fontSize: 12.5,
-              onTap: () => _sendKey('VK_END'),
+              onTap: () => _sendPcKey('VK_END'),
             ),
-            _phoneKey(
+            _keyTile(
               label: '↑',
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('VK_UP', clearModifiers: false),
+              onTap: () => _sendPcKey('VK_UP', clearModifiers: false),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'PgU',
               fontSize: 12,
-              onTap: () => _sendKey('VK_PRIOR'),
+              onTap: () => _sendPcKey('VK_PRIOR'),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'PgD',
               fontSize: 12,
-              onTap: () => _sendKey('VK_NEXT'),
+              onTap: () => _sendPcKey('VK_NEXT'),
             ),
           ],
         ),
-        // Row 4: Quick PC combos + Arrow keys + Back to ABC
         Row(
           children: [
-            _phoneKey(
+            _keyTile(
               label: 'ABC',
               flex: 14,
               accent: true,
               fontSize: 13.5,
-              onTap: () => setState(() => _page = _KeyboardPage.alpha),
+              onTap: () => setState(() => _mode = _KbMode.alpha),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Ctrl+C',
               flex: 13,
               special: true,
               fontSize: 11.5,
               onTap: () => sendCombo('VK_C', ctrl: true),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Ctrl+V',
               flex: 13,
               special: true,
               fontSize: 11.5,
               onTap: () => sendCombo('VK_V', ctrl: true),
             ),
-            _phoneKey(
+            _keyTile(
               label: 'Ctrl+A',
               flex: 13,
               special: true,
               fontSize: 11.5,
               onTap: () => sendCombo('VK_A', ctrl: true),
             ),
-            _phoneKey(
+            _keyTile(
               label: '←',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('VK_LEFT', clearModifiers: false),
+              onTap: () => _sendPcKey('VK_LEFT', clearModifiers: false),
             ),
-            _phoneKey(
+            _keyTile(
               label: '↓',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('VK_DOWN', clearModifiers: false),
+              onTap: () => _sendPcKey('VK_DOWN', clearModifiers: false),
             ),
-            _phoneKey(
+            _keyTile(
               label: '→',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('VK_RIGHT', clearModifiers: false),
+              onTap: () => _sendPcKey('VK_RIGHT', clearModifiers: false),
             ),
           ],
         ),
@@ -829,22 +1125,41 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    return Material(
-      color: const Color(0xFF1C1C1F),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildSuggestionBar(),
-          Padding(
-            padding: EdgeInsets.fromLTRB(3, 5, 3, 4 + bottomPad),
-            child: switch (_page) {
-              _KeyboardPage.alpha => _buildAlphaPage(),
-              _KeyboardPage.symbols1 => _buildSymbolsPage(false),
-              _KeyboardPage.symbols2 => _buildSymbolsPage(true),
-              _KeyboardPage.pcKeys => _buildPcKeysPage(),
-            },
-          ),
-        ],
+    final hasPhoto = _themeMode == 'photo' &&
+        _bgImagePath.isNotEmpty &&
+        File(_bgImagePath).existsSync();
+    final bgColor = _isLight
+        ? const Color(0xFFE5E7EB)
+        : (_themeMode == 'navy'
+            ? const Color(0xFF0F172A)
+            : const Color(0xFF18181B));
+
+    return Container(
+      decoration: hasPhoto
+          ? BoxDecoration(
+              image: DecorationImage(
+                image: FileImage(File(_bgImagePath)),
+                fit: BoxFit.cover,
+              ),
+            )
+          : BoxDecoration(color: bgColor),
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildTopBar(),
+            Padding(
+              padding: EdgeInsets.fromLTRB(1.5, 5, 1.5, 4 + bottomPad),
+              child: switch (_mode) {
+                _KbMode.alpha => _buildAlphaView(),
+                _KbMode.symbols1 => _buildSymbolsView(false),
+                _KbMode.symbols2 => _buildSymbolsView(true),
+                _KbMode.pcKeys => _buildPcKeysView(),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
