@@ -485,7 +485,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final w = Container(
       height: 60,
       clipBehavior: Clip.antiAlias,
-      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
         borderRadius: BorderRadius.circular(26),
@@ -586,8 +586,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         ),
                         decoration: InputDecoration(
                           isDense: true,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 10),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 28, vertical: 10),
                           hintText: translate('Remote ID'),
                           border: InputBorder.none,
                           hintStyle: const TextStyle(
@@ -672,7 +672,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   Obx(() => Visibility(
                         visible: !_idEmpty.value,
                         child: SizedBox(
-                          width: 32,
+                          width: 28,
                           child: IconButton(
                               padding: EdgeInsets.zero,
                               onPressed: () {
@@ -681,7 +681,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                 });
                               },
                               icon: Icon(Icons.clear,
-                                  size: 20, color: MyTheme.darkGray)),
+                                  size: 18, color: MyTheme.darkGray)),
                         ),
                       )),
           Obx(() => SizedBox(

@@ -82,6 +82,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _bgDisconnectTimer;
   Timer? _tiltHideTimer;
   Timer? _iosInputCoalesceTimer;
+  Timer? _nonIosInputCoalesceTimer;
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
 
@@ -175,6 +176,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     _iosInputCoalesceTimer?.cancel();
+    _nonIosInputCoalesceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
@@ -395,29 +397,49 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     final content = edit.inserted;
     if (content.isNotEmpty) {
-      if (content.length > 1) {
-        if (oldValue != '' &&
-            content.length == 2 &&
-            (content == '""' ||
-                content == '()' ||
-                content == '[]' ||
-                content == '<>' ||
-                content == "{}" ||
-                content == '”“' ||
-                content == '《》' ||
-                content == '（）' ||
-                content == '【】')) {
-          // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
+      final sendContent = () {
+        if (!mounted) return;
+        if (content.length > 1) {
+          if (oldValue != '' &&
+              content.length == 2 &&
+              (content == '""' ||
+                  content == '()' ||
+                  content == '[]' ||
+                  content == '<>' ||
+                  content == "{}" ||
+                  content == '”“' ||
+                  content == '《》' ||
+                  content == '（）' ||
+                  content == '【】')) {
+            // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
+            bind.sessionInputString(sessionId: sessionId, value: content);
+            openKeyboard();
+            return;
+          }
           bind.sessionInputString(sessionId: sessionId, value: content);
-          openKeyboard();
-          return;
+        } else if (content == '\n' || content == ' ') {
+          inputChar(content);
+        } else {
+          bind.sessionInputString(sessionId: sessionId, value: content);
         }
-        bind.sessionInputString(sessionId: sessionId, value: content);
-      } else if (content == '\n' || content == ' ') {
-        inputChar(content);
+      };
+      if (backspaces > 0) {
+        Future.delayed(const Duration(milliseconds: 10), sendContent);
       } else {
-        bind.sessionInputString(sessionId: sessionId, value: content);
+        sendContent();
       }
+    }
+  }
+
+  void _flushNonIOSTextInput() {
+    if (!mounted) return;
+    final val = _textController.value;
+    if (val.composing.isValid && !val.composing.isCollapsed) {
+      return;
+    }
+    final committed = committedText(val);
+    if (committed != _value) {
+      _handleNonIOSSoftKeyboardInput(committed);
     }
   }
 
@@ -426,9 +448,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (isIOS) {
       _handleIOSSoftKeyboardInput(newValue);
     } else {
-      final committed = committedText(_textController.value);
-      if (committed != _value) {
-        _handleNonIOSSoftKeyboardInput(committed);
+      final val = _textController.value;
+      if (val.composing.isValid && !val.composing.isCollapsed) {
+        return;
+      }
+      final committed = committedText(val);
+      if (committed == _value) return;
+      var prev = _value;
+      if (prev.isNotEmpty &&
+          committed.isNotEmpty &&
+          prev[0] == '1' &&
+          committed[0] != '1') {
+        prev = '';
+      }
+      final edit = computeSoftKeyboardEdit(prev, committed);
+      _nonIosInputCoalesceTimer?.cancel();
+      if (edit.backspaces == 0 && edit.inserted.length == 1) {
+        _flushNonIOSTextInput();
+      } else {
+        _nonIosInputCoalesceTimer =
+            Timer(const Duration(milliseconds: 40), _flushNonIOSTextInput);
       }
     }
   }
