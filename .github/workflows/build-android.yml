@@ -1,0 +1,65 @@
+name: Build VNview Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string (e.g. 1.46.137)"
+        required: false
+        default: "1.46.137"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.5"
+          channel: stable
+
+      - name: Setup Rust & cargo-ndk
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Setup Android NDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+
+      - name: Setup vcpkg for arm64-android (libyuv, libvpx, opus)
+        run: |
+          if [ ! -d "$HOME/vcpkg" ]; then
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git $HOME/vcpkg
+            $HOME/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          fi
+          $HOME/vcpkg/vcpkg install --triplet arm64-android libyuv libvpx opus
+          echo "VCPKG_ROOT=$HOME/vcpkg" >> $GITHUB_ENV
+          echo "VCPKG_INSTALLED_ROOT=$HOME/vcpkg/installed" >> $GITHUB_ENV
+
+      - name: Build Rust library for arm64-v8a
+        run: |
+          cargo ndk -t arm64-v8a -o flutter/android/app/src/main/jniLibs build --manifest-path Cargo.toml --release --features flutter
+
+      - name: Build Android APK (arm64)
+        working-directory: flutter
+        run: |
+          flutter pub get
+          flutter build apk --release --target-platform android-arm64 --build-name="${{ github.event.inputs.version || '1.46.137' }}" --build-number="137"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VNview-Android-APK
+          path: flutter/build/app/outputs/flutter-apk/app-release.apk
