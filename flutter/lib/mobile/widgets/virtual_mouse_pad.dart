@@ -23,6 +23,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
+  Offset _edgePanOffset = Offset.zero;
   bool _expanded = true;
   bool _leftDown = false;
   bool _rightDown = false;
@@ -99,6 +100,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final ny =
         ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
     _pos = Offset(nx, ny);
+    _edgePanOffset = Offset.zero;
     _posNotifier.value = _pos;
     setState(() => _expanded = true);
     _resetIdleTimer();
@@ -120,13 +122,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final screen = MediaQuery.of(context).size;
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
-      const minX = -30.0;
-      const minY = -30.0;
-      final maxX = math.max(minX + 1.0, screen.width - 70.0);
-      final maxY = math.max(minY + 1.0, screen.height - 70.0);
-      final tx = ((pos.dx - minX) / (maxX - minX)).clamp(0.0, 1.0) * screen.width;
-      final ty = ((pos.dy - minY) / (maxY - minY)).clamp(0.0, 1.0) * screen.height;
-      return Offset(tx, ty);
+      return Offset(
+        (pos.dx + 6 + _edgePanOffset.dx).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 6 + _edgePanOffset.dy).clamp(0.0, screen.height).toDouble(),
+      );
     }
     return Offset(pos.dx - 10, pos.dy - 12);
   }
@@ -160,19 +159,120 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
-    final minX = _expanded ? -30.0 : 0.0;
-    final minY = _expanded ? -30.0 : 0.0;
-    final maxX = _expanded
-        ? math.max(minX + 1.0, screen.width - 70.0)
-        : math.max(0.0, screen.width - _miniSize);
-    final maxY = _expanded
-        ? math.max(minY + 1.0, screen.height - 70.0)
-        : math.max(0.0, screen.height - _miniSize);
-    final nx = (cur.dx + delta.dx).clamp(minX, maxX).toDouble();
-    final ny = (cur.dy + delta.dy).clamp(minY, maxY).toDouble();
+    if (!_expanded) {
+      final nx = (cur.dx + delta.dx)
+          .clamp(0.0, math.max(0.0, screen.width - _miniSize))
+          .toDouble();
+      final ny = (cur.dy + delta.dy)
+          .clamp(0.0, math.max(0.0, screen.height - _miniSize))
+          .toDouble();
+      _pos = Offset(nx, ny);
+      _posNotifier.value = _pos;
+      _moveCursorToMouseTip();
+      return;
+    }
+
+    final maxX = math.max(0.0, screen.width - _padSize);
+    final maxY = math.max(0.0, screen.height - _padSize);
+    var nx = cur.dx;
+    var ny = cur.dy;
+    var ex = _edgePanOffset.dx;
+    var ey = _edgePanOffset.dy;
+    var panDx = 0.0;
+    var panDy = 0.0;
+
+    // X axis: unwind _edgePanOffset first when moving opposite, else move pad, else overflow to edge/canvas pan
+    if (delta.dx > 0) {
+      if (ex < 0) {
+        final absorb = math.min(delta.dx, -ex);
+        ex += absorb;
+        final rem = delta.dx - absorb;
+        nx += rem;
+      } else {
+        nx += delta.dx;
+      }
+      if (nx > maxX) {
+        final over = nx - maxX;
+        nx = maxX;
+        final maxEx = math.max(0.0, screen.width - (maxX + 6));
+        if (ex + over <= maxEx) {
+          ex += over;
+        } else {
+          panDx = (ex + over) - maxEx;
+          ex = maxEx;
+        }
+      }
+    } else if (delta.dx < 0) {
+      if (ex > 0) {
+        final absorb = math.min(-delta.dx, ex);
+        ex -= absorb;
+        final rem = delta.dx + absorb;
+        nx += rem;
+      } else {
+        nx += delta.dx;
+      }
+      if (nx < 0.0) {
+        final over = nx; // negative
+        nx = 0.0;
+        if (ex + over >= -6.0) {
+          ex += over;
+        } else {
+          panDx = (ex + over) + 6.0;
+          ex = -6.0;
+        }
+      }
+    }
+
+    // Y axis: same smooth edge + canvas pan behavior
+    if (delta.dy > 0) {
+      if (ey < 0) {
+        final absorb = math.min(delta.dy, -ey);
+        ey += absorb;
+        final rem = delta.dy - absorb;
+        ny += rem;
+      } else {
+        ny += delta.dy;
+      }
+      if (ny > maxY) {
+        final over = ny - maxY;
+        ny = maxY;
+        final maxEy = math.max(0.0, screen.height - (maxY + 6));
+        if (ey + over <= maxEy) {
+          ey += over;
+        } else {
+          panDy = (ey + over) - maxEy;
+          ey = maxEy;
+        }
+      }
+    } else if (delta.dy < 0) {
+      if (ey > 0) {
+        final absorb = math.min(-delta.dy, ey);
+        ey -= absorb;
+        final rem = delta.dy + absorb;
+        ny += rem;
+      } else {
+        ny += delta.dy;
+      }
+      if (ny < 0.0) {
+        final over = ny; // negative
+        ny = 0.0;
+        if (ey + over >= -6.0) {
+          ey += over;
+        } else {
+          panDy = (ey + over) + 6.0;
+          ey = -6.0;
+        }
+      }
+    }
+
     _pos = Offset(nx, ny);
+    _edgePanOffset = Offset(ex, ey);
     _posNotifier.value = _pos;
-    _moveCursorToMouseTip();
+    if (panDx != 0.0 || panDy != 0.0) {
+      _cursor.updatePan(Offset(panDx, panDy), _globalTip(), false);
+    } else {
+      _moveCursorToMouseTip();
+    }
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
