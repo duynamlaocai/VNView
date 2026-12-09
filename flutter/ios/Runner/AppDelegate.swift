@@ -17,7 +17,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     do {
-      try AVAudioSession.sharedInstance().setCategory(.ambient)
+      try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
     } catch {
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }

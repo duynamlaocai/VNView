@@ -316,74 +316,21 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     );
   }
 
-  Future<void> _showRotateMenu() async {
+  Future<void> _toggleRotate() async {
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
     widget.onClose();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Xoay màn hình',
-          style: TextStyle(
-            fontFamily: 'VNFont',
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              selected: isLandscape,
-              selectedTileColor: const Color(0xFFDBEAFE),
-              leading: const Icon(Icons.stay_current_landscape_rounded),
-              title: const Text(
-                'Xoay ngang',
-                style: TextStyle(
-                  fontFamily: 'VNFont',
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onTap: () async {
-                Navigator.of(ctx).pop();
-                await SystemChrome.setPreferredOrientations([
-                  DeviceOrientation.landscapeLeft,
-                  DeviceOrientation.landscapeRight,
-                ]);
-              },
-            ),
-            const SizedBox(height: 6),
-            ListTile(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              selected: !isLandscape,
-              selectedTileColor: const Color(0xFFDBEAFE),
-              leading: const Icon(Icons.stay_current_portrait_rounded),
-              title: const Text(
-                'Xoay dọc',
-                style: TextStyle(
-                  fontFamily: 'VNFont',
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onTap: () async {
-                Navigator.of(ctx).pop();
-                await SystemChrome.setPreferredOrientations([
-                  DeviceOrientation.portraitUp,
-                  DeviceOrientation.portraitDown,
-                ]);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    if (isLandscape) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+    } else {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
   }
 
   @override
@@ -654,7 +601,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         id: 'rotate',
                         icon: Icons.screen_rotation_rounded,
                         label: 'Xoay màn hình',
-                        onTap: _showRotateMenu,
+                        onTap: _toggleRotate,
                       ),
                       _ControlTileData(
                         id: 'more',

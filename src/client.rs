@@ -1534,6 +1534,8 @@ pub struct AudioHandler {
     output_lost: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(not(target_os = "linux"))]
     output_retry_at: Option<std::time::Instant>,
+    #[cfg(not(target_os = "linux"))]
+    pending_format: Option<AudioFormat>,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1753,6 +1755,13 @@ impl AudioHandler {
                 let buffer = vec![0.; f.sample_rate as usize * f.channels as usize];
                 self.audio_decoder = Some((d, buffer));
                 self.channels = f.channels as _;
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                {
+                    self.pending_format = Some(f);
+                    self.audio_stream = None;
+                    *self.ready.lock().unwrap() = false;
+                }
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 allow_err!(self.start_audio(f));
             }
             Err(err) => {
@@ -1764,6 +1773,12 @@ impl AudioHandler {
     /// Handle audio frame and play it.
     #[inline]
     pub fn handle_frame(&mut self, frame: AudioFrame) {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if self.audio_stream.is_none() {
+            if let Some(f) = self.pending_format.take() {
+                allow_err!(self.start_audio(f));
+            }
+        }
         #[cfg(not(target_os = "linux"))]
         self.reopen_lost_output();
         #[cfg(not(target_os = "linux"))]
