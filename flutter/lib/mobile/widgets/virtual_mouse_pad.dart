@@ -14,11 +14,11 @@ class VirtualMousePad extends StatefulWidget {
   State<VirtualMousePad> createState() => _VirtualMousePadState();
 }
 
-enum _MouseZone { none, center, left, right, topLock, wheel, close }
+enum _MouseZone { none, center, left, right, topPin, wheel, close }
 
 class _VirtualMousePadState extends State<VirtualMousePad> {
   static const double _padSize = 176.0;
-  static const double _miniSize = 48.0;
+  static const double _miniSize = 46.0;
   static const Duration _idleDuration = Duration(seconds: 6);
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
@@ -26,7 +26,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   bool _expanded = true;
   bool _leftDown = false;
   bool _rightDown = false;
-  bool _dragLocked = false;
+  bool _pinned = false;
   bool _wheelActive = false;
   _MouseZone _activeZone = _MouseZone.none;
   double _wheelAccum = 0.0;
@@ -38,6 +38,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   DateTime? _lastMoveSent;
 
   InputModel get _input => widget.ffi.inputModel;
+  CursorModel get _cursor => widget.ffi.cursorModel;
 
   @override
   void initState() {
@@ -50,7 +51,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _idleTimer?.cancel();
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
-    if (_dragLocked || _leftDown) {
+    if (_leftDown) {
       _input.tapUp(MouseButtons.left);
     }
     if (_rightDown) {
@@ -67,7 +68,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           _expanded &&
           !_leftDown &&
           !_rightDown &&
-          !_dragLocked &&
+          !_pinned &&
           !_wheelActive) {
         _collapseToMini();
       }
@@ -79,8 +80,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final cur = _pos ?? Offset.zero;
     final cx = cur.dx + (_padSize - _miniSize) * 0.5;
     final cy = cur.dy + (_padSize - _miniSize) * 0.5;
-    final nx = cx.clamp(0.0, math.max(0.0, screen.width - _miniSize)).toDouble();
-    final ny = cy.clamp(0.0, math.max(0.0, screen.height - _miniSize)).toDouble();
+    final nx =
+        cx.clamp(0.0, math.max(0.0, screen.width - _miniSize)).toDouble();
+    final ny =
+        cy.clamp(0.0, math.max(0.0, screen.height - _miniSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     setState(() => _expanded = false);
@@ -91,8 +94,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final cur = _pos ?? Offset.zero;
     final ex = cur.dx - (_padSize - _miniSize) * 0.5;
     final ey = cur.dy - (_padSize - _miniSize) * 0.5;
-    final nx = ex.clamp(0.0, math.max(0.0, screen.width - _padSize)).toDouble();
-    final ny = ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
+    final nx =
+        ex.clamp(0.0, math.max(0.0, screen.width - _padSize)).toDouble();
+    final ny =
+        ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     setState(() => _expanded = true);
@@ -105,7 +110,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       final h = _expanded ? _padSize : _miniSize;
       _pos = Offset(
         (screen.width - w - 18).clamp(0.0, screen.width).toDouble(),
-        ((screen.height - h) * 0.55).clamp(0.0, screen.height).toDouble(),
+        ((screen.height - h) * 0.62).clamp(0.0, screen.height).toDouble(),
       );
       _posNotifier.value = _pos;
     }
@@ -117,8 +122,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   void _sendCursorTipNow() {
+    if (_pinned) return;
     _lastMoveSent = DateTime.now();
-    final btns = (_leftDown || _dragLocked)
+    final btns = _leftDown
         ? kPrimaryMouseButton
         : (_rightDown ? kSecondaryMouseButton : 0);
     _input.handleMouse(
@@ -128,14 +134,15 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   void _moveCursorToMouseTip() {
+    if (_pinned) return;
     final now = DateTime.now();
     if (_lastMoveSent == null ||
-        now.difference(_lastMoveSent!).inMilliseconds >= 12) {
+        now.difference(_lastMoveSent!).inMilliseconds >= 8) {
       _trailingMoveTimer?.cancel();
       _sendCursorTipNow();
     } else {
       _trailingMoveTimer?.cancel();
-      _trailingMoveTimer = Timer(const Duration(milliseconds: 12), () {
+      _trailingMoveTimer = Timer(const Duration(milliseconds: 8), () {
         if (mounted) _sendCursorTipNow();
       });
     }
@@ -144,36 +151,33 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
     final size = _expanded ? _padSize : _miniSize;
-    final nx =
-        (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size)).toDouble();
-    final ny =
-        (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size)).toDouble();
+    final nx = (cur.dx + delta.dx)
+        .clamp(0.0, math.max(0.0, screen.width - size))
+        .toDouble();
+    final ny = (cur.dy + delta.dy)
+        .clamp(0.0, math.max(0.0, screen.height - size))
+        .toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     _moveCursorToMouseTip();
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    // Top-right close button center (152, 24)
     if ((local - const Offset(152, 24)).distance <= 19) {
       return _MouseZone.close;
     }
-    // Top small circle (Drag-lock / Hold Left) center (88, 22)
     if ((local - const Offset(88, 22)).distance <= 20) {
-      return _MouseZone.topLock;
+      return _MouseZone.topPin;
     }
-    // Bottom small circle (Scroll wheel) center (88, 154)
     if ((local - const Offset(88, 154)).distance <= 20) {
       return _MouseZone.wheel;
     }
     const center = Offset(_padSize * 0.5, _padSize * 0.5);
     final v = local - center;
     final dist = v.distance;
-    // Center drag circle radius ~33
     if (dist <= 35) {
       return _MouseZone.center;
     }
-    // Left / right crescents: ring radius 37..75
     if (dist >= 37 && dist <= 76) {
       final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
       if (deg >= -52 && deg <= 52) {
@@ -186,29 +190,25 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     return _MouseZone.none;
   }
 
-  void _toggleDragLock() {
-    _trailingMoveTimer?.cancel();
-    _sendCursorTipNow();
-    if (_dragLocked) {
-      setState(() => _dragLocked = false);
-      _input.tapUp(MouseButtons.left);
-    } else {
-      setState(() => _dragLocked = true);
-      _input.tapDown(MouseButtons.left);
+  void _togglePin() {
+    setState(() => _pinned = !_pinned);
+    if (!_pinned) {
+      _trailingMoveTimer?.cancel();
+      _sendCursorTipNow();
     }
   }
 
   void _releaseAllButtons() {
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
-    _sendCursorTipNow();
+    if (!_pinned) {
+      _sendCursorTipNow();
+    }
     if (_leftDown) {
       _leftDragging = false;
       _leftDragDist = 0.0;
       setState(() => _leftDown = false);
-      if (!_dragLocked) {
-        _input.tapUp(MouseButtons.left);
-      }
+      _input.tapUp(MouseButtons.left);
     }
     if (_rightDown) {
       setState(() => _rightDown = false);
@@ -235,26 +235,19 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
           switch (zone) {
             case _MouseZone.close:
-              if (_dragLocked) {
-                _dragLocked = false;
-                _input.tapUp(MouseButtons.left);
-              }
+              _pinned = false;
               _collapseToMini();
               break;
-            case _MouseZone.topLock:
-              _toggleDragLock();
+            case _MouseZone.topPin:
+              _togglePin();
               break;
             case _MouseZone.center:
-              _trailingMoveTimer?.cancel();
-              _sendCursorTipNow();
+              if (!_pinned) {
+                _trailingMoveTimer?.cancel();
+                _sendCursorTipNow();
+              }
               break;
             case _MouseZone.left:
-              if (_dragLocked) {
-                setState(() => _dragLocked = false);
-                _input.tapUp(MouseButtons.left);
-                _activeZone = _MouseZone.none;
-                break;
-              }
               _leftDragTimer?.cancel();
               _leftDragging = false;
               _leftDragDist = 0.0;
@@ -264,14 +257,18 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 }
               });
               setState(() => _leftDown = true);
-              _trailingMoveTimer?.cancel();
-              _sendCursorTipNow();
+              if (!_pinned) {
+                _trailingMoveTimer?.cancel();
+                _sendCursorTipNow();
+              }
               _input.tapDown(MouseButtons.left);
               break;
             case _MouseZone.right:
               setState(() => _rightDown = true);
-              _trailingMoveTimer?.cancel();
-              _sendCursorTipNow();
+              if (!_pinned) {
+                _trailingMoveTimer?.cancel();
+                _sendCursorTipNow();
+              }
               _input.tapDown(MouseButtons.right);
               break;
             case _MouseZone.wheel:
@@ -288,7 +285,11 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           switch (_activeZone) {
             case _MouseZone.center:
               if (e.delta != Offset.zero) {
-                _updatePos(e.delta, screen);
+                if (_pinned) {
+                  _cursor.updatePan(e.delta, e.localPosition, false);
+                } else {
+                  _updatePos(e.delta, screen);
+                }
               }
               break;
             case _MouseZone.left:
@@ -298,7 +299,11 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 _leftDragging = true;
               }
               if (_leftDragging) {
-                _updatePos(e.delta, screen);
+                if (_pinned) {
+                  _cursor.updatePan(e.delta, e.localPosition, false);
+                } else {
+                  _updatePos(e.delta, screen);
+                }
               }
               break;
             case _MouseZone.wheel:
@@ -306,7 +311,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               if (_wheelAccum.abs() >= 6) {
                 final step = _wheelAccum > 0 ? -1 : 1;
                 _wheelAccum = 0.0;
-                _sendCursorTipNow();
+                if (!_pinned) _sendCursorTipNow();
                 _input.scroll(step);
               }
               break;
@@ -321,7 +326,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           painter: _AwesunMousePainter(
             leftDown: _leftDown,
             rightDown: _rightDown,
-            dragLocked: _dragLocked,
+            pinned: _pinned,
             wheelActive: _wheelActive,
           ),
         ),
@@ -346,17 +351,16 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         height: _miniSize,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: const Color(0xFF2B313B).withOpacity(0.68),
-          border: Border.all(color: Colors.white.withOpacity(0.72), width: 1.5),
+          color: const Color(0xFF3A414D).withOpacity(0.55),
           boxShadow: [
             BoxShadow(
-              color: Colors.white.withOpacity(0.22),
-              blurRadius: 10,
-              spreadRadius: 1,
+              color: Colors.white.withOpacity(0.28),
+              blurRadius: 12,
+              spreadRadius: 1.5,
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.35),
-              blurRadius: 8,
+              color: Colors.black.withOpacity(0.30),
+              blurRadius: 6,
             ),
           ],
         ),
@@ -398,21 +402,36 @@ class _MiniMouseIconPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.translate(size.width * 0.5, size.height * 0.5);
-    canvas.rotate(-35 * math.pi / 180);
+    canvas.rotate(-42 * math.pi / 180);
 
     final stroke = Paint()
       ..color = Colors.white.withOpacity(0.95)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round;
+      ..strokeWidth = 1.65
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
-    // Tilted oval mouse body (14x20)
-    final bodyRect =
-        RRect.fromRectAndRadius(const Rect.fromLTWH(-7, -10, 14, 20), const Radius.circular(7));
+    // Tilted oval mouse outline (14x20)
+    final bodyRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(-7, -10, 14, 20),
+      const Radius.circular(7),
+    );
     canvas.drawRRect(bodyRect, stroke);
 
-    // Center scroll wheel / split line
-    canvas.drawLine(const Offset(0, -6.5), const Offset(0, -1.5), stroke);
+    // Horizontal separator between upper buttons and lower body
+    canvas.drawLine(const Offset(-6.7, -2.0), const Offset(6.7, -2.0), stroke);
+
+    // Vertical split between left and right button
+    canvas.drawLine(const Offset(0, -10), const Offset(0, -2.0), stroke);
+
+    // Scroll wheel dot in the upper split
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-1.1, -7.2, 2.2, 3.6),
+        const Radius.circular(1.1),
+      ),
+      Paint()..color = Colors.white.withOpacity(0.95),
+    );
     canvas.restore();
   }
 
@@ -423,13 +442,13 @@ class _MiniMouseIconPainter extends CustomPainter {
 class _AwesunMousePainter extends CustomPainter {
   final bool leftDown;
   final bool rightDown;
-  final bool dragLocked;
+  final bool pinned;
   final bool wheelActive;
 
   const _AwesunMousePainter({
     required this.leftDown,
     required this.rightDown,
-    required this.dragLocked,
+    required this.pinned,
     required this.wheelActive,
   });
 
@@ -446,8 +465,8 @@ class _AwesunMousePainter extends CustomPainter {
 
     // 1. Center move circle (r=30)
     final centerPaint = Paint()
-      ..color = dragLocked
-          ? const Color(0xFF60A5FA).withOpacity(0.90)
+      ..color = pinned
+          ? const Color(0xFFDBEAFE).withOpacity(0.90)
           : baseColor
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, 30, centerPaint);
@@ -477,14 +496,23 @@ class _AwesunMousePainter extends CustomPainter {
       strokePaint: strokePaint,
     );
 
-    // 4. Top small circle (Drag-lock / Hold Left)
+    // 4. Top small circle (Pin virtual mouse in place / trackpad mode)
     const topPos = Offset(88, 22);
     canvas.drawCircle(
       topPos,
       14,
-      Paint()..color = dragLocked ? activeColor : baseColor,
+      Paint()..color = pinned ? activeColor : baseColor,
     );
     canvas.drawCircle(topPos, 14, strokePaint);
+    // Subtle pin icon inside top circle
+    final pinColor = pinned ? Colors.white : const Color(0xFF4B5563);
+    final pinPaint = Paint()
+      ..color = pinColor
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(topPos + const Offset(0, -2.5), 3.2, Paint()..color = pinColor);
+    canvas.drawLine(
+        topPos + const Offset(0, 0.5), topPos + const Offset(0, 5.5), pinPaint);
 
     // 5. Bottom small circle (Scroll wheel with horizontal ridges)
     const botPos = Offset(88, 154);
@@ -506,22 +534,21 @@ class _AwesunMousePainter extends CustomPainter {
       );
     }
 
-    // 6. Top-right (x) collapse button
+    // 6. Top-right (x) collapse button: NO fill, thin & translucent border + x
     const closePos = Offset(152, 24);
-    canvas.drawCircle(
-      closePos,
-      11.5,
-      Paint()..color = const Color(0xFF374151).withOpacity(0.75),
-    );
-    canvas.drawCircle(closePos, 11.5, strokePaint);
+    final closeStroke = Paint()
+      ..color = Colors.white.withOpacity(0.32)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9;
+    canvas.drawCircle(closePos, 11.0, closeStroke);
     final xPaint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 1.7
+      ..color = Colors.white.withOpacity(0.50)
+      ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(closePos + const Offset(-4, -4),
-        closePos + const Offset(4, 4), xPaint);
-    canvas.drawLine(closePos + const Offset(4, -4),
-        closePos + const Offset(-4, 4), xPaint);
+    canvas.drawLine(closePos + const Offset(-3.5, -3.5),
+        closePos + const Offset(3.5, 3.5), xPaint);
+    canvas.drawLine(closePos + const Offset(3.5, -3.5),
+        closePos + const Offset(-3.5, 3.5), xPaint);
   }
 
   void _drawCrescent(
@@ -568,6 +595,6 @@ class _AwesunMousePainter extends CustomPainter {
   bool shouldRepaint(covariant _AwesunMousePainter oldDelegate) =>
       oldDelegate.leftDown != leftDown ||
       oldDelegate.rightDown != rightDown ||
-      oldDelegate.dragLocked != dragLocked ||
+      oldDelegate.pinned != pinned ||
       oldDelegate.wheelActive != wheelActive;
 }

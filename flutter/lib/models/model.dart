@@ -2443,13 +2443,13 @@ class CursorModel with ChangeNotifier {
 
     final now = DateTime.now();
     if (_lastPanMoveSent == null ||
-        now.difference(_lastPanMoveSent!).inMilliseconds >= 12) {
+        now.difference(_lastPanMoveSent!).inMilliseconds >= 8) {
       _panMoveTimer?.cancel();
       _lastPanMoveSent = now;
       parent.target?.inputModel.moveMouse(_x, _y);
     } else {
       _panMoveTimer?.cancel();
-      _panMoveTimer = Timer(const Duration(milliseconds: 12), () {
+      _panMoveTimer = Timer(const Duration(milliseconds: 8), () {
         _lastPanMoveSent = DateTime.now();
         parent.target?.inputModel.moveMouse(_x, _y);
       });
