@@ -83,8 +83,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   DateTime? _pausedAt;
   Timer? _bgDisconnectTimer;
   Timer? _tiltHideTimer;
-  Timer? _iosInputCoalesceTimer;
-  Timer? _nonIosInputCoalesceTimer;
+  Timer? _softInputCoalesceTimer;
+  Future<void> _softKbQueue = Future.value();
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
 
@@ -148,7 +148,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
     });
-    if (isIOS) _textController.addListener(_onIOSTextChanged);
+    _textController.addListener(_onSoftKeyboardTextChanged);
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler((call) async {
         if (call.method == 'on_tilt' && mounted) {
@@ -177,8 +177,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
-    _iosInputCoalesceTimer?.cancel();
-    _nonIosInputCoalesceTimer?.cancel();
+    _softInputCoalesceTimer?.cancel();
+    _textController.removeListener(_onSoftKeyboardTextChanged);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
@@ -299,7 +299,53 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  void _handleIOSSoftKeyboardInput(String newValue) {
+  void _enqueueSoftKb(Future<void> Function() task) {
+    _softKbQueue = _softKbQueue.then((_) async {
+      if (!mounted) return;
+      await task();
+    }).catchError((_) {});
+  }
+
+  Future<void> _sendSoftKbKey(String name) async {
+    if (!mounted || !inputModel.keyboardPerm || inputModel.isViewCamera) return;
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: name,
+      down: false,
+      press: true,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
+    );
+  }
+
+  Future<void> _sendSoftKbText(String content) async {
+    if (!mounted || content.isEmpty) return;
+    if (!inputModel.keyboardPerm || inputModel.isViewCamera) return;
+    if (content == '\n') {
+      await _sendSoftKbKey('VK_RETURN');
+      return;
+    }
+    if (content == ' ') {
+      await _sendSoftKbKey('VK_SPACE');
+      return;
+    }
+    final chars = content.split('');
+    if (chars.length <= 1) {
+      await bind.sessionInputString(sessionId: sessionId, value: content);
+      return;
+    }
+    for (int i = 0; i < chars.length; i++) {
+      if (!mounted) return;
+      await bind.sessionInputString(sessionId: sessionId, value: chars[i]);
+      if (i < chars.length - 1) {
+        await Future.delayed(const Duration(milliseconds: 4));
+      }
+    }
+  }
+
+  void _handleUnifiedSoftKeyboardInput(String newValue) {
     final val = _textController.value;
     if (val.isComposingRangeValid && !val.composing.isCollapsed) {
       return;
@@ -316,29 +362,39 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final backspaces = edit.backspaces > kMaxSoftKeyboardBackspaces
         ? kMaxSoftKeyboardBackspaces
         : edit.backspaces;
-    for (var i = 0; i < backspaces; i++) {
-      inputModel.inputKey('VK_BACK');
-    }
     final content = edit.inserted;
-    if (content.isNotEmpty) {
-      if (backspaces > 0) {
-        Future.delayed(const Duration(milliseconds: 10), () {
-          if (!mounted) return;
-          if (content == '\n' || content == ' ') {
-            inputChar(content);
-          } else {
-            bind.sessionInputString(sessionId: sessionId, value: content);
-          }
-        });
-      } else if (content == '\n' || content == ' ') {
-        inputChar(content);
-      } else {
-        bind.sessionInputString(sessionId: sessionId, value: content);
+    if (backspaces == 0 && content.isEmpty) return;
+    final shouldOpenVirtualKb = oldValue != '' &&
+        content.length == 2 &&
+        (content == '""' ||
+            content == '()' ||
+            content == '[]' ||
+            content == '<>' ||
+            content == '{}' ||
+            content == '”“' ||
+            content == '《》' ||
+            content == '（）' ||
+            content == '【】');
+    _enqueueSoftKb(() async {
+      for (var i = 0; i < backspaces; i++) {
+        await _sendSoftKbKey('VK_BACK');
+        if (i < backspaces - 1) {
+          await Future.delayed(const Duration(milliseconds: 4));
+        }
       }
-    }
+      if (content.isNotEmpty) {
+        if (backspaces > 0) {
+          await Future.delayed(const Duration(milliseconds: 16));
+        }
+        await _sendSoftKbText(content);
+        if (shouldOpenVirtualKb && mounted) {
+          openKeyboard();
+        }
+      }
+    });
   }
 
-  void _flushIOSTextInput() {
+  void _flushSoftKeyboardInput() {
     if (!mounted) return;
     final val = _textController.value;
     if (val.isComposingRangeValid && !val.composing.isCollapsed) {
@@ -346,11 +402,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     final committed = committedText(val);
     if (committed != _value) {
-      _handleIOSSoftKeyboardInput(committed);
+      _handleUnifiedSoftKeyboardInput(committed);
     }
   }
 
-  void _onIOSTextChanged() {
+  void _onSoftKeyboardTextChanged() {
     final val = _textController.value;
     if (val.isComposingRangeValid && !val.composing.isCollapsed) {
       return;
@@ -365,113 +421,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       prev = '';
     }
     final edit = computeSoftKeyboardEdit(prev, committed);
-    _iosInputCoalesceTimer?.cancel();
+    _softInputCoalesceTimer?.cancel();
     if (edit.backspaces == 0 && edit.inserted.length == 1) {
-      _flushIOSTextInput();
+      _flushSoftKeyboardInput();
     } else {
-      // Laban Key iOS fires deleteBackward + insertText across XPC (~30-55ms)
-      _iosInputCoalesceTimer =
-          Timer(const Duration(milliseconds: 60), _flushIOSTextInput);
-    }
-  }
-
-  void _handleNonIOSSoftKeyboardInput(String newValue) {
-    final val = _textController.value;
-    if (val.composing.isValid && !val.composing.isCollapsed) {
-      // Wait for Android IME (Telex/VNI/Gboard) to commit the word before sending over network
-      return;
-    }
-    var oldValue = _value;
-    _value = newValue;
-    if (oldValue.isNotEmpty &&
-        newValue.isNotEmpty &&
-        oldValue[0] == '1' &&
-        newValue[0] != '1') {
-      // clipboard
-      oldValue = '';
-    }
-    final edit = computeSoftKeyboardEdit(oldValue, newValue);
-    final backspaces = edit.backspaces > kMaxSoftKeyboardBackspaces
-        ? kMaxSoftKeyboardBackspaces
-        : edit.backspaces;
-    for (var i = 0; i < backspaces; i++) {
-      inputModel.inputKey('VK_BACK');
-    }
-    final content = edit.inserted;
-    if (content.isNotEmpty) {
-      final sendContent = () {
-        if (!mounted) return;
-        if (content.length > 1) {
-          if (oldValue != '' &&
-              content.length == 2 &&
-              (content == '""' ||
-                  content == '()' ||
-                  content == '[]' ||
-                  content == '<>' ||
-                  content == "{}" ||
-                  content == '”“' ||
-                  content == '《》' ||
-                  content == '（）' ||
-                  content == '【】')) {
-            // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
-            bind.sessionInputString(sessionId: sessionId, value: content);
-            openKeyboard();
-            return;
-          }
-          bind.sessionInputString(sessionId: sessionId, value: content);
-        } else if (content == '\n' || content == ' ') {
-          inputChar(content);
-        } else {
-          bind.sessionInputString(sessionId: sessionId, value: content);
-        }
-      };
-      if (backspaces > 0) {
-        Future.delayed(const Duration(milliseconds: 10), sendContent);
-      } else {
-        sendContent();
-      }
-    }
-  }
-
-  void _flushNonIOSTextInput() {
-    if (!mounted) return;
-    final val = _textController.value;
-    if (val.composing.isValid && !val.composing.isCollapsed) {
-      return;
-    }
-    final committed = committedText(val);
-    if (committed != _value) {
-      _handleNonIOSSoftKeyboardInput(committed);
+      // Coalesce IME deleteBackward + insertText across Android LabanKey / iOS XPC (~30-55ms)
+      _softInputCoalesceTimer =
+          Timer(const Duration(milliseconds: 60), _flushSoftKeyboardInput);
     }
   }
 
   // handle mobile virtual keyboard
   void handleSoftKeyboardInput(String newValue) {
-    if (isIOS) {
-      _handleIOSSoftKeyboardInput(newValue);
-    } else {
-      final val = _textController.value;
-      if (val.composing.isValid && !val.composing.isCollapsed) {
-        return;
-      }
-      final committed = committedText(val);
-      if (committed == _value) return;
-      var prev = _value;
-      if (prev.isNotEmpty &&
-          committed.isNotEmpty &&
-          prev[0] == '1' &&
-          committed[0] != '1') {
-        prev = '';
-      }
-      final edit = computeSoftKeyboardEdit(prev, committed);
-      _nonIosInputCoalesceTimer?.cancel();
-      if (edit.backspaces == 0 && edit.inserted.length == 1) {
-        _flushNonIOSTextInput();
-      } else {
-        _nonIosInputCoalesceTimer =
-            Timer(const Duration(milliseconds: 40), _flushNonIOSTextInput);
-      }
-    }
+    _onSoftKeyboardTextChanged();
   }
   
   void inputChar(String char) {
@@ -761,7 +723,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         controller: _textController,
                         // trick way to make backspace work always
                         keyboardType: TextInputType.multiline,
-                        onChanged: isIOS ? null : handleSoftKeyboardInput,
+                        onChanged: null,
                       ),
               ),
             ),
