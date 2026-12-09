@@ -17,8 +17,8 @@ class VirtualMousePad extends StatefulWidget {
 enum _MouseZone { none, center, left, right, topLock, wheel, close }
 
 class _VirtualMousePadState extends State<VirtualMousePad> {
-  static const double _padSize = 148.0;
-  static const double _miniSize = 44.0;
+  static const double _padSize = 176.0;
+  static const double _miniSize = 48.0;
   static const Duration _idleDuration = Duration(seconds: 6);
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
@@ -104,8 +104,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       final w = _expanded ? _padSize : _miniSize;
       final h = _expanded ? _padSize : _miniSize;
       _pos = Offset(
-        (screen.width - w - 18).clamp(0.0, screen.width),
-        ((screen.height - h) * 0.55).clamp(0.0, screen.height),
+        (screen.width - w - 18).clamp(0.0, screen.width).toDouble(),
+        ((screen.height - h) * 0.55).clamp(0.0, screen.height).toDouble(),
       );
       _posNotifier.value = _pos;
     }
@@ -130,12 +130,12 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _moveCursorToMouseTip() {
     final now = DateTime.now();
     if (_lastMoveSent == null ||
-        now.difference(_lastMoveSent!).inMilliseconds >= 16) {
+        now.difference(_lastMoveSent!).inMilliseconds >= 12) {
       _trailingMoveTimer?.cancel();
       _sendCursorTipNow();
     } else {
       _trailingMoveTimer?.cancel();
-      _trailingMoveTimer = Timer(const Duration(milliseconds: 16), () {
+      _trailingMoveTimer = Timer(const Duration(milliseconds: 12), () {
         if (mounted) _sendCursorTipNow();
       });
     }
@@ -144,35 +144,37 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
     final size = _expanded ? _padSize : _miniSize;
-    final nx = (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size)).toDouble();
-    final ny = (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size)).toDouble();
+    final nx =
+        (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size)).toDouble();
+    final ny =
+        (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     _moveCursorToMouseTip();
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    // Top-right close button center around (128, 20), radius 16
-    if ((local - const Offset(128, 20)).distance <= 17) {
+    // Top-right close button center (152, 24)
+    if ((local - const Offset(152, 24)).distance <= 19) {
       return _MouseZone.close;
     }
-    // Top small circle (Drag-lock / hold-left) center (74, 19), radius 17
-    if ((local - const Offset(74, 19)).distance <= 17) {
+    // Top small circle (Drag-lock / Hold Left) center (88, 22)
+    if ((local - const Offset(88, 22)).distance <= 20) {
       return _MouseZone.topLock;
     }
-    // Bottom small circle (Scroll wheel) center (74, 129), radius 17
-    if ((local - const Offset(74, 129)).distance <= 17) {
+    // Bottom small circle (Scroll wheel) center (88, 154)
+    if ((local - const Offset(88, 154)).distance <= 20) {
       return _MouseZone.wheel;
     }
     const center = Offset(_padSize * 0.5, _padSize * 0.5);
     final v = local - center;
     final dist = v.distance;
-    // Center drag circle radius ~28
-    if (dist <= 29) {
+    // Center drag circle radius ~33
+    if (dist <= 35) {
       return _MouseZone.center;
     }
-    // Left / right crescents: ring radius 34..62, angles [-50..+50] & [130..230]
-    if (dist >= 31 && dist <= 64) {
+    // Left / right crescents: ring radius 37..75
+    if (dist >= 37 && dist <= 76) {
       final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
       if (deg >= -52 && deg <= 52) {
         return _MouseZone.right;
@@ -344,20 +346,23 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         height: _miniSize,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: const Color(0xFF1F242D).withOpacity(0.75),
-          border: Border.all(color: Colors.white54, width: 1.4),
+          color: const Color(0xFF2B313B).withOpacity(0.68),
+          border: Border.all(color: Colors.white.withOpacity(0.72), width: 1.5),
           boxShadow: [
+            BoxShadow(
+              color: Colors.white.withOpacity(0.22),
+              blurRadius: 10,
+              spreadRadius: 1,
+            ),
             BoxShadow(
               color: Colors.black.withOpacity(0.35),
               blurRadius: 8,
-              spreadRadius: 1,
             ),
           ],
         ),
-        child: const Icon(
-          Icons.mouse_outlined,
-          color: Colors.white,
-          size: 21,
+        child: CustomPaint(
+          size: const Size(_miniSize, _miniSize),
+          painter: const _MiniMouseIconPainter(),
         ),
       ),
     );
@@ -386,6 +391,35 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 }
 
+class _MiniMouseIconPainter extends CustomPainter {
+  const _MiniMouseIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(size.width * 0.5, size.height * 0.5);
+    canvas.rotate(-35 * math.pi / 180);
+
+    final stroke = Paint()
+      ..color = Colors.white.withOpacity(0.95)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+
+    // Tilted oval mouse body (14x20)
+    final bodyRect =
+        RRect.fromRectAndRadius(const Rect.fromLTWH(-7, -10, 14, 20), const Radius.circular(7));
+    canvas.drawRRect(bodyRect, stroke);
+
+    // Center scroll wheel / split line
+    canvas.drawLine(const Offset(0, -6.5), const Offset(0, -1.5), stroke);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _AwesunMousePainter extends CustomPainter {
   final bool leftDown;
   final bool rightDown;
@@ -403,28 +437,28 @@ class _AwesunMousePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width * 0.5, size.height * 0.5);
 
-    final baseColor = const Color(0xFFB8BDC6).withOpacity(0.72);
-    final activeColor = const Color(0xFF3B82F6).withOpacity(0.88);
+    final baseColor = const Color(0xFFE5E7EB).withOpacity(0.86);
+    final activeColor = const Color(0xFF3B82F6).withOpacity(0.92);
     final strokePaint = Paint()
-      ..color = Colors.white.withOpacity(0.45)
+      ..color = Colors.white.withOpacity(0.75)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
+      ..strokeWidth = 1.4;
 
-    // 1. Center move circle
+    // 1. Center move circle (r=30)
     final centerPaint = Paint()
       ..color = dragLocked
-          ? const Color(0xFF60A5FA).withOpacity(0.82)
+          ? const Color(0xFF60A5FA).withOpacity(0.90)
           : baseColor
       ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, 25, centerPaint);
-    canvas.drawCircle(center, 25, strokePaint);
+    canvas.drawCircle(center, 30, centerPaint);
+    canvas.drawCircle(center, 30, strokePaint);
 
     // 2. Left crescent (140 deg to 220 deg)
     _drawCrescent(
       canvas,
       center,
-      innerR: 34,
-      outerR: 54,
+      innerR: 41,
+      outerR: 65,
       startAngle: 140 * math.pi / 180,
       sweepAngle: 80 * math.pi / 180,
       fillColor: leftDown ? activeColor : baseColor,
@@ -435,8 +469,8 @@ class _AwesunMousePainter extends CustomPainter {
     _drawCrescent(
       canvas,
       center,
-      innerR: 34,
-      outerR: 54,
+      innerR: 41,
+      outerR: 65,
       startAngle: -40 * math.pi / 180,
       sweepAngle: 80 * math.pi / 180,
       fillColor: rightDown ? activeColor : baseColor,
@@ -444,50 +478,50 @@ class _AwesunMousePainter extends CustomPainter {
     );
 
     // 4. Top small circle (Drag-lock / Hold Left)
-    const topPos = Offset(74, 19);
+    const topPos = Offset(88, 22);
     canvas.drawCircle(
       topPos,
-      11.5,
+      14,
       Paint()..color = dragLocked ? activeColor : baseColor,
     );
-    canvas.drawCircle(topPos, 11.5, strokePaint);
+    canvas.drawCircle(topPos, 14, strokePaint);
 
     // 5. Bottom small circle (Scroll wheel with horizontal ridges)
-    const botPos = Offset(74, 129);
+    const botPos = Offset(88, 154);
     canvas.drawCircle(
       botPos,
-      11.5,
+      14,
       Paint()..color = wheelActive ? activeColor : baseColor,
     );
-    canvas.drawCircle(botPos, 11.5, strokePaint);
+    canvas.drawCircle(botPos, 14, strokePaint);
     final ridgePaint = Paint()
-      ..color = const Color(0xFF374151).withOpacity(0.75)
-      ..strokeWidth = 1.5
+      ..color = const Color(0xFF4B5563).withOpacity(0.85)
+      ..strokeWidth = 1.7
       ..strokeCap = StrokeCap.round;
-    for (final dy in [-4.0, -1.3, 1.4, 4.1]) {
+    for (final dy in [-4.8, -1.6, 1.6, 4.8]) {
       canvas.drawLine(
-        Offset(botPos.dx - 5.5, botPos.dy + dy),
-        Offset(botPos.dx + 5.5, botPos.dy + dy),
+        Offset(botPos.dx - 6.5, botPos.dy + dy),
+        Offset(botPos.dx + 6.5, botPos.dy + dy),
         ridgePaint,
       );
     }
 
     // 6. Top-right (x) collapse button
-    const closePos = Offset(128, 20);
+    const closePos = Offset(152, 24);
     canvas.drawCircle(
       closePos,
-      10,
-      Paint()..color = const Color(0xFF1F242D).withOpacity(0.65),
+      11.5,
+      Paint()..color = const Color(0xFF374151).withOpacity(0.75),
     );
-    canvas.drawCircle(closePos, 10, strokePaint);
+    canvas.drawCircle(closePos, 11.5, strokePaint);
     final xPaint = Paint()
-      ..color = Colors.white70
-      ..strokeWidth = 1.5
+      ..color = Colors.white
+      ..strokeWidth = 1.7
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(closePos + const Offset(-3.5, -3.5),
-        closePos + const Offset(3.5, 3.5), xPaint);
-    canvas.drawLine(closePos + const Offset(3.5, -3.5),
-        closePos + const Offset(-3.5, 3.5), xPaint);
+    canvas.drawLine(closePos + const Offset(-4, -4),
+        closePos + const Offset(4, 4), xPaint);
+    canvas.drawLine(closePos + const Offset(4, -4),
+        closePos + const Offset(-4, 4), xPaint);
   }
 
   void _drawCrescent(
@@ -516,11 +550,10 @@ class _AwesunMousePainter extends CustomPainter {
       paint,
     );
 
-    // Subtle outer/inner highlight
     final highlight = Paint()
       ..color = strokePaint.color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
+      ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round;
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: outerR - 0.5),

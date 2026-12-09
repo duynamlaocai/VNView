@@ -2225,6 +2225,9 @@ class CursorModel with ChangeNotifier {
     }
   }
 
+  DateTime? _lastPanMoveSent;
+  Timer? _panMoveTimer;
+
   CursorModel(this.parent);
 
   Set<String> get cachedKeys => _cacheKeys;
@@ -2350,8 +2353,15 @@ class CursorModel with ChangeNotifier {
     double dy = delta.dy;
     if (parent.target?.imageModel.image == null) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
-    dx /= scale;
-    dy /= scale;
+    if (isMobile) {
+      final mult = (1.0 / scale).clamp(1.25, 2.8);
+      final accel = delta.distance > 12.0 ? 1.35 : 1.0;
+      dx *= mult * accel;
+      dy *= mult * accel;
+    } else {
+      dx /= scale;
+      dy /= scale;
+    }
     final r = getVisibleRect();
     var cx = r.center.dx;
     var cy = r.center.dy;
@@ -2431,7 +2441,19 @@ class CursorModel with ChangeNotifier {
       parent.target?.canvasModel.panY(-dy * scale);
     }
 
-    parent.target?.inputModel.moveMouse(_x, _y);
+    final now = DateTime.now();
+    if (_lastPanMoveSent == null ||
+        now.difference(_lastPanMoveSent!).inMilliseconds >= 12) {
+      _panMoveTimer?.cancel();
+      _lastPanMoveSent = now;
+      parent.target?.inputModel.moveMouse(_x, _y);
+    } else {
+      _panMoveTimer?.cancel();
+      _panMoveTimer = Timer(const Duration(milliseconds: 12), () {
+        _lastPanMoveSent = DateTime.now();
+        parent.target?.inputModel.moveMouse(_x, _y);
+      });
+    }
     notifyListeners();
   }
 
