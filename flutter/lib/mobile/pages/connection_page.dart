@@ -114,6 +114,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     _topIconButton(
                       context: context,
                       icon: Icons.power_settings_new_rounded,
+                      iconColor: const Color(0xFFDC2626),
+                      bgColor: isDark
+                          ? const Color(0xFF451A1D)
+                          : const Color(0xFFFEF2F2),
+                      borderColor: isDark
+                          ? const Color(0xFF7F1D1D)
+                          : const Color(0xFFFECACA),
                       onTap: () => _showWolDialog(context),
                     ),
                     const SizedBox(width: 8),
@@ -190,11 +197,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
     required BuildContext context,
     required IconData icon,
     required VoidCallback onTap,
+    Color? iconColor,
+    Color? bgColor,
+    Color? borderColor,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Material(
-      color: theme.cardColor,
+      color: bgColor ?? theme.cardColor,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -205,15 +215,16 @@ class _ConnectionPageState extends State<ConnectionPage> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isDark
-                  ? Colors.white.withOpacity(0.1)
-                  : Colors.black.withOpacity(0.06),
+              color: borderColor ??
+                  (isDark
+                      ? Colors.white.withOpacity(0.1)
+                      : Colors.black.withOpacity(0.06)),
             ),
           ),
           child: Icon(
             icon,
             size: 22,
-            color: theme.iconTheme.color,
+            color: iconColor ?? theme.iconTheme.color,
           ),
         ),
       ),
@@ -449,8 +460,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
   Widget _buildRemoteIDTextField() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final w = Container(
-      height: 54,
-      padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+      height: 48,
+      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.only(left: 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
         borderRadius: BorderRadius.circular(14),
@@ -653,9 +665,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         : MyTheme.accent,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(10),
+                        bottomLeft: Radius.circular(10),
+                        topRight: Radius.circular(13),
+                        bottomRight: Radius.circular(13),
+                      ),
                     ),
                   ),
                   onPressed: onConnect,

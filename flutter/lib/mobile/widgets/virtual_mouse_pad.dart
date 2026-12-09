@@ -17,7 +17,7 @@ class VirtualMousePad extends StatefulWidget {
 enum _MouseZone { none, center, left, right, topPin, wheel, close }
 
 class _VirtualMousePadState extends State<VirtualMousePad> {
-  static const double _padSize = 176.0;
+  static const double _padSize = 166.0;
   static const double _miniSize = 46.0;
   static const Duration _idleDuration = Duration(seconds: 6);
 
@@ -163,27 +163,27 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    if ((local - const Offset(152, 24)).distance <= 19) {
+    if ((local - const Offset(142, 24)).distance <= 18) {
       return _MouseZone.close;
     }
-    if ((local - const Offset(88, 22)).distance <= 20) {
+    if ((local - const Offset(83, 38.5)).distance <= 17) {
       return _MouseZone.topPin;
     }
-    if ((local - const Offset(88, 154)).distance <= 20) {
+    if ((local - const Offset(83, 127.5)).distance <= 17) {
       return _MouseZone.wheel;
     }
     const center = Offset(_padSize * 0.5, _padSize * 0.5);
     final v = local - center;
     final dist = v.distance;
-    if (dist <= 35) {
+    if (dist <= 30) {
       return _MouseZone.center;
     }
-    if (dist >= 37 && dist <= 76) {
+    if (dist >= 32 && dist <= 60) {
       final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
-      if (deg >= -52 && deg <= 52) {
+      if (deg >= -50 && deg <= 50) {
         return _MouseZone.right;
       }
-      if (deg >= 128 || deg <= -128) {
+      if (deg >= 130 || deg <= -130) {
         return _MouseZone.left;
       }
     }
@@ -463,92 +463,83 @@ class _AwesunMousePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
 
-    // 1. Center move circle (r=30)
+    // 1. Center move circle (r=28)
     final centerPaint = Paint()
       ..color = pinned
           ? const Color(0xFFDBEAFE).withOpacity(0.90)
           : baseColor
       ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, 30, centerPaint);
-    canvas.drawCircle(center, 30, strokePaint);
+    canvas.drawCircle(center, 28, centerPaint);
+    canvas.drawCircle(center, 28, strokePaint);
 
-    // 2. Left crescent (140 deg to 220 deg)
+    // 2. Left crescent (136 deg to 224 deg, tight 5px gap)
     _drawCrescent(
       canvas,
       center,
-      innerR: 41,
-      outerR: 65,
-      startAngle: 140 * math.pi / 180,
-      sweepAngle: 80 * math.pi / 180,
+      innerR: 33,
+      outerR: 56,
+      startAngle: 136 * math.pi / 180,
+      sweepAngle: 88 * math.pi / 180,
       fillColor: leftDown ? activeColor : baseColor,
       strokePaint: strokePaint,
     );
 
-    // 3. Right crescent (-40 deg to +40 deg)
+    // 3. Right crescent (-44 deg to +44 deg, tight 5px gap)
     _drawCrescent(
       canvas,
       center,
-      innerR: 41,
-      outerR: 65,
-      startAngle: -40 * math.pi / 180,
-      sweepAngle: 80 * math.pi / 180,
+      innerR: 33,
+      outerR: 56,
+      startAngle: -44 * math.pi / 180,
+      sweepAngle: 88 * math.pi / 180,
       fillColor: rightDown ? activeColor : baseColor,
       strokePaint: strokePaint,
     );
 
-    // 4. Top small circle (Pin virtual mouse in place / trackpad mode)
-    const topPos = Offset(88, 22);
+    // 4. Top small circle (Pin virtual mouse in place — clean plain dot)
+    const topPos = Offset(83, 38.5);
     canvas.drawCircle(
       topPos,
-      14,
+      12.5,
       Paint()..color = pinned ? activeColor : baseColor,
     );
-    canvas.drawCircle(topPos, 14, strokePaint);
-    // Subtle pin icon inside top circle
-    final pinColor = pinned ? Colors.white : const Color(0xFF4B5563);
-    final pinPaint = Paint()
-      ..color = pinColor
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(topPos + const Offset(0, -2.5), 3.2, Paint()..color = pinColor);
-    canvas.drawLine(
-        topPos + const Offset(0, 0.5), topPos + const Offset(0, 5.5), pinPaint);
+    canvas.drawCircle(topPos, 12.5, strokePaint);
 
     // 5. Bottom small circle (Scroll wheel with horizontal ridges)
-    const botPos = Offset(88, 154);
+    const botPos = Offset(83, 127.5);
     canvas.drawCircle(
       botPos,
-      14,
+      12.5,
       Paint()..color = wheelActive ? activeColor : baseColor,
     );
-    canvas.drawCircle(botPos, 14, strokePaint);
+    canvas.drawCircle(botPos, 12.5, strokePaint);
     final ridgePaint = Paint()
       ..color = const Color(0xFF4B5563).withOpacity(0.85)
-      ..strokeWidth = 1.7
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round;
-    for (final dy in [-4.8, -1.6, 1.6, 4.8]) {
+    for (final dy in [-4.5, -1.5, 1.5, 4.5]) {
       canvas.drawLine(
-        Offset(botPos.dx - 6.5, botPos.dy + dy),
-        Offset(botPos.dx + 6.5, botPos.dy + dy),
+        Offset(botPos.dx - 5.8, botPos.dy + dy),
+        Offset(botPos.dx + 5.8, botPos.dy + dy),
         ridgePaint,
       );
     }
 
     // 6. Top-right (x) collapse button: NO fill, thin & translucent border + x
-    const closePos = Offset(152, 24);
+    const closePos = Offset(142, 24);
     final closeStroke = Paint()
-      ..color = Colors.white.withOpacity(0.32)
+      ..color = Colors.white.withOpacity(0.28)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9;
-    canvas.drawCircle(closePos, 11.0, closeStroke);
+      ..strokeWidth = 0.85;
+    canvas.drawCircle(closePos, 10.0, closeStroke);
     final xPaint = Paint()
-      ..color = Colors.white.withOpacity(0.50)
-      ..strokeWidth = 1.2
+      ..color = Colors.white.withOpacity(0.45)
+      ..strokeWidth = 1.15
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(closePos + const Offset(-3.5, -3.5),
-        closePos + const Offset(3.5, 3.5), xPaint);
-    canvas.drawLine(closePos + const Offset(3.5, -3.5),
-        closePos + const Offset(-3.5, 3.5), xPaint);
+    canvas.drawLine(closePos + const Offset(-3.2, -3.2),
+        closePos + const Offset(3.2, 3.2), xPaint);
+    canvas.drawLine(closePos + const Offset(3.2, -3.2),
+        closePos + const Offset(-3.2, 3.2), xPaint);
   }
 
   void _drawCrescent(
