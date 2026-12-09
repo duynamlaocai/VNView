@@ -79,8 +79,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final cur = _pos ?? Offset.zero;
     final cx = cur.dx + (_padSize - _miniSize) * 0.5;
     final cy = cur.dy + (_padSize - _miniSize) * 0.5;
-    final nx = cx.clamp(0.0, math.max(0.0, screen.width - _miniSize));
-    final ny = cy.clamp(0.0, math.max(0.0, screen.height - _miniSize));
+    final nx = cx.clamp(0.0, math.max(0.0, screen.width - _miniSize)).toDouble();
+    final ny = cy.clamp(0.0, math.max(0.0, screen.height - _miniSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     setState(() => _expanded = false);
@@ -91,8 +91,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final cur = _pos ?? Offset.zero;
     final ex = cur.dx - (_padSize - _miniSize) * 0.5;
     final ey = cur.dy - (_padSize - _miniSize) * 0.5;
-    final nx = ex.clamp(0.0, math.max(0.0, screen.width - _padSize));
-    final ny = ey.clamp(0.0, math.max(0.0, screen.height - _padSize));
+    final nx = ex.clamp(0.0, math.max(0.0, screen.width - _padSize)).toDouble();
+    final ny = ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     setState(() => _expanded = true);
@@ -144,8 +144,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
     final size = _expanded ? _padSize : _miniSize;
-    final nx = (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size));
-    final ny = (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size));
+    final nx = (cur.dx + delta.dx).clamp(0.0, math.max(0.0, screen.width - size)).toDouble();
+    final ny = (cur.dy + delta.dy).clamp(0.0, math.max(0.0, screen.height - size)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     _moveCursorToMouseTip();
