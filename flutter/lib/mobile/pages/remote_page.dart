@@ -364,8 +364,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           return;
         }
         bind.sessionInputString(sessionId: sessionId, value: content);
-      } else {
+      } else if (content == '\n' || content == ' ') {
         inputChar(content);
+      } else {
+        bind.sessionInputString(sessionId: sessionId, value: content);
       }
     }
   }
@@ -395,7 +397,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     gFFI.invokeMethod("enable_soft_keyboard", true);
     // destroy first, so that our _value trick can work
     _value = initText;
-    _textController.text = _value;
+    _textController.value = TextEditingValue(
+      text: initText,
+      selection: TextSelection.collapsed(offset: initText.length),
+    );
     setState(() => _showEdit = false);
     _timer?.cancel();
     _timer = Timer(kMobileDelaySoftKeyboard, () {

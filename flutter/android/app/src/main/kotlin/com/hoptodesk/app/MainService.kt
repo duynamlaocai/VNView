@@ -337,7 +337,7 @@ class MainService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private var isHalfScale: Boolean? = null;
+    private var isHalfScale: Boolean? = true;
     private fun updateScreenInfo(orientation: Int) {
         var w: Int
         var h: Int

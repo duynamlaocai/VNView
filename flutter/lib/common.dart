@@ -1730,6 +1730,23 @@ const Map<String, String> _viOverrides = {
   'Custom Network URL': 'URL mạng tùy chỉnh',
   'Enter your custom network settings URL:':
       'Nhập URL cài đặt mạng tùy chỉnh:',
+  'Input Control': 'Điều khiển cảm ứng từ xa',
+  'Screen Capture': 'Ghi & chia sẻ màn hình',
+  'Transfer File': 'Truyền tệp',
+  'Audio Capture': 'Chia sẻ âm thanh',
+  'Enable Clipboard': 'Đồng bộ bảng nhớ tạm',
+  'Stop Screen Share': 'Dừng chia sẻ màn hình',
+  'Permissions': 'Quyền truy cập',
+  'How to get Android input permission?':
+      'Cách bật quyền cảm ứng từ xa trên Android',
+  'android_input_permission_tip1':
+      'Để điều khiển cảm ứng điện thoại từ xa, hãy mở Cài đặt hệ thống -> Trợ năng (Accessibility) -> Ứng dụng đã tải xuống -> bật VNview.',
+  'android_input_permission_tip2':
+      'Nếu hệ thống báo bị hạn chế, hãy vào Thông tin ứng dụng -> bấm dấu 3 chấm góc trên phải -> Cho phép cài đặt bị hạn chế trước.',
+  'android_restricted_settings_tip':
+      'Android 13+ yêu cầu bấm "Thông tin ứng dụng" -> góc trên phải chọn "Cho phép cài đặt bị hạn chế", sau đó mới bật được Trợ năng.',
+  'App info': 'Thông tin ứng dụng',
+  'Open System Setting': 'Mở cài đặt hệ thống',
 };
 
 String translate(String name) {

@@ -17,7 +17,7 @@ import '../../models/server_model.dart';
 import 'home_page.dart';
 
 const bool kIncludeInputControl =
-    bool.fromEnvironment('INCLUDE_INPUT_CONTROL', defaultValue: false);
+    bool.fromEnvironment('INCLUDE_INPUT_CONTROL', defaultValue: true);
 
 class ServerPage extends StatefulWidget implements PageShape {
   @override

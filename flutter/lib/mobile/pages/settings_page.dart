@@ -19,6 +19,8 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/dialog.dart';
 import 'home_page.dart';
+import 'server_page.dart';
+import '../widgets/dialog.dart';
 
 class SettingsPage extends StatefulWidget implements PageShape {
   @override
@@ -698,6 +700,43 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               leading: const Icon(Icons.timer_outlined),
               onPressed: (context) => _showBackgroundDisconnectDialog(),
             ),
+            if (isAndroid || isIOS)
+              SettingsTile.navigation(
+                title: const Text(
+                  'Chia sẻ màn hình',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                leading: const Icon(Icons.mobile_screen_share),
+                onPressed: (context) {
+                  final page = ServerPage();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(
+                          elevation: 0,
+                          centerTitle: true,
+                          leading: IconButton(
+                            icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                          title: Text(
+                            page.title,
+                            style: const TextStyle(
+                              fontFamily: 'VNFont',
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          actions: page.appBarActions,
+                        ),
+                        body: page,
+                      ),
+                    ),
+                  );
+                },
+              ),
             if (bind.mainGetBuildinOption(key: kOptionDisplayName).isEmpty)
               SettingsTile.navigation(
                 title: Text(
