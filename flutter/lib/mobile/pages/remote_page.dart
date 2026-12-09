@@ -85,8 +85,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _tiltHideTimer;
   Timer? _softInputCoalesceTimer;
   Future<void> _softKbQueue = Future.value();
+  Future<void> _crossdeskKbQueue = Future.value();
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
+  static const _keyboardChannel = MethodChannel('vnview_keyboard');
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -171,6 +173,53 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
         }
       });
+      _keyboardChannel.setMethodCallHandler((call) async {
+        if (!mounted) return;
+        if (call.method == 'on_text_edit') {
+          final args = call.arguments as Map?;
+          final int deletions = (args?['deletions'] as num?)?.toInt() ?? 0;
+          final String text = (args?['text'] as String?) ?? '';
+          _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
+            for (int i = 0; i < deletions; i++) {
+              await bind.sessionInputKey(
+                  sessionId: sessionId,
+                  name: 'VK_BACK',
+                  down: false,
+                  press: true,
+                  alt: false,
+                  ctrl: false,
+                  shift: false,
+                  command: false);
+            }
+            if (text.isNotEmpty) {
+              await bind.sessionInputString(sessionId: sessionId, value: text);
+            }
+          });
+        } else if (call.method == 'on_key') {
+          final args = call.arguments as Map?;
+          final int code = (args?['code'] as num?)?.toInt() ?? 0;
+          String? vkName;
+          if (code == 8) {
+            vkName = 'VK_BACK';
+          } else if (code == 13) {
+            vkName = 'VK_RETURN';
+          }
+          if (vkName != null) {
+            final keyName = vkName;
+            _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
+              await bind.sessionInputKey(
+                  sessionId: sessionId,
+                  name: keyName,
+                  down: false,
+                  press: true,
+                  alt: false,
+                  ctrl: false,
+                  shift: false,
+                  command: false);
+            });
+          }
+        }
+      });
     }
     WidgetsBinding.instance.addObserver(this);
   }
@@ -198,6 +247,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _controlPanelVisible.dispose();
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler(null);
+      _keyboardChannel.setMethodCallHandler(null);
+      unawaited(_keyboardChannel.invokeMethod('close'));
     }
     _iosPhysicalKeyboardRefocusTimer?.cancel();
     gFFI.dialogManager.dismissAll();
@@ -268,7 +319,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
-      if (gFFI.chatModel.chatWindowOverlayEntry == null &&
+      if (isAndroid &&
+          gFFI.chatModel.chatWindowOverlayEntry == null &&
+          gFFI.ffiModel.pi.version.isNotEmpty) {
+        unawaited(_keyboardChannel.invokeMethod('close'));
+      } else if (gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         gFFI.invokeMethod("enable_soft_keyboard", false);
       }
@@ -446,6 +501,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
+    if (isAndroid) {
+      _mobileFocusNode.unfocus();
+      setState(() {
+        _showEdit = false;
+        _showPcKeyboard = false;
+      });
+      unawaited(_keyboardChannel.invokeMethod('toggle'));
+      return;
+    }
     gFFI.invokeMethod("enable_soft_keyboard", false);
     _mobileFocusNode.unfocus();
     setState(() {

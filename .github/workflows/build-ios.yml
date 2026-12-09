@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string (e.g. 1.46.141)"
+        description: "Version string (e.g. 1.46.158)"
         required: false
-        default: "1.46.141"
+        default: "1.46.158"
+      trollstore_only:
+        description: "Build only TrollStore IPA"
+        type: boolean
+        required: false
+        default: true
   push:
     branches:
       - vnview-ios
@@ -65,23 +70,36 @@ jobs:
       - name: Build Flutter iOS (unsigned)
         working-directory: flutter
         run: |
+          VER="${{ github.event.inputs.version }}"
+          if [ -z "$VER" ]; then
+            VER=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          fi
+          echo "BUILD_VER=$VER" >> $GITHUB_ENV
           flutter pub get
-          flutter build ios --release --no-codesign --build-name="${{ github.event.inputs.version || '1.46.139' }}" --build-number="1"
+          flutter build ios --release --no-codesign --build-name="$VER" --build-number="1"
 
       - name: Package Cert IPA, AppStore IPA, TrollStore IPA, and Sileo DEBs
         run: |
-          VER="${{ github.event.inputs.version || '1.46.139' }}"
-          mkdir -p out_cert/Payload out_store/Payload out_ios/Payload
-          cp -R flutter/build/ios/iphoneos/Runner.app out_cert/Payload/VNview.app
-          cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app
+          VER="${BUILD_VER:-1.46.158}"
+          TROLL_ONLY="${{ github.event.inputs.trollstore_only }}"
+          if [ -z "$TROLL_ONLY" ]; then
+            TROLL_ONLY="true"
+          fi
+          mkdir -p out_ios/Payload
           cp -R flutter/build/ios/iphoneos/Runner.app out_ios/Payload/VNview.app
 
-          # 1. Clean unsigned IPA for Certificate signers (ESign / Scarlet / Feather / Sideloadly / AltStore)
-          (cd out_cert && zip -qry "../VNview-${VER}-Cert.ipa" Payload)
+          if [ "$TROLL_ONLY" != "true" ]; then
+            mkdir -p out_cert/Payload out_store/Payload
+            cp -R flutter/build/ios/iphoneos/Runner.app out_cert/Payload/VNview.app
+            cp -R flutter/build/ios/iphoneos/Runner.app out_store/Payload/VNview.app
 
-          # 2. Clean App Store / TestFlight IPA
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" out_store/Payload/VNview.app/Info.plist || true
-          (cd out_store && zip -qry "../VNview-${VER}-AppStore.ipa" Payload)
+            # 1. Clean unsigned IPA for Certificate signers (ESign / Scarlet / Feather / Sideloadly / AltStore)
+            (cd out_cert && zip -qry "../VNview-${VER}-Cert.ipa" Payload)
+
+            # 2. Clean App Store / TestFlight IPA
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" out_store/Payload/VNview.app/Info.plist || true
+            (cd out_store && zip -qry "../VNview-${VER}-AppStore.ipa" Payload)
+          fi
 
           sed 's/^          //' > /tmp/vnview_ent.plist << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -123,6 +141,10 @@ jobs:
 
           # 3. Package TrollStore IPA
           (cd out_ios && zip -qry "../VNview-${VER}-TrollStore.ipa" Payload)
+
+          if [ "$TROLL_ONLY" = "true" ]; then
+            exit 0
+          fi
 
           # 4. Package Sileo Rootless DEB (iOS 15+ Dopamine / palera1n rootless, arm64)
           mkdir -p deb_rootless/DEBIAN deb_rootless/var/jb/Applications
@@ -220,3 +242,4 @@ jobs:
           path: |
             VNview-*.ipa
             VNview-*.deb
+          if-no-files-found: ignore

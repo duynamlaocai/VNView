@@ -19,10 +19,14 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.OrientationEventListener
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
@@ -59,6 +63,9 @@ class MainActivity : FlutterActivity() {
     private var orientationChannel: MethodChannel? = null
     private var orientationListener: OrientationEventListener? = null
     private var lastTiltOrientation: String? = null
+    private var keyboardChannel: MethodChannel? = null
+    private var remoteKeyboardInput: RemoteKeyboardInput? = null
+    private var crossdeskKeyboardOpen = false
 
     private val audioRecordHandle = AudioRecordHandle(this, { false })
     
@@ -79,6 +86,35 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "vnview_orientation"
         )
+        keyboardChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "vnview_keyboard"
+        )
+        keyboardChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> {
+                    openCrossdeskKeyboard()
+                    result.success(true)
+                }
+                "close" -> {
+                    closeCrossdeskKeyboard()
+                    result.success(true)
+                }
+                "toggle" -> {
+                    if (crossdeskKeyboardOpen) {
+                        closeCrossdeskKeyboard()
+                    } else {
+                        openCrossdeskKeyboard()
+                    }
+                    result.success(crossdeskKeyboardOpen)
+                }
+                "reset_context" -> {
+                    remoteKeyboardInput?.finishInputContext()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         orientationListener?.disable()
         orientationListener = object : OrientationEventListener(this) {
             override fun onOrientationChanged(orientation: Int) {
@@ -327,9 +363,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "enable_soft_keyboard" -> {
                     // https://blog.csdn.net/hanye2020/article/details/105553780
-                    if (call.arguments as Boolean) {
+                    val enable = call.arguments as Boolean
+                    if (enable) {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-                    } else {
+                    } else if (!crossdeskKeyboardOpen) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                     }
                     result.success(true)
@@ -515,8 +552,59 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun ensureRemoteKeyboardInput(): RemoteKeyboardInput {
+        remoteKeyboardInput?.let { return it }
+        val editor = RemoteKeyboardInput(this, object : RemoteKeyboardInput.Sender {
+            override fun edit(deletions: Int, text: String): Boolean {
+                runOnUiThread {
+                    keyboardChannel?.invokeMethod(
+                        "on_text_edit",
+                        mapOf("deletions" to deletions, "text" to text)
+                    )
+                }
+                return true
+            }
+
+            override fun key(code: Int) {
+                runOnUiThread {
+                    keyboardChannel?.invokeMethod("on_key", mapOf("code" to code))
+                }
+            }
+        })
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        val lp = FrameLayout.LayoutParams(1, 1, Gravity.BOTTOM or Gravity.START)
+        content?.addView(editor, lp)
+        remoteKeyboardInput = editor
+        return editor
+    }
+
+    private fun openCrossdeskKeyboard() {
+        val editor = ensureRemoteKeyboardInput()
+        crossdeskKeyboardOpen = true
+        window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        editor.post {
+            if (!crossdeskKeyboardOpen) return@post
+            editor.start()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun closeCrossdeskKeyboard() {
+        crossdeskKeyboardOpen = false
+        val editor = remoteKeyboardInput
+        editor?.stop()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val token = editor?.windowToken ?: window.decorView.windowToken
+        imm?.hideSoftInputFromWindow(token, 0)
+        window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+    }
+
     override fun onStop() {
         super.onStop()
+        if (crossdeskKeyboardOpen) {
+            closeCrossdeskKeyboard()
+        }
         val disableFloatingWindow = FFI.getLocalOption("disable-floating-window") == "Y"
         if (!disableFloatingWindow && MainService.isReady) {
             startService(Intent(this, FloatingWindowService::class.java))
