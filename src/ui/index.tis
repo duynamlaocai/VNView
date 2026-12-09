@@ -122,6 +122,12 @@ function createNewConnect(id, type) {
     id = id.replace(/\s/g, "");
     app.remote_id.value = formatId(id);
     if (!id) return;
+    var lic = null;
+    try { lic = JSON.parse(handler.check_license_before_connect()); } catch(e) {}
+    if (!lic || !lic.ok) {
+        showLicenseModal(lic && lic.message ? lic.message : "Vui lòng kích hoạt Key bản quyền trước khi bắt đầu kết nối.");
+        return;
+    }
     var force_relay = false; 
     if (id == my_id && !(type == "connect" && handler.own_id_reaches_other_session())) {
         msgbox("custom-error", "Error", "This ID belongs to this computer. To reach it, connect from another device.");
@@ -254,6 +260,7 @@ function updateTheme() {
         root_element.attributes.toggleClass("darktheme", false);
         try { view.nativeTheme(false); } catch (e) {}
     }
+    try { applyCustomUiTheme(); } catch (e) {}
 }
 
 function versionLabel() {
@@ -334,16 +341,25 @@ class MyIdMenu: Reactor.Component {
     
     function showAbout() {
         var name = handler.get_app_name();
-            msgbox("custom-nocancel-nook-hasclose-dismissible", translate('About') + " " + name, "<div .about> \
+            msgbox("custom-nocancel-nook-hasclose-dismissible-bluecap", translate('About') + " " + name, "<div .about> \
 			<div .about-head> \
 				<div .about-icon style=\"background-image: url('" + handler.get_icon() + "')\" /> \
 				<div .about-title> \
 					<div .about-name>" + name + "</div> \
-					<div .about-version>Version: " + versionLabel() + "</div> \
+					<div .about-version>Phiên bản: " + versionLabel() + "</div> \
 				</div> \
 			</div> \
+			<div .about-desc> \
+				<div style=\"font-weight:bold; font-size:14px; color:#0284C7; margin-bottom:2px;\">Phần mềm hỗ trợ &amp; điều khiển từ xa đa nền tảng</div> \
+				<div style=\"font-weight:600; font-size:13.5px; color:#0284C7; margin-bottom:8px;\">Kết nối nhanh chóng • An toàn • Bảo mật tối đa</div> \
+				<div .about-bullet>• Điều khiển máy tính &amp; điện thoại từ xa mượt mà, độ trễ thấp.</div> \
+				<div .about-bullet>• Chế độ bảo mật (màn hình đen) &amp; khóa bàn phím, chuột phía máy đích.</div> \
+				<div .about-bullet>• Truyền tệp tốc độ cao, chat trực tiếp &amp; đồng bộ khay nhớ tạm.</div> \
+				<div .about-bullet>• Hỗ trợ xác thực bản quyền phần cứng &amp; kết nối an toàn nhiều lớp.</div> \
+				<div style=\"margin-top:10px; font-size:13.5px; color:#64748b;\">Hỗ trợ kỹ thuật: <b>0901756639</b> — Duy Nam</div> \
 			</div> \
-			", "", function(el) {}, 340, 260, false, "size: *;");
+			</div> \
+			", "", function(el) {}, 380, 540, false, "size: *;");
     }
 	
     function showUpdatePopup() {
@@ -584,8 +600,10 @@ class App: Reactor.Component
                         <div #tb-menu-settings .tb-dropdown-item tabindex="0">{translate('Settings')}</div>
                         <div #tb-menu-theme .tb-dropdown-item .tb-dropdown-toggle tabindex="0">
                             <span>{translate('Dark Mode')}</span>
+                            <button #tb-theme-eye .tb-eye-btn tabindex="0" title="Tùy chỉnh màu nền, tiêu đề, chữ ID... (cửa sổ nổi)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="size:14px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                             <div class={"toggle-switch " + (handler.get_option("allow-darktheme") == "Y" ? "toggle-on" : "toggle-off")}><div .toggle-knob /></div>
                         </div>
+                        <div #tb-menu-license .tb-dropdown-item tabindex="0">Bản Quyền &amp; Hỗ Trợ</div>
                         <div #tb-menu-about .tb-dropdown-item tabindex="0">{translate('About') + " VNview"}</div>
                     </div> : ""}
                     <SiteOffRow />
@@ -999,7 +1017,17 @@ class App: Reactor.Component
 		openSettingsPopup();
 	}
 
-	event click $(#tb-menu-theme) {
+	event click $(#tb-theme-eye) (evt) {
+		titlebarMenuOpen = false;
+		app.update();
+		openThemeEditorPopup();
+		return true;
+	}
+
+	event click $(#tb-menu-theme) (evt, me) {
+		if (evt && evt.target && (evt.target.id == "tb-theme-eye" || evt.target.$p(#tb-theme-eye))) {
+			return true;
+		}
 		titlebarMenuOpen = false;
 		var dark = handler.get_option("allow-darktheme") == "Y";
 		handler.set_option("allow-darktheme", dark ? "" : "Y");
@@ -1008,6 +1036,12 @@ class App: Reactor.Component
 			try { settingsPopup.setTheme(!dark); } catch(e) {}
 		}
 		app.update();
+	}
+
+	event click $(#tb-menu-license) {
+		titlebarMenuOpen = false;
+		app.update();
+		showLicenseModal();
 	}
 
 	event click $(#tb-menu-about) {
@@ -1405,7 +1439,7 @@ class PasswordArea: Reactor.Component {
 					</div>
 				</div>
 				<div .pw-value-row>
-					<PasswordEyeArea />
+					<PasswordEyeArea visible={password_visible} />
 					{pw_actions}
 				</div>
 			</div>;
@@ -1424,16 +1458,22 @@ class PasswordArea: Reactor.Component {
 					</div>
 				</div>
 				<div .pw-value-row>
-					<PasswordEyeArea />
+					<PasswordEyeArea visible={password_visible} />
 					{pw_actions}
 				</div>
 			</div>;
 		}
     }
 
-    event click $(#pw-eye-toggle) {
+    event click $(#pw-eye-toggle, #pw-eye-toggle *) (evt) {
         password_visible = !password_visible;
         passwordArea.update();
+        var pb = $(#passwordbox);
+        if (pb && key_confirmed && handler.get_option('hide-password') != 'Y' && handler.get_option('verification-method') != 'use-permanent-password' && !(handler.get_option('account-access-only') == 'Y' && handler.get_option('dashboard_user_id') != '')) {
+            var v = password_cache[0] || handler.temporary_password() || "";
+            pb.text = password_visible ? v : "\u2022\u2022\u2022\u2022\u2022\u2022";
+        }
+        return true;
     }
 
     event click $(#pw-copy-pill) {
@@ -1650,6 +1690,91 @@ function showAbout() {
     myIdMenu.showAbout();
 }
 
+function formatExpiryDate(raw) {
+    if (!raw) return "";
+    var s = raw.trim();
+    if (s.indexOf("/") >= 0) return s;
+    if (s.length >= 10 && s[4] == '-' && s[7] == '-') {
+        var yyyy = s.substr(0, 4);
+        var mm = s.substr(5, 2);
+        var dd = s.substr(8, 2);
+        if (s.length >= 16 && (s[10] == 'T' || s[10] == ' ') && s[13] == ':') {
+            return s.substr(11, 5) + " - " + dd + "/" + mm + "/" + yyyy;
+        }
+        return dd + "/" + mm + "/" + yyyy;
+    }
+    return s;
+}
+
+function showLicenseModal(noticeMsg = "") {
+    var st = { active: false, hwid: "", key: "", message: "CHƯA KÍCH HOẠT BẢN QUYỀN", expires_at: "" };
+    try {
+        st = JSON.parse(handler.get_license_status());
+    } catch(e) {}
+    var statusColor = st.active ? "#16A34A" : "#DC2626";
+    var statusText = st.active ? "● TRẠNG THÁI: ĐÃ KÍCH HOẠT BẢN QUYỀN" : "● TRẠNG THÁI: CHƯA KÍCH HOẠT BẢN QUYỀN";
+    var expFmt = formatExpiryDate(st.expires_at);
+    var subNotice = noticeMsg || (expFmt ? ("Hạn sử dụng: " + expFmt) : (st.tamper ? st.tamper_reason : ""));
+    var html = "<div .lic-box>"
+        + "<div .lic-title>THÔNG TIN BẢN QUYỀN CHÍNH HÃNG VNview " + versionLabel() + "</div>"
+        + "<div #lic-status .lic-status style=\"color:" + statusColor + ";\">" + statusText + "</div>"
+        + (subNotice ? "<div #lic-msg .lic-msg>" + subNotice + "</div>" : "<div #lic-msg .lic-msg></div>")
+        + "<div .lic-row>"
+        +   "<span .lic-lbl>HWID Máy:</span>"
+        +   "<input|text #lic-hwid .lic-input readonly value=\"" + (st.hwid || "") + "\" />"
+        +   "<button #lic-copy-hwid .custom-event .lic-btn-blue>Sao Chép</button>"
+        + "</div>"
+        + "<div .lic-row>"
+        +   "<span .lic-lbl>Mã Key:</span>"
+        +   "<input|text #lic-key-input .lic-input novalue=\"Nhập Key bản quyền...\" value=\"" + (st.key || "") + "\" />"
+        +   "<button #lic-activate-btn .custom-event .lic-btn-green>Kích Hoạt Key</button>"
+        + "</div>"
+        + "<div .lic-support>"
+        +   "<div .lic-support-title>HỖ TRỢ CẤP KEY DUY NAM:</div>"
+        +   "<div .lic-support-btns>"
+        +     "<button #lic-zalo-btn .custom-event .lic-btn-support>Zalo / Hotline: 0901756639</button>"
+        +     "<button #lic-fb-btn .custom-event .lic-btn-support>Bấm Facebook Duy Nam</button>"
+        +   "</div>"
+        + "</div>"
+        + "</div>";
+    msgbox("custom-nocancel-nook-hasclose-dismissible-bluecap", "Bản Quyền & Hỗ Trợ — VNview", html, "", function(el = null) {
+        if (!el) return;
+        if (el.id == "lic-copy-hwid") {
+            var hw = $(#lic-hwid) ? $(#lic-hwid).value : st.hwid;
+            handler.copy_text(hw || "");
+            if ($(#lic-msg)) $(#lic-msg).text = "Đã sao chép Mã máy: " + hw;
+            return <div></div>;
+        }
+        if (el.id == "lic-zalo-btn") {
+            handler.copy_text("0901756639");
+            handler.open_url("https://zalo.me/0901756639");
+            if ($(#lic-msg)) $(#lic-msg).text = "Đã sao chép số Zalo / Hotline: 0901756639";
+            return <div></div>;
+        }
+        if (el.id == "lic-fb-btn") {
+            handler.open_url("https://www.facebook.com/duynamlaocai/");
+            return <div></div>;
+        }
+        if (el.id == "lic-activate-btn") {
+            var k = $(#lic-key-input) ? ($(#lic-key-input).value || "").trim() : "";
+            if ($(#lic-msg)) $(#lic-msg).text = "Đang xác thực Key với máy chủ...";
+            var res = { ok: false, message: "Lỗi kích hoạt." };
+            try { res = JSON.parse(handler.activate_license(k)); } catch(e) {}
+            if (res && res.ok) {
+                if ($(#lic-status)) {
+                    $(#lic-status).text = "● TRẠNG THÁI: ĐÃ KÍCH HOẠT BẢN QUYỀN";
+                    $(#lic-status).style#color = "#16A34A";
+                }
+                var expStr = formatExpiryDate(res.expires_at);
+                if ($(#lic-msg)) $(#lic-msg).text = (res.message || "Kích hoạt thành công!") + (expStr ? (" (HSD: " + expStr + ")") : "");
+            } else {
+                if ($(#lic-msg)) $(#lic-msg).text = (res && res.message) ? res.message : "Kích hoạt Key thất bại.";
+            }
+            return <div></div>;
+        }
+    }, 350, 620, false, "size: *;");
+}
+
 var settingsPopup = null;
 
 function openSettingsPopup() {
@@ -1689,6 +1814,12 @@ function openSettingsPopup() {
             getOption: function(k) {
                 return handler.get_option(k);
             },
+            setOption: function(k, v) {
+                handler.set_option(k, v);
+            },
+            openPrivacyEditor: function() {
+                openPrivacyEditorPopup();
+            },
             onSavePrivacy: function(t, d, fg, bg, img) {
                 handler.save_privacy_options((t || "").trim(), (d || "").trim(), (fg || "").trim(), (bg || "").trim(), (img || "").trim());
                 if (settingsPopup) {
@@ -1699,6 +1830,110 @@ function openSettingsPopup() {
         },
     };
     settingsPopup = view.window(params);
+}
+
+var privacyEditorPopup = null;
+function openPrivacyEditorPopup() {
+    if (privacyEditorPopup) {
+        try {
+            privacyEditorPopup.windowState = View.WINDOW_SHOWN;
+            return;
+        } catch(e) {
+            privacyEditorPopup = null;
+        }
+    }
+    var params = {
+        type: View.FRAME_WINDOW,
+        width: scaleIt(480),
+        height: scaleIt(540),
+        client: true,
+        caption: "Tùy chỉnh màn hình bảo mật — VNview",
+        url: self.url("privacy_editor.html"),
+        parameters: {
+            dark: isDarkTheme(),
+            icon: handler.get_icon(),
+            getOption: function(k) { return handler.get_option(k); },
+            setOption: function(k, v) { handler.set_option(k, v); },
+            onSavePrivacy: function(t, d, fg, bg, img) {
+                handler.save_privacy_options((t || "").trim(), (d || "").trim(), (fg || "").trim(), (bg || "").trim(), (img || "").trim());
+                if (settingsPopup) {
+                    try { settingsPopup.refreshSettings(); } catch(e) {}
+                }
+                app.update();
+            }
+        }
+    };
+    privacyEditorPopup = view.window(params);
+}
+
+var themeEditorPopup = null;
+function applyCustomUiTheme() {
+    var bg = handler.get_option("ui-custom-bg");
+    var card = handler.get_option("ui-custom-card");
+    var title = handler.get_option("ui-custom-title");
+    var txtc = handler.get_option("ui-custom-text-color");
+    var fscale = handler.get_option("ui-custom-font-scale");
+    var idc = handler.get_option("ui-custom-id-color");
+    var ids = handler.get_option("ui-custom-id-size");
+    var acc = handler.get_option("ui-custom-accent");
+
+    for (var b in $$(body, .app, .custom-titlebar, .main-content)) {
+        b.style#background = bg || undefined;
+    }
+    for (var c in $$(.card-device, .card-remote, .sessions-area)) {
+        c.style#background = card || undefined;
+    }
+    for (var h in $$(.card-header, .titlebar-title, .id-label, .id-label > span)) {
+        h.style#color = title || undefined;
+        h.style#font-size = fscale || undefined;
+    }
+    for (var t in $$(.pw-label, #unattendedlabel, .device-name, div.sessions-tab span, .connect-status, #passwordbox)) {
+        t.style#color = txtc || undefined;
+        t.style#font-size = fscale || undefined;
+    }
+    if ($(#idbox)) {
+        $(#idbox).style#color = idc || undefined;
+        $(#idbox).style#font-size = ids || undefined;
+    }
+    if ($(#connect)) {
+        $(#connect).style#background = acc || undefined;
+        $(#connect).style#border-color = acc || undefined;
+    }
+    for (var activeTab in $$(div.sessions-tab span.active)) {
+        activeTab.style#color = acc || title || undefined;
+        activeTab.style#border-color = acc || undefined;
+    }
+}
+
+function openThemeEditorPopup() {
+    if (themeEditorPopup) {
+        try {
+            themeEditorPopup.windowState = View.WINDOW_SHOWN;
+            return;
+        } catch(e) {
+            themeEditorPopup = null;
+        }
+    }
+    var params = {
+        type: View.FRAME_WINDOW,
+        width: scaleIt(460),
+        height: scaleIt(580),
+        client: true,
+        caption: "Tùy chỉnh giao diện chính — VNview",
+        url: self.url("theme_editor.html"),
+        parameters: {
+            dark: isDarkTheme(),
+            icon: handler.get_icon(),
+            getOption: function(k) { return handler.get_option(k); },
+            setOption: function(k, v) { handler.set_option(k, v); },
+            onApplyTheme: function() {
+                applyCustomUiTheme();
+                self.post(:: applyCustomUiTheme());
+                self.timer(30ms, :: applyCustomUiTheme());
+            }
+        }
+    };
+    themeEditorPopup = view.window(params);
 }
 
 function showSettings() {
@@ -1835,6 +2070,9 @@ function handleSettingsToggle(id, localInputConfirmed = false) {
         }
     } else if (optionId == "autostart") {
         handler.set_autostart(!handler.is_autostart());
+    } else if (optionId == "custom-privacy") {
+        var curOff = handler.get_option("disable-custom-privacy") == "Y";
+        handler.set_option("disable-custom-privacy", curOff ? "" : "Y");
     } else if (optionId == "allow-darktheme") {
         handler.set_option("allow-darktheme", handler.get_option("allow-darktheme") == "Y" ? "" : "Y");
         updateTheme();

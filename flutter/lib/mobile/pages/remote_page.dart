@@ -337,10 +337,28 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _onIOSTextChanged() {
-    // Coalesce rapid deleteBackward + insertText bursts from third-party iOS IMEs (e.g. Laban Key)
+    final val = _textController.value;
+    if (val.isComposingRangeValid && !val.composing.isCollapsed) {
+      return;
+    }
+    final committed = committedText(val);
+    if (committed == _value) return;
+    var prev = _value;
+    if (prev.isNotEmpty &&
+        committed.isNotEmpty &&
+        prev[0] == '1' &&
+        committed[0] != '1') {
+      prev = '';
+    }
+    final edit = computeSoftKeyboardEdit(prev, committed);
     _iosInputCoalesceTimer?.cancel();
-    _iosInputCoalesceTimer =
-        Timer(const Duration(milliseconds: 12), _flushIOSTextInput);
+    if (edit.backspaces == 0 && edit.inserted.length == 1) {
+      _flushIOSTextInput();
+    } else {
+      // Laban Key iOS fires deleteBackward + insertText across XPC (~25-45ms)
+      _iosInputCoalesceTimer =
+          Timer(const Duration(milliseconds: 45), _flushIOSTextInput);
+    }
   }
 
   void _handleNonIOSSoftKeyboardInput(String newValue) {
@@ -698,7 +716,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   : TextFormField(
                       textInputAction: TextInputAction.newline,
                       autocorrect: false,
-                      // enableSuggestions: false,
+                      enableSuggestions: false,
                       autofocus: true,
                       focusNode: _mobileFocusNode,
                       maxLines: null,

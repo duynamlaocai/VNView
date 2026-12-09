@@ -1,12 +1,16 @@
 [package]
 name = "hoptodesk"
-version = "1.46.121"
-authors = ["hoptodesk <info@hoptodesk.com>"]
+version = "1.46.132"
+authors = ["Duy Nam <support@suncloudvn.store>"]
 edition = "2021"
 build= "build.rs"
-description = "A remote control software."
-default-run = "hoptodesk"
+description = "VNview remote desktop software."
+default-run = "VNview"
 rust-version = "1.75"
+
+[[bin]]
+name = "VNview"
+path = "src/main.rs"
 
 [lib]
 name = "libhoptodesk"
@@ -260,10 +264,10 @@ tfc = { path = "libs/tfc" }
 tray-icon = { path = "libs/tray-icon" }
 
 [package.metadata.winres]
-LegalCopyright = "Copyright © 2026 Begonia Holdings.  Copyright © 2026 Purslane Ltd."
-ProductName = "HopToDesk"
-FileDescription = "HopToDesk"
-CompanyName = "Begonia Holdings"
+LegalCopyright = "Copyright © 2026 Duy Nam."
+ProductName = "VNview"
+FileDescription = "VNview Remote Desktop"
+CompanyName = "Duy Nam"
 
 [target.'cfg(target_os="windows")'.build-dependencies]
 winres = "0.1"
@@ -279,12 +283,12 @@ md-5 = "0.10"
 hound = "3.5"
 
 [package.metadata.bundle]
-name = "HopToDesk"
-identifier = "com.hoptodesk.hoptodesk"
+name = "VNview"
+identifier = "com.vnview.app"
 icon = ["res/mac-32x32.png", "res/mac-128x128.png", "res/mac-128x128@2x.png"]
 deb_depends = ["libgtk-3-0", "libxcb-randr0", "libxdo3", "libxfixes3", "libxcb-shape0", "libxcb-xfixes0", "libasound2", "libsystemd0", "curl", "libva-drm2", "libva-x11-2", "libvdpau1", "libgstreamer-plugins-base1.0-0", "libpam0g", "xinput"]
 osx_minimum_system_version = "10.13"
-osx_url_schemes = ["hoptodesk"]
+osx_url_schemes = ["vnview"]
 resources = ["res/mac-tray.png"]
 
 [profile.dev]

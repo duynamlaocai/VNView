@@ -127,6 +127,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     _topIconButton(
                       context: context,
                       icon: Icons.settings_outlined,
+                      label: 'Cài đặt',
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -197,12 +198,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
     required BuildContext context,
     required IconData icon,
     required VoidCallback onTap,
+    String? label,
     Color? iconColor,
     Color? bgColor,
     Color? borderColor,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final fg = iconColor ?? theme.iconTheme.color;
     return Material(
       color: bgColor ?? theme.cardColor,
       borderRadius: BorderRadius.circular(14),
@@ -210,8 +213,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          width: 44,
+          width: label == null ? 44 : null,
           height: 44,
+          padding: label == null
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
@@ -221,10 +227,28 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       : Colors.black.withOpacity(0.06)),
             ),
           ),
-          child: Icon(
-            icon,
-            size: 22,
-            color: iconColor ?? theme.iconTheme.color,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 21,
+                color: fg,
+              ),
+              if (label != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -542,7 +566,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       final field = AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,
-                        minFontSize: 20,
+                        minFontSize: 24,
                         autocorrect: false,
                         enableSuggestions: false,
                         textAlign: TextAlign.center,
@@ -556,9 +580,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         },
                         style: const TextStyle(
                           fontFamily: 'VNFont',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 25,
-                          letterSpacing: 1.0,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 30,
+                          letterSpacing: 1.4,
                           color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(

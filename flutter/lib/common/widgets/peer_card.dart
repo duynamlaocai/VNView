@@ -187,14 +187,26 @@ class _PeerCardState extends State<_PeerCard>
                             child: Text(
                           peer.alias.isEmpty ? formatID(peer.id) : peer.alias,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall,
+                          style: isMobile
+                              ? const TextStyle(
+                                  fontFamily: 'VNFont',
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                )
+                              : Theme.of(context).textTheme.titleSmall,
                         )),
                       ]).marginOnly(top: isMobile ? 0 : 2),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
                           name,
-                          style: isMobile ? null : greyStyle,
+                          style: isMobile
+                              ? const TextStyle(
+                                  fontFamily: 'VNFont',
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : greyStyle,
                           textAlign: TextAlign.start,
                           overflow: TextOverflow.ellipsis,
                         ),
