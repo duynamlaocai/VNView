@@ -460,12 +460,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
   Widget _buildRemoteIDTextField() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final w = Container(
-      height: 54,
+      height: 60,
       clipBehavior: Clip.antiAlias,
-      padding: const EdgeInsets.only(left: 14),
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: isDark
               ? Colors.white.withOpacity(0.10)
@@ -671,13 +671,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 22),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.only(
-                        topLeft: Radius.circular(16),
-                        bottomLeft: Radius.circular(16),
-                        topRight: Radius.circular(23),
-                        bottomRight: Radius.circular(23),
-                      ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22),
                     ),
                   ),
                   onPressed: onConnect,

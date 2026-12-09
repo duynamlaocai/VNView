@@ -17,7 +17,7 @@ class VirtualMousePad extends StatefulWidget {
 enum _MouseZone { none, center, left, right, topPin, wheel, close }
 
 class _VirtualMousePadState extends State<VirtualMousePad> {
-  static const double _padSize = 166.0;
+  static const double _padSize = 172.0;
   static const double _miniSize = 46.0;
   static const Duration _idleDuration = Duration(seconds: 6);
 
@@ -163,27 +163,27 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    if ((local - const Offset(142, 24)).distance <= 18) {
+    if ((local - const Offset(147, 24)).distance <= 18) {
       return _MouseZone.close;
     }
-    if ((local - const Offset(83, 38.5)).distance <= 17) {
+    if ((local - const Offset(86, 38.5)).distance <= 17) {
       return _MouseZone.topPin;
     }
-    if ((local - const Offset(83, 127.5)).distance <= 17) {
+    if ((local - const Offset(86, 133.5)).distance <= 17) {
       return _MouseZone.wheel;
     }
     const center = Offset(_padSize * 0.5, _padSize * 0.5);
     final v = local - center;
     final dist = v.distance;
-    if (dist <= 30) {
+    if (dist <= 31) {
       return _MouseZone.center;
     }
-    if (dist >= 32 && dist <= 60) {
+    if (dist >= 34 && dist <= 63) {
       final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
-      if (deg >= -50 && deg <= 50) {
+      if (deg >= -48 && deg <= 48) {
         return _MouseZone.right;
       }
-      if (deg >= 130 || deg <= -130) {
+      if (deg >= 132 || deg <= -132) {
         return _MouseZone.left;
       }
     }
@@ -472,32 +472,32 @@ class _AwesunMousePainter extends CustomPainter {
     canvas.drawCircle(center, 28, centerPaint);
     canvas.drawCircle(center, 28, strokePaint);
 
-    // 2. Left crescent (136 deg to 224 deg, tight 5px gap)
+    // 2. Left crescent (138 deg to 222 deg, balanced 8px gap)
     _drawCrescent(
       canvas,
       center,
-      innerR: 33,
-      outerR: 56,
-      startAngle: 136 * math.pi / 180,
-      sweepAngle: 88 * math.pi / 180,
+      innerR: 36,
+      outerR: 59,
+      startAngle: 138 * math.pi / 180,
+      sweepAngle: 84 * math.pi / 180,
       fillColor: leftDown ? activeColor : baseColor,
       strokePaint: strokePaint,
     );
 
-    // 3. Right crescent (-44 deg to +44 deg, tight 5px gap)
+    // 3. Right crescent (-42 deg to +42 deg, balanced 8px gap)
     _drawCrescent(
       canvas,
       center,
-      innerR: 33,
-      outerR: 56,
-      startAngle: -44 * math.pi / 180,
-      sweepAngle: 88 * math.pi / 180,
+      innerR: 36,
+      outerR: 59,
+      startAngle: -42 * math.pi / 180,
+      sweepAngle: 84 * math.pi / 180,
       fillColor: rightDown ? activeColor : baseColor,
       strokePaint: strokePaint,
     );
 
     // 4. Top small circle (Pin virtual mouse in place — clean plain dot)
-    const topPos = Offset(83, 38.5);
+    const topPos = Offset(86, 38.5);
     canvas.drawCircle(
       topPos,
       12.5,
@@ -506,7 +506,7 @@ class _AwesunMousePainter extends CustomPainter {
     canvas.drawCircle(topPos, 12.5, strokePaint);
 
     // 5. Bottom small circle (Scroll wheel with horizontal ridges)
-    const botPos = Offset(83, 127.5);
+    const botPos = Offset(86, 133.5);
     canvas.drawCircle(
       botPos,
       12.5,
@@ -526,7 +526,7 @@ class _AwesunMousePainter extends CustomPainter {
     }
 
     // 6. Top-right (x) collapse button: NO fill, thin & translucent border + x
-    const closePos = Offset(142, 24);
+    const closePos = Offset(147, 24);
     final closeStroke = Paint()
       ..color = Colors.white.withOpacity(0.28)
       ..style = PaintingStyle.stroke
