@@ -84,20 +84,17 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
     final backspaces = _composing.length - common;
     for (int i = 0; i < backspaces; i++) {
-      bind.sessionInputKey(
-        sessionId: _sessionId,
-        name: 'BackSpace',
-        down: false,
-        press: true,
-        alt: false,
-        ctrl: false,
-        shift: false,
-        command: false,
-      );
+      _input.inputKey('VK_BACK');
     }
     final suffix = nextWord.substring(common);
     if (suffix.isNotEmpty) {
-      _sendRawText(suffix);
+      if (backspaces > 0) {
+        Future.delayed(const Duration(milliseconds: 15), () {
+          if (mounted) _sendRawText(suffix);
+        });
+      } else {
+        _sendRawText(suffix);
+      }
     }
     setState(() {
       _composing = nextWord;
@@ -124,7 +121,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void _onAlphaTap(String lower) {
     if (_ctrl || _alt || _win) {
       _commitWord();
-      _sendKey(lower);
+      _sendKey('VK_${lower.toUpperCase()}');
       return;
     }
     final isUpper = _shift ^ _caps;
@@ -142,7 +139,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     _syncComposing(word);
     _rememberWord(word);
-    _sendRawText(' ');
+    Future.delayed(const Duration(milliseconds: 20), () {
+      if (mounted) _input.inputKey('VK_SPACE');
+    });
     setState(() {
       _composing = '';
       if (_shift && !_caps) _shift = false;
@@ -154,20 +153,20 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (_composing.isNotEmpty) {
       _syncComposing(_composing.substring(0, _composing.length - 1));
     } else {
-      _sendKey('BackSpace', clearModifiers: false);
+      _input.inputKey('VK_BACK');
     }
   }
 
   void _onSpace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     _commitWord();
-    _sendRawText(' ');
+    _input.inputKey('VK_SPACE');
   }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     _commitWord();
-    _sendKey('Return');
+    _input.inputKey('VK_RETURN');
   }
 
   void _onPunctuation(String ch) {
@@ -678,19 +677,19 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               label: 'Esc',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('Escape'),
+              onTap: () => _sendKey('VK_ESCAPE'),
             ),
             for (int f = 1; f <= 6; f++)
               _phoneKey(
                 label: 'F$f',
                 fontSize: 13.5,
-                onTap: () => _sendKey('F$f'),
+                onTap: () => _sendKey('VK_F$f'),
               ),
             _phoneKey(
               label: 'Del',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('Delete'),
+              onTap: () => _sendKey('VK_DELETE'),
             ),
           ],
         ),
@@ -701,19 +700,19 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               label: 'Tab',
               special: true,
               fontSize: 13,
-              onTap: () => _sendKey('Tab'),
+              onTap: () => _sendKey('VK_TAB'),
             ),
             for (int f = 7; f <= 12; f++)
               _phoneKey(
                 label: 'F$f',
                 fontSize: 13.5,
-                onTap: () => _sendKey('F$f'),
+                onTap: () => _sendKey('VK_F$f'),
               ),
             _phoneKey(
               label: 'Prt',
               special: true,
               fontSize: 12.5,
-              onTap: () => _sendKey('Print'),
+              onTap: () => _sendKey('VK_SNAPSHOT'),
             ),
           ],
         ),
@@ -744,28 +743,28 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             _phoneKey(
               label: 'Home',
               fontSize: 12,
-              onTap: () => _sendKey('Home'),
+              onTap: () => _sendKey('VK_HOME'),
             ),
             _phoneKey(
               label: 'End',
               fontSize: 12.5,
-              onTap: () => _sendKey('End'),
+              onTap: () => _sendKey('VK_END'),
             ),
             _phoneKey(
               label: '↑',
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('UpArrow', clearModifiers: false),
+              onTap: () => _sendKey('VK_UP', clearModifiers: false),
             ),
             _phoneKey(
               label: 'PgU',
               fontSize: 12,
-              onTap: () => _sendKey('PageUp'),
+              onTap: () => _sendKey('VK_PRIOR'),
             ),
             _phoneKey(
               label: 'PgD',
               fontSize: 12,
-              onTap: () => _sendKey('PageDown'),
+              onTap: () => _sendKey('VK_NEXT'),
             ),
           ],
         ),
@@ -784,42 +783,42 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               flex: 13,
               special: true,
               fontSize: 11.5,
-              onTap: () => sendCombo('c', ctrl: true),
+              onTap: () => sendCombo('VK_C', ctrl: true),
             ),
             _phoneKey(
               label: 'Ctrl+V',
               flex: 13,
               special: true,
               fontSize: 11.5,
-              onTap: () => sendCombo('v', ctrl: true),
+              onTap: () => sendCombo('VK_V', ctrl: true),
             ),
             _phoneKey(
               label: 'Ctrl+A',
               flex: 13,
               special: true,
               fontSize: 11.5,
-              onTap: () => sendCombo('a', ctrl: true),
+              onTap: () => sendCombo('VK_A', ctrl: true),
             ),
             _phoneKey(
               label: '←',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('LeftArrow', clearModifiers: false),
+              onTap: () => _sendKey('VK_LEFT', clearModifiers: false),
             ),
             _phoneKey(
               label: '↓',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('DownArrow', clearModifiers: false),
+              onTap: () => _sendKey('VK_DOWN', clearModifiers: false),
             ),
             _phoneKey(
               label: '→',
               flex: 11,
               special: true,
               repeatable: true,
-              onTap: () => _sendKey('RightArrow', clearModifiers: false),
+              onTap: () => _sendKey('VK_RIGHT', clearModifiers: false),
             ),
           ],
         ),

@@ -484,29 +484,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
-    if (_showPcKeyboard) {
-      setState(() => _showPcKeyboard = false);
-    }
-    gFFI.invokeMethod("enable_soft_keyboard", true);
-    // destroy first, so that our _value trick can work
-    _value = initText;
-    _textController.value = TextEditingValue(
-      text: initText,
-      selection: TextSelection.collapsed(offset: initText.length),
-    );
-    setState(() => _showEdit = false);
-    _timer?.cancel();
-    _timer = Timer(kMobileDelaySoftKeyboard, () {
-      // show now, and sleep a while to requestFocus to
-      // make sure edit ready, so that keyboard won't show/hide/show/hide happen
-      setState(() => _showEdit = true);
-      _timer?.cancel();
-      _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-            overlays: SystemUiOverlay.values);
-        tvAllowKeyboard();
-        _mobileFocusNode.requestFocus();
-      });
+    gFFI.invokeMethod("enable_soft_keyboard", false);
+    _mobileFocusNode.unfocus();
+    setState(() {
+      _showEdit = false;
+      _showPcKeyboard = !_showPcKeyboard;
     });
   }
   
@@ -850,16 +832,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 ffi: gFFI,
                 visible: panelVisible,
                 showVirtualMouse: _hidePcCursor,
-                showPcKeyboard: _showPcKeyboard,
-                onTogglePcKeyboard: () {
-                  setState(() {
-                    _showPcKeyboard = !_showPcKeyboard;
-                    if (_showPcKeyboard) {
-                      _showEdit = false;
-                      _mobileFocusNode.unfocus();
-                    }
-                  });
-                },
                 onToggleVirtualMouse: () async {
                   final nextHide = !_hidePcCursor;
                   setState(() => _hidePcCursor = nextHide);

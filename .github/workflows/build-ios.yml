@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string (e.g. 1.46.140)"
+        description: "Version string (e.g. 1.46.141)"
         required: false
-        default: "1.46.140"
+        default: "1.46.141"
   push:
     branches:
       - vnview-ios
