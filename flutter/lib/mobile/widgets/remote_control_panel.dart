@@ -348,13 +348,9 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
         sessionId: _sessionId, arg: 'show-quality-monitor');
     final privacyModeState = PrivacyModeState.find(widget.id);
 
-    final bottomInset = MediaQuery.of(context).padding.bottom;
-    final bottomPos =
-        isIOS ? (bottomInset > 0 ? bottomInset + 18.0 : 30.0) : 12.0;
-
     return Positioned(
       right: 12,
-      bottom: bottomPos,
+      bottom: 12,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,

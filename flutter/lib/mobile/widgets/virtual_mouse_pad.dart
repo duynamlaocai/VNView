@@ -30,6 +30,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   Timer? _trailingMoveTimer;
   DateTime? _lastMoveSent;
   bool _leftDragging = false;
+  double _leftDragDist = 0.0;
 
   InputModel get _input => widget.ffi.inputModel;
 
@@ -78,8 +79,11 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _sendCursorTipNow() {
     _lastMoveSent = DateTime.now();
+    final btns = _leftDown
+        ? kPrimaryMouseButton
+        : (_rightDown ? kSecondaryMouseButton : 0);
     _input.handleMouse(
-      {'buttons': 0, 'type': 'mousemove'},
+      {'buttons': btns, 'type': 'mousemove'},
       _globalTip(),
     );
   }
@@ -145,33 +149,46 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                             _resetIdleTimer();
                             _leftDragTimer?.cancel();
                             _leftDragging = false;
+                            _leftDragDist = 0.0;
                             _leftDragTimer =
-                                Timer(const Duration(milliseconds: 220), () {
+                                Timer(const Duration(milliseconds: 120), () {
                               if (mounted && _leftDown) {
                                 _leftDragging = true;
                               }
                             });
                             setState(() => _leftDown = true);
-                            _moveCursorToMouseTip();
+                            _trailingMoveTimer?.cancel();
+                            _sendCursorTipNow();
                             _input.tapDown(MouseButtons.left);
                           },
                           onPointerMove: (e) {
                             _resetIdleTimer();
-                            if (_leftDragging && e.delta != Offset.zero) {
+                            if (!_leftDown || e.delta == Offset.zero) return;
+                            _leftDragDist += e.delta.distance;
+                            if (!_leftDragging && _leftDragDist >= 4.0) {
+                              _leftDragging = true;
+                            }
+                            if (_leftDragging) {
                               _updatePos(e.delta, screen);
                             }
                           },
                           onPointerUp: (_) {
                             _resetIdleTimer();
                             _leftDragTimer?.cancel();
+                            _trailingMoveTimer?.cancel();
+                            _sendCursorTipNow();
                             _leftDragging = false;
+                            _leftDragDist = 0.0;
                             setState(() => _leftDown = false);
                             _input.tapUp(MouseButtons.left);
                           },
                           onPointerCancel: (_) {
                             _resetIdleTimer();
                             _leftDragTimer?.cancel();
+                            _trailingMoveTimer?.cancel();
+                            _sendCursorTipNow();
                             _leftDragging = false;
+                            _leftDragDist = 0.0;
                             setState(() => _leftDown = false);
                             _input.tapUp(MouseButtons.left);
                           },
@@ -195,7 +212,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                           onPointerDown: (_) {
                             _resetIdleTimer();
                             setState(() => _rightDown = true);
-                            _moveCursorToMouseTip();
+                            _trailingMoveTimer?.cancel();
+                            _sendCursorTipNow();
                             _input.tapDown(MouseButtons.right);
                           },
                           onPointerUp: (_) {
