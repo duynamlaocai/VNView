@@ -604,26 +604,6 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         onTap: _toggleRotate,
                       ),
                       _ControlTileData(
-                        id: 'keep_conn',
-                        icon: Icons.timer_outlined,
-                        label: 'Giữ kết nối',
-                        active: bind.mainGetLocalOption(
-                                key: kOptionBackgroundDisconnectMinutes) ==
-                            '0',
-                        onTap: () async {
-                          final cur = bind.mainGetLocalOption(
-                              key: kOptionBackgroundDisconnectMinutes);
-                          final next = cur == '0' ? '5' : '0';
-                          await bind.mainSetLocalOption(
-                              key: kOptionBackgroundDisconnectMinutes,
-                              value: next);
-                          if (mounted) setState(() {});
-                          showToast(next == '0'
-                              ? 'Đã bật: luôn giữ kết nối ẩn'
-                              : 'Đã đặt: ngắt sau 5 phút ẩn');
-                        },
-                      ),
-                      _ControlTileData(
                         id: 'more',
                         icon: Icons.more_horiz,
                         label: 'Thêm',

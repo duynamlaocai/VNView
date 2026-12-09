@@ -24,6 +24,7 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/remote_control_panel.dart';
 import 'server_page.dart';
+import 'settings_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
 import 'soft_keyboard_edit.dart';
 
@@ -912,7 +913,68 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final x = 120.0;
     final y = size.height;
     final mobileActionMenus = _getMobileActionMenus();
+    final curBgMin =
+        bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+    final bgMinVal = curBgMin.isEmpty ? '5' : curBgMin;
+    final bgLabel = bgMinVal == '0' ? 'Luôn giữ' : '$bgMinVal phút';
     final menus = [
+      TTextMenu(
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.settings_outlined, size: 19),
+            SizedBox(width: 8),
+            Text(
+              'Cài đặt',
+              style: TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => Scaffold(
+                appBar: AppBar(
+                  elevation: 0,
+                  centerTitle: true,
+                  leading: IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  title: Text(
+                    translate('Settings'),
+                    style: const TextStyle(
+                      fontFamily: 'VNFont',
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                body: SettingsPage(),
+              ),
+            ),
+          );
+        },
+      ),
+      TTextMenu(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.timer_outlined, size: 19),
+            const SizedBox(width: 8),
+            Text(
+              'Giữ kết nối ($bgLabel)',
+              style: const TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        onPressed: () => _showBackgroundKeepDialog(),
+      ),
       TTextMenu(
         child: const Text(
           'Chia sẻ màn hình',
@@ -982,6 +1044,55 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         }
       }
     }();
+  }
+
+  void _showBackgroundKeepDialog() {
+    var current =
+        bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+    if (current.isEmpty) current = '5';
+    const options = [
+      ('Vô hiệu hóa (luôn giữ)', '0'),
+      ('5 phút', '5'),
+      ('15 phút', '15'),
+      ('30 phút', '30'),
+      ('60 phút', '60'),
+    ];
+    gFFI.dialogManager.show((setDialogState, close, context) {
+      return CustomAlertDialog(
+        title: const Text(
+          'Giữ kết nối ẩn',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((opt) {
+            return RadioListTile<String>(
+              title: Text(
+                opt.$1,
+                style: const TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              value: opt.$2,
+              groupValue: current,
+              onChanged: (v) async {
+                if (v == null) return;
+                setDialogState(() => current = v);
+                await bind.mainSetLocalOption(
+                  key: kOptionBackgroundDisconnectMinutes,
+                  value: v,
+                );
+                Future.delayed(const Duration(milliseconds: 120), close);
+              },
+            );
+          }).toList(),
+        ),
+      );
+    }, backDismiss: true, clickMaskDismiss: true);
   }
 
   onPressedTextChat(String id) {

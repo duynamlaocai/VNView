@@ -127,7 +127,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     _topIconButton(
                       context: context,
                       icon: Icons.settings_outlined,
-                      label: 'Cài đặt',
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
