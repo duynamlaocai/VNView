@@ -84,14 +84,16 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
     onEnd = (d) {
       debugPrint("ScaleGestureRecognizer onEnd");
       _debounceTimer?.cancel();
+      final prevState = _currentState;
       // end
-      switch (_currentState) {
+      switch (prevState) {
         case GestureState.oneFingerPan:
           debugPrint("OneFingerState.pan onEnd");
           if (onOneFingerPanEnd != null) {
             onOneFingerPanEnd!(_getDragEndDetails(d));
           }
-          break;
+          _currentState = GestureState.none;
+          return;
         case GestureState.twoFingerScale:
           debugPrint("TwoFingerState.scale onEnd");
           if (onTwoFingerScaleEnd != null) {

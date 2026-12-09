@@ -2354,8 +2354,9 @@ class CursorModel with ChangeNotifier {
     if (parent.target?.imageModel.image == null) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (isMobile) {
-      final mult = (1.0 / scale).clamp(1.25, 2.8);
-      final accel = delta.distance > 12.0 ? 1.35 : 1.0;
+      final mult = (1.0 / scale).clamp(1.6, 4.8);
+      final dist = delta.distance;
+      final accel = dist > 18.0 ? 1.55 : (dist > 8.0 ? 1.25 : 1.0);
       dx *= mult * accel;
       dy *= mult * accel;
     } else {
