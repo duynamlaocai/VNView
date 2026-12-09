@@ -3264,6 +3264,7 @@ pub enum MediaData {
     VideoFrame(Box<VideoFrame>),
     AudioFrame(Box<AudioFrame>),
     AudioFormat(AudioFormat),
+    AudioStop,
     Reset,
     RecordScreen(bool),
 }
@@ -3495,6 +3496,14 @@ pub fn start_audio_thread() -> MediaSender {
                     MediaData::AudioFormat(f) => {
                         log::debug!("recved audio format, sample rate={}", f.sample_rate);
                         audio_handler.handle_format(f);
+                    }
+                    MediaData::AudioStop => {
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            audio_handler.pending_format = None;
+                            audio_handler.audio_stream = None;
+                            *audio_handler.ready.lock().unwrap() = false;
+                        }
                     }
                     _ => {}
                 }

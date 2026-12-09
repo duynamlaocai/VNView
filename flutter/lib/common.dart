@@ -1747,6 +1747,8 @@ const Map<String, String> _viOverrides = {
       'Android 13+ yêu cầu bấm "Thông tin ứng dụng" -> góc trên phải chọn "Cho phép cài đặt bị hạn chế", sau đó mới bật được Trợ năng.',
   'App info': 'Thông tin ứng dụng',
   'Open System Setting': 'Mở cài đặt hệ thống',
+  'Reconnecting': 'Đang kết nối lại',
+  'Reconnecting...': 'Đang kết nối lại...',
 };
 
 String translate(String name) {

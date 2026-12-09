@@ -410,7 +410,9 @@ impl Default for PeerConfig {
             allow_swap_key: Default::default(),
             port_forwards: Default::default(),
             direct_failures: Default::default(),
-            disable_audio: Default::default(),
+            disable_audio: BoolFlag {
+                v: cfg!(any(target_os = "android", target_os = "ios"))
+            },
             disable_clipboard: Default::default(),
             enable_file_copy_paste: Default::default(),
             show_quality_monitor: Default::default(),

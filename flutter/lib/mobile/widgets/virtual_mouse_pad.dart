@@ -25,6 +25,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   bool _rightDown = false;
   double _wheelAccum = 0.0;
   Timer? _idleTimer;
+  Timer? _leftDragTimer;
+  bool _leftDragging = false;
 
   InputModel get _input => widget.ffi.inputModel;
 
@@ -37,6 +39,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   @override
   void dispose() {
     _idleTimer?.cancel();
+    _leftDragTimer?.cancel();
     super.dispose();
   }
 
@@ -63,10 +66,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   Offset _globalTip() {
     final box = _mouseKey.currentContext?.findRenderObject() as RenderBox?;
     if (box != null && box.hasSize) {
-      return box.localToGlobal(const Offset(-2, -2));
+      return box.localToGlobal(const Offset(_width * 0.5, -2));
     }
     final pos = _pos ?? Offset.zero;
-    return Offset(pos.dx - 2, pos.dy - 2);
+    return Offset(pos.dx + _width * 0.5, pos.dy - 2);
   }
 
   void _moveCursorToMouseTip() {
@@ -114,29 +117,41 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 children: [
                   Row(
                     children: [
-                      // Left click + drag-select
+                      // Left click + hold-to-drag-select
                       Expanded(
                         child: Listener(
                           behavior: HitTestBehavior.opaque,
                           onPointerDown: (_) {
                             _resetIdleTimer();
+                            _leftDragTimer?.cancel();
+                            _leftDragging = false;
+                            _leftDragTimer =
+                                Timer(const Duration(milliseconds: 220), () {
+                              if (mounted && _leftDown) {
+                                _leftDragging = true;
+                              }
+                            });
                             setState(() => _leftDown = true);
                             _moveCursorToMouseTip();
                             _input.tapDown(MouseButtons.left);
                           },
                           onPointerMove: (e) {
                             _resetIdleTimer();
-                            if (e.delta != Offset.zero) {
+                            if (_leftDragging && e.delta != Offset.zero) {
                               _updatePos(e.delta, screen);
                             }
                           },
                           onPointerUp: (_) {
                             _resetIdleTimer();
+                            _leftDragTimer?.cancel();
+                            _leftDragging = false;
                             setState(() => _leftDown = false);
                             _input.tapUp(MouseButtons.left);
                           },
                           onPointerCancel: (_) {
                             _resetIdleTimer();
+                            _leftDragTimer?.cancel();
+                            _leftDragging = false;
                             setState(() => _leftDown = false);
                             _input.tapUp(MouseButtons.left);
                           },

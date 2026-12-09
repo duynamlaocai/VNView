@@ -23,6 +23,7 @@ import '../../models/platform_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/remote_control_panel.dart';
+import 'server_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
 import 'soft_keyboard_edit.dart';
 
@@ -72,10 +73,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _physicalFocusNode = FocusNode();
   final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
-  var _showControlPanel = false;
+  final ValueNotifier<bool> _controlPanelVisible = ValueNotifier<bool>(false);
   var _showVirtualMouse = true;
   var _hidePcCursor = false;
   bool _defaultAudioMuted = false;
+  DateTime? _pausedAt;
   Timer? _bgDisconnectTimer;
   Timer? _tiltHideTimer;
   String? _tiltTargetOrientation;
@@ -186,6 +188,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _timer?.cancel();
     _bgDisconnectTimer?.cancel();
     _tiltHideTimer?.cancel();
+    _controlPanelVisible.dispose();
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler(null);
     }
@@ -210,8 +213,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _bgDisconnectTimer?.cancel();
       _bgDisconnectTimer = null;
+      final pausedDuration = _pausedAt == null
+          ? Duration.zero
+          : DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
       trySyncClipboard();
+      if (pausedDuration > const Duration(seconds: 2) ||
+          gFFI.ffiModel.pi.isSet.isFalse) {
+        gFFI.dialogManager.dismissAll();
+        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+      }
     } else if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
       final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
       final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
       _bgDisconnectTimer?.cancel();
@@ -746,53 +759,56 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 _showGestureHelp) {
               return const Offstage();
             }
-            return RemoteControlPanel(
-              id: widget.id,
-              ffi: gFFI,
-              visible: _showControlPanel,
-              showVirtualMouse: _hidePcCursor,
-              onToggleVirtualMouse: () async {
-                final nextHide = !_hidePcCursor;
-                setState(() => _hidePcCursor = nextHide);
-                final curHide = bind.sessionGetToggleOptionSync(
-                    sessionId: sessionId, arg: 'hide-pc-cursor');
-                if (curHide != nextHide) {
-                  await bind.sessionToggleOption(
-                      sessionId: sessionId, value: 'hide-pc-cursor');
-                }
-                final curRemote = bind.sessionGetToggleOptionSync(
-                    sessionId: sessionId, arg: 'show-remote-cursor');
-                if (!curRemote) {
-                  await bind.sessionToggleOption(
-                      sessionId: sessionId, value: 'show-remote-cursor');
-                  try {
-                    ShowRemoteCursorState.find(widget.id).value = true;
-                  } catch (_) {}
-                }
-              },
-              onClose: () => setState(() => _showControlPanel = false),
-              onToggleVisible: () =>
-                  setState(() => _showControlPanel = !_showControlPanel),
-              onOpenKeyboard: openKeyboard,
-              onOpenDisplayOptions: () {
-                setState(() => _showEdit = false);
-                showOptions(context, widget.id, gFFI.dialogManager);
-              },
-              onOpenChat: () async {
-                final isSupportVoiceCall = await gFFI.invokeMethod(
-                    "get_value", "KEY_IS_SUPPORT_VOICE_CALL");
-                if (!mounted) return;
-                if (isAndroid && isSupportVoiceCall == true) {
-                  showChatOptions(widget.id);
-                } else {
-                  onPressedTextChat(widget.id);
-                }
-              },
-              onOpenMoreActions: () {
-                setState(() => _showEdit = false);
-                showActions(widget.id);
-              },
-              onDisconnect: () => clientClose(sessionId, gFFI.dialogManager),
+            return ValueListenableBuilder<bool>(
+              valueListenable: _controlPanelVisible,
+              builder: (_, panelVisible, __) => RemoteControlPanel(
+                id: widget.id,
+                ffi: gFFI,
+                visible: panelVisible,
+                showVirtualMouse: _hidePcCursor,
+                onToggleVirtualMouse: () async {
+                  final nextHide = !_hidePcCursor;
+                  setState(() => _hidePcCursor = nextHide);
+                  final curHide = bind.sessionGetToggleOptionSync(
+                      sessionId: sessionId, arg: 'hide-pc-cursor');
+                  if (curHide != nextHide) {
+                    await bind.sessionToggleOption(
+                        sessionId: sessionId, value: 'hide-pc-cursor');
+                  }
+                  final curRemote = bind.sessionGetToggleOptionSync(
+                      sessionId: sessionId, arg: 'show-remote-cursor');
+                  if (!curRemote) {
+                    await bind.sessionToggleOption(
+                        sessionId: sessionId, value: 'show-remote-cursor');
+                    try {
+                      ShowRemoteCursorState.find(widget.id).value = true;
+                    } catch (_) {}
+                  }
+                },
+                onClose: () => _controlPanelVisible.value = false,
+                onToggleVisible: () =>
+                    _controlPanelVisible.value = !_controlPanelVisible.value,
+                onOpenKeyboard: openKeyboard,
+                onOpenDisplayOptions: () {
+                  setState(() => _showEdit = false);
+                  showOptions(context, widget.id, gFFI.dialogManager);
+                },
+                onOpenChat: () async {
+                  final isSupportVoiceCall = await gFFI.invokeMethod(
+                      "get_value", "KEY_IS_SUPPORT_VOICE_CALL");
+                  if (!mounted) return;
+                  if (isAndroid && isSupportVoiceCall == true) {
+                    showChatOptions(widget.id);
+                  } else {
+                    onPressedTextChat(widget.id);
+                  }
+                },
+                onOpenMoreActions: () {
+                  setState(() => _showEdit = false);
+                  showActions(widget.id);
+                },
+                onDisconnect: () => clientClose(sessionId, gFFI.dialogManager),
+              ),
             );
           }));
           return paints;
@@ -870,7 +886,44 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final x = 120.0;
     final y = size.height;
     final mobileActionMenus = _getMobileActionMenus();
-    final menus = toolbarControls(context, id, gFFI);
+    final menus = [
+      TTextMenu(
+        child: const Text(
+          'Chia sẻ màn hình',
+          style: TextStyle(
+            fontFamily: 'VNFont',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        onPressed: () {
+          final page = ServerPage();
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => Scaffold(
+                appBar: AppBar(
+                  elevation: 0,
+                  centerTitle: true,
+                  leading: IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  title: Text(
+                    page.title,
+                    style: const TextStyle(
+                      fontFamily: 'VNFont',
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  actions: page.appBarActions,
+                ),
+                body: page,
+              ),
+            ),
+          );
+        },
+      ),
+      ...toolbarControls(context, id, gFFI),
+    ];
 
     final List<PopupMenuEntry<int>> more = [
       ...mobileActionMenus
