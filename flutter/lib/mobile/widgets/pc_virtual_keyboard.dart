@@ -28,7 +28,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   Timer? _repeatTimer;
 
   InputModel get _input => widget.ffi.inputModel;
-  String get _sessionId => widget.ffi.sessionId;
+  SessionID get _sessionId => widget.ffi.sessionId;
 
   @override
   void dispose() {
