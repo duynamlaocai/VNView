@@ -28,7 +28,7 @@ import 'settings_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
 import 'soft_keyboard_edit.dart';
 
-final initText = '1' * 1024;
+final initText = '1' * 64;
 
 void _disableAndroidSoftKeyboard({bool? isKeyboardVisible}) {
   if (isAndroid) {
@@ -317,7 +317,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     final content = edit.inserted;
     if (content.isNotEmpty) {
-      if (content == '\n' || content == ' ') {
+      if (backspaces > 0) {
+        Future.delayed(const Duration(milliseconds: 10), () {
+          if (!mounted) return;
+          if (content == '\n' || content == ' ') {
+            inputChar(content);
+          } else {
+            bind.sessionInputString(sessionId: sessionId, value: content);
+          }
+        });
+      } else if (content == '\n' || content == ' ') {
         inputChar(content);
       } else {
         bind.sessionInputString(sessionId: sessionId, value: content);
@@ -356,9 +365,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (edit.backspaces == 0 && edit.inserted.length == 1) {
       _flushIOSTextInput();
     } else {
-      // Laban Key iOS fires deleteBackward + insertText across XPC (~25-45ms)
+      // Laban Key iOS fires deleteBackward + insertText across XPC (~30-55ms)
       _iosInputCoalesceTimer =
-          Timer(const Duration(milliseconds: 45), _flushIOSTextInput);
+          Timer(const Duration(milliseconds: 60), _flushIOSTextInput);
     }
   }
 
@@ -710,22 +719,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 keyboardIsVisible: keyboardIsVisible,
                 showGestureHelp: _showGestureHelp),
             SizedBox(
-              width: 0,
-              height: 0,
-              child: !_showEdit
-                  ? Container()
-                  : TextFormField(
-                      textInputAction: TextInputAction.newline,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      autofocus: true,
-                      focusNode: _mobileFocusNode,
-                      maxLines: null,
-                      controller: _textController,
-                      // trick way to make backspace work always
-                      keyboardType: TextInputType.multiline,
-                      onChanged: isIOS ? null : handleSoftKeyboardInput,
-                    ),
+              width: 1,
+              height: 1,
+              child: Opacity(
+                opacity: 0.0,
+                child: !_showEdit
+                    ? Container()
+                    : TextFormField(
+                        textInputAction: TextInputAction.newline,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        autofocus: true,
+                        focusNode: _mobileFocusNode,
+                        maxLines: null,
+                        controller: _textController,
+                        // trick way to make backspace work always
+                        keyboardType: TextInputType.multiline,
+                        onChanged: isIOS ? null : handleSoftKeyboardInput,
+                      ),
+              ),
             ),
           ];
           if (showCursorPaint) {
