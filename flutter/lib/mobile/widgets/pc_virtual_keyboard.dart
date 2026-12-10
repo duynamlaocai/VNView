@@ -6,7 +6,6 @@ import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import '../pages/keyboard_settings_page.dart';
-import 'vnview_input_engine.dart';
 
 enum _KbMode { alpha, symbols1, symbols2, pcKeys }
 
@@ -26,9 +25,6 @@ class PcVirtualKeyboard extends StatefulWidget {
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   _KbMode _mode = _KbMode.alpha;
-  bool _isVi = true;
-  bool _autoRestoreEn = true;
-  bool _commitByWord = true;
   String _themeMode = 'dark';
   String _bgImagePath = '';
   double _keyHeight = 52.0;
@@ -44,17 +40,11 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _alt = false;
   bool _win = false;
 
-  final VietTelexSession _telex = VietTelexSession();
-  final ValueNotifier<String> _composingText = ValueNotifier<String>('');
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
-  final ValueNotifier<bool?> _spaceLangOverlay = ValueNotifier<bool?>(null);
 
   Timer? _repeatTimer;
   Timer? _commaHoldTimer;
   bool _commaHoldFired = false;
-  Timer? _spaceHoldTimer;
-  bool _spaceTapPending = false;
-  double _spaceDownX = 0;
   Future<void> _txQueue = Future.value();
 
   InputModel get _input => widget.ffi.inputModel;
@@ -64,29 +54,23 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   void initState() {
     super.initState();
-    _loadPrefs();
+    _keyFontSizeInit();
   }
 
-  void _loadPrefs() {
+  void _keyFontSizeInit() {
     _themeMode = KeyboardSettingsHelper.getThemeMode();
     _bgImagePath = KeyboardSettingsHelper.getBgImagePath();
     _keyHeight = KeyboardSettingsHelper.getKeyHeight();
     _fontSize = KeyboardSettingsHelper.getFontSize();
     _boldFont = KeyboardSettingsHelper.isBoldFont();
     _keyGap = KeyboardSettingsHelper.getKeyGap();
-    _isVi = KeyboardSettingsHelper.isDefaultVi();
-    _autoRestoreEn = KeyboardSettingsHelper.isAutoRestoreEnglish();
-    _commitByWord = KeyboardSettingsHelper.isCommitByWord();
   }
 
   @override
   void dispose() {
     _repeatTimer?.cancel();
     _commaHoldTimer?.cancel();
-    _spaceHoldTimer?.cancel();
-    _composingText.dispose();
     _pressedKey.dispose();
-    _spaceLangOverlay.dispose();
     super.dispose();
   }
 
@@ -123,51 +107,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     await bind.sessionInputString(sessionId: _sessionId, value: text);
   }
 
-  void _applyDiff(TelexDiff d) {
-    _composingText.value = _telex.currentText;
-    if (d.isEmpty) return;
-    _enqueue(() async {
-      for (int i = 0; i < d.backspaces; i++) {
-        await _sendKeyAsync('VK_BACK');
-      }
-      if (d.insert.isNotEmpty) {
-        await _sendTextAsync(d.insert);
-      }
-    });
-  }
-
-  void _flushPendingSpace() {
-    if (_spaceTapPending) {
-      _spaceTapPending = false;
-      _spaceHoldTimer?.cancel();
-      _onSpace();
-    }
-  }
-
-  bool get _useWordBuffer => _isVi && _commitByWord;
-
-  void _commitBoundary() {
-    if (_useWordBuffer) {
-      final before = _telex.currentText;
-      final d = _telex.commitBoundary(isVi: _autoRestoreEn);
-      _composingText.value = '';
-      if (before.isEmpty) return;
-      final finalWord = d.isEmpty
-          ? before
-          : (before.substring(0, before.length - d.backspaces) + d.insert);
-      if (finalWord.isNotEmpty) {
-        _enqueue(() => _sendTextAsync(finalWord));
-      }
-      return;
-    }
-    final d = _telex.commitBoundary(isVi: _isVi && _autoRestoreEn);
-    if (!d.isEmpty) {
-      _applyDiff(d);
-    } else {
-      _composingText.value = '';
-    }
-  }
-
   void _sendPcKey(String name, {bool clearModifiers = true}) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     final alt = _alt;
@@ -184,21 +123,13 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   }
 
   void _onAlpha(String lower) {
-    _flushPendingSpace();
     if (_ctrl || _alt || _win) {
-      _commitBoundary();
       _sendPcKey('VK_${lower.toUpperCase()}');
       return;
     }
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
-    if (_useWordBuffer) {
-      _telex.feed(ch);
-      _composingText.value = _telex.currentText;
-    } else {
-      final d = _isVi ? _telex.feed(ch) : _telex.feedRaw(ch);
-      _applyDiff(d);
-    }
+    _enqueue(() => _sendTextAsync(ch));
     if (_shift && !_caps) {
       setState(() => _shift = false);
     }
@@ -206,36 +137,21 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _flushPendingSpace();
-    if (_useWordBuffer) {
-      if (!_telex.isEmpty) {
-        _telex.backspace();
-        _composingText.value = _telex.currentText;
-      } else {
-        _enqueue(() => _sendKeyAsync('VK_BACK'));
-      }
-      return;
-    }
-    _applyDiff(_telex.backspace());
+    _enqueue(() => _sendKeyAsync('VK_BACK'));
   }
 
   void _onSpace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitBoundary();
     _enqueue(() => _sendKeyAsync('VK_SPACE'));
   }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _flushPendingSpace();
-    _commitBoundary();
     _enqueue(() => _sendKeyAsync('VK_RETURN'));
   }
 
   void _onSymbol(String ch) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _flushPendingSpace();
-    _commitBoundary();
     _enqueue(() => _sendTextAsync(ch));
   }
 
@@ -282,7 +198,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
       MaterialPageRoute(builder: (_) => const KeyboardSettingsPage()),
     );
     if (!mounted) return;
-    setState(_loadPrefs);
+    setState(_keyFontSizeInit);
   }
 
   Future<void> _showCommaMenu() async {
@@ -532,38 +448,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: _isVi
-                ? ValueListenableBuilder<String>(
-                    valueListenable: _composingText,
-                    builder: (_, comp, __) {
-                      if (comp.isEmpty) return const SizedBox.shrink();
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: GestureDetector(
-                          onTap: _commitBoundary,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: pillBg,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              comp,
-                              style: TextStyle(
-                                color: fg,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  )
-                : const SizedBox.shrink(),
-          ),
+          const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
           InkWell(
             borderRadius: BorderRadius.circular(8),
@@ -593,169 +478,53 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final fg = _isLight ? const Color(0xFF111827) : Colors.white;
     return Expanded(
       flex: 48,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (e) {
-              _pressedKey.value = 'space_bar';
-              _spaceDownX = e.position.dx;
-              _spaceTapPending = true;
-              _spaceHoldTimer?.cancel();
-              _spaceHoldTimer = Timer(const Duration(milliseconds: 260), () {
-                if (!mounted) return;
-                _spaceTapPending = false;
-                HapticFeedback.selectionClick();
-                _spaceLangOverlay.value = _isVi;
-              });
-            },
-            onPointerMove: (e) {
-              if (_spaceLangOverlay.value == null) return;
-              final dx = e.position.dx - _spaceDownX;
-              if (dx < -16 && _spaceLangOverlay.value != true) {
-                HapticFeedback.selectionClick();
-                _spaceLangOverlay.value = true;
-              } else if (dx > 16 && _spaceLangOverlay.value != false) {
-                HapticFeedback.selectionClick();
-                _spaceLangOverlay.value = false;
-              }
-            },
-            onPointerUp: (_) {
-              _pressedKey.value = null;
-              _spaceHoldTimer?.cancel();
-              final chosen = _spaceLangOverlay.value;
-              if (chosen != null) {
-                _spaceLangOverlay.value = null;
-                if (chosen != _isVi) {
-                  _commitBoundary();
-                  setState(() => _isVi = chosen);
-                }
-              } else if (_spaceTapPending) {
-                _spaceTapPending = false;
-                _onSpace();
-              }
-            },
-            onPointerCancel: (_) {
-              _pressedKey.value = null;
-              _spaceHoldTimer?.cancel();
-              _spaceTapPending = false;
-              _spaceLangOverlay.value = null;
-            },
-            child: ValueListenableBuilder<String?>(
-              valueListenable: _pressedKey,
-              builder: (_, pressed, __) {
-                final isDown = pressed == 'space_bar';
-                return Container(
-                  height: _keyHeight,
-                  margin:
-                      EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
-                  decoration: BoxDecoration(
-                    color: isDown ? bg.withOpacity(0.70) : bg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: _isLight
-                          ? Colors.black.withOpacity(0.08)
-                          : Colors.white.withOpacity(0.10),
-                      width: 0.7,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        offset: Offset(0, 1.2),
-                        blurRadius: 0.5,
-                      ),
-                    ],
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) {
+          _pressedKey.value = 'space_bar';
+          HapticFeedback.lightImpact();
+          _onSpace();
+        },
+        onPointerUp: (_) => _pressedKey.value = null,
+        onPointerCancel: (_) => _pressedKey.value = null,
+        child: ValueListenableBuilder<String?>(
+          valueListenable: _pressedKey,
+          builder: (_, pressed, __) {
+            final isDown = pressed == 'space_bar';
+            return Container(
+              height: _keyHeight,
+              margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
+              decoration: BoxDecoration(
+                color: isDown ? bg.withOpacity(0.70) : bg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _isLight
+                      ? Colors.black.withOpacity(0.08)
+                      : Colors.white.withOpacity(0.10),
+                  width: 0.7,
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    offset: Offset(0, 1.2),
+                    blurRadius: 0.5,
                   ),
-                  child: Center(
-                    child: Text(
-                      'VNVIEW',
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          ValueListenableBuilder<bool?>(
-            valueListenable: _spaceLangOverlay,
-            builder: (_, langVi, __) {
-              if (langVi == null) return const SizedBox.shrink();
-              return Positioned(
-                bottom: _keyHeight + 10,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1F2937),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.2), width: 1),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black54,
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: langVi
-                                ? const Color(0xFF0A84FF)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Text(
-                            'Tiếng Việt',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'VNFont',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: !langVi
-                                ? const Color(0xFF0A84FF)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Text(
-                            'English',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'VNFont',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                ],
+              ),
+              child: Center(
+                child: Text(
+                  'VNVIEW',
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
                   ),
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -827,7 +596,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
             _keyTile(
               label: ',',
-              badge: _isVi ? 'VI' : 'EN',
               flex: 11,
               special: true,
               fontSize: 20,
@@ -949,7 +717,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   Widget _buildPcKeysView() {
     void sendCombo(String key, {bool ctrl = false}) {
       if (!_input.keyboardPerm || _input.isViewCamera) return;
-      _commitBoundary();
       _enqueue(() => _sendKeyAsync(key, ctrl: ctrl));
     }
 
