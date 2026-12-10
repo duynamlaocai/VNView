@@ -1,0 +1,216 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Wire helpers matching CrossDesk `ControlType::text_input` (13) and `ControlType::keyboard` (1).
+class DnviewkeyWire {
+  static const int controlKeyboard = 1;
+  static const int controlTextInput = 13;
+  static const int keyDown = 0;
+  static const int keyUp = 1;
+  static const int vkBack = 0x08;
+  static const int vkReturn = 0x0D;
+  static const int maxTextBytes = 16 * 1024;
+
+  static String? encodeTextInput(String text) {
+    if (text.isEmpty || text.contains('\u0000')) return null;
+    if (utf8.encode(text).length > maxTextBytes) return null;
+    return jsonEncode({'type': controlTextInput, 'text': text});
+  }
+
+  static String encodeKey(
+    int keyValue, {
+    int scanCode = 0,
+    bool extended = false,
+    required int flag,
+  }) {
+    return jsonEncode({
+      'type': controlKeyboard,
+      'keyboard': {
+        'key_value': keyValue,
+        'scan_code': scanCode,
+        'extended': extended,
+        'flag': flag,
+      },
+    });
+  }
+
+  static List<String> encodeEditBatch(int deletions, String text) {
+    final packets = <String>[];
+    for (var i = 0; i < deletions; i++) {
+      packets.add(encodeKey(vkBack, scanCode: 0x0E, flag: keyDown));
+      packets.add(encodeKey(vkBack, scanCode: 0x0E, flag: keyUp));
+    }
+    if (text.isNotEmpty) {
+      final packet = encodeTextInput(text);
+      if (packet != null) packets.add(packet);
+    }
+    return packets;
+  }
+}
+
+typedef DnviewkeyEditCallback = bool Function(int deletions, String text);
+typedef DnviewkeyKeyCallback = void Function(int vkCode);
+
+/// Holds IME state locally in a hidden TextEditingController and emits
+/// grapheme-cluster diffs only for committed prefixes (anti-cursor-jump).
+class DnviewkeyController extends TextEditingController {
+  DnviewkeyController({
+    required this.onEdit,
+    required this.onKey,
+  });
+
+  final DnviewkeyEditCallback onEdit;
+  final DnviewkeyKeyCallback onKey;
+
+  static const int _resetThreshold = 2048;
+  static const String _sentinel = '\u200B';
+
+  String _sent = '';
+  String _committed = '';
+  bool _accepting = false;
+  bool _resetting = false;
+
+  bool get isAccepting => _accepting;
+
+  void start(FocusNode focusNode) {
+    _accepting = true;
+    if (text.isEmpty) {
+      _resetting = true;
+      value = const TextEditingValue(
+        text: _sentinel,
+        selection: TextSelection.collapsed(offset: 1),
+      );
+      _resetting = false;
+    }
+    focusNode.requestFocus();
+  }
+
+  void pause() {
+    if (_accepting) {
+      _accepting = false;
+      _synchronize();
+    }
+    resetContext();
+  }
+
+  void stop(FocusNode focusNode) {
+    pause();
+    focusNode.unfocus();
+  }
+
+  void resetContext() {
+    _resetting = true;
+    _sent = '';
+    _committed = '';
+    value = const TextEditingValue(
+      text: _sentinel,
+      selection: TextSelection.collapsed(offset: 1),
+    );
+    _resetting = false;
+  }
+
+  @override
+  set value(TextEditingValue newValue) {
+    super.value = newValue;
+    if (!_resetting && _accepting) {
+      _onValueChanged(newValue);
+    }
+  }
+
+  void _onValueChanged(TextEditingValue v) {
+    // Sentinel deleted -> Backspace on empty remote line.
+    if (!v.text.startsWith(_sentinel)) {
+      onKey(DnviewkeyWire.vkBack);
+      resetContext();
+      return;
+    }
+
+    final raw = v.text.substring(1);
+    final composing = v.composing;
+    final hasComposing = composing.isValid && !composing.isCollapsed;
+    final markedStart = hasComposing ? (composing.start - 1).clamp(0, raw.length) : -1;
+
+    if (!hasComposing) {
+      _committed = raw;
+    } else if (markedStart > _committed.length) {
+      final prefix = raw.substring(0, markedStart);
+      if (prefix.startsWith(_committed)) {
+        _committed = prefix;
+      }
+    }
+
+    _synchronize();
+
+    if (!hasComposing &&
+        (_sent.length > _resetThreshold || _sent.contains('\n'))) {
+      resetContext();
+    }
+  }
+
+  void _synchronize() {
+    if (_committed == _sent) return;
+    final oldClusters = _sent.characters.toList();
+    final nextClusters = _committed.characters.toList();
+
+    var prefix = 0;
+    var charOffset = 0;
+    while (prefix < oldClusters.length &&
+        prefix < nextClusters.length &&
+        oldClusters[prefix] == nextClusters[prefix]) {
+      charOffset += nextClusters[prefix].length;
+      prefix++;
+    }
+
+    final deletions = oldClusters.length - prefix;
+    final append = _committed.substring(charOffset);
+    if (!onEdit(deletions, append)) {
+      resetContext();
+      return;
+    }
+    _sent = _committed;
+  }
+
+  void sendEnter() {
+    if (!_accepting) return;
+    _synchronize();
+    onKey(DnviewkeyWire.vkReturn);
+    resetContext();
+  }
+}
+
+/// 1x1 invisible TextField that owns the system keyboard & IME locally.
+class DnviewkeyHiddenInput extends StatelessWidget {
+  const DnviewkeyHiddenInput({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+  });
+
+  final DnviewkeyController controller;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 1,
+      height: 1,
+      child: Opacity(
+        opacity: 0,
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          autofocus: false,
+          autocorrect: true,
+          enableSuggestions: true,
+          showCursor: false,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
+          onSubmitted: (_) => controller.sendEnter(),
+          decoration: const InputDecoration.collapsed(hintText: ''),
+        ),
+      ),
+    );
+  }
+}

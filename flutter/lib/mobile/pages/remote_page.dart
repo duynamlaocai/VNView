@@ -28,6 +28,7 @@ import 'settings_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
 import '../widgets/pc_virtual_keyboard.dart';
 import 'soft_keyboard_edit.dart';
+import '../widgets/dnviewkey_input.dart';
 
 final initText = '1' * 64;
 
@@ -86,6 +87,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _softInputCoalesceTimer;
   Future<void> _softKbQueue = Future.value();
   Future<void> _crossdeskKbQueue = Future.value();
+  late final DnviewkeyController _dnviewkeyController;
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
   static const _keyboardChannel = MethodChannel('vnview_keyboard');
@@ -151,6 +153,44 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           isKeyboardVisible: keyboardVisibilityController.isVisible);
     });
     _textController.addListener(_onSoftKeyboardTextChanged);
+    _dnviewkeyController = DnviewkeyController(
+      onEdit: (deletions, text) {
+        _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
+          for (int i = 0; i < deletions; i++) {
+            await bind.sessionInputKey(
+                sessionId: sessionId,
+                name: 'VK_BACK',
+                down: false,
+                press: true,
+                alt: false,
+                ctrl: false,
+                shift: false,
+                command: false);
+          }
+          if (text.isNotEmpty) {
+            await bind.sessionInputString(sessionId: sessionId, value: text);
+          }
+        });
+        return true;
+      },
+      onKey: (vkCode) {
+        final keyName = vkCode == DnviewkeyWire.vkBack
+            ? 'VK_BACK'
+            : (vkCode == DnviewkeyWire.vkReturn ? 'VK_RETURN' : null);
+        if (keyName == null) return;
+        _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
+          await bind.sessionInputKey(
+              sessionId: sessionId,
+              name: keyName,
+              down: false,
+              press: true,
+              alt: false,
+              ctrl: false,
+              shift: false,
+              command: false);
+        });
+      },
+    );
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler((call) async {
         if (call.method == 'on_tilt' && mounted) {
@@ -228,6 +268,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     _softInputCoalesceTimer?.cancel();
     _textController.removeListener(_onSoftKeyboardTextChanged);
+    _dnviewkeyController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
@@ -510,6 +551,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
     }
+    if (isIOS) {
+      final next = !_showEdit;
+      gFFI.invokeMethod("enable_soft_keyboard", next);
+      setState(() {
+        _showPcKeyboard = false;
+        _showEdit = next;
+      });
+      if (next) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _showEdit) {
+            _dnviewkeyController.start(_mobileFocusNode);
+          }
+        });
+      } else {
+        _dnviewkeyController.stop(_mobileFocusNode);
+      }
+      return;
+    }
     gFFI.invokeMethod("enable_soft_keyboard", false);
     _mobileFocusNode.unfocus();
     setState(() {
@@ -777,19 +836,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 opacity: 0.0,
                 child: !_showEdit
                     ? Container()
-                    : TextFormField(
-                        textInputAction: TextInputAction.newline,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        enableIMEPersonalizedLearning: false,
-                        autofocus: true,
-                        focusNode: _mobileFocusNode,
-                        maxLines: null,
-                        controller: _textController,
-                        // trick way to make backspace work always
-                        keyboardType: TextInputType.multiline,
-                        onChanged: null,
-                      ),
+                    : (isIOS
+                        ? DnviewkeyHiddenInput(
+                            controller: _dnviewkeyController,
+                            focusNode: _mobileFocusNode,
+                          )
+                        : TextFormField(
+                            textInputAction: TextInputAction.newline,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            enableIMEPersonalizedLearning: false,
+                            autofocus: true,
+                            focusNode: _mobileFocusNode,
+                            maxLines: null,
+                            controller: _textController,
+                            // trick way to make backspace work always
+                            keyboardType: TextInputType.multiline,
+                            onChanged: null,
+                          )),
               ),
             ),
           ];
