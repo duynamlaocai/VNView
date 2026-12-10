@@ -42,6 +42,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       setUpCrossdeskKeyboard(controller: controller)
     } else {
       setUp84KeyViaRegistrar()
+      setUpKeyboardViaRegistrar()
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -55,6 +56,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       setUpCrossdeskKeyboard(controller: controller)
     } else {
       setUp84KeyViaRegistrar()
+      setUpKeyboardViaRegistrar()
       NSLog("[AppDelegate] scene connected without a FlutterViewController")
     }
     var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
@@ -134,18 +136,50 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     }
   }
 
-  private func setUpCrossdeskKeyboard(controller: FlutterViewController) {
-    setUp84KeyViaRegistrar(messenger: controller.binaryMessenger)
+  private func activeFlutterViewController() -> FlutterViewController? {
+    if let vc = window?.rootViewController as? FlutterViewController {
+      return vc
+    }
+    for scene in UIApplication.shared.connectedScenes {
+      guard let ws = scene as? UIWindowScene else { continue }
+      if let vc = ws.windows.first(where: { $0.isKeyWindow })?.rootViewController as? FlutterViewController {
+        return vc
+      }
+      if let vc = ws.windows.first?.rootViewController as? FlutterViewController {
+        return vc
+      }
+    }
+    return nil
+  }
+
+  private func setUpKeyboardViaRegistrar(messenger fallbackMessenger: FlutterBinaryMessenger? = nil) {
     if keyboardChannel != nil { return }
-    let channel = FlutterMethodChannel(name: "vnview_keyboard", binaryMessenger: controller.binaryMessenger)
+    guard let messenger = registrar(forPlugin: "VNViewKeyboard")?.messenger() ?? fallbackMessenger else {
+      return
+    }
+    let channel = FlutterMethodChannel(name: "vnview_keyboard", binaryMessenger: messenger)
     keyboardChannel = channel
-    channel.setMethodCallHandler { [weak self, weak controller] (call, result) in
-      guard let self, let controller else {
+    NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardDidHideNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      guard let self else { return }
+      if self.crossdeskKeyboardOpen && (self.remoteTextInput?.isFirstResponder != true) {
+        self.crossdeskKeyboardOpen = false
+      }
+    }
+    channel.setMethodCallHandler { [weak self] (call, result) in
+      guard let self else {
         result(false)
         return
       }
       switch call.method {
       case "open":
+        guard let controller = self.activeFlutterViewController() else {
+          result(false)
+          return
+        }
         self.openCrossdeskKeyboard(in: controller)
         result(true)
       case "close":
@@ -154,8 +188,11 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       case "toggle":
         if self.crossdeskKeyboardOpen && (self.remoteTextInput?.isFirstResponder == true) {
           self.closeCrossdeskKeyboard()
-        } else {
+        } else if let controller = self.activeFlutterViewController() {
           self.openCrossdeskKeyboard(in: controller)
+        } else {
+          result(false)
+          return
         }
         result(self.crossdeskKeyboardOpen)
       case "reset_context":
@@ -165,6 +202,11 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func setUpCrossdeskKeyboard(controller: FlutterViewController) {
+    setUp84KeyViaRegistrar(messenger: controller.binaryMessenger)
+    setUpKeyboardViaRegistrar(messenger: controller.binaryMessenger)
   }
 
   private func ensureRemoteTextInput(in controller: FlutterViewController) -> RemoteTextInputView {

@@ -91,7 +91,7 @@ static NSString *buildOutputString(vKeyHookState *st) {
         uint32_t raw = st->charData[k];
         uint32_t cp = 0;
         if ((raw & CHAR_CODE_MASK) || (raw & PURE_CHARACTER_MASK)) {
-            cp = getCharacterCode(raw);
+            cp = raw & 0xFFFF;
         } else {
             cp = (uint32_t)mapMacKeyToChar(raw);
         }
