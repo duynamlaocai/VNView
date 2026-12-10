@@ -120,18 +120,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   Future<void> _sendTextAsync(String text) async {
     if (text.isEmpty) return;
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    final chars = text.split('');
-    if (chars.length <= 1) {
-      await bind.sessionInputString(sessionId: _sessionId, value: text);
-      return;
-    }
-    for (int i = 0; i < chars.length; i++) {
-      if (!mounted) return;
-      await bind.sessionInputString(sessionId: _sessionId, value: chars[i]);
-      if (i < chars.length - 1) {
-        await Future.delayed(const Duration(milliseconds: 4));
-      }
-    }
+    await bind.sessionInputString(sessionId: _sessionId, value: text);
   }
 
   void _applyDiff(TelexDiff d) {
@@ -142,9 +131,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         await _sendKeyAsync('VK_BACK');
       }
       if (d.insert.isNotEmpty) {
-        if (d.backspaces > 0) {
-          await Future.delayed(const Duration(milliseconds: 10));
-        }
         await _sendTextAsync(d.insert);
       }
     });
