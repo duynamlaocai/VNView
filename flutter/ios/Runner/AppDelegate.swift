@@ -99,6 +99,33 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     if keyboardChannel != nil { return }
     let channel = FlutterMethodChannel(name: "vnview_keyboard", binaryMessenger: controller.binaryMessenger)
     keyboardChannel = channel
+    Key84Bridge.initializeEngine()
+    let k84Channel = FlutterMethodChannel(name: "vnview_84key", binaryMessenger: controller.binaryMessenger)
+    k84Channel.setMethodCallHandler { (call, result) in
+      let args = call.arguments as? [String: Any]
+      switch call.method {
+      case "init":
+        Key84Bridge.initializeEngine()
+        result(true)
+      case "reset":
+        Key84Bridge.resetSession()
+        result(true)
+      case "set_lang":
+        let vi = (args?["vi"] as? Bool) ?? true
+        Key84Bridge.setLanguageVietnamese(vi)
+        result(true)
+      case "char":
+        let ch = (args?["ch"] as? String) ?? ""
+        let shift = (args?["shift"] as? Bool) ?? false
+        result(Key84Bridge.processChar(ch, shift: shift))
+      case "backspace":
+        result(Key84Bridge.processBackspace())
+      case "enter":
+        result(Key84Bridge.processEnter())
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
     channel.setMethodCallHandler { [weak self, weak controller] (call, result) in
       guard let self, let controller else {
         result(false)

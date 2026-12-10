@@ -133,10 +133,6 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage> {
   late bool _boldFont;
   late double _keyGap;
   late bool _defaultVi;
-  late bool _autoShortcut;
-  late bool _autoRestoreEn;
-  late bool _commitByWord;
-  late Map<String, String> _shortcuts;
 
   @override
   void initState() {
@@ -148,10 +144,6 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage> {
     _boldFont = KeyboardSettingsHelper.isBoldFont();
     _keyGap = KeyboardSettingsHelper.getKeyGap();
     _defaultVi = KeyboardSettingsHelper.isDefaultVi();
-    _autoShortcut = KeyboardSettingsHelper.isAutoReplaceShortcut();
-    _autoRestoreEn = KeyboardSettingsHelper.isAutoRestoreEnglish();
-    _commitByWord = KeyboardSettingsHelper.isCommitByWord();
-    _shortcuts = KeyboardSettingsHelper.loadShortcuts();
   }
 
   Future<void> _pickBgPhoto() async {
@@ -167,80 +159,6 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage> {
         KeyboardSettingsHelper.setThemeMode('photo');
       }
     } catch (_) {}
-  }
-
-  Future<void> _showShortcutDialog(
-      {String? initialKey, String? initialValue}) async {
-    final keyCtrl = TextEditingController(text: initialKey ?? '');
-    final valCtrl = TextEditingController(text: initialValue ?? '');
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          initialKey == null ? 'Thêm từ gõ tắt' : 'Sửa từ gõ tắt',
-          style: const TextStyle(
-              fontFamily: 'VNFont', fontWeight: FontWeight.w700, fontSize: 18),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: keyCtrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'Từ viết tắt (VD: sdt, dc, gm)',
-                labelStyle: const TextStyle(fontFamily: 'VNFont'),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: valCtrl,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: 'Nội dung thay thế',
-                labelStyle: const TextStyle(fontFamily: 'VNFont'),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Hủy', style: TextStyle(fontFamily: 'VNFont')),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Lưu',
-                style: TextStyle(
-                    fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
-    if (saved == true) {
-      final k = keyCtrl.text.trim().toLowerCase();
-      final v = valCtrl.text.trim();
-      if (k.isNotEmpty && v.isNotEmpty) {
-        setState(() {
-          if (initialKey != null && initialKey != k) {
-            _shortcuts.remove(initialKey);
-          }
-          _shortcuts[k] = v;
-        });
-        KeyboardSettingsHelper.saveShortcuts(_shortcuts);
-      }
-    }
-    keyCtrl.dispose();
-    valCtrl.dispose();
   }
 
   Widget _card({required Widget child}) {
@@ -402,9 +320,6 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = _shortcuts.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -542,131 +457,23 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage> {
               ),
             ),
           ),
-          _sectionHeader('Bộ gõ VietTelex'),
+          _sectionHeader('Ngôn ngữ mặc định'),
           _card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  value: _defaultVi,
-                  secondary: const Icon(Icons.translate_rounded),
-                  title: const Text('Mặc định Tiếng Việt (Telex)',
-                      style: TextStyle(
-                          fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    _defaultVi ? 'Đang bật Tiếng Việt Telex' : 'Đang bật English',
-                    style: const TextStyle(fontFamily: 'VNFont', fontSize: 12),
-                  ),
-                  onChanged: (v) {
-                    setState(() => _defaultVi = v);
-                    KeyboardSettingsHelper.setDefaultVi(v);
-                  },
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                SwitchListTile(
-                  value: _commitByWord,
-                  secondary: const Icon(Icons.speed_rounded),
-                  title: const Text('Gõ theo từ (chống nhảy chữ như iPhone)',
-                      style: TextStyle(
-                          fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    _commitByWord
-                        ? 'Ghép dấu chuẩn trên điện thoại rồi gửi nguyên từ sang PC'
-                        : 'Gửi từng ký tự trực tiếp sang PC',
-                    style: const TextStyle(fontFamily: 'VNFont', fontSize: 12),
-                  ),
-                  onChanged: (v) {
-                    setState(() => _commitByWord = v);
-                    KeyboardSettingsHelper.setCommitByWord(v);
-                  },
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                SwitchListTile(
-                  value: _autoRestoreEn,
-                  secondary: const Icon(Icons.auto_fix_high_rounded),
-                  title: const Text('Tự khôi phục từ Tiếng Anh',
-                      style: TextStyle(
-                          fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
-                  subtitle: const Text(
-                    'Không bỏ dấu sai khi gõ từ Tiếng Anh / URL trong chế độ Telex',
-                    style: TextStyle(fontFamily: 'VNFont', fontSize: 12),
-                  ),
-                  onChanged: (v) {
-                    setState(() => _autoRestoreEn = v);
-                    KeyboardSettingsHelper.setAutoRestoreEnglish(v);
-                  },
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                SwitchListTile(
-                  value: _autoShortcut,
-                  secondary: const Icon(Icons.bolt_rounded),
-                  title: const Text('Tự thay từ gõ tắt khi bấm Space',
-                      style: TextStyle(
-                          fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
-                  onChanged: (v) {
-                    setState(() => _autoShortcut = v);
-                    KeyboardSettingsHelper.setAutoReplaceShortcut(v);
-                  },
-                ),
-              ],
-            ),
-          ),
-          _sectionHeader(
-            'Từ gõ tắt / Gõ nhanh',
-            trailing: TextButton.icon(
-              onPressed: () => _showShortcutDialog(),
-              icon: const Icon(Icons.add_circle_outline, size: 18),
-              label: const Text('Thêm từ',
+            child: SwitchListTile(
+              value: _defaultVi,
+              secondary: const Icon(Icons.translate_rounded),
+              title: const Text('Mặc định Tiếng Việt (84Key)',
                   style: TextStyle(
                       fontFamily: 'VNFont', fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                _defaultVi ? 'Đang bật Tiếng Việt' : 'Đang bật English',
+                style: const TextStyle(fontFamily: 'VNFont', fontSize: 12),
+              ),
+              onChanged: (v) {
+                setState(() => _defaultVi = v);
+                KeyboardSettingsHelper.setDefaultVi(v);
+              },
             ),
-          ),
-          _card(
-            child: entries.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Center(
-                      child: Text(
-                        'Chưa có từ gõ tắt. Bấm "+ Thêm từ" để tạo.',
-                        style: TextStyle(
-                            fontFamily: 'VNFont',
-                            color: Colors.grey.shade600,
-                            fontSize: 13),
-                      ),
-                    ),
-                  )
-                : Column(
-                    children: [
-                      for (int i = 0; i < entries.length; i++) ...[
-                        if (i > 0)
-                          const Divider(height: 1, indent: 16, endIndent: 16),
-                        ListTile(
-                          title: Text(
-                            entries[i].key,
-                            style: const TextStyle(
-                              fontFamily: 'VNFont',
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF0A84FF),
-                            ),
-                          ),
-                          subtitle: Text(entries[i].value,
-                              style: const TextStyle(fontFamily: 'VNFont')),
-                          onTap: () => _showShortcutDialog(
-                            initialKey: entries[i].key,
-                            initialValue: entries[i].value,
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline,
-                                color: Colors.redAccent),
-                            onPressed: () {
-                              setState(
-                                  () => _shortcuts.remove(entries[i].key));
-                              KeyboardSettingsHelper.saveShortcuts(_shortcuts);
-                            },
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
           ),
         ],
       ),

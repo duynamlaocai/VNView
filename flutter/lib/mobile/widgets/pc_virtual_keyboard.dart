@@ -24,7 +24,10 @@ class PcVirtualKeyboard extends StatefulWidget {
 }
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
+  static const MethodChannel _k84Channel = MethodChannel('vnview_84key');
+
   _KbMode _mode = _KbMode.alpha;
+  bool _isVi = true;
   String _themeMode = 'dark';
   String _bgImagePath = '';
   double _keyHeight = 52.0;
@@ -55,6 +58,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void initState() {
     super.initState();
     _keyFontSizeInit();
+    if (Platform.isIOS) {
+      unawaited(_k84Channel.invokeMethod('set_lang', {'vi': _isVi}));
+    }
   }
 
   void _keyFontSizeInit() {
@@ -64,6 +70,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     _fontSize = KeyboardSettingsHelper.getFontSize();
     _boldFont = KeyboardSettingsHelper.isBoldFont();
     _keyGap = KeyboardSettingsHelper.getKeyGap();
+    _isVi = KeyboardSettingsHelper.isDefaultVi();
   }
 
   @override
@@ -122,14 +129,34 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
+  Future<void> _send84Edit(Map? res, String fallbackText) async {
+    final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
+    final text = (res?['text'] as String?) ?? fallbackText;
+    for (int i = 0; i < backspaces; i++) {
+      await _sendKeyAsync('VK_BACK');
+    }
+    if (text.isNotEmpty) {
+      await _sendTextAsync(text);
+    }
+  }
+
   void _onAlpha(String lower) {
     if (_ctrl || _alt || _win) {
+      if (Platform.isIOS) unawaited(_k84Channel.invokeMethod('reset'));
       _sendPcKey('VK_${lower.toUpperCase()}');
       return;
     }
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
-    _enqueue(() => _sendTextAsync(ch));
+    if (Platform.isIOS) {
+      _enqueue(() async {
+        final res = await _k84Channel
+            .invokeMethod<Map>('char', {'ch': ch, 'shift': upper});
+        await _send84Edit(res, ch);
+      });
+    } else {
+      _enqueue(() => _sendTextAsync(ch));
+    }
     if (_shift && !_caps) {
       setState(() => _shift = false);
     }
@@ -137,22 +164,69 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _enqueue(() => _sendKeyAsync('VK_BACK'));
+    if (Platform.isIOS) {
+      _enqueue(() async {
+        final res = await _k84Channel.invokeMethod<Map>('backspace');
+        final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 1;
+        final text = (res?['text'] as String?) ?? '';
+        for (int i = 0; i < backspaces; i++) {
+          await _sendKeyAsync('VK_BACK');
+        }
+        if (text.isNotEmpty) {
+          await _sendTextAsync(text);
+        }
+      });
+    } else {
+      _enqueue(() => _sendKeyAsync('VK_BACK'));
+    }
   }
 
   void _onSpace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _enqueue(() => _sendKeyAsync('VK_SPACE'));
+    if (Platform.isIOS) {
+      _enqueue(() async {
+        final res = await _k84Channel
+            .invokeMethod<Map>('char', {'ch': ' ', 'shift': false});
+        final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
+        final text = (res?['text'] as String?) ?? ' ';
+        for (int i = 0; i < backspaces; i++) {
+          await _sendKeyAsync('VK_BACK');
+        }
+        if (text == ' ') {
+          await _sendKeyAsync('VK_SPACE');
+        } else if (text.isNotEmpty) {
+          await _sendTextAsync(text);
+        }
+      });
+    } else {
+      _enqueue(() => _sendKeyAsync('VK_SPACE'));
+    }
   }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _enqueue(() => _sendKeyAsync('VK_RETURN'));
+    if (Platform.isIOS) {
+      _enqueue(() async {
+        final res = await _k84Channel.invokeMethod<Map>('enter');
+        await _send84Edit(res, '');
+        await _sendKeyAsync('VK_RETURN');
+      });
+    } else {
+      _enqueue(() => _sendKeyAsync('VK_RETURN'));
+    }
   }
 
   void _onSymbol(String ch) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _enqueue(() => _sendTextAsync(ch));
+    if (Platform.isIOS) {
+      _enqueue(() async {
+        final res = await _k84Channel
+            .invokeMethod<Map>('char', {'ch': ch, 'shift': false});
+        await _send84Edit(res, ch);
+      });
+    } else {
+      _enqueue(() => _sendTextAsync(ch));
+    }
   }
 
   void _onShiftTap() {
@@ -448,6 +522,34 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
+          const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () {
+              setState(() => _isVi = !_isVi);
+              if (Platform.isIOS) {
+                unawaited(_k84Channel.invokeMethod('set_lang', {'vi': _isVi}));
+              }
+            },
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _isVi ? const Color(0xFF0A84FF) : pillBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _isVi ? 'VI' : 'EN',
+                style: TextStyle(
+                  color: _isVi ? Colors.white : fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  fontFamily: 'VNFont',
+                ),
+              ),
+            ),
+          ),
           const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
           InkWell(
