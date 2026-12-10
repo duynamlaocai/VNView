@@ -13,7 +13,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var keyboardChannel: FlutterMethodChannel?
-  private var k84Channel: FlutterMethodChannel?
   private var remoteTextInput: RemoteTextInputView?
   private var crossdeskKeyboardOpen = false
   override func application(
@@ -41,7 +40,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     if let controller = window?.rootViewController as? FlutterViewController {
       setUpCrossdeskKeyboard(controller: controller)
     } else {
-      setUp84KeyViaRegistrar()
       setUpKeyboardViaRegistrar()
     }
 
@@ -55,7 +53,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       setUpBroadcast(controller: controller, window: window)
       setUpCrossdeskKeyboard(controller: controller)
     } else {
-      setUp84KeyViaRegistrar()
       setUpKeyboardViaRegistrar()
       NSLog("[AppDelegate] scene connected without a FlutterViewController")
     }
@@ -99,41 +96,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
   public func dummyMethodToEnforceBundling() {
       dummy_method_to_enforce_bundling();
     session_get_rgba(nil, 0);
-  }
-
-  private func setUp84KeyViaRegistrar(messenger fallbackMessenger: FlutterBinaryMessenger? = nil) {
-    if k84Channel != nil { return }
-    guard let messenger = registrar(forPlugin: "VNView84Key")?.messenger() ?? fallbackMessenger else {
-      return
-    }
-    Key84Bridge.initializeEngine()
-    let ch84 = FlutterMethodChannel(name: "vnview_84key", binaryMessenger: messenger)
-    k84Channel = ch84
-    ch84.setMethodCallHandler { (call, result) in
-      let args = call.arguments as? [String: Any]
-      switch call.method {
-      case "init":
-        Key84Bridge.initializeEngine()
-        result(true)
-      case "reset":
-        Key84Bridge.resetSession()
-        result(true)
-      case "set_lang":
-        let vi = (args?["vi"] as? Bool) ?? true
-        Key84Bridge.setLanguageVietnamese(vi)
-        result(true)
-      case "char":
-        let ch = (args?["ch"] as? String) ?? ""
-        let shift = (args?["shift"] as? Bool) ?? false
-        result(Key84Bridge.processChar(ch, shift: shift))
-      case "backspace":
-        result(Key84Bridge.processBackspace())
-      case "enter":
-        result(Key84Bridge.processEnter())
-      default:
-        result(FlutterMethodNotImplemented)
-      }
-    }
   }
 
   private func activeFlutterViewController() -> FlutterViewController? {
@@ -205,7 +167,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
   }
 
   private func setUpCrossdeskKeyboard(controller: FlutterViewController) {
-    setUp84KeyViaRegistrar(messenger: controller.binaryMessenger)
     setUpKeyboardViaRegistrar(messenger: controller.binaryMessenger)
   }
 

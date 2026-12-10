@@ -20,14 +20,6 @@
 		BE10A0012F00000100000001 /* BroadcastManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000001 /* BroadcastManager.swift */; };
 		BE10A0012F00000100000002 /* BroadcastPickerViewFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000002 /* BroadcastPickerViewFactory.swift */; };
 		BE10A0012F00000100000003 /* SampleBufferIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000010 /* SampleBufferIPC.swift */; };
-		K84A00012F00000100000001 /* Key84Bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000001 /* Key84Bridge.mm */; };
-		K84A00012F00000100000002 /* Engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000002 /* Engine.cpp */; };
-		K84A00012F00000100000003 /* Vietnamese.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000003 /* Vietnamese.cpp */; };
-		K84A00012F00000100000004 /* Macro.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000004 /* Macro.cpp */; };
-		K84A00012F00000100000005 /* SmartSwitchKey.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000005 /* SmartSwitchKey.cpp */; };
-		K84A00012F00000100000006 /* ConvertTool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000006 /* ConvertTool.cpp */; };
-		K84A00012F00000100000007 /* EnglishDetect.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000007 /* EnglishDetect.cpp */; };
-		K84A00012F00000100000008 /* EngineGlobals.cpp in Sources */ = {isa = PBXBuildFile; fileRef = K84A00012F00000000000008 /* EngineGlobals.cpp */; };
 		/* New: Extension target files */
 		BE10A0012F00000100000004 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000020 /* SampleHandler.swift */; };
 		BE10A0012F00000100000005 /* SampleBufferIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE10A0012F00000000000010 /* SampleBufferIPC.swift */; };
@@ -104,14 +96,6 @@
 		BE10A0012F00000000000030 /* ReplayKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ReplayKit.framework; path = System/Library/Frameworks/ReplayKit.framework; sourceTree = SDKROOT; };
 		BE10A0012F00000000000031 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		BE10A0012F00000000000040 /* BroadcastUploadExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastUploadExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		K84A00012F00000000000001 /* Key84Bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = key84/Key84Bridge.mm; sourceTree = "<group>"; };
-		K84A00012F00000000000002 /* Engine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/Engine.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000003 /* Vietnamese.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/Vietnamese.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000004 /* Macro.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/Macro.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000005 /* SmartSwitchKey.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/SmartSwitchKey.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000006 /* ConvertTool.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/ConvertTool.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000007 /* EnglishDetect.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/EnglishDetect.cpp; sourceTree = "<group>"; };
-		K84A00012F00000000000008 /* EngineGlobals.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = key84/EngineGlobals.cpp; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -185,14 +169,6 @@
 				BE10A0012F00000000000001 /* BroadcastManager.swift */,
 				BE10A0012F00000000000002 /* BroadcastPickerViewFactory.swift */,
 				BE10A0012F00000000000003 /* ffi.h */,
-				K84A00012F00000000000001 /* Key84Bridge.mm */,
-				K84A00012F00000000000002 /* Engine.cpp */,
-				K84A00012F00000000000003 /* Vietnamese.cpp */,
-				K84A00012F00000000000004 /* Macro.cpp */,
-				K84A00012F00000000000005 /* SmartSwitchKey.cpp */,
-				K84A00012F00000000000006 /* ConvertTool.cpp */,
-				K84A00012F00000000000007 /* EnglishDetect.cpp */,
-				K84A00012F00000000000008 /* EngineGlobals.cpp */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -423,14 +399,6 @@
 				BE10A0012F00000100000001 /* BroadcastManager.swift in Sources */,
 				BE10A0012F00000100000002 /* BroadcastPickerViewFactory.swift in Sources */,
 				BE10A0012F00000100000003 /* SampleBufferIPC.swift in Sources */,
-				K84A00012F00000100000001 /* Key84Bridge.mm in Sources */,
-				K84A00012F00000100000002 /* Engine.cpp in Sources */,
-				K84A00012F00000100000003 /* Vietnamese.cpp in Sources */,
-				K84A00012F00000100000004 /* Macro.cpp in Sources */,
-				K84A00012F00000100000005 /* SmartSwitchKey.cpp in Sources */,
-				K84A00012F00000100000006 /* ConvertTool.cpp in Sources */,
-				K84A00012F00000100000007 /* EnglishDetect.cpp in Sources */,
-				K84A00012F00000100000008 /* EngineGlobals.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

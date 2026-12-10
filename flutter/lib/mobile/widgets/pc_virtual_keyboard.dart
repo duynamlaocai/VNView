@@ -6,6 +6,7 @@ import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import '../pages/keyboard_settings_page.dart';
+import 'vnkey_engine.dart';
 
 enum _KbMode { alpha, symbols1, symbols2, pcKeys }
 
@@ -24,8 +25,6 @@ class PcVirtualKeyboard extends StatefulWidget {
 }
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
-  static const MethodChannel _k84Channel = MethodChannel('vnview_84key');
-
   _KbMode _mode = _KbMode.alpha;
   bool _isVi = true;
   String _themeMode = 'dark';
@@ -43,6 +42,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _alt = false;
   bool _win = false;
 
+  final VNKeyEngine _vnKey = VNKeyEngine();
+  final ValueNotifier<String> _composingText = ValueNotifier<String>('');
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
 
   Timer? _repeatTimer;
@@ -58,9 +59,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void initState() {
     super.initState();
     _keyFontSizeInit();
-    if (Platform.isIOS) {
-      unawaited(_k84Channel.invokeMethod('set_lang', {'vi': _isVi}));
-    }
   }
 
   void _keyFontSizeInit() {
@@ -77,6 +75,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void dispose() {
     _repeatTimer?.cancel();
     _commaHoldTimer?.cancel();
+    _composingText.dispose();
     _pressedKey.dispose();
     super.dispose();
   }
@@ -129,35 +128,26 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
-  Future<void> _send84Edit(Map? res, String fallbackText) async {
-    final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
-    final text = (res?['text'] as String?) ?? fallbackText;
-    for (int i = 0; i < backspaces; i++) {
-      await _sendKeyAsync('VK_BACK');
-    }
-    if (text.isNotEmpty) {
-      await _sendTextAsync(text);
+  void _commitWord() {
+    if (_vnKey.isEmpty) return;
+    final word = _vnKey.commit(autoRestoreEnglish: true);
+    _composingText.value = '';
+    if (word.isNotEmpty) {
+      _enqueue(() => _sendTextAsync(word));
     }
   }
 
   void _onAlpha(String lower) {
     if (_ctrl || _alt || _win) {
-      if (Platform.isIOS) unawaited(_k84Channel.invokeMethod('reset'));
+      _commitWord();
       _sendPcKey('VK_${lower.toUpperCase()}');
       return;
     }
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
-    if (Platform.isIOS) {
-      _enqueue(() async {
-        try {
-          final res = await _k84Channel
-              .invokeMethod<Map>('char', {'ch': ch, 'shift': upper});
-          await _send84Edit(res, ch);
-        } catch (_) {
-          await _sendTextAsync(ch);
-        }
-      });
+    if (_isVi) {
+      _vnKey.feed(ch);
+      _composingText.value = _vnKey.currentText;
     } else {
       _enqueue(() => _sendTextAsync(ch));
     }
@@ -168,83 +158,29 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (Platform.isIOS) {
-      _enqueue(() async {
-        try {
-          final res = await _k84Channel.invokeMethod<Map>('backspace');
-          final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 1;
-          final text = (res?['text'] as String?) ?? '';
-          for (int i = 0; i < backspaces; i++) {
-            await _sendKeyAsync('VK_BACK');
-          }
-          if (text.isNotEmpty) {
-            await _sendTextAsync(text);
-          }
-        } catch (_) {
-          await _sendKeyAsync('VK_BACK');
-        }
-      });
-    } else {
-      _enqueue(() => _sendKeyAsync('VK_BACK'));
+    if (_isVi && !_vnKey.isEmpty) {
+      _composingText.value = _vnKey.backspace();
+      return;
     }
+    _enqueue(() => _sendKeyAsync('VK_BACK'));
   }
 
   void _onSpace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (Platform.isIOS) {
-      _enqueue(() async {
-        try {
-          final res = await _k84Channel
-              .invokeMethod<Map>('char', {'ch': ' ', 'shift': false});
-          final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
-          final text = (res?['text'] as String?) ?? ' ';
-          for (int i = 0; i < backspaces; i++) {
-            await _sendKeyAsync('VK_BACK');
-          }
-          if (text == ' ') {
-            await _sendKeyAsync('VK_SPACE');
-          } else if (text.isNotEmpty) {
-            await _sendTextAsync(text);
-          }
-        } catch (_) {
-          await _sendKeyAsync('VK_SPACE');
-        }
-      });
-    } else {
-      _enqueue(() => _sendKeyAsync('VK_SPACE'));
-    }
+    _commitWord();
+    _enqueue(() => _sendKeyAsync('VK_SPACE'));
   }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (Platform.isIOS) {
-      _enqueue(() async {
-        try {
-          final res = await _k84Channel.invokeMethod<Map>('enter');
-          await _send84Edit(res, '');
-        } catch (_) {}
-        await _sendKeyAsync('VK_RETURN');
-      });
-    } else {
-      _enqueue(() => _sendKeyAsync('VK_RETURN'));
-    }
+    _commitWord();
+    _enqueue(() => _sendKeyAsync('VK_RETURN'));
   }
 
   void _onSymbol(String ch) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (Platform.isIOS) {
-      _enqueue(() async {
-        try {
-          final res = await _k84Channel
-              .invokeMethod<Map>('char', {'ch': ch, 'shift': false});
-          await _send84Edit(res, ch);
-        } catch (_) {
-          await _sendTextAsync(ch);
-        }
-      });
-    } else {
-      _enqueue(() => _sendTextAsync(ch));
-    }
+    _commitWord();
+    _enqueue(() => _sendTextAsync(ch));
   }
 
   void _onShiftTap() {
@@ -548,10 +484,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () {
+              _commitWord();
               setState(() => _isVi = !_isVi);
-              if (Platform.isIOS) {
-                unawaited(_k84Channel.invokeMethod('set_lang', {'vi': _isVi}));
-              }
             },
             child: Container(
               height: 32,
@@ -572,11 +506,48 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               ),
             ),
           ),
-          const Expanded(child: SizedBox.shrink()),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: _composingText,
+              builder: (_, comp, __) {
+                if (comp.isEmpty) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: _commitWord,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A84FF).withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF0A84FF).withOpacity(0.55),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        comp,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
           const SizedBox(width: 6),
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: widget.onClose,
+            onTap: () {
+              _commitWord();
+              widget.onClose();
+            },
             child: Container(
               width: 34,
               height: 32,
