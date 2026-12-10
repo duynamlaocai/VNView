@@ -33,6 +33,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   double _wheelAccum = 0.0;
   double _leftDragDist = 0.0;
   bool _leftDragging = false;
+  Future<void> _mouseQueue = Future.value();
   Timer? _idleTimer;
   Timer? _leftDragTimer;
   Timer? _trailingMoveTimer;
@@ -265,28 +266,32 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     }
   }
 
+  void _enqueueMouse(Future<void> Function() task) {
+    _mouseQueue = _mouseQueue.then((_) => task()).catchError((_) {});
+  }
+
   _MouseZone _hitTestExpanded(Offset local) {
-    if ((local - const Offset(140, 31)).distance <= 18) {
+    if ((local - const Offset(140, 31)).distance <= 20) {
       return _MouseZone.close;
     }
-    if ((local - const Offset(86, 38.5)).distance <= 17) {
+    if ((local - const Offset(86, 38.5)).distance <= 18) {
       return _MouseZone.topPin;
     }
-    if ((local - const Offset(86, 133.5)).distance <= 17) {
+    if ((local - const Offset(86, 133.5)).distance <= 18) {
       return _MouseZone.wheel;
     }
     const center = Offset(_padSize * 0.5, _padSize * 0.5);
     final v = local - center;
     final dist = v.distance;
-    if (dist <= 31) {
+    if (dist <= 30) {
       return _MouseZone.center;
     }
-    if (dist >= 34 && dist <= 63) {
+    if (dist >= 30 && dist <= 70) {
       final deg = math.atan2(v.dy, v.dx) * 180.0 / math.pi;
-      if (deg >= -48 && deg <= 48) {
+      if (deg >= -56 && deg <= 56) {
         return _MouseZone.right;
       }
-      if (deg >= 132 || deg <= -132) {
+      if (deg >= 124 || deg <= -124) {
         return _MouseZone.left;
       }
     }
@@ -304,18 +309,15 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _releaseAllButtons() {
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
-    if (!_pinned) {
-      _sendCursorTipNow();
-    }
     if (_leftDown) {
       _leftDragging = false;
       _leftDragDist = 0.0;
       setState(() => _leftDown = false);
-      _input.tapUp(MouseButtons.left);
+      _enqueueMouse(() => _input.tapUp(MouseButtons.left));
     }
     if (_rightDown) {
       setState(() => _rightDown = false);
-      _input.tapUp(MouseButtons.right);
+      _enqueueMouse(() => _input.tapUp(MouseButtons.right));
     }
     if (_wheelActive) {
       setState(() => _wheelActive = false);
@@ -364,7 +366,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 _trailingMoveTimer?.cancel();
                 _sendCursorTipNow();
               }
-              _input.tapDown(MouseButtons.left);
+              _enqueueMouse(() => _input.tapDown(MouseButtons.left));
               break;
             case _MouseZone.right:
               setState(() => _rightDown = true);
@@ -372,7 +374,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 _trailingMoveTimer?.cancel();
                 _sendCursorTipNow();
               }
-              _input.tapDown(MouseButtons.right);
+              _enqueueMouse(() => _input.tapDown(MouseButtons.right));
               break;
             case _MouseZone.wheel:
               _wheelAccum = 0.0;

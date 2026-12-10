@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import '../pages/keyboard_settings_page.dart';
-import 'vnkey_engine.dart';
 
 enum _KbMode { alpha, symbols1, symbols2, pcKeys }
 
@@ -26,13 +23,11 @@ class PcVirtualKeyboard extends StatefulWidget {
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   _KbMode _mode = _KbMode.alpha;
-  bool _isVi = true;
-  String _themeMode = 'dark';
-  String _bgImagePath = '';
-  double _keyHeight = 52.0;
-  double _fontSize = 22.0;
-  bool _boldFont = true;
-  double _keyGap = 1.2;
+  static const double _keyHeight = 48.0;
+  static const double _fontSize = 20.0;
+  static const bool _boldFont = true;
+  static const double _keyGap = 1.6;
+  static const bool _isLight = false;
 
   bool _shift = false;
   bool _caps = false;
@@ -42,58 +37,34 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _alt = false;
   bool _win = false;
 
-  final VNKeyEngine _vnKey = VNKeyEngine();
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
 
   Timer? _repeatTimer;
-  Timer? _commaHoldTimer;
-  bool _commaHoldFired = false;
-  Future<void> _txQueue = Future.value();
 
   InputModel get _input => widget.ffi.inputModel;
   get _sessionId => widget.ffi.sessionId;
-  bool get _isLight => _themeMode == 'light';
 
   @override
   void initState() {
     super.initState();
-    _keyFontSizeInit();
-  }
-
-  void _keyFontSizeInit() {
-    _themeMode = KeyboardSettingsHelper.getThemeMode();
-    _bgImagePath = KeyboardSettingsHelper.getBgImagePath();
-    _keyHeight = KeyboardSettingsHelper.getKeyHeight();
-    _fontSize = KeyboardSettingsHelper.getFontSize();
-    _boldFont = KeyboardSettingsHelper.isBoldFont();
-    _keyGap = KeyboardSettingsHelper.getKeyGap();
-    _isVi = KeyboardSettingsHelper.isDefaultVi();
   }
 
   @override
   void dispose() {
     _repeatTimer?.cancel();
-    _commaHoldTimer?.cancel();
     _pressedKey.dispose();
     super.dispose();
   }
 
-  void _enqueue(Future<void> Function() task) {
-    _txQueue = _txQueue.then((_) async {
-      if (!mounted) return;
-      await task();
-    }).catchError((_) {});
-  }
-
-  Future<void> _sendKeyAsync(
+  void _sendKeyNow(
     String name, {
     bool alt = false,
     bool ctrl = false,
     bool shift = false,
     bool command = false,
-  }) async {
+  }) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    await bind.sessionInputKey(
+    unawaited(bind.sessionInputKey(
       sessionId: _sessionId,
       name: name,
       down: false,
@@ -102,13 +73,13 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
       ctrl: ctrl,
       shift: shift,
       command: command,
-    );
+    ));
   }
 
-  Future<void> _sendTextAsync(String text) async {
+  void _sendTextNow(String text) {
     if (text.isEmpty) return;
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    await bind.sessionInputString(sessionId: _sessionId, value: text);
+    unawaited(bind.sessionInputString(sessionId: _sessionId, value: text));
   }
 
   void _sendPcKey(String name, {bool clearModifiers = true}) {
@@ -116,7 +87,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final alt = _alt;
     final ctrl = _ctrl;
     final win = _win;
-    _enqueue(() => _sendKeyAsync(name, alt: alt, ctrl: ctrl, command: win));
+    _sendKeyNow(name, alt: alt, ctrl: ctrl, command: win);
     if (clearModifiers && (_ctrl || _alt || _win)) {
       setState(() {
         _ctrl = false;
@@ -126,73 +97,23 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
-  Future<void> _sendDiff(VNKeyDiff d) async {
-    if (d.isEmpty) return;
-    for (int i = 0; i < d.backspaces; i++) {
-      await _sendKeyAsync('VK_BACK');
-    }
-    if (d.backspaces > 0 && d.insert.isNotEmpty) {
-      await Future.delayed(const Duration(milliseconds: 5));
-    }
-    if (d.insert.isNotEmpty) {
-      await _sendTextAsync(d.insert);
-    }
-  }
-
-  void _commitWord() {
-    if (_vnKey.isEmpty) return;
-    final d = _vnKey.commitDiff(autoRestoreEnglish: true);
-    if (!d.isEmpty) {
-      _enqueue(() => _sendDiff(d));
-    }
-  }
-
   void _onAlpha(String lower) {
     if (_ctrl || _alt || _win) {
-      _commitWord();
       _sendPcKey('VK_${lower.toUpperCase()}');
       return;
     }
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
-    if (_isVi) {
-      final d = _vnKey.feedDiff(ch);
-      _enqueue(() => _sendDiff(d));
-    } else {
-      _enqueue(() => _sendTextAsync(ch));
-    }
+    _sendTextNow(ch);
     if (_shift && !_caps) {
       setState(() => _shift = false);
     }
   }
 
-  void _onBackspace() {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (_isVi && !_vnKey.isEmpty) {
-      final d = _vnKey.backspaceDiff();
-      _enqueue(() => _sendDiff(d));
-      return;
-    }
-    _enqueue(() => _sendKeyAsync('VK_BACK'));
-  }
-
-  void _onSpace() {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _enqueue(() => _sendKeyAsync('VK_SPACE'));
-  }
-
-  void _onEnter() {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _enqueue(() => _sendKeyAsync('VK_RETURN'));
-  }
-
-  void _onSymbol(String ch) {
-    if (!_input.keyboardPerm || _input.isViewCamera) return;
-    _commitWord();
-    _enqueue(() => _sendTextAsync(ch));
-  }
+  void _onBackspace() => _sendKeyNow('VK_BACK');
+  void _onSpace() => _sendKeyNow('VK_SPACE');
+  void _onEnter() => _sendKeyNow('VK_RETURN');
+  void _onSymbol(String ch) => _sendTextNow(ch);
 
   void _onShiftTap() {
     final now = DateTime.now();
@@ -232,68 +153,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     _repeatTimer = null;
   }
 
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const KeyboardSettingsPage()),
-    );
-    if (!mounted) return;
-    setState(_keyFontSizeInit);
-  }
-
-  Future<void> _showCommaMenu() async {
-    final open = await showModalBottomSheet<bool>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade400,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.settings_outlined),
-              title: const Text(
-                'Cài đặt bàn phím',
-                style: TextStyle(
-                  fontFamily: 'VNFont',
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onTap: () => Navigator.of(ctx).pop(true),
-            ),
-            const SizedBox(height: 6),
-          ],
-        ),
-      ),
-    );
-    if (open == true && mounted) {
-      await _openSettings();
-    }
-  }
-
   Color _keyColor({bool special = false, bool active = false, bool accent = false}) {
     if (accent) return const Color(0xFF0A84FF);
     if (active) return const Color(0xFF3B82F6);
-    if (_themeMode == 'photo') {
-      return special
-          ? Colors.black.withOpacity(0.56)
-          : Colors.black.withOpacity(0.42);
-    }
-    if (_themeMode == 'light') {
-      return special ? const Color(0xFFCBD5E1) : const Color(0xFFFFFFFF);
-    }
-    if (_themeMode == 'navy') {
-      return special ? const Color(0xFF162033) : const Color(0xFF1E293B);
-    }
     return special ? const Color(0xFF27272A) : const Color(0xFF3F3F46);
   }
 
@@ -404,46 +266,19 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               behavior: HitTestBehavior.opaque,
               onPointerDown: (_) {
                 _pressedKey.value = tag;
-                if (onHold == null) {
-                  onTap();
-                } else {
-                  _commaHoldFired = false;
-                  _commaHoldTimer?.cancel();
-                  _commaHoldTimer =
-                      Timer(const Duration(milliseconds: 340), () {
-                    _commaHoldFired = true;
-                    onHold();
-                  });
-                }
+                onTap();
               },
-              onPointerUp: (_) {
-                _pressedKey.value = null;
-                if (onHold != null) {
-                  _commaHoldTimer?.cancel();
-                  if (!_commaHoldFired) {
-                    onTap();
-                  }
-                }
-              },
-              onPointerCancel: (_) {
-                _pressedKey.value = null;
-                _commaHoldTimer?.cancel();
-              },
+              onPointerUp: (_) => _pressedKey.value = null,
+              onPointerCancel: (_) => _pressedKey.value = null,
               child: box,
             ),
     );
   }
 
   Widget _buildTopBar() {
-    final barBg = _themeMode == 'photo'
-        ? Colors.black.withOpacity(0.32)
-        : (_isLight
-            ? const Color(0xFFF1F5F9)
-            : (_themeMode == 'navy'
-                ? const Color(0xFF0B1120)
-                : const Color(0xFF141417)));
+    const barBg = Color(0xFF141417);
     final pillBg = _keyColor(special: true);
-    final fg = _isLight ? const Color(0xFF111827) : Colors.white;
+    const fg = Colors.white;
 
     return Container(
       height: 44,
@@ -491,41 +326,11 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
-          const SizedBox(width: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () {
-              _commitWord();
-              setState(() => _isVi = !_isVi);
-            },
-            child: Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _isVi ? const Color(0xFF0A84FF) : pillBg,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _isVi ? 'VI' : 'EN',
-                style: TextStyle(
-                  color: _isVi ? Colors.white : fg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  fontFamily: 'VNFont',
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
           const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () {
-              _commitWord();
-              widget.onClose();
-            },
+            onTap: widget.onClose,
             child: Container(
               width: 34,
               height: 32,
@@ -673,7 +478,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               special: true,
               fontSize: 20,
               onTap: () => _onSymbol(','),
-              onHold: _showCommaMenu,
             ),
             _buildSpaceBar(),
             _keyTile(
@@ -789,8 +593,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   Widget _buildPcKeysView() {
     void sendCombo(String key, {bool ctrl = false}) {
-      if (!_input.keyboardPerm || _input.isViewCamera) return;
-      _enqueue(() => _sendKeyAsync(key, ctrl: ctrl));
+      _sendKeyNow(key, ctrl: ctrl);
     }
 
     return Column(
@@ -951,24 +754,10 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    final hasPhoto = _themeMode == 'photo' &&
-        _bgImagePath.isNotEmpty &&
-        File(_bgImagePath).existsSync();
-    final bgColor = _isLight
-        ? const Color(0xFFE5E7EB)
-        : (_themeMode == 'navy'
-            ? const Color(0xFF0F172A)
-            : const Color(0xFF18181B));
+    const bgColor = Color(0xFF18181B);
 
     return Container(
-      decoration: hasPhoto
-          ? BoxDecoration(
-              image: DecorationImage(
-                image: FileImage(File(_bgImagePath)),
-                fit: BoxFit.cover,
-              ),
-            )
-          : BoxDecoration(color: bgColor),
+      decoration: const BoxDecoration(color: bgColor),
       child: Material(
         color: Colors.transparent,
         child: Column(
