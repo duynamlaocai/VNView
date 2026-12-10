@@ -173,6 +173,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
         }
       });
+    }
+    if (isAndroid || isIOS) {
       _keyboardChannel.setMethodCallHandler((call) async {
         if (!mounted) return;
         if (call.method == 'on_text_edit') {
@@ -247,6 +249,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _controlPanelVisible.dispose();
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler(null);
+    }
+    if (isAndroid || isIOS) {
       _keyboardChannel.setMethodCallHandler(null);
       unawaited(_keyboardChannel.invokeMethod('close'));
     }
@@ -319,7 +323,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
-      if (isAndroid &&
+      if ((isAndroid || isIOS) &&
           gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         unawaited(_keyboardChannel.invokeMethod('close'));
@@ -501,7 +505,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
-    if (isAndroid) {
+    if (isAndroid || isIOS) {
       _mobileFocusNode.unfocus();
       setState(() {
         _showEdit = false;
