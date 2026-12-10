@@ -65,7 +65,27 @@ void main() {
   check(eng.backspace(), 'đ', 'bs3');
   check(eng.backspace(), '', 'bs4');
 
+  // Simulate immediate char-by-char diff on PC buffer
+  String typeImmediate(String keys) {
+    final e = VNKeyEngine();
+    var pcBuf = '';
+    void apply(VNKeyDiff d) {
+      if (d.backspaces > 0) {
+        final runes = pcBuf.runes.toList();
+        final keep = (runes.length - d.backspaces).clamp(0, runes.length);
+        pcBuf = String.fromCharCodes(runes.sublist(0, keep));
+      }
+      pcBuf += d.insert;
+    }
+    for (int i = 0; i < keys.length; i++) {
+      apply(e.feedDiff(keys[i]));
+    }
+    apply(e.commitDiff());
+    return pcBuf;
+  }
+  cases.forEach((k, v) => check(typeImmediate(k), v, 'imm:$k'));
+
   if (exitCode == 0) {
-    stdout.writeln('ALL ${cases.length + 5} VNKeyEngine TESTS PASSED');
+    stdout.writeln('ALL ${cases.length * 2 + 5} VNKeyEngine TESTS PASSED');
   }
 }

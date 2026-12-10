@@ -1,6 +1,11 @@
+class VNKeyDiff {
+  final int backspaces;
+  final String insert;
+  const VNKeyDiff(this.backspaces, this.insert);
+  bool get isEmpty => backspaces == 0 && insert.isEmpty;
+}
+
 /// Pure-Dart Vietnamese Telex engine built specifically for VNview.
-/// Keeps composing local in the keyboard preview bar and commits each
-/// finalized word atomically so remote PC input never jumps or scrambles.
 class VNKeyEngine {
   String _raw = '';
   String _rendered = '';
@@ -12,6 +17,43 @@ class VNKeyEngine {
   void reset() {
     _raw = '';
     _rendered = '';
+  }
+
+  static VNKeyDiff _diff(String prev, String next) {
+    if (prev == next) return const VNKeyDiff(0, '');
+    final p = prev.runes.toList();
+    final n = next.runes.toList();
+    int prefix = 0;
+    while (prefix < p.length && prefix < n.length && p[prefix] == n[prefix]) {
+      prefix++;
+    }
+    return VNKeyDiff(
+      p.length - prefix,
+      String.fromCharCodes(n.sublist(prefix)),
+    );
+  }
+
+  /// Feeds a single ASCII letter [ch] and returns the diff to apply on PC.
+  VNKeyDiff feedDiff(String ch) {
+    final prev = _rendered;
+    feed(ch);
+    return _diff(prev, _rendered);
+  }
+
+  /// Removes the last character and returns the diff (at least 1 backspace if empty).
+  VNKeyDiff backspaceDiff() {
+    if (_rendered.isEmpty) return const VNKeyDiff(1, '');
+    final prev = _rendered;
+    backspace();
+    return _diff(prev, _rendered);
+  }
+
+  /// Finalizes at word boundary and returns any auto-restore diff.
+  VNKeyDiff commitDiff({bool autoRestoreEnglish = true}) {
+    if (_rendered.isEmpty) return const VNKeyDiff(0, '');
+    final prev = _rendered;
+    final next = commit(autoRestoreEnglish: autoRestoreEnglish);
+    return _diff(prev, next);
   }
 
   /// Feeds a single ASCII letter [ch] and returns the updated composing text.

@@ -43,7 +43,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _win = false;
 
   final VNKeyEngine _vnKey = VNKeyEngine();
-  final ValueNotifier<String> _composingText = ValueNotifier<String>('');
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
 
   Timer? _repeatTimer;
@@ -75,7 +74,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void dispose() {
     _repeatTimer?.cancel();
     _commaHoldTimer?.cancel();
-    _composingText.dispose();
     _pressedKey.dispose();
     super.dispose();
   }
@@ -128,12 +126,24 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
+  Future<void> _sendDiff(VNKeyDiff d) async {
+    if (d.isEmpty) return;
+    for (int i = 0; i < d.backspaces; i++) {
+      await _sendKeyAsync('VK_BACK');
+    }
+    if (d.backspaces > 0 && d.insert.isNotEmpty) {
+      await Future.delayed(const Duration(milliseconds: 5));
+    }
+    if (d.insert.isNotEmpty) {
+      await _sendTextAsync(d.insert);
+    }
+  }
+
   void _commitWord() {
     if (_vnKey.isEmpty) return;
-    final word = _vnKey.commit(autoRestoreEnglish: true);
-    _composingText.value = '';
-    if (word.isNotEmpty) {
-      _enqueue(() => _sendTextAsync(word));
+    final d = _vnKey.commitDiff(autoRestoreEnglish: true);
+    if (!d.isEmpty) {
+      _enqueue(() => _sendDiff(d));
     }
   }
 
@@ -146,8 +156,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
     if (_isVi) {
-      _vnKey.feed(ch);
-      _composingText.value = _vnKey.currentText;
+      final d = _vnKey.feedDiff(ch);
+      _enqueue(() => _sendDiff(d));
     } else {
       _enqueue(() => _sendTextAsync(ch));
     }
@@ -159,7 +169,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (_isVi && !_vnKey.isEmpty) {
-      _composingText.value = _vnKey.backspace();
+      final d = _vnKey.backspaceDiff();
+      _enqueue(() => _sendDiff(d));
       return;
     }
     _enqueue(() => _sendKeyAsync('VK_BACK'));
@@ -507,40 +518,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: ValueListenableBuilder<String>(
-              valueListenable: _composingText,
-              builder: (_, comp, __) {
-                if (comp.isEmpty) return const SizedBox.shrink();
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  child: GestureDetector(
-                    onTap: _commitWord,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0A84FF).withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: const Color(0xFF0A84FF).withOpacity(0.55),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Text(
-                        comp,
-                        style: TextStyle(
-                          color: fg,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
           InkWell(
             borderRadius: BorderRadius.circular(8),
