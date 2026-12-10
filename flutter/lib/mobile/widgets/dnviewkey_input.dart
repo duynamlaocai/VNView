@@ -185,6 +185,19 @@ class DnviewkeyController extends TextEditingController {
     onEdit(0, ch);
   }
 
+  /// Replaces the active virtual-keyboard word using DnviewkeyController's grapheme diff.
+  void setVirtualComposing(String nextText) {
+    _accepting = true;
+    _committed = nextText;
+    _synchronize();
+  }
+
+  /// Commits and clears the active virtual-keyboard word context.
+  void commitVirtualComposing() {
+    _sent = '';
+    _committed = '';
+  }
+
   /// Feeds a virtual key (e.g. Backspace/Return) through DnviewkeyController.
   void inputVirtualKey(int vkCode) {
     _accepting = true;

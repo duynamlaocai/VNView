@@ -24,12 +24,13 @@ class PcVirtualKeyboard extends StatefulWidget {
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   _KbMode _mode = _KbMode.alpha;
-  static const double _keyHeight = 48.0;
-  static const double _fontSize = 20.0;
+  static const double _keyHeight = 56.0;
+  static const double _fontSize = 25.0;
   static const bool _boldFont = true;
-  static const double _keyGap = 1.6;
+  static const double _keyGap = 1.5;
   static const bool _isLight = false;
 
+  bool _isVietnamese = true;
   bool _shift = false;
   bool _caps = false;
   DateTime? _lastShiftTap;
@@ -38,8 +39,12 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _alt = false;
   bool _win = false;
 
+  double? _spaceDragStartX;
+  bool _spaceSwiped = false;
+
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
   late final DnviewkeyController _dnController;
+  final _TelexComposer _telex = _TelexComposer();
   Future<void> _txQueue = Future.value();
 
   Timer? _repeatTimer;
@@ -79,9 +84,17 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   void dispose() {
     _repeatTimer?.cancel();
+    _telex.clear();
     _dnController.dispose();
     _pressedKey.dispose();
     super.dispose();
+  }
+
+  void _commitComposing() {
+    if (_telex.isNotEmpty) {
+      _telex.clear();
+    }
+    _dnController.commitVirtualComposing();
   }
 
   Future<void> _sendKeyAsync(
@@ -92,15 +105,137 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     bool command = false,
   }) async {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
+    if (ctrl || alt || shift || command) {
+      // Server sync_modifiers only presses modifiers on key_event.down == true,
+      // so send explicit down/up sequences instead of press: true.
+      if (ctrl) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_CONTROL',
+          down: true,
+          press: false,
+          alt: false,
+          ctrl: true,
+          shift: false,
+          command: false,
+        );
+      }
+      if (alt) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_MENU',
+          down: true,
+          press: false,
+          alt: true,
+          ctrl: ctrl,
+          shift: false,
+          command: false,
+        );
+      }
+      if (shift) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_SHIFT',
+          down: true,
+          press: false,
+          alt: alt,
+          ctrl: ctrl,
+          shift: true,
+          command: false,
+        );
+      }
+      if (command) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_LWIN',
+          down: true,
+          press: false,
+          alt: alt,
+          ctrl: ctrl,
+          shift: shift,
+          command: true,
+        );
+      }
+      await bind.sessionInputKey(
+        sessionId: _sessionId,
+        name: name,
+        down: true,
+        press: false,
+        alt: alt,
+        ctrl: ctrl,
+        shift: shift,
+        command: command,
+      );
+      await bind.sessionInputKey(
+        sessionId: _sessionId,
+        name: name,
+        down: false,
+        press: false,
+        alt: alt,
+        ctrl: ctrl,
+        shift: shift,
+        command: command,
+      );
+      if (command) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_LWIN',
+          down: false,
+          press: false,
+          alt: false,
+          ctrl: false,
+          shift: false,
+          command: false,
+        );
+      }
+      if (shift) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_SHIFT',
+          down: false,
+          press: false,
+          alt: false,
+          ctrl: false,
+          shift: false,
+          command: false,
+        );
+      }
+      if (alt) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_MENU',
+          down: false,
+          press: false,
+          alt: false,
+          ctrl: false,
+          shift: false,
+          command: false,
+        );
+      }
+      if (ctrl) {
+        await bind.sessionInputKey(
+          sessionId: _sessionId,
+          name: 'VK_CONTROL',
+          down: false,
+          press: false,
+          alt: false,
+          ctrl: false,
+          shift: false,
+          command: false,
+        );
+      }
+      return;
+    }
+
     await bind.sessionInputKey(
       sessionId: _sessionId,
       name: name,
       down: false,
       press: true,
-      alt: alt,
-      ctrl: ctrl,
-      shift: shift,
-      command: command,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
     );
   }
 
@@ -112,6 +247,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     bool command = false,
   }) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
+    _commitComposing();
     _txQueue = _txQueue.then((_) async {
       if (!mounted) return;
       await _sendKeyAsync(name, alt: alt, ctrl: ctrl, shift: shift, command: command);
@@ -146,7 +282,12 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
-    _sendTextNow(ch);
+    if (_isVietnamese) {
+      final nextWord = _telex.feed(ch);
+      _dnController.setVirtualComposing(nextWord);
+    } else {
+      _sendTextNow(ch);
+    }
     if (_shift && !_caps) {
       setState(() => _shift = false);
     }
@@ -154,17 +295,34 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   void _onBackspace() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
+    if (_isVietnamese && _telex.isNotEmpty) {
+      final nextWord = _telex.backspace();
+      _dnController.setVirtualComposing(nextWord);
+      return;
+    }
     _dnController.inputVirtualKey(DnviewkeyWire.vkBack);
   }
 
-  void _onSpace() => _sendKeyNow('VK_SPACE');
+  void _onSpace() {
+    _commitComposing();
+    _sendKeyNow('VK_SPACE');
+  }
 
   void _onEnter() {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
+    _commitComposing();
     _dnController.inputVirtualKey(DnviewkeyWire.vkReturn);
   }
 
-  void _onSymbol(String ch) => _sendTextNow(ch);
+  void _onSymbol(String ch) {
+    _commitComposing();
+    _sendTextNow(ch);
+  }
+
+  void _toggleLanguage() {
+    _commitComposing();
+    setState(() => _isVietnamese = !_isVietnamese);
+  }
 
   void _onShiftTap() {
     final now = DateTime.now();
@@ -377,6 +535,27 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _toggleLanguage,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _isVietnamese ? const Color(0xFF2563EB) : pillBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _isVietnamese ? 'VI' : 'EN',
+                style: TextStyle(
+                  color: _isVietnamese ? Colors.white : fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
           const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
           InkWell(
@@ -409,20 +588,38 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
       flex: 48,
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (_) {
+        onPointerDown: (e) {
           _pressedKey.value = 'space_bar';
-          HapticFeedback.lightImpact();
-          _onSpace();
+          _spaceDragStartX = e.position.dx;
+          _spaceSwiped = false;
         },
-        onPointerUp: (_) => _pressedKey.value = null,
-        onPointerCancel: (_) => _pressedKey.value = null,
+        onPointerMove: (e) {
+          if (_spaceSwiped || _spaceDragStartX == null) return;
+          if ((e.position.dx - _spaceDragStartX!).abs() >= 26) {
+            _spaceSwiped = true;
+            _toggleLanguage();
+          }
+        },
+        onPointerUp: (_) {
+          _pressedKey.value = null;
+          if (!_spaceSwiped) {
+            _onSpace();
+          }
+          _spaceDragStartX = null;
+          _spaceSwiped = false;
+        },
+        onPointerCancel: (_) {
+          _pressedKey.value = null;
+          _spaceDragStartX = null;
+          _spaceSwiped = false;
+        },
         child: ValueListenableBuilder<String?>(
           valueListenable: _pressedKey,
           builder: (_, pressed, __) {
             final isDown = pressed == 'space_bar';
             return Container(
               height: _keyHeight,
-              margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
+              margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.2),
               decoration: BoxDecoration(
                 color: isDown ? bg.withOpacity(0.70) : bg,
                 borderRadius: BorderRadius.circular(8),
@@ -442,12 +639,12 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               ),
               child: Center(
                 child: Text(
-                  'VNVIEW',
+                  _isVietnamese ? 'VNVIEW · VI' : 'VNVIEW · EN',
                   style: TextStyle(
                     color: fg,
-                    fontSize: 13.5,
+                    fontSize: 15.0,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
+                    letterSpacing: 0.8,
                   ),
                 ),
               ),
@@ -828,5 +1025,313 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         ),
       ),
     );
+  }
+}
+
+/// Lightweight Vietnamese Telex syllable composer driving DnviewkeyController.
+class _TelexComposer {
+  String _word = '';
+
+  String get word => _word;
+  bool get isNotEmpty => _word.isNotEmpty;
+
+  void clear() {
+    _word = '';
+  }
+
+  String backspace() {
+    if (_word.isEmpty) return '';
+    _word = _word.substring(0, _word.length - 1);
+    return _word;
+  }
+
+  String feed(String ch) {
+    if (ch.isEmpty) return _word;
+    final lower = ch.toLowerCase();
+
+    if (_word.isEmpty) {
+      _word = ch;
+      return _word;
+    }
+
+    // 1. Tone removal ('z')
+    if (lower == 'z') {
+      final cleared = _stripToneFromWord(_word);
+      if (cleared != _word) {
+        _word = cleared;
+        return _word;
+      }
+      _word += ch;
+      return _word;
+    }
+
+    // 2. Tone marks (s, f, r, x, j)
+    final toneIdx = _toneKeyIndex(lower);
+    if (toneIdx != 0) {
+      final applied = _applyTone(_word, toneIdx, ch);
+      if (applied != null) {
+        _word = applied;
+        return _word;
+      }
+    }
+
+    // 3. 'd' -> 'đ' (dd) or undo ('đ' + d -> 'dd')
+    if (lower == 'd') {
+      final last = _word[_word.length - 1];
+      if (last == 'd' || last == 'D') {
+        _word = _word.substring(0, _word.length - 1) +
+            (last == 'D' ? 'Đ' : 'đ');
+        return _word;
+      }
+      if (last == 'đ' || last == 'Đ') {
+        _word = _word.substring(0, _word.length - 1) +
+            (last == 'Đ' ? 'D' : 'd') +
+            ch;
+        return _word;
+      }
+    }
+
+    // 4. Circumflex: aa->â, ee->ê, oo->ô (and undo on 3rd press)
+    if (lower == 'a' || lower == 'e' || lower == 'o') {
+      final mod = _applyCircumflex(_word, lower, ch);
+      if (mod != null) {
+        _word = mod;
+        return _word;
+      }
+    }
+
+    // 5. Breve / Horn: aw->ă, ow->ơ, uw->ư, uow->ươ (and undo)
+    if (lower == 'w') {
+      final mod = _applyHornOrBreve(_word, ch);
+      if (mod != null) {
+        _word = mod;
+        return _word;
+      }
+    }
+
+    _word += ch;
+    return _word;
+  }
+
+  static int _toneKeyIndex(String lower) {
+    switch (lower) {
+      case 's':
+        return 1; // sắc
+      case 'f':
+        return 2; // huyền
+      case 'r':
+        return 3; // hỏi
+      case 'x':
+        return 4; // ngã
+      case 'j':
+        return 5; // nặng
+      default:
+        return 0;
+    }
+  }
+
+  static const String _vowelsBase = 'aeiouyâăêôơư';
+  static const Map<String, List<String>> _toneTable = {
+    'a': ['a', 'á', 'à', 'ả', 'ã', 'ạ'],
+    'ă': ['ă', 'ắ', 'ằ', 'ẳ', 'ẵ', 'ặ'],
+    'â': ['â', 'ấ', 'ầ', 'ẩ', 'ẫ', 'ậ'],
+    'e': ['e', 'é', 'è', 'ẻ', 'ẽ', 'ẹ'],
+    'ê': ['ê', 'ế', 'ề', 'ể', 'ễ', 'ệ'],
+    'i': ['i', 'í', 'ì', 'ỉ', 'ĩ', 'ị'],
+    'o': ['o', 'ó', 'ò', 'ỏ', 'õ', 'ọ'],
+    'ô': ['ô', 'ố', 'ồ', 'ổ', 'ỗ', 'ộ'],
+    'ơ': ['ơ', 'ớ', 'ờ', 'ở', 'ỡ', 'ợ'],
+    'u': ['u', 'ú', 'ù', 'ủ', 'ũ', 'ụ'],
+    'ư': ['ư', 'ứ', 'ừ', 'ử', 'ữ', 'ự'],
+    'y': ['y', 'ý', 'ỳ', 'ỷ', 'ỹ', 'ỵ'],
+  };
+
+  static (String base, int tone, bool isUpper) _decomposeVowel(String ch) {
+    final lower = ch.toLowerCase();
+    final isUpper = ch != lower;
+    for (final entry in _toneTable.entries) {
+      final idx = entry.value.indexOf(lower);
+      if (idx != -1) {
+        return (entry.key, idx, isUpper);
+      }
+    }
+    return (lower, 0, isUpper);
+  }
+
+  static String _composeVowel(String base, int tone, bool isUpper) {
+    final row = _toneTable[base];
+    if (row == null) return isUpper ? base.toUpperCase() : base;
+    final out = row[tone];
+    return isUpper ? out.toUpperCase() : out;
+  }
+
+  static bool _isVowel(String ch) {
+    final (base, _, _) = _decomposeVowel(ch);
+    return _vowelsBase.contains(base);
+  }
+
+  static String _stripToneFromWord(String word) {
+    final buf = StringBuffer();
+    for (int i = 0; i < word.length; i++) {
+      final ch = word[i];
+      final (base, tone, isUpper) = _decomposeVowel(ch);
+      if (tone != 0) {
+        buf.write(_composeVowel(base, 0, isUpper));
+      } else {
+        buf.write(ch);
+      }
+    }
+    return buf.toString();
+  }
+
+  static int _findToneTargetIndex(String word) {
+    final chars = word.split('');
+    final vowelIndices = <int>[];
+    for (int i = 0; i < chars.length; i++) {
+      if (_isVowel(chars[i])) {
+        vowelIndices.add(i);
+      }
+    }
+    if (vowelIndices.isEmpty) return -1;
+
+    // Ignore 'u' in 'qu...' and 'i' in 'gi...' when followed by another vowel.
+    if (vowelIndices.length >= 2) {
+      final first = vowelIndices.first;
+      final (firstBase, _, _) = _decomposeVowel(chars[first]);
+      if (first > 0) {
+        final prevLower = chars[first - 1].toLowerCase();
+        if ((prevLower == 'q' && firstBase == 'u') ||
+            (prevLower == 'g' && firstBase == 'i')) {
+          vowelIndices.removeAt(0);
+        }
+      }
+    }
+
+    if (vowelIndices.length == 1) return vowelIndices.first;
+
+    // Priority 1: modified vowels (â, ă, ê, ô, ơ, ư); for 'ươ', prefer 'ơ'.
+    int modIdx = -1;
+    for (final idx in vowelIndices) {
+      final (base, _, _) = _decomposeVowel(chars[idx]);
+      if ('âăêôơư'.contains(base)) {
+        modIdx = idx;
+      }
+    }
+    if (modIdx != -1) return modIdx;
+
+    // Priority 2: 3 vowels -> middle vowel.
+    if (vowelIndices.length >= 3) {
+      return vowelIndices[1];
+    }
+
+    // Priority 3: 2 vowels.
+    final i0 = vowelIndices[0];
+    final i1 = vowelIndices[1];
+    final (b0, _, _) = _decomposeVowel(chars[i0]);
+    final (b1, _, _) = _decomposeVowel(chars[i1]);
+    final hasTrailingConsonant = i1 < chars.length - 1;
+    if (hasTrailingConsonant) return i1;
+    if ((b0 == 'o' && (b1 == 'a' || b1 == 'e')) || (b0 == 'u' && b1 == 'y')) {
+      return i1;
+    }
+    return i0;
+  }
+
+  static String? _applyTone(String word, int toneIdx, String rawKey) {
+    final target = _findToneTargetIndex(word);
+    if (target == -1) return null;
+
+    final chars = word.split('');
+    int existingTone = 0;
+    for (int i = 0; i < chars.length; i++) {
+      final (base, tone, isUpper) = _decomposeVowel(chars[i]);
+      if (tone != 0) {
+        existingTone = tone;
+        chars[i] = _composeVowel(base, 0, isUpper);
+      }
+    }
+
+    // Pressing the same tone key twice removes the tone and appends the raw key.
+    if (existingTone == toneIdx) {
+      return chars.join() + rawKey;
+    }
+
+    final (base, _, isUpper) = _decomposeVowel(chars[target]);
+    chars[target] = _composeVowel(base, toneIdx, isUpper);
+    return chars.join();
+  }
+
+  static String? _applyCircumflex(String word, String lowerKey, String rawKey) {
+    final chars = word.split('');
+    final targetBase = switch (lowerKey) {
+      'a' => 'â',
+      'e' => 'ê',
+      'o' => 'ô',
+      _ => '',
+    };
+    if (targetBase.isEmpty) return null;
+
+    for (int i = chars.length - 1; i >= 0; i--) {
+      final (base, tone, isUpper) = _decomposeVowel(chars[i]);
+      if (base == lowerKey) {
+        chars[i] = _composeVowel(targetBase, tone, isUpper);
+        return chars.join();
+      }
+      if (base == targetBase) {
+        chars[i] = _composeVowel(lowerKey, tone, isUpper);
+        return chars.join() + rawKey;
+      }
+    }
+    return null;
+  }
+
+  static String? _applyHornOrBreve(String word, String rawKey) {
+    final chars = word.split('');
+
+    // Handle uo -> ươ
+    for (int i = chars.length - 2; i >= 0; i--) {
+      final (b0, t0, u0) = _decomposeVowel(chars[i]);
+      final (b1, t1, u1) = _decomposeVowel(chars[i + 1]);
+      if (b0 == 'u' && b1 == 'o') {
+        chars[i] = _composeVowel('ư', t0, u0);
+        chars[i + 1] = _composeVowel('ơ', t1, u1);
+        return chars.join();
+      }
+      if (b0 == 'ư' && b1 == 'ơ') {
+        chars[i] = _composeVowel('u', t0, u0);
+        chars[i + 1] = _composeVowel('o', t1, u1);
+        return chars.join() + rawKey;
+      }
+    }
+
+    for (int i = chars.length - 1; i >= 0; i--) {
+      final (base, tone, isUpper) = _decomposeVowel(chars[i]);
+      // Skip 'u' in 'qu...' when followed by another vowel.
+      if (base == 'u' &&
+          i > 0 &&
+          chars[i - 1].toLowerCase() == 'q' &&
+          i + 1 < chars.length &&
+          _isVowel(chars[i + 1])) {
+        continue;
+      }
+      if (base == 'a') {
+        chars[i] = _composeVowel('ă', tone, isUpper);
+        return chars.join();
+      }
+      if (base == 'o') {
+        chars[i] = _composeVowel('ơ', tone, isUpper);
+        return chars.join();
+      }
+      if (base == 'u') {
+        chars[i] = _composeVowel('ư', tone, isUpper);
+        return chars.join();
+      }
+      if (base == 'ă' || base == 'ơ' || base == 'ư') {
+        final plain = base == 'ă' ? 'a' : (base == 'ơ' ? 'o' : 'u');
+        chars[i] = _composeVowel(plain, tone, isUpper);
+        return chars.join() + rawKey;
+      }
+    }
+    return null;
   }
 }
