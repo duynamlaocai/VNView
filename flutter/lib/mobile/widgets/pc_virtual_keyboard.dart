@@ -41,11 +41,13 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
 
   double? _spaceDragStartX;
   bool _spaceSwiped = false;
+  bool _spacePending = false;
 
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
   late final DnviewkeyController _dnController;
   final _TelexComposer _telex = _TelexComposer();
-  Future<void> _txQueue = Future.value();
+  final List<_PendingOp> _pendingOps = <_PendingOp>[];
+  bool _drainingOps = false;
 
   Timer? _repeatTimer;
 
@@ -57,15 +59,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     super.initState();
     _dnController = DnviewkeyController(
       onEdit: (deletions, text) {
-        _txQueue = _txQueue.then((_) async {
-          if (!mounted) return;
-          for (int i = 0; i < deletions; i++) {
-            await _sendKeyAsync('VK_BACK');
-          }
-          if (text.isNotEmpty) {
-            await bind.sessionInputString(sessionId: _sessionId, value: text);
-          }
-        }).catchError((_) {});
+        _enqueueEdit(deletions, text);
         return true;
       },
       onKey: (vkCode) {
@@ -73,10 +67,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ? 'VK_BACK'
             : (vkCode == DnviewkeyWire.vkReturn ? 'VK_RETURN' : null);
         if (name == null) return;
-        _txQueue = _txQueue.then((_) async {
-          if (!mounted) return;
-          await _sendKeyAsync(name);
-        }).catchError((_) {});
+        _enqueueKey(name);
       },
     );
   }
@@ -88,6 +79,91 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     _dnController.dispose();
     _pressedKey.dispose();
     super.dispose();
+  }
+
+  void _enqueueEdit(int deletions, String text) {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    if (deletions == 0 && text.isEmpty) return;
+
+    if (_pendingOps.isNotEmpty && _pendingOps.last.isEdit) {
+      final last = _pendingOps.last;
+      final clusters = last.text.characters.toList();
+      if (deletions <= clusters.length) {
+        final kept = clusters.sublist(0, clusters.length - deletions).join();
+        last.text = '$kept$text';
+      } else {
+        last.deletions += (deletions - clusters.length);
+        last.text = text;
+      }
+      if (last.deletions == 0 && last.text.isEmpty) {
+        _pendingOps.removeLast();
+      }
+    } else {
+      _pendingOps.add(_PendingOp.edit(deletions, text));
+    }
+    _scheduleDrain();
+  }
+
+  void _enqueueKey(
+    String name, {
+    bool alt = false,
+    bool ctrl = false,
+    bool shift = false,
+    bool command = false,
+  }) {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    _pendingOps.add(_PendingOp.key(
+      name,
+      alt: alt,
+      ctrl: ctrl,
+      shift: shift,
+      command: command,
+    ));
+    _scheduleDrain();
+  }
+
+  void _scheduleDrain() {
+    if (_drainingOps) return;
+    _drainingOps = true;
+    Future.microtask(_drainOps);
+  }
+
+  Future<void> _drainOps() async {
+    try {
+      while (mounted && _pendingOps.isNotEmpty) {
+        final op = _pendingOps.removeAt(0);
+        if (op.isEdit) {
+          for (int i = 0; i < op.deletions; i++) {
+            await _sendKeyAsync('VK_BACK');
+          }
+          if (op.text.isNotEmpty) {
+            await bind.sessionInputString(sessionId: _sessionId, value: op.text);
+          }
+        } else {
+          await _sendKeyAsync(
+            op.keyName!,
+            alt: op.alt,
+            ctrl: op.ctrl,
+            shift: op.shift,
+            command: op.command,
+          );
+        }
+      }
+    } catch (_) {
+    } finally {
+      _drainingOps = false;
+      if (mounted && _pendingOps.isNotEmpty) {
+        _scheduleDrain();
+      }
+    }
+  }
+
+  void _flushPendingSpace() {
+    if (!_spacePending) return;
+    _spacePending = false;
+    _spaceDragStartX = null;
+    _spaceSwiped = false;
+    _onSpace();
   }
 
   void _commitComposing() {
@@ -248,10 +324,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   }) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     _commitComposing();
-    _txQueue = _txQueue.then((_) async {
-      if (!mounted) return;
-      await _sendKeyAsync(name, alt: alt, ctrl: ctrl, shift: shift, command: command);
-    }).catchError((_) {});
+    _enqueueKey(name, alt: alt, ctrl: ctrl, shift: shift, command: command);
   }
 
   void _sendTextNow(String text) {
@@ -276,6 +349,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   }
 
   void _onAlpha(String lower) {
+    _flushPendingSpace();
     if (_ctrl || _alt || _win) {
       _sendPcKey('VK_${lower.toUpperCase()}');
       return;
@@ -294,6 +368,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   }
 
   void _onBackspace() {
+    _flushPendingSpace();
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (_isVietnamese && _telex.isNotEmpty) {
       final nextWord = _telex.backspace();
@@ -309,12 +384,14 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   }
 
   void _onEnter() {
+    _flushPendingSpace();
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     _commitComposing();
     _dnController.inputVirtualKey(DnviewkeyWire.vkReturn);
   }
 
   void _onSymbol(String ch) {
+    _flushPendingSpace();
     _commitComposing();
     _sendTextNow(ch);
   }
@@ -592,17 +669,20 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           _pressedKey.value = 'space_bar';
           _spaceDragStartX = e.position.dx;
           _spaceSwiped = false;
+          _spacePending = true;
         },
         onPointerMove: (e) {
           if (_spaceSwiped || _spaceDragStartX == null) return;
           if ((e.position.dx - _spaceDragStartX!).abs() >= 12) {
             _spaceSwiped = true;
+            _spacePending = false;
             _toggleLanguage();
           }
         },
         onPointerUp: (_) {
           _pressedKey.value = null;
-          if (!_spaceSwiped) {
+          if (_spacePending && !_spaceSwiped) {
+            _spacePending = false;
             _onSpace();
           }
           _spaceDragStartX = null;
@@ -610,6 +690,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         },
         onPointerCancel: (_) {
           _pressedKey.value = null;
+          _spacePending = false;
           _spaceDragStartX = null;
           _spaceSwiped = false;
         },
@@ -1334,4 +1415,33 @@ class _TelexComposer {
     }
     return null;
   }
+}
+
+class _PendingOp {
+  _PendingOp.edit(this.deletions, this.text)
+      : isEdit = true,
+        keyName = null,
+        alt = false,
+        ctrl = false,
+        shift = false,
+        command = false;
+
+  _PendingOp.key(
+    this.keyName, {
+    this.alt = false,
+    this.ctrl = false,
+    this.shift = false,
+    this.command = false,
+  })  : isEdit = false,
+        deletions = 0,
+        text = '';
+
+  final bool isEdit;
+  int deletions;
+  String text;
+  final String? keyName;
+  final bool alt;
+  final bool ctrl;
+  final bool shift;
+  final bool command;
 }
