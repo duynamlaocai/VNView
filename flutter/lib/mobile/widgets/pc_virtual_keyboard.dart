@@ -24,10 +24,10 @@ class PcVirtualKeyboard extends StatefulWidget {
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   _KbMode _mode = _KbMode.alpha;
-  static const double _keyHeight = 56.0;
-  static const double _fontSize = 25.0;
+  static const double _keyHeight = 58.0;
+  static const double _fontSize = 28.0;
   static const bool _boldFont = true;
-  static const double _keyGap = 1.5;
+  static const double _keyGap = 0.8;
   static const bool _isLight = false;
 
   bool _isVietnamese = true;
@@ -393,7 +393,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         final isDown = pressed == tag;
         return Container(
           height: _keyHeight,
-          margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
+          margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 2.0),
           decoration: BoxDecoration(
             color: isDown
                 ? (_isLight
@@ -428,7 +428,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
                           color: fg,
                           fontSize: fontSize ?? _fontSize,
                           fontWeight: _boldFont
-                              ? FontWeight.w700
+                              ? FontWeight.w800
                               : (special ? FontWeight.w600 : FontWeight.w500),
                         ),
                       ),
@@ -595,7 +595,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         },
         onPointerMove: (e) {
           if (_spaceSwiped || _spaceDragStartX == null) return;
-          if ((e.position.dx - _spaceDragStartX!).abs() >= 26) {
+          if ((e.position.dx - _spaceDragStartX!).abs() >= 12) {
             _spaceSwiped = true;
             _toggleLanguage();
           }
@@ -619,7 +619,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             final isDown = pressed == 'space_bar';
             return Container(
               height: _keyHeight,
-              margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.2),
+              margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 2.0),
               decoration: BoxDecoration(
                 color: isDown ? bg.withOpacity(0.70) : bg,
                 borderRadius: BorderRadius.circular(8),
