@@ -150,9 +150,13 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final ch = upper ? lower.toUpperCase() : lower;
     if (Platform.isIOS) {
       _enqueue(() async {
-        final res = await _k84Channel
-            .invokeMethod<Map>('char', {'ch': ch, 'shift': upper});
-        await _send84Edit(res, ch);
+        try {
+          final res = await _k84Channel
+              .invokeMethod<Map>('char', {'ch': ch, 'shift': upper});
+          await _send84Edit(res, ch);
+        } catch (_) {
+          await _sendTextAsync(ch);
+        }
       });
     } else {
       _enqueue(() => _sendTextAsync(ch));
@@ -166,14 +170,18 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (Platform.isIOS) {
       _enqueue(() async {
-        final res = await _k84Channel.invokeMethod<Map>('backspace');
-        final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 1;
-        final text = (res?['text'] as String?) ?? '';
-        for (int i = 0; i < backspaces; i++) {
+        try {
+          final res = await _k84Channel.invokeMethod<Map>('backspace');
+          final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 1;
+          final text = (res?['text'] as String?) ?? '';
+          for (int i = 0; i < backspaces; i++) {
+            await _sendKeyAsync('VK_BACK');
+          }
+          if (text.isNotEmpty) {
+            await _sendTextAsync(text);
+          }
+        } catch (_) {
           await _sendKeyAsync('VK_BACK');
-        }
-        if (text.isNotEmpty) {
-          await _sendTextAsync(text);
         }
       });
     } else {
@@ -185,17 +193,21 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (Platform.isIOS) {
       _enqueue(() async {
-        final res = await _k84Channel
-            .invokeMethod<Map>('char', {'ch': ' ', 'shift': false});
-        final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
-        final text = (res?['text'] as String?) ?? ' ';
-        for (int i = 0; i < backspaces; i++) {
-          await _sendKeyAsync('VK_BACK');
-        }
-        if (text == ' ') {
+        try {
+          final res = await _k84Channel
+              .invokeMethod<Map>('char', {'ch': ' ', 'shift': false});
+          final backspaces = (res?['backspaces'] as num?)?.toInt() ?? 0;
+          final text = (res?['text'] as String?) ?? ' ';
+          for (int i = 0; i < backspaces; i++) {
+            await _sendKeyAsync('VK_BACK');
+          }
+          if (text == ' ') {
+            await _sendKeyAsync('VK_SPACE');
+          } else if (text.isNotEmpty) {
+            await _sendTextAsync(text);
+          }
+        } catch (_) {
           await _sendKeyAsync('VK_SPACE');
-        } else if (text.isNotEmpty) {
-          await _sendTextAsync(text);
         }
       });
     } else {
@@ -207,8 +219,10 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (Platform.isIOS) {
       _enqueue(() async {
-        final res = await _k84Channel.invokeMethod<Map>('enter');
-        await _send84Edit(res, '');
+        try {
+          final res = await _k84Channel.invokeMethod<Map>('enter');
+          await _send84Edit(res, '');
+        } catch (_) {}
         await _sendKeyAsync('VK_RETURN');
       });
     } else {
@@ -220,9 +234,13 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
     if (Platform.isIOS) {
       _enqueue(() async {
-        final res = await _k84Channel
-            .invokeMethod<Map>('char', {'ch': ch, 'shift': false});
-        await _send84Edit(res, ch);
+        try {
+          final res = await _k84Channel
+              .invokeMethod<Map>('char', {'ch': ch, 'shift': false});
+          await _send84Edit(res, ch);
+        } catch (_) {
+          await _sendTextAsync(ch);
+        }
       });
     } else {
       _enqueue(() => _sendTextAsync(ch));
@@ -359,7 +377,11 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           height: _keyHeight,
           margin: EdgeInsets.symmetric(horizontal: _keyGap, vertical: 3.6),
           decoration: BoxDecoration(
-            color: isDown ? baseBg.withOpacity(0.70) : baseBg,
+            color: isDown
+                ? (_isLight
+                    ? const Color(0xFFD1D5DB)
+                    : const Color(0xFF6B7280))
+                : baseBg,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: _isLight

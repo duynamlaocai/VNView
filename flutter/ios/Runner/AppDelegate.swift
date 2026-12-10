@@ -13,6 +13,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var keyboardChannel: FlutterMethodChannel?
+  private var k84Channel: FlutterMethodChannel?
   private var remoteTextInput: RemoteTextInputView?
   private var crossdeskKeyboardOpen = false
   override func application(
@@ -39,6 +40,8 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 
     if let controller = window?.rootViewController as? FlutterViewController {
       setUpCrossdeskKeyboard(controller: controller)
+    } else {
+      setUp84KeyViaRegistrar()
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -51,6 +54,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       setUpBroadcast(controller: controller, window: window)
       setUpCrossdeskKeyboard(controller: controller)
     } else {
+      setUp84KeyViaRegistrar()
       NSLog("[AppDelegate] scene connected without a FlutterViewController")
     }
     var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
@@ -95,13 +99,15 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     session_get_rgba(nil, 0);
   }
 
-  private func setUpCrossdeskKeyboard(controller: FlutterViewController) {
-    if keyboardChannel != nil { return }
-    let channel = FlutterMethodChannel(name: "vnview_keyboard", binaryMessenger: controller.binaryMessenger)
-    keyboardChannel = channel
+  private func setUp84KeyViaRegistrar(messenger fallbackMessenger: FlutterBinaryMessenger? = nil) {
+    if k84Channel != nil { return }
+    guard let messenger = registrar(forPlugin: "VNView84Key")?.messenger() ?? fallbackMessenger else {
+      return
+    }
     Key84Bridge.initializeEngine()
-    let k84Channel = FlutterMethodChannel(name: "vnview_84key", binaryMessenger: controller.binaryMessenger)
-    k84Channel.setMethodCallHandler { (call, result) in
+    let ch84 = FlutterMethodChannel(name: "vnview_84key", binaryMessenger: messenger)
+    k84Channel = ch84
+    ch84.setMethodCallHandler { (call, result) in
       let args = call.arguments as? [String: Any]
       switch call.method {
       case "init":
@@ -126,6 +132,13 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func setUpCrossdeskKeyboard(controller: FlutterViewController) {
+    setUp84KeyViaRegistrar(messenger: controller.binaryMessenger)
+    if keyboardChannel != nil { return }
+    let channel = FlutterMethodChannel(name: "vnview_keyboard", binaryMessenger: controller.binaryMessenger)
+    keyboardChannel = channel
     channel.setMethodCallHandler { [weak self, weak controller] (call, result) in
       guard let self, let controller else {
         result(false)
