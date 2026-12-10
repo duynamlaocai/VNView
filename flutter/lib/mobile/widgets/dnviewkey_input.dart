@@ -177,6 +177,19 @@ class DnviewkeyController extends TextEditingController {
     onKey(DnviewkeyWire.vkReturn);
     resetContext();
   }
+
+  /// Feeds a character from an in-app custom keyboard through DnviewkeyController.
+  void inputVirtualChar(String ch) {
+    if (ch.isEmpty) return;
+    _accepting = true;
+    onEdit(0, ch);
+  }
+
+  /// Feeds a virtual key (e.g. Backspace/Return) through DnviewkeyController.
+  void inputVirtualKey(int vkCode) {
+    _accepting = true;
+    onKey(vkCode);
+  }
 }
 
 /// 1x1 invisible TextField that owns the system keyboard & IME locally.

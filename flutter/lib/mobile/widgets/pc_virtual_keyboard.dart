@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'dnviewkey_input.dart';
 
 enum _KbMode { alpha, symbols1, symbols2, pcKeys }
 
@@ -38,6 +39,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   bool _win = false;
 
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
+  late final DnviewkeyController _dnController;
+  Future<void> _txQueue = Future.value();
 
   Timer? _repeatTimer;
 
@@ -47,13 +50,58 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   void initState() {
     super.initState();
+    _dnController = DnviewkeyController(
+      onEdit: (deletions, text) {
+        _txQueue = _txQueue.then((_) async {
+          if (!mounted) return;
+          for (int i = 0; i < deletions; i++) {
+            await _sendKeyAsync('VK_BACK');
+          }
+          if (text.isNotEmpty) {
+            await bind.sessionInputString(sessionId: _sessionId, value: text);
+          }
+        }).catchError((_) {});
+        return true;
+      },
+      onKey: (vkCode) {
+        final name = vkCode == DnviewkeyWire.vkBack
+            ? 'VK_BACK'
+            : (vkCode == DnviewkeyWire.vkReturn ? 'VK_RETURN' : null);
+        if (name == null) return;
+        _txQueue = _txQueue.then((_) async {
+          if (!mounted) return;
+          await _sendKeyAsync(name);
+        }).catchError((_) {});
+      },
+    );
   }
 
   @override
   void dispose() {
     _repeatTimer?.cancel();
+    _dnController.dispose();
     _pressedKey.dispose();
     super.dispose();
+  }
+
+  Future<void> _sendKeyAsync(
+    String name, {
+    bool alt = false,
+    bool ctrl = false,
+    bool shift = false,
+    bool command = false,
+  }) async {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    await bind.sessionInputKey(
+      sessionId: _sessionId,
+      name: name,
+      down: false,
+      press: true,
+      alt: alt,
+      ctrl: ctrl,
+      shift: shift,
+      command: command,
+    );
   }
 
   void _sendKeyNow(
@@ -64,22 +112,16 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     bool command = false,
   }) {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    unawaited(bind.sessionInputKey(
-      sessionId: _sessionId,
-      name: name,
-      down: false,
-      press: true,
-      alt: alt,
-      ctrl: ctrl,
-      shift: shift,
-      command: command,
-    ));
+    _txQueue = _txQueue.then((_) async {
+      if (!mounted) return;
+      await _sendKeyAsync(name, alt: alt, ctrl: ctrl, shift: shift, command: command);
+    }).catchError((_) {});
   }
 
   void _sendTextNow(String text) {
     if (text.isEmpty) return;
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    unawaited(bind.sessionInputString(sessionId: _sessionId, value: text));
+    _dnController.inputVirtualChar(text);
   }
 
   void _sendPcKey(String name, {bool clearModifiers = true}) {
@@ -110,9 +152,18 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     }
   }
 
-  void _onBackspace() => _sendKeyNow('VK_BACK');
+  void _onBackspace() {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    _dnController.inputVirtualKey(DnviewkeyWire.vkBack);
+  }
+
   void _onSpace() => _sendKeyNow('VK_SPACE');
-  void _onEnter() => _sendKeyNow('VK_RETURN');
+
+  void _onEnter() {
+    if (!_input.keyboardPerm || _input.isViewCamera) return;
+    _dnController.inputVirtualKey(DnviewkeyWire.vkReturn);
+  }
+
   void _onSymbol(String ch) => _sendTextNow(ch);
 
   void _onShiftTap() {

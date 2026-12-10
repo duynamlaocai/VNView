@@ -552,21 +552,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       return;
     }
     if (isIOS) {
-      final next = !_showEdit;
-      gFFI.invokeMethod("enable_soft_keyboard", next);
-      setState(() {
-        _showPcKeyboard = false;
-        _showEdit = next;
-      });
-      if (next) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _showEdit) {
-            _dnviewkeyController.start(_mobileFocusNode);
-          }
-        });
-      } else {
-        _dnviewkeyController.stop(_mobileFocusNode);
+      gFFI.invokeMethod("enable_soft_keyboard", false);
+      if (_mobileFocusNode.hasFocus) {
+        _mobileFocusNode.unfocus();
       }
+      setState(() {
+        _showEdit = false;
+        _showPcKeyboard = !_showPcKeyboard;
+      });
       return;
     }
     gFFI.invokeMethod("enable_soft_keyboard", false);
