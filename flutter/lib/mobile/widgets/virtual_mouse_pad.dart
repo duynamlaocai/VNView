@@ -36,7 +36,6 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   Timer? _idleTimer;
   Timer? _leftDragTimer;
   Timer? _trailingMoveTimer;
-  DateTime? _lastMoveSent;
 
   InputModel get _input => widget.ffi.inputModel;
   CursorModel get _cursor => widget.ffi.cursorModel;
@@ -132,7 +131,6 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _sendCursorTipNow() {
     if (_pinned) return;
-    _lastMoveSent = DateTime.now();
     final btns = _leftDown
         ? kPrimaryMouseButton
         : (_rightDown ? kSecondaryMouseButton : 0);
@@ -144,17 +142,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   void _moveCursorToMouseTip() {
     if (_pinned) return;
-    final now = DateTime.now();
-    if (_lastMoveSent == null ||
-        now.difference(_lastMoveSent!).inMilliseconds >= 8) {
-      _trailingMoveTimer?.cancel();
-      _sendCursorTipNow();
-    } else {
-      _trailingMoveTimer?.cancel();
-      _trailingMoveTimer = Timer(const Duration(milliseconds: 8), () {
-        if (mounted) _sendCursorTipNow();
-      });
-    }
+    _trailingMoveTimer?.cancel();
+    _sendCursorTipNow();
   }
 
   void _updatePos(Offset delta, Size screen) {
@@ -270,6 +259,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _posNotifier.value = _pos;
     if (panDx != 0.0 || panDy != 0.0) {
       _cursor.updatePan(Offset(panDx, panDy), _globalTip(), false);
+      _sendCursorTipNow();
     } else {
       _moveCursorToMouseTip();
     }
@@ -421,9 +411,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               break;
             case _MouseZone.wheel:
               _wheelAccum += e.delta.dy;
-              if (_wheelAccum.abs() >= 6) {
+              while (_wheelAccum.abs() >= 4) {
                 final step = _wheelAccum > 0 ? -1 : 1;
-                _wheelAccum = 0.0;
+                _wheelAccum += _wheelAccum > 0 ? -4.0 : 4.0;
                 if (!_pinned) _sendCursorTipNow();
                 _input.scroll(step);
               }

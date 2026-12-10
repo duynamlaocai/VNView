@@ -37,6 +37,10 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         ios_set_managed_api_url(url)
     }
 
+    if let controller = window?.rootViewController as? FlutterViewController {
+      setUpCrossdeskKeyboard(controller: controller)
+    }
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -141,6 +145,10 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 
   private func openCrossdeskKeyboard(in controller: FlutterViewController) {
     let editor = ensureRemoteTextInput(in: controller)
+    controller.view.bringSubviewToFront(editor)
+    editor.isHidden = false
+    editor.isEnabled = true
+    editor.isUserInteractionEnabled = true
     editor.prepare(
       applyEdit: { [weak self] deletions, text in
         DispatchQueue.main.async {
@@ -160,9 +168,13 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       }
     )
     crossdeskKeyboardOpen = true
-    DispatchQueue.main.async {
-      if self.crossdeskKeyboardOpen {
-        _ = editor.becomeFirstResponder()
+    let became = editor.becomeFirstResponder()
+    if !became || !editor.isFirstResponder {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        if self.crossdeskKeyboardOpen && !editor.isFirstResponder {
+          controller.view.bringSubviewToFront(editor)
+          _ = editor.becomeFirstResponder()
+        }
       }
     }
   }

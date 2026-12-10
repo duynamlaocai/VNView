@@ -323,11 +323,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
-      if ((isAndroid || isIOS) &&
+      if (isAndroid &&
           gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         unawaited(_keyboardChannel.invokeMethod('close'));
-      } else if (gFFI.chatModel.chatWindowOverlayEntry == null &&
+      } else if (!isIOS &&
+          gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         gFFI.invokeMethod("enable_soft_keyboard", false);
       }
@@ -506,11 +507,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void openKeyboard() {
     if (isAndroid || isIOS) {
-      _mobileFocusNode.unfocus();
-      setState(() {
-        _showEdit = false;
-        _showPcKeyboard = false;
-      });
+      if (_mobileFocusNode.hasFocus) {
+        _mobileFocusNode.unfocus();
+      }
+      if (_showEdit || _showPcKeyboard) {
+        setState(() {
+          _showEdit = false;
+          _showPcKeyboard = false;
+        });
+      }
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
     }
