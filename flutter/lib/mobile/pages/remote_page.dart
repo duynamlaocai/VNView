@@ -173,8 +173,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
         }
       });
-    }
-    if (isAndroid || isIOS) {
       _keyboardChannel.setMethodCallHandler((call) async {
         if (!mounted) return;
         if (call.method == 'on_text_edit') {
@@ -249,8 +247,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _controlPanelVisible.dispose();
     if (isAndroid) {
       _orientationChannel.setMethodCallHandler(null);
-    }
-    if (isAndroid || isIOS) {
       _keyboardChannel.setMethodCallHandler(null);
       unawaited(_keyboardChannel.invokeMethod('close'));
     }
@@ -505,7 +501,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
-    if (isAndroid || isIOS) {
+    if (isAndroid) {
       if (_mobileFocusNode.hasFocus) {
         _mobileFocusNode.unfocus();
       }
