@@ -123,11 +123,14 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx + 6 + _edgePanOffset.dx).clamp(0.0, screen.width).toDouble(),
-        (pos.dy + 6 + _edgePanOffset.dy).clamp(0.0, screen.height).toDouble(),
+        (pos.dx + 6).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 6).clamp(0.0, screen.height).toDouble(),
       );
     }
-    return Offset(pos.dx - 10, pos.dy - 12);
+    return Offset(
+      (pos.dx - 10).clamp(0.0, screen.width).toDouble(),
+      (pos.dy - 12).clamp(0.0, screen.height).toDouble(),
+    );
   }
 
   void _sendCursorTipNow() {
@@ -147,119 +150,74 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _sendCursorTipNow();
   }
 
-  void _updatePos(Offset delta, Size screen) {
-    final cur = _pos ?? Offset.zero;
-    if (!_expanded) {
-      final nx = (cur.dx + delta.dx)
-          .clamp(0.0, math.max(0.0, screen.width - _miniSize))
-          .toDouble();
-      final ny = (cur.dy + delta.dy)
-          .clamp(0.0, math.max(0.0, screen.height - _miniSize))
-          .toDouble();
-      _pos = Offset(nx, ny);
-      _posNotifier.value = _pos;
-      _moveCursorToMouseTip();
+  void _panCanvasAtEdge(double panDx, double panDy) {
+    final canvas = widget.ffi.canvasModel;
+    final img = widget.ffi.imageModel.image;
+    if (img == null) {
+      _cursor.updatePan(Offset(panDx, panDy), _globalTip(), false);
       return;
     }
+    final scale = canvas.scale;
+    final tip = _globalTip();
+    final imgW = img.width * scale;
+    final imgH = img.height * scale;
 
-    final maxX = math.max(0.0, screen.width - _padSize);
-    final maxY = math.max(0.0, screen.height - _padSize);
-    var nx = cur.dx;
-    var ny = cur.dy;
-    var ex = _edgePanOffset.dx;
-    var ey = _edgePanOffset.dy;
+    if (panDx != 0.0) {
+      final targetX = canvas.x - panDx;
+      final minX = tip.dx - imgW;
+      final maxX = tip.dx;
+      final clampedX =
+          targetX.clamp(math.min(minX, canvas.x), math.max(maxX, canvas.x));
+      final actualDx = clampedX - canvas.x;
+      if (actualDx != 0.0) {
+        canvas.panX(actualDx);
+      }
+    }
+    if (panDy != 0.0) {
+      final targetY = canvas.y - panDy;
+      final minY = tip.dy - imgH;
+      final maxY = tip.dy;
+      final clampedY =
+          targetY.clamp(math.min(minY, canvas.y), math.max(maxY, canvas.y));
+      final actualDy = clampedY - canvas.y;
+      if (actualDy != 0.0) {
+        canvas.panY(actualDy);
+      }
+    }
+  }
+
+  void _updatePos(Offset delta, Size screen) {
+    final cur = _pos ?? Offset.zero;
+    final size = _expanded ? _padSize : _miniSize;
+    final maxX = math.max(0.0, screen.width - size);
+    final maxY = math.max(0.0, screen.height - size);
+
+    var nx = cur.dx + delta.dx;
+    var ny = cur.dy + delta.dy;
     var panDx = 0.0;
     var panDy = 0.0;
 
-    // X axis: unwind _edgePanOffset first when moving opposite, else move pad, else overflow to edge/canvas pan
-    if (delta.dx > 0) {
-      if (ex < 0) {
-        final absorb = math.min(delta.dx, -ex);
-        ex += absorb;
-        final rem = delta.dx - absorb;
-        nx += rem;
-      } else {
-        nx += delta.dx;
-      }
-      if (nx > maxX) {
-        final over = nx - maxX;
-        nx = maxX;
-        final maxEx = math.max(0.0, screen.width - (maxX + 6));
-        if (ex + over <= maxEx) {
-          ex += over;
-        } else {
-          panDx = (ex + over) - maxEx;
-          ex = maxEx;
-        }
-      }
-    } else if (delta.dx < 0) {
-      if (ex > 0) {
-        final absorb = math.min(-delta.dx, ex);
-        ex -= absorb;
-        final rem = delta.dx + absorb;
-        nx += rem;
-      } else {
-        nx += delta.dx;
-      }
-      if (nx < 0.0) {
-        final over = nx; // negative
-        nx = 0.0;
-        if (ex + over >= -6.0) {
-          ex += over;
-        } else {
-          panDx = (ex + over) + 6.0;
-          ex = -6.0;
-        }
-      }
+    if (nx > maxX) {
+      panDx = nx - maxX;
+      nx = maxX;
+    } else if (nx < 0.0) {
+      panDx = nx;
+      nx = 0.0;
     }
 
-    // Y axis: same smooth edge + canvas pan behavior
-    if (delta.dy > 0) {
-      if (ey < 0) {
-        final absorb = math.min(delta.dy, -ey);
-        ey += absorb;
-        final rem = delta.dy - absorb;
-        ny += rem;
-      } else {
-        ny += delta.dy;
-      }
-      if (ny > maxY) {
-        final over = ny - maxY;
-        ny = maxY;
-        final maxEy = math.max(0.0, screen.height - (maxY + 6));
-        if (ey + over <= maxEy) {
-          ey += over;
-        } else {
-          panDy = (ey + over) - maxEy;
-          ey = maxEy;
-        }
-      }
-    } else if (delta.dy < 0) {
-      if (ey > 0) {
-        final absorb = math.min(-delta.dy, ey);
-        ey -= absorb;
-        final rem = delta.dy + absorb;
-        ny += rem;
-      } else {
-        ny += delta.dy;
-      }
-      if (ny < 0.0) {
-        final over = ny; // negative
-        ny = 0.0;
-        if (ey + over >= -6.0) {
-          ey += over;
-        } else {
-          panDy = (ey + over) + 6.0;
-          ey = -6.0;
-        }
-      }
+    if (ny > maxY) {
+      panDy = ny - maxY;
+      ny = maxY;
+    } else if (ny < 0.0) {
+      panDy = ny;
+      ny = 0.0;
     }
 
     _pos = Offset(nx, ny);
-    _edgePanOffset = Offset(ex, ey);
+    _edgePanOffset = Offset.zero;
     _posNotifier.value = _pos;
     if (panDx != 0.0 || panDy != 0.0) {
-      _cursor.updatePan(Offset(panDx, panDy), _globalTip(), false);
+      _panCanvasAtEdge(panDx, panDy);
       _sendCursorTipNow();
     } else {
       _moveCursorToMouseTip();

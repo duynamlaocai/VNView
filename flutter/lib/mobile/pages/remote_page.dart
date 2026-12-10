@@ -537,6 +537,31 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     inputModel.inputKey(char);
   }
 
+  void openSystemKeyboard() {
+    if (isAndroid) {
+      if (_showPcKeyboard) {
+        setState(() => _showPcKeyboard = false);
+      }
+      unawaited(_keyboardChannel.invokeMethod('toggle'));
+      return;
+    }
+    final nextShow = !_showEdit;
+    gFFI.invokeMethod("enable_soft_keyboard", nextShow);
+    setState(() {
+      _showPcKeyboard = false;
+      _showEdit = nextShow;
+    });
+    if (nextShow) {
+      Future.delayed(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted || !_showEdit) return;
+        _mobileFocusNode.requestFocus();
+        SystemChannels.textInput.invokeMethod('TextInput.show');
+      });
+    } else {
+      _mobileFocusNode.unfocus();
+    }
+  }
+
   void openKeyboard() {
     if (isAndroid) {
       if (_mobileFocusNode.hasFocus) {
@@ -738,7 +763,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               IconButton(
                                 color: Colors.white,
                                   icon: Icon(Icons.keyboard),
-                                  onPressed: openKeyboard),
+                                  onPressed: openSystemKeyboard),
                               IconButton(
                                 color: Colors.white,
                                 icon: const Icon(Icons.build),
@@ -750,7 +775,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               IconButton(
                                   color: Colors.white,
                                   icon: Icon(Icons.keyboard),
-                                  onPressed: openKeyboard),
+                                  onPressed: openSystemKeyboard),
                               IconButton(
                                 color: Colors.white,
                                 icon: Icon(gFFI.ffiModel.touchMode
