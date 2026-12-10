@@ -20,6 +20,7 @@ class RemoteControlPanel extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback onToggleVisible;
   final VoidCallback onOpenKeyboard;
+  final VoidCallback? onOpenSystemKeyboard;
   final VoidCallback onOpenDisplayOptions;
   final VoidCallback onOpenChat;
   final VoidCallback onOpenMoreActions;
@@ -35,6 +36,7 @@ class RemoteControlPanel extends StatefulWidget {
     required this.onClose,
     required this.onToggleVisible,
     required this.onOpenKeyboard,
+    this.onOpenSystemKeyboard,
     required this.onOpenDisplayOptions,
     required this.onOpenChat,
     required this.onOpenMoreActions,
@@ -457,7 +459,8 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         label: 'Bàn phím',
                         onTap: () {
                           widget.onClose();
-                          widget.onOpenKeyboard();
+                          (widget.onOpenSystemKeyboard ??
+                              widget.onOpenKeyboard)();
                         },
                       ),
                       _ControlTileData(

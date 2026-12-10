@@ -138,10 +138,16 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final btns = _leftDown
         ? kPrimaryMouseButton
         : (_rightDown ? kSecondaryMouseButton : 0);
-    _input.handleMouse(
-      {'buttons': btns, 'type': 'mousemove'},
-      _globalTip(),
-    );
+    final canvas = widget.ffi.canvasModel;
+    canvas.suppressAutoPan = true;
+    try {
+      _input.handleMouse(
+        {'buttons': btns, 'type': 'mousemove'},
+        _globalTip(),
+      );
+    } finally {
+      canvas.suppressAutoPan = false;
+    }
   }
 
   void _moveCursorToMouseTip() {

@@ -552,13 +552,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _showEdit = nextShow;
     });
     if (nextShow) {
-      Future.delayed(kMobileDelaySoftKeyboardFocus, () {
-        if (!mounted || !_showEdit) return;
-        _mobileFocusNode.requestFocus();
-        SystemChannels.textInput.invokeMethod('TextInput.show');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(kMobileDelaySoftKeyboardFocus, () {
+          if (!mounted || !_showEdit) return;
+          if (isIOS) {
+            _dnviewkeyController.start(_mobileFocusNode);
+          } else {
+            _mobileFocusNode.requestFocus();
+          }
+          SystemChannels.textInput.invokeMethod('TextInput.show');
+        });
       });
     } else {
-      _mobileFocusNode.unfocus();
+      if (isIOS) {
+        _dnviewkeyController.stop(_mobileFocusNode);
+      } else {
+        _mobileFocusNode.unfocus();
+      }
     }
   }
 
@@ -964,6 +974,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 onToggleVisible: () =>
                     _controlPanelVisible.value = !_controlPanelVisible.value,
                 onOpenKeyboard: openKeyboard,
+                onOpenSystemKeyboard: openSystemKeyboard,
                 onOpenDisplayOptions: () {
                   setState(() => _showEdit = false);
                   showOptions(context, widget.id, gFFI.dialogManager);

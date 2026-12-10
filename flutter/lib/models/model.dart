@@ -1777,7 +1777,10 @@ class CanvasModel with ChangeNotifier {
   static double get windowBorderWidth => stateGlobal.windowBorderWidth.value;
   static double get tabBarHeight => stateGlobal.tabBarHeight;
 
+  bool suppressAutoPan = false;
+
   moveDesktopMouse(double x, double y) {
+    if (suppressAutoPan) return;
     if (size.width == 0 || size.height == 0) {
       return;
     }
