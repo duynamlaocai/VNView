@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -47,11 +46,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   final ValueNotifier<String?> _pressedKey = ValueNotifier<String?>(null);
   late final DnviewkeyController _dnController;
   final _TelexComposer _telex = _TelexComposer();
-  static const MethodChannel _vietimeChannel =
-      MethodChannel('com.vnview.app/vietime');
-  bool _useVietime = false;
-  bool _vietimeHasComposing = false;
-  Future<void> _vietimeQueue = Future.value();
   final List<_PendingOp> _pendingOps = <_PendingOp>[];
   bool _drainingOps = false;
 
@@ -63,7 +57,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   void initState() {
     super.initState();
-    _initVietime();
     _dnController = DnviewkeyController(
       onEdit: (deletions, text) {
         _enqueueEdit(deletions, text);
@@ -79,25 +72,10 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     );
   }
 
-  Future<void> _initVietime() async {
-    if (!isIOS) return;
-    try {
-      final ok = await _vietimeChannel.invokeMethod<bool>('isAvailable');
-      if (mounted && ok == true) {
-        _useVietime = true;
-        await _vietimeChannel.invokeMethod('reset');
-      }
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     _repeatTimer?.cancel();
     _telex.clear();
-    if (_useVietime) {
-      _vietimeHasComposing = false;
-      _vietimeChannel.invokeMethod('reset').catchError((_) {});
-    }
     _dnController.dispose();
     _pressedKey.dispose();
     super.dispose();
@@ -194,12 +172,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void _commitComposing() {
     if (_telex.isNotEmpty) {
       _telex.clear();
-    }
-    if (_useVietime && _vietimeHasComposing) {
-      _vietimeHasComposing = false;
-      _vietimeQueue = _vietimeQueue.then((_) async {
-        await _vietimeChannel.invokeMethod('reset');
-      }).catchError((_) {});
     }
     _dnController.commitVirtualComposing();
   }
@@ -388,23 +360,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final upper = _shift ^ _caps;
     final ch = upper ? lower.toUpperCase() : lower;
     if (_isVietnamese) {
-      if (_useVietime) {
-        _vietimeHasComposing = true;
-        _vietimeQueue = _vietimeQueue.then((_) async {
-          if (!mounted) return;
-          final res = await _vietimeChannel.invokeMapMethod<String, dynamic>(
-            'processString',
-            ch,
-          );
-          if (!mounted || res == null) return;
-          final bs = (res['backspaces'] as int?) ?? 0;
-          final txt = (res['text'] as String?) ?? '';
-          _enqueueEdit(bs, txt);
-        }).catchError((_) {});
-      } else {
-        final nextWord = _telex.feed(ch);
-        _dnController.setVirtualComposing(nextWord);
-      }
+      final nextWord = _telex.feed(ch);
+      _dnController.setVirtualComposing(nextWord);
     } else {
       _sendTextNow(ch);
     }
@@ -416,27 +373,6 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   void _onBackspace() {
     _flushPendingSpace();
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (_isVietnamese && _useVietime && _vietimeHasComposing) {
-      _vietimeQueue = _vietimeQueue.then((_) async {
-        if (!mounted) return;
-        final res = await _vietimeChannel.invokeMapMethod<String, dynamic>(
-          'processBackspace',
-        );
-        if (!mounted || res == null) {
-          _enqueueKey('VK_BACK');
-          return;
-        }
-        final bs = (res['backspaces'] as int?) ?? 0;
-        final txt = (res['text'] as String?) ?? '';
-        if (bs == 0 && txt.isEmpty) {
-          _vietimeHasComposing = false;
-          _enqueueKey('VK_BACK');
-          return;
-        }
-        _enqueueEdit(bs, txt);
-      }).catchError((_) {});
-      return;
-    }
     if (_isVietnamese && _telex.isNotEmpty) {
       final nextWord = _telex.backspace();
       _dnController.setVirtualComposing(nextWord);

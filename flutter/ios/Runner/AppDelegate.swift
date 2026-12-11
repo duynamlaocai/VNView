@@ -12,9 +12,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
-  private var vietimeChannelRegistered = false
-  private var vietimeLoaded = false
-
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -37,11 +34,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
         ios_set_managed_api_url(url)
     }
 
-    let ok = super.application(application, didFinishLaunchingWithOptions: launchOptions)
-    if let controller = window?.rootViewController as? FlutterViewController {
-      setUpVietime(controller: controller)
-    }
-    return ok
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
@@ -49,7 +42,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
       setUpBroadcast(controller: controller, window: window)
-      setUpVietime(controller: controller)
     } else {
       NSLog("[AppDelegate] scene connected without a FlutterViewController")
     }
@@ -58,93 +50,6 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       launchOptions[.url] = launchURL
     }
     _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  private func loadVietimeFramework() -> Bool {
-    if vietimeLoaded { return true }
-    if NSClassFromString("VTUnikey") != nil {
-      vietimeLoaded = true
-      return true
-    }
-    if let fwDir = Bundle.main.privateFrameworksPath {
-      let path = (fwDir as NSString).appendingPathComponent("Vietime.framework/Vietime")
-      if dlopen(path, RTLD_NOW) != nil && NSClassFromString("VTUnikey") != nil {
-        vietimeLoaded = true
-        return true
-      }
-    }
-    return false
-  }
-
-  private func getSharedUnikey() -> NSObject? {
-    guard loadVietimeFramework(),
-          let cls = NSClassFromString("VTUnikey") as? NSObject.Type else {
-      return nil
-    }
-    let sel = NSSelectorFromString("sharedInstance")
-    guard cls.responds(to: sel),
-          let unmanaged = cls.perform(sel) else {
-      return nil
-    }
-    return unmanaged.takeUnretainedValue() as? NSObject
-  }
-
-  private func setUpVietime(controller: FlutterViewController) {
-    guard !vietimeChannelRegistered else { return }
-    vietimeChannelRegistered = true
-    let channel = FlutterMethodChannel(
-      name: "com.vnview.app/vietime",
-      binaryMessenger: controller.binaryMessenger
-    )
-    channel.setMethodCallHandler { [weak self] call, result in
-      guard let self = self else {
-        result(nil)
-        return
-      }
-      switch call.method {
-      case "isAvailable":
-        result(self.loadVietimeFramework())
-      case "reset":
-        if let uk = self.getSharedUnikey() {
-          let sel = NSSelectorFromString("resetBufferWithPreceedString:")
-          if uk.responds(to: sel) {
-            _ = uk.perform(sel, with: "")
-          }
-        }
-        result(nil)
-      case "processString":
-        guard let text = call.arguments as? String,
-              let uk = self.getSharedUnikey() else {
-          result(nil)
-          return
-        }
-        let sel = NSSelectorFromString("processString:")
-        guard uk.responds(to: sel),
-              let res = uk.perform(sel, with: text)?.takeUnretainedValue() as? NSObject else {
-          result(nil)
-          return
-        }
-        let bs = (res.value(forKey: "backspacesCount") as? Int) ?? 0
-        let out = (res.value(forKey: "processedString") as? String) ?? ""
-        result(["backspaces": bs, "text": out])
-      case "processBackspace":
-        guard let uk = self.getSharedUnikey() else {
-          result(nil)
-          return
-        }
-        let sel = NSSelectorFromString("processBackspace")
-        guard uk.responds(to: sel),
-              let res = uk.perform(sel)?.takeUnretainedValue() as? NSObject else {
-          result(nil)
-          return
-        }
-        let bs = (res.value(forKey: "backspacesCount") as? Int) ?? 0
-        let out = (res.value(forKey: "processedString") as? String) ?? ""
-        result(["backspaces": bs, "text": out])
-      default:
-        result(FlutterMethodNotImplemented)
-      }
-    }
   }
 
   private func setUpBroadcast(controller: FlutterViewController, window: UIWindow?) {

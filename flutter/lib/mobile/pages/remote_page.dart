@@ -538,10 +538,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openSystemKeyboard() {
-    if (isIOS) {
-      openKeyboard();
-      return;
-    }
     if (isAndroid) {
       if (_showPcKeyboard) {
         setState(() => _showPcKeyboard = false);

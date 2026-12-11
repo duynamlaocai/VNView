@@ -87,8 +87,6 @@ jobs:
           fi
           mkdir -p out_ios/Payload
           cp -R flutter/build/ios/iphoneos/Runner.app out_ios/Payload/VNview.app
-          mkdir -p out_ios/Payload/VNview.app/Frameworks
-          cp -R flutter/ios/Frameworks/Vietime.framework out_ios/Payload/VNview.app/Frameworks/
 
           if [ "$TROLL_ONLY" != "true" ]; then
             mkdir -p out_cert/Payload out_store/Payload
