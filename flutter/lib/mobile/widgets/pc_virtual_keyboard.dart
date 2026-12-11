@@ -235,6 +235,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           command: true,
         );
       }
+      await Future.delayed(const Duration(milliseconds: 8));
       await bind.sessionInputKey(
         sessionId: _sessionId,
         name: name,
@@ -245,6 +246,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         shift: shift,
         command: command,
       );
+      await Future.delayed(const Duration(milliseconds: 8));
       await bind.sessionInputKey(
         sessionId: _sessionId,
         name: name,
@@ -255,6 +257,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         shift: shift,
         command: command,
       );
+      await Future.delayed(const Duration(milliseconds: 8));
       if (command) {
         await bind.sessionInputKey(
           sessionId: _sessionId,

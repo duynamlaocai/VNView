@@ -304,7 +304,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       width: _padSize,
       height: _padSize,
       child: Listener(
-        behavior: HitTestBehavior.translucent,
+        behavior: HitTestBehavior.opaque,
         onPointerDown: (e) {
           final zone = _hitTestExpanded(e.localPosition);
           if (zone == _MouseZone.none) return;
