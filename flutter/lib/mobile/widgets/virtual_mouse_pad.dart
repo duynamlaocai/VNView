@@ -102,6 +102,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _posNotifier.value = _pos;
     setState(() => _expanded = true);
     _resetIdleTimer();
+    _sendCursorTipNow();
   }
 
   void _ensureInitPos(Size screen) {
@@ -263,6 +264,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       if (deg >= 124 || deg <= -124) {
         return _MouseZone.left;
       }
+    }
+    if (dist <= 82) {
+      return _MouseZone.center;
     }
     return _MouseZone.none;
   }

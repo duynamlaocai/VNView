@@ -545,7 +545,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
     }
-    final nextShow = !_showEdit;
+    final kbVisible = keyboardVisibilityController.isVisible && _showEdit;
+    final nextShow = !kbVisible;
     gFFI.invokeMethod("enable_soft_keyboard", nextShow);
     setState(() {
       _showPcKeyboard = false;
@@ -553,15 +554,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
     if (nextShow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Future.delayed(kMobileDelaySoftKeyboardFocus, () {
-          if (!mounted || !_showEdit) return;
-          if (isIOS) {
-            _dnviewkeyController.start(_mobileFocusNode);
-          } else {
-            _mobileFocusNode.requestFocus();
-          }
-          SystemChannels.textInput.invokeMethod('TextInput.show');
-        });
+        if (!mounted || !_showEdit) return;
+        if (isIOS) {
+          _dnviewkeyController.start(_mobileFocusNode);
+        } else {
+          _mobileFocusNode.requestFocus();
+        }
+        SystemChannels.textInput.invokeMethod('TextInput.show');
       });
     } else {
       if (isIOS) {
