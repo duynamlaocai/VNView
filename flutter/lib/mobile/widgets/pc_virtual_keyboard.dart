@@ -158,6 +158,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           for (int i = 0; i < op.deletions; i++) {
             await _sendKeyAsync('VK_BACK');
           }
+          if (op.deletions > 0 && op.text.isNotEmpty) {
+            await Future.delayed(const Duration(milliseconds: 15));
+          }
           if (op.text.isNotEmpty) {
             await bind.sessionInputString(sessionId: _sessionId, value: op.text);
           }

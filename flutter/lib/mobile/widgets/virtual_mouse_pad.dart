@@ -23,7 +23,6 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
-  Offset _edgePanOffset = Offset.zero;
   bool _expanded = true;
   bool _leftDown = false;
   bool _rightDown = false;
@@ -100,7 +99,6 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final ny =
         ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
     _pos = Offset(nx, ny);
-    _edgePanOffset = Offset.zero;
     _posNotifier.value = _pos;
     setState(() => _expanded = true);
     _resetIdleTimer();
@@ -123,8 +121,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx + 6).clamp(0.0, screen.width).toDouble(),
-        (pos.dy + 6).clamp(0.0, screen.height).toDouble(),
+        (pos.dx - 12).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 12).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
@@ -220,7 +218,6 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     }
 
     _pos = Offset(nx, ny);
-    _edgePanOffset = Offset.zero;
     _posNotifier.value = _pos;
     if (panDx != 0.0 || panDy != 0.0) {
       _panCanvasAtEdge(panDx, panDy);
@@ -231,7 +228,15 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   void _enqueueMouse(Future<void> Function() task) {
-    _mouseQueue = _mouseQueue.then((_) => task()).catchError((_) {});
+    _mouseQueue = _mouseQueue.then((_) async {
+      final canvas = widget.ffi.canvasModel;
+      canvas.suppressAutoPan = true;
+      try {
+        await task();
+      } finally {
+        canvas.suppressAutoPan = false;
+      }
+    }).catchError((_) {});
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
