@@ -30,8 +30,13 @@ jobs:
           rustup target add aarch64-apple-ios
 
       - name: Install Homebrew tools (ldid, dpkg, cmake, ninja, pkg-config)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install ldid dpkg cmake ninja pkg-config
+          for tool in ldid dpkg cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || brew install "$tool"
+          done
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
