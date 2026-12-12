@@ -204,6 +204,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onDoubleTapDown(TapDownDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {
       return;
@@ -215,6 +216,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onDoubleTap() async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -299,6 +301,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onDoubleFinerTapDown(TapDownDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {
       return;
@@ -308,6 +311,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onDoubleFinerTap(TapDownDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {
       return;
@@ -324,6 +328,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onHoldDragStart(DragStartDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {
       return;
@@ -334,6 +339,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onHoldDragUpdate(DragUpdateDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -343,6 +349,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onHoldDragEnd(DragEndDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -352,6 +359,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onOneFingerPanStart(BuildContext context, DragStartDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     final TapDownDetails? lastTapDownDetails = _lastTapDownDetails;
     _lastTapDownDetails = null;
     lastDeviceKind = d.kind ?? lastDeviceKind;
@@ -404,6 +412,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onOneFingerPanUpdate(DragUpdateDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -417,6 +426,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onOneFingerPanEnd(DragEndDetails d) async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
     _touchModePanStarted = false;
     if (isNotTouchBasedDevice()) {
       return;
@@ -494,6 +504,9 @@ class _RawTouchGestureDetectorRegionState
   get onThreeFingerVerticalDragUpdate => ffi.ffiModel.isPeerAndroid
       ? null
       : (d) {
+          if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) {
+            return;
+          }
           _mouseScrollIntegral += d.delta.dy / 4;
           if (_mouseScrollIntegral > 1) {
             inputModel.scroll(1);

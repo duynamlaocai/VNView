@@ -23,7 +23,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
-  bool _expanded = true;
+  bool _expanded = false;
   bool _leftDown = false;
   bool _rightDown = false;
   bool _pinned = false;
@@ -133,8 +133,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx + 40).clamp(0.0, screen.width).toDouble(),
-        (pos.dy + 18).clamp(0.0, screen.height).toDouble(),
+        (pos.dx + 22).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 16).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
@@ -333,11 +333,21 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       _leftDragging = false;
       _leftDragDist = 0.0;
       setState(() => _leftDown = false);
-      _enqueueMouse(() => _input.tapUp(MouseButtons.left));
+      _enqueueMouse(() async {
+        _input.handleMouse(
+          {'buttons': kPrimaryMouseButton, 'type': 'mouseup'},
+          _globalTip(),
+        );
+      });
     }
     if (_rightDown) {
       setState(() => _rightDown = false);
-      _enqueueMouse(() => _input.tapUp(MouseButtons.right));
+      _enqueueMouse(() async {
+        _input.handleMouse(
+          {'buttons': kSecondaryMouseButton, 'type': 'mouseup'},
+          _globalTip(),
+        );
+      });
     }
     if (_wheelActive) {
       setState(() => _wheelActive = false);
@@ -390,27 +400,31 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 }
               });
               setState(() => _leftDown = true);
-              if (!_pinned) {
-                _trailingMoveTimer?.cancel();
-                _enqueueMouse(() async {
+              _enqueueMouse(() async {
+                if (!_pinned) {
+                  _trailingMoveTimer?.cancel();
                   _sendCursorTipNow();
-                  await _input.tapDown(MouseButtons.left);
-                });
-              } else {
-                _enqueueMouse(() => _input.tapDown(MouseButtons.left));
-              }
+                  await Future.delayed(const Duration(milliseconds: 8));
+                }
+                _input.handleMouse(
+                  {'buttons': kPrimaryMouseButton, 'type': 'mousedown'},
+                  _globalTip(),
+                );
+              });
               break;
             case _MouseZone.right:
               setState(() => _rightDown = true);
-              if (!_pinned) {
-                _trailingMoveTimer?.cancel();
-                _enqueueMouse(() async {
+              _enqueueMouse(() async {
+                if (!_pinned) {
+                  _trailingMoveTimer?.cancel();
                   _sendCursorTipNow();
-                  await _input.tapDown(MouseButtons.right);
-                });
-              } else {
-                _enqueueMouse(() => _input.tapDown(MouseButtons.right));
-              }
+                  await Future.delayed(const Duration(milliseconds: 8));
+                }
+                _input.handleMouse(
+                  {'buttons': kSecondaryMouseButton, 'type': 'mousedown'},
+                  _globalTip(),
+                );
+              });
               break;
             case _MouseZone.wheel:
               _wheelAccum = 0.0;
@@ -452,8 +466,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               while (_wheelAccum.abs() >= 4) {
                 final step = _wheelAccum > 0 ? -1 : 1;
                 _wheelAccum += _wheelAccum > 0 ? -4.0 : 4.0;
-                if (!_pinned) _sendCursorTipNow();
-                _input.scroll(step);
+                _enqueueMouse(() async {
+                  if (!_pinned) _sendCursorTipNow();
+                  await _input.scroll(step);
+                });
               }
               break;
             default:
@@ -554,8 +570,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               ),
               if (_expanded)
                 const Positioned(
-                  left: 40.0,
-                  top: 18.0,
+                  left: 22.0,
+                  top: 16.0,
                   child: IgnorePointer(
                     child: CustomPaint(
                       size: Size(14, 17),
