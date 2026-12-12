@@ -548,10 +548,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final kbVisible = keyboardVisibilityController.isVisible && _showEdit;
     final nextShow = !kbVisible;
     gFFI.invokeMethod("enable_soft_keyboard", nextShow);
-    setState(() {
-      _showPcKeyboard = false;
-      _showEdit = nextShow;
-    });
+      setState(() {
+        _showPcKeyboard = false;
+        gFFI.inputModel.keyboardLockMouse = false;
+        _showEdit = nextShow;
+      });
     if (nextShow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_showEdit) return;
@@ -593,6 +594,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       setState(() {
         _showEdit = false;
         _showPcKeyboard = !_showPcKeyboard;
+        gFFI.inputModel.keyboardLockMouse = _showPcKeyboard;
       });
       return;
     }
@@ -601,6 +603,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     setState(() {
       _showEdit = false;
       _showPcKeyboard = !_showPcKeyboard;
+      gFFI.inputModel.keyboardLockMouse = _showPcKeyboard;
     });
   }
   
@@ -884,7 +887,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           if (showCursorPaint) {
             paints.add(CursorPaint(widget.id));
           }
-          if (_showVirtualMouse) {
+          if (_showVirtualMouse && !_showPcKeyboard) {
             paints.add(VirtualMousePad(ffi: gFFI));
           }
           if (_tiltTargetOrientation != null &&
@@ -1001,7 +1004,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 bottom: 0,
                 child: PcVirtualKeyboard(
                   ffi: gFFI,
-                  onClose: () => setState(() => _showPcKeyboard = false),
+                  onClose: () => setState(() {
+                    _showPcKeyboard = false;
+                    gFFI.inputModel.keyboardLockMouse = false;
+                  }),
                 ),
               ),
             );

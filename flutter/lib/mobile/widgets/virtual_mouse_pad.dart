@@ -133,8 +133,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx - 11).clamp(0.0, screen.width).toDouble(),
-        (pos.dy + 12).clamp(0.0, screen.height).toDouble(),
+        (pos.dx + 40).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 18).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
@@ -532,33 +532,31 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         _expanded ? _buildExpandedPad(screen) : _buildMiniButton(screen);
     final padW = _expanded ? _padSize : _miniSize;
     final padH = _expanded ? _padSize : _miniSize;
-    const leftMargin = 16.0;
 
     return ValueListenableBuilder<Offset?>(
       valueListenable: _posNotifier,
       builder: (_, pos, w) {
         final p = pos ?? _pos!;
-        final tipOffsetY = _expanded ? 12.0 : 10.0;
         return Positioned(
-          left: p.dx - leftMargin,
+          left: p.dx,
           top: p.dy,
-          width: padW + leftMargin,
+          width: padW,
           height: padH,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
               Positioned(
-                left: leftMargin,
+                left: 0,
                 top: 0,
                 width: padW,
                 height: padH,
                 child: w!,
               ),
               if (_expanded)
-                Positioned(
-                  left: math.max(leftMargin - p.dx, leftMargin - 11.0),
-                  top: tipOffsetY,
-                  child: const IgnorePointer(
+                const Positioned(
+                  left: 40.0,
+                  top: 18.0,
+                  child: IgnorePointer(
                     child: CustomPaint(
                       size: Size(14, 17),
                       painter: _CursorArrowPainter(),
@@ -672,7 +670,8 @@ class _AwesunMousePainter extends CustomPainter {
     final center = Offset(size.width * 0.5, size.height * 0.5);
 
     final baseColor = const Color(0xFFE5E7EB).withOpacity(0.86);
-    final activeColor = const Color(0xFF3B82F6).withOpacity(0.92);
+    final activeColor = const Color(0xFFEF4444).withOpacity(0.55);
+    final pinActiveColor = const Color(0xFF3B82F6).withOpacity(0.88);
     final strokePaint = Paint()
       ..color = Colors.white.withOpacity(0.75)
       ..style = PaintingStyle.stroke
@@ -716,7 +715,7 @@ class _AwesunMousePainter extends CustomPainter {
     canvas.drawCircle(
       topPos,
       12.5,
-      Paint()..color = pinned ? activeColor : baseColor,
+      Paint()..color = pinned ? pinActiveColor : baseColor,
     );
     canvas.drawCircle(topPos, 12.5, strokePaint);
 

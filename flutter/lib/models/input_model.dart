@@ -330,6 +330,7 @@ class InputModel {
   final WeakReference<FFI> parent;
   String keyboardMode = '';
   bool virtualMouseActive = false;
+  bool keyboardLockMouse = false;
 
   // keyboard
   var shift = false;
