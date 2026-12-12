@@ -32,10 +32,13 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   double _wheelAccum = 0.0;
   double _leftDragDist = 0.0;
   bool _leftDragging = false;
+  double _edgePanDirX = 0.0;
+  double _edgePanDirY = 0.0;
   Future<void> _mouseQueue = Future.value();
   Timer? _idleTimer;
   Timer? _leftDragTimer;
   Timer? _trailingMoveTimer;
+  Timer? _edgePanTimer;
 
   InputModel get _input => widget.ffi.inputModel;
   CursorModel get _cursor => widget.ffi.cursorModel;
@@ -51,6 +54,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _idleTimer?.cancel();
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
+    _edgePanTimer?.cancel();
     if (_leftDown) {
       _input.tapUp(MouseButtons.left);
     }
@@ -87,6 +91,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
     setState(() => _expanded = false);
+    _sendCursorTipNow();
   }
 
   void _expandFromMini() {
@@ -114,6 +119,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         ((screen.height - h) * 0.62).clamp(0.0, screen.height).toDouble(),
       );
       _posNotifier.value = _pos;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _sendCursorTipNow();
+      });
     }
   }
 
@@ -128,7 +136,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     }
     return Offset(
       (pos.dx - 10).clamp(0.0, screen.width).toDouble(),
-      (pos.dy - 12).clamp(0.0, screen.height).toDouble(),
+      (pos.dy + 10).clamp(0.0, screen.height).toDouble(),
     );
   }
 
@@ -191,6 +199,34 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     }
   }
 
+  void _stopEdgePanTimer() {
+    _edgePanDirX = 0.0;
+    _edgePanDirY = 0.0;
+    _edgePanTimer?.cancel();
+    _edgePanTimer = null;
+  }
+
+  void _syncEdgePanTimer(double dirX, double dirY) {
+    _edgePanDirX = dirX;
+    _edgePanDirY = dirY;
+    if (dirX == 0.0 && dirY == 0.0) {
+      _edgePanTimer?.cancel();
+      _edgePanTimer = null;
+      return;
+    }
+    if (_edgePanTimer != null) return;
+    // Matches AweSun RemoteDesktopImageAndCursorView 0.03s edge auto-pan timer.
+    _edgePanTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
+      if (!mounted || _pinned || (_edgePanDirX == 0.0 && _edgePanDirY == 0.0)) {
+        _stopEdgePanTimer();
+        return;
+      }
+      const step = 10.0;
+      _panCanvasAtEdge(_edgePanDirX * step, _edgePanDirY * step);
+      _sendCursorTipNow();
+    });
+  }
+
   void _updatePos(Offset delta, Size screen) {
     final cur = _pos ?? Offset.zero;
     final size = _expanded ? _padSize : _miniSize;
@@ -201,25 +237,32 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     var ny = cur.dy + delta.dy;
     var panDx = 0.0;
     var panDy = 0.0;
+    var edgeDirX = 0.0;
+    var edgeDirY = 0.0;
 
-    if (nx > maxX) {
+    if (nx >= maxX) {
       panDx = nx - maxX;
       nx = maxX;
-    } else if (nx < 0.0) {
+      edgeDirX = 1.0;
+    } else if (nx <= 0.0) {
       panDx = nx;
       nx = 0.0;
+      edgeDirX = -1.0;
     }
 
-    if (ny > maxY) {
+    if (ny >= maxY) {
       panDy = ny - maxY;
       ny = maxY;
-    } else if (ny < 0.0) {
+      edgeDirY = 1.0;
+    } else if (ny <= 0.0) {
       panDy = ny;
       ny = 0.0;
+      edgeDirY = -1.0;
     }
 
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
+    _syncEdgePanTimer(edgeDirX, edgeDirY);
     if (panDx != 0.0 || panDy != 0.0) {
       _panCanvasAtEdge(panDx, panDy);
       _sendCursorTipNow();
@@ -282,6 +325,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   void _releaseAllButtons() {
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
+    _stopEdgePanTimer();
     if (_leftDown) {
       _leftDragging = false;
       _leftDragDist = 0.0;
@@ -300,11 +344,19 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   Widget _buildExpandedPad(Size screen) {
-    return SizedBox(
-      width: _padSize,
-      height: _padSize,
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      onDoubleTap: () {},
+      onLongPress: () {},
+      onPanStart: (_) {},
+      onPanUpdate: (_) {},
+      onPanEnd: (_) {},
+      child: SizedBox(
+        width: _padSize,
+        height: _padSize,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
         onPointerDown: (e) {
           final zone = _hitTestExpanded(e.localPosition);
           if (zone == _MouseZone.none) return;
@@ -337,17 +389,25 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               setState(() => _leftDown = true);
               if (!_pinned) {
                 _trailingMoveTimer?.cancel();
-                _sendCursorTipNow();
+                _enqueueMouse(() async {
+                  _sendCursorTipNow();
+                  await _input.tapDown(MouseButtons.left);
+                });
+              } else {
+                _enqueueMouse(() => _input.tapDown(MouseButtons.left));
               }
-              _enqueueMouse(() => _input.tapDown(MouseButtons.left));
               break;
             case _MouseZone.right:
               setState(() => _rightDown = true);
               if (!_pinned) {
                 _trailingMoveTimer?.cancel();
-                _sendCursorTipNow();
+                _enqueueMouse(() async {
+                  _sendCursorTipNow();
+                  await _input.tapDown(MouseButtons.right);
+                });
+              } else {
+                _enqueueMouse(() => _input.tapDown(MouseButtons.right));
               }
-              _enqueueMouse(() => _input.tapDown(MouseButtons.right));
               break;
             case _MouseZone.wheel:
               _wheelAccum = 0.0;
@@ -409,21 +469,30 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           ),
         ),
       ),
+    ),
     );
   }
 
   Widget _buildMiniButton(Size screen) {
     var moved = false;
-    return Listener(
+    return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (_) => moved = false,
-      onPointerMove: (e) {
-        if (e.delta.distance > 0.5) moved = true;
-        _updatePos(e.delta, screen);
-      },
-      onPointerUp: (_) {
-        if (!moved) _expandFromMini();
-      },
+      onTap: () {},
+      onPanStart: (_) {},
+      onPanUpdate: (_) {},
+      onPanEnd: (_) {},
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => moved = false,
+        onPointerMove: (e) {
+          if (e.delta.distance > 0.5) moved = true;
+          _updatePos(e.delta, screen);
+        },
+        onPointerUp: (_) {
+          _stopEdgePanTimer();
+          if (!moved) _expandFromMini();
+        },
+        onPointerCancel: (_) => _stopEdgePanTimer(),
       child: Container(
         width: _miniSize,
         height: _miniSize,
@@ -447,6 +516,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           painter: const _MiniMouseIconPainter(),
         ),
       ),
+    ),
     );
   }
 
