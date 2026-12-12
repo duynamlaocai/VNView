@@ -130,12 +130,12 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx - 12).clamp(0.0, screen.width).toDouble(),
+        (pos.dx - 14).clamp(0.0, screen.width).toDouble(),
         (pos.dy + 12).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
-      (pos.dx - 10).clamp(0.0, screen.width).toDouble(),
+      (pos.dx - 12).clamp(0.0, screen.width).toDouble(),
       (pos.dy + 10).clamp(0.0, screen.height).toDouble(),
     );
   }
@@ -527,20 +527,85 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
     final child =
         _expanded ? _buildExpandedPad(screen) : _buildMiniButton(screen);
+    final padW = _expanded ? _padSize : _miniSize;
+    final padH = _expanded ? _padSize : _miniSize;
+    const leftMargin = 16.0;
 
     return ValueListenableBuilder<Offset?>(
       valueListenable: _posNotifier,
       builder: (_, pos, w) {
         final p = pos ?? _pos!;
+        final tipOffsetX = _expanded ? 14.0 : 12.0;
+        final tipOffsetY = _expanded ? 12.0 : 10.0;
+        final arrowLeft = math.max(leftMargin - p.dx, leftMargin - tipOffsetX);
         return Positioned(
-          left: p.dx,
+          left: p.dx - leftMargin,
           top: p.dy,
-          child: w!,
+          width: padW + leftMargin,
+          height: padH,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: leftMargin,
+                top: 0,
+                width: padW,
+                height: padH,
+                child: w!,
+              ),
+              Positioned(
+                left: arrowLeft,
+                top: tipOffsetY,
+                child: const IgnorePointer(
+                  child: CustomPaint(
+                    size: Size(20, 24),
+                    painter: _CursorArrowPainter(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
       child: child,
     );
   }
+}
+
+class _CursorArrowPainter extends CustomPainter {
+  const _CursorArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(0, 18)
+      ..lineTo(4.5, 14)
+      ..lineTo(7.8, 21)
+      ..lineTo(10.6, 19.6)
+      ..lineTo(7.2, 12.8)
+      ..lineTo(13, 12.8)
+      ..close();
+
+    canvas.drawShadow(path, Colors.black.withOpacity(0.55), 2.5, false);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.black
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _MiniMouseIconPainter extends CustomPainter {
