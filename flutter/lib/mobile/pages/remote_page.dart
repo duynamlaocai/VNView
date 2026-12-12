@@ -1076,6 +1076,105 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     ];
   }
 
+  Future<void> _closeAllTaskbarApps() async {
+    if (!gFFI.inputModel.keyboardPerm || gFFI.inputModel.isViewCamera) return;
+    // Open Windows Run dialog (Win+R) and gracefully close all taskbar windows except VNview/Explorer.
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: 'VK_LWIN',
+      down: true,
+      press: false,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: true,
+    );
+    await Future.delayed(const Duration(milliseconds: 12));
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: 'VK_R',
+      down: true,
+      press: false,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: true,
+    );
+    await Future.delayed(const Duration(milliseconds: 12));
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: 'VK_R',
+      down: false,
+      press: false,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: true,
+    );
+    await Future.delayed(const Duration(milliseconds: 12));
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: 'VK_LWIN',
+      down: false,
+      press: false,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
+    );
+    await Future.delayed(const Duration(milliseconds: 280));
+    const cmd =
+        'powershell -NoP -W Hidden -C "Get-Process|?{\$_.MainWindowHandle -ne 0 -and \$_.ProcessName -notmatch \'^(VNview|hoptodesk|explorer)\$\'}|%{\$_.CloseMainWindow()|Out-Null}"';
+    await bind.sessionInputString(sessionId: sessionId, value: cmd);
+    await Future.delayed(const Duration(milliseconds: 40));
+    await bind.sessionInputKey(
+      sessionId: sessionId,
+      name: 'VK_RETURN',
+      down: false,
+      press: true,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
+    );
+  }
+
+  void _showCloseAllDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Đóng tất cả',
+          style: TextStyle(fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+        ),
+        content: const Text(
+          'Đóng tất cả các ứng dụng đang mở ở thanh Taskbar trên PC (giữ nguyên VNview)?',
+          style: TextStyle(fontFamily: 'VNFont'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Hủy', style: TextStyle(fontFamily: 'VNFont')),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _closeAllTaskbarApps();
+            },
+            child: const Text(
+              'Đóng tất cả ứng dụng',
+              style: TextStyle(fontFamily: 'VNFont', fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void showActions(String id) async {
     final size = MediaQuery.of(context).size;
     final x = 120.0;
@@ -1142,6 +1241,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ],
         ),
         onPressed: () => _showBackgroundKeepDialog(),
+      ),
+      TTextMenu(
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.layers_clear_outlined, size: 19),
+            SizedBox(width: 8),
+            Text(
+              'Đóng tất cả',
+              style: TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        onPressed: () => _showCloseAllDialog(),
       ),
       TTextMenu(
         child: const Text(
