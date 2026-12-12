@@ -1091,24 +1091,36 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final bottomPad = MediaQuery.of(context).padding.bottom;
     const bgColor = Color(0xFF18181B);
 
-    return Container(
-      decoration: const BoxDecoration(color: bgColor),
-      child: Material(
-        color: Colors.transparent,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildTopBar(),
-            Padding(
-              padding: EdgeInsets.fromLTRB(1.5, 5, 1.5, 4 + bottomPad),
-              child: switch (_mode) {
-                _KbMode.alpha => _buildAlphaView(),
-                _KbMode.symbols1 => _buildSymbolsView(false),
-                _KbMode.symbols2 => _buildSymbolsView(true),
-                _KbMode.pcKeys => _buildPcKeysView(),
-              },
-            ),
-          ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      onDoubleTap: () {},
+      onLongPress: () {},
+      onLongPressStart: (_) {},
+      onLongPressMoveUpdate: (_) {},
+      onLongPressEnd: (_) {},
+      onPanStart: (_) {},
+      onPanUpdate: (_) {},
+      onPanEnd: (_) {},
+      child: Container(
+        decoration: const BoxDecoration(color: bgColor),
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildTopBar(),
+              Padding(
+                padding: EdgeInsets.fromLTRB(1.5, 5, 1.5, 4 + bottomPad),
+                child: switch (_mode) {
+                  _KbMode.alpha => _buildAlphaView(),
+                  _KbMode.symbols1 => _buildSymbolsView(false),
+                  _KbMode.symbols2 => _buildSymbolsView(true),
+                  _KbMode.pcKeys => _buildPcKeysView(),
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

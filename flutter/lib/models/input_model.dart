@@ -329,6 +329,7 @@ class ToReleaseKeys {
 class InputModel {
   final WeakReference<FFI> parent;
   String keyboardMode = '';
+  bool virtualMouseActive = false;
 
   // keyboard
   var shift = false;

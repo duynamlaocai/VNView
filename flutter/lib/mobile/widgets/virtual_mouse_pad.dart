@@ -46,11 +46,13 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   @override
   void initState() {
     super.initState();
+    _input.virtualMouseActive = _expanded;
     _resetIdleTimer();
   }
 
   @override
   void dispose() {
+    _input.virtualMouseActive = false;
     _idleTimer?.cancel();
     _leftDragTimer?.cancel();
     _trailingMoveTimer?.cancel();
@@ -90,8 +92,8 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         cy.clamp(0.0, math.max(0.0, screen.height - _miniSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
+    _input.virtualMouseActive = false;
     setState(() => _expanded = false);
-    _sendCursorTipNow();
   }
 
   void _expandFromMini() {
@@ -105,6 +107,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
         ey.clamp(0.0, math.max(0.0, screen.height - _padSize)).toDouble();
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
+    _input.virtualMouseActive = true;
     setState(() => _expanded = true);
     _resetIdleTimer();
     _sendCursorTipNow();
@@ -130,12 +133,12 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx - 14).clamp(0.0, screen.width).toDouble(),
+        (pos.dx - 11).clamp(0.0, screen.width).toDouble(),
         (pos.dy + 12).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
-      (pos.dx - 12).clamp(0.0, screen.width).toDouble(),
+      (pos.dx - 10).clamp(0.0, screen.width).toDouble(),
       (pos.dy + 10).clamp(0.0, screen.height).toDouble(),
     );
   }
@@ -535,9 +538,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       valueListenable: _posNotifier,
       builder: (_, pos, w) {
         final p = pos ?? _pos!;
-        final tipOffsetX = _expanded ? 14.0 : 12.0;
         final tipOffsetY = _expanded ? 12.0 : 10.0;
-        final arrowLeft = math.max(leftMargin - p.dx, leftMargin - tipOffsetX);
         return Positioned(
           left: p.dx - leftMargin,
           top: p.dy,
@@ -553,16 +554,17 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 height: padH,
                 child: w!,
               ),
-              Positioned(
-                left: arrowLeft,
-                top: tipOffsetY,
-                child: const IgnorePointer(
-                  child: CustomPaint(
-                    size: Size(20, 24),
-                    painter: _CursorArrowPainter(),
+              if (_expanded)
+                Positioned(
+                  left: math.max(leftMargin - p.dx, leftMargin - 11.0),
+                  top: tipOffsetY,
+                  child: const IgnorePointer(
+                    child: CustomPaint(
+                      size: Size(14, 17),
+                      painter: _CursorArrowPainter(),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );
@@ -579,15 +581,15 @@ class _CursorArrowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final path = Path()
       ..moveTo(0, 0)
-      ..lineTo(0, 18)
-      ..lineTo(4.5, 14)
-      ..lineTo(7.8, 21)
-      ..lineTo(10.6, 19.6)
-      ..lineTo(7.2, 12.8)
-      ..lineTo(13, 12.8)
+      ..lineTo(0, 13)
+      ..lineTo(3.2, 10.1)
+      ..lineTo(5.6, 15.2)
+      ..lineTo(7.6, 14.2)
+      ..lineTo(5.2, 9.2)
+      ..lineTo(9.4, 9.2)
       ..close();
 
-    canvas.drawShadow(path, Colors.black.withOpacity(0.55), 2.5, false);
+    canvas.drawShadow(path, Colors.black.withOpacity(0.55), 2.0, false);
     canvas.drawPath(
       path,
       Paint()
@@ -599,7 +601,7 @@ class _CursorArrowPainter extends CustomPainter {
       Paint()
         ..color = Colors.white
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.2
         ..strokeJoin = StrokeJoin.round,
     );
   }

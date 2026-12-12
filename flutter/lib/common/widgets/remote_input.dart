@@ -150,6 +150,7 @@ class _RawTouchGestureDetectorRegionState
   }
   
   onTapDown(TapDownDetails d) async {
+    if (inputModel.virtualMouseActive) return;
     lastDeviceKind = d.kind;
     _lastTapDownGlobalPosition = d.globalPosition;
     if (isNotTouchBasedDevice()) {
@@ -165,6 +166,7 @@ class _RawTouchGestureDetectorRegionState
   onTapUp(TapUpDetails d) async {
     final TapDownDetails? lastTapDownDetails = _lastTapDownDetails;
     _lastTapDownDetails = null;
+    if (inputModel.virtualMouseActive) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -187,6 +189,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onTap() async {
+    if (inputModel.virtualMouseActive) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -228,6 +231,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onLongPressDown(LongPressDownDetails d) async {
+    if (inputModel.virtualMouseActive) return;
     lastDeviceKind = d.kind;
     if (isNotTouchBasedDevice()) {
       return;
@@ -249,6 +253,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onLongPressUp() async {
+    if (inputModel.virtualMouseActive) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -260,6 +265,7 @@ class _RawTouchGestureDetectorRegionState
 
   // for mobiles
   onLongPress() async {
+    if (inputModel.virtualMouseActive) return;
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -280,6 +286,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onLongPressMoveUpdate(LongPressMoveUpdateDetails d) async {
+    if (inputModel.virtualMouseActive) return;
     if (!ffiModel.isPeerMobile || isNotTouchBasedDevice()) {
       return;
     }
