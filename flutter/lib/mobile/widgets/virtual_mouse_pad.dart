@@ -143,21 +143,27 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     );
   }
 
+  Future<void> _moveCursorToTipAsync() async {
+    if (_pinned) return;
+    final tip = _globalTip();
+    final moved = await _cursor.move(tip.dx, tip.dy);
+    if (!moved) {
+      final canvas = widget.ffi.canvasModel;
+      final rect = widget.ffi.ffiModel.rect;
+      if (rect != null && canvas.scale > 0) {
+        final adjust = canvas.getAdjustY();
+        final rawX = (tip.dx - canvas.x) / canvas.scale;
+        final rawY = (tip.dy - canvas.y - adjust) / canvas.scale;
+        final cx = rawX.clamp(rect.left, math.max(rect.left, rect.right - 1)).toDouble();
+        final cy = rawY.clamp(rect.top, math.max(rect.top, rect.bottom - 1)).toDouble();
+        await _input.moveMouse(cx, cy);
+      }
+    }
+  }
+
   void _sendCursorTipNow() {
     if (_pinned) return;
-    final btns = _leftDown
-        ? kPrimaryMouseButton
-        : (_rightDown ? kSecondaryMouseButton : 0);
-    final canvas = widget.ffi.canvasModel;
-    canvas.suppressAutoPan = true;
-    try {
-      _input.handleMouse(
-        {'buttons': btns, 'type': 'mousemove'},
-        _globalTip(),
-      );
-    } finally {
-      canvas.suppressAutoPan = false;
-    }
+    _enqueueMouse(_moveCursorToTipAsync);
   }
 
   void _moveCursorToMouseTip() {
@@ -333,21 +339,11 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       _leftDragging = false;
       _leftDragDist = 0.0;
       setState(() => _leftDown = false);
-      _enqueueMouse(() async {
-        _input.handleMouse(
-          {'buttons': kPrimaryMouseButton, 'type': 'mouseup'},
-          _globalTip(),
-        );
-      });
+      _enqueueMouse(() => _input.tapUp(MouseButtons.left));
     }
     if (_rightDown) {
       setState(() => _rightDown = false);
-      _enqueueMouse(() async {
-        _input.handleMouse(
-          {'buttons': kSecondaryMouseButton, 'type': 'mouseup'},
-          _globalTip(),
-        );
-      });
+      _enqueueMouse(() => _input.tapUp(MouseButtons.right));
     }
     if (_wheelActive) {
       setState(() => _wheelActive = false);
@@ -403,13 +399,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               _enqueueMouse(() async {
                 if (!_pinned) {
                   _trailingMoveTimer?.cancel();
-                  _sendCursorTipNow();
-                  await Future.delayed(const Duration(milliseconds: 8));
+                  await _moveCursorToTipAsync();
                 }
-                _input.handleMouse(
-                  {'buttons': kPrimaryMouseButton, 'type': 'mousedown'},
-                  _globalTip(),
-                );
+                await _input.tapDown(MouseButtons.left);
               });
               break;
             case _MouseZone.right:
@@ -417,13 +409,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               _enqueueMouse(() async {
                 if (!_pinned) {
                   _trailingMoveTimer?.cancel();
-                  _sendCursorTipNow();
-                  await Future.delayed(const Duration(milliseconds: 8));
+                  await _moveCursorToTipAsync();
                 }
-                _input.handleMouse(
-                  {'buttons': kSecondaryMouseButton, 'type': 'mousedown'},
-                  _globalTip(),
-                );
+                await _input.tapDown(MouseButtons.right);
               });
               break;
             case _MouseZone.wheel:
@@ -467,7 +455,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 final step = _wheelAccum > 0 ? -1 : 1;
                 _wheelAccum += _wheelAccum > 0 ? -4.0 : 4.0;
                 _enqueueMouse(() async {
-                  if (!_pinned) _sendCursorTipNow();
+                  if (!_pinned) await _moveCursorToTipAsync();
                   await _input.scroll(step);
                 });
               }
