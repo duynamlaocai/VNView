@@ -1,4 +1,4 @@
-<html window-resizable>
+<html window-frame="solid" window-resizable>
 <head>
     <style>
         @import url(common.css);
@@ -11,22 +11,80 @@
             font-weight: 600;
             overflow: hidden;
             flow: vertical;
+            border: 1px solid #CBD5E1;
         }
+        html.darktheme,
+        html.darktheme body {
+            border-color: #1E293B;
+        }
+        .popup-titlebar {
+            flow: horizontal;
+            width: *;
+            height: 36px;
+            padding: 0 6px 0 12px;
+            vertical-align: middle;
+            border-spacing: 8px;
+            background: #EEF2F7;
+            border-bottom: 1px solid #D5DEE9;
+            color: #0F172A;
+        }
+        html.darktheme .popup-titlebar {
+            background: #111827;
+            border-bottom-color: #1E293B;
+            color: #F8FAFC;
+        }
+        .popup-tb-icon {
+            size: 18px;
+            background-size: 18px 18px;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+        .popup-tb-title {
+            width: *;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .popup-tb-close {
+            width: 28px;
+            height: 26px;
+            line-height: 24px;
+            text-align: center;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            color: #475569;
+            border: none;
+            background: transparent;
+        }
+        .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
+        html.darktheme .popup-tb-close { color: #CBD5E1; }
+        html.darktheme .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
         html.darktheme,
         html.darktheme body,
         html.darktheme #settings-popup-root,
-        html.darktheme #settings-panel {
-            background: #0B1120;
-            color: #F8FAFC;
+        html.darktheme #settings-popup-root #settings-panel {
+            background: #0B1120 !important;
+            color: #F8FAFC !important;
         }
-        html.darktheme #settings-panel .setting-name {
-            color: #F1F5F9;
+        html.darktheme #settings-popup-root .settings-section {
+            background: #111827 !important;
+            border-color: #1E293B !important;
         }
-        html.darktheme #settings-panel .setting-value {
-            color: #94A3B8;
+        html.darktheme #settings-popup-root .setting-name {
+            color: #F1F5F9 !important;
         }
-        html.darktheme #settings-panel .setting-row:hover {
-            background: #1E293B;
+        html.darktheme #settings-popup-root .setting-value,
+        html.darktheme #settings-popup-root .pm-preview-muted {
+            color: #94A3B8 !important;
+        }
+        html.darktheme #settings-popup-root .setting-row:hover {
+            background: #1E293B !important;
+        }
+        html.darktheme #settings-popup-root .pm-edit-small {
+            background: #1E293B !important;
+            color: #F8FAFC !important;
+            border-color: #334155 !important;
         }
         #settings-popup-root {
             size: *;
@@ -211,13 +269,26 @@
             try { view.windowIcon = self.url(p.icon); } catch(e) {}
         }
         function self.ready() {
+            try { view.windowFrame = #solid; } catch(e) {}
+            if (p && p.icon && $(#st-tb-icon)) {
+                try { $(#st-tb-icon).style#background-image = "url('" + p.icon + "')"; } catch(e) {}
+            }
             var isDark = !!(p && p.dark);
             applyDarkTheme(isDark);
             try { view.nativeTheme(isDark); } catch(e) {}
             view.refreshSettings();
         }
+        function closeSelf() {
+            if (p && p.onClose) { try { p.onClose(); } catch(e) {} }
+            view.close();
+        }
+        self << event click $(#st-tb-close) { closeSelf(); }
         self << event click $(#settings-panel .setting-row) (_, me) {
             if (p && p.onRowClick) p.onRowClick(me.id);
+        }
+        self << event click $(#toggle-custom-privacy) (evt, me) {
+            if (p && p.onRowClick) p.onRowClick("toggle-custom-privacy");
+            return true;
         }
         var DEFAULT_PM_TITLE = "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM";
         var DEFAULT_PM_DETAIL = "Đã khóa bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khi đang xử lý  0901756639... !";
@@ -237,8 +308,13 @@
         function closePmModal() {
             $(#pm-modal-backdrop).style.set { display: "none" };
         }
-        self << event click $(#pm-open-edit-btn) {
-            openPmModal();
+        self << event click $(#pm-open-edit-btn) (evt) {
+            if (p && p.openPrivacyEditor) {
+                p.openPrivacyEditor();
+            } else {
+                openPmModal();
+            }
+            return true;
         }
         self << event click $(#pm-cancel-btn) {
             closePmModal();
@@ -281,11 +357,16 @@
             }
         }
         self << event click $(#settings-panel .settings-close) {
-            view.close();
+            closeSelf();
         }
     </script>
 </head>
 <body>
+    <div .popup-titlebar role="window-caption">
+        <div #st-tb-icon .popup-tb-icon />
+        <div .popup-tb-title>Cài đặt — VNview</div>
+        <button #st-tb-close .popup-tb-close title="Đóng">&#x00D7;</button>
+    </div>
     <div #settings-popup-root />
     <div #pm-modal-backdrop>
         <div #pm-modal>

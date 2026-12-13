@@ -1,0 +1,503 @@
+<html window-frame="solid" window-resizable="true">
+<head>
+    <style>
+        @import url(common.css);
+        html, body {
+            margin: 0;
+            padding: 0;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            background: #F8FAFC;
+            color: #0F172A;
+            size: *;
+            overflow: hidden;
+            flow: vertical;
+            border: 1px solid #CBD5E1;
+        }
+        html.darktheme, html.darktheme body {
+            background: #0B1120;
+            color: #F8FAFC;
+            border-color: #1E293B;
+        }
+        .popup-titlebar {
+            flow: horizontal;
+            width: *;
+            height: 36px;
+            padding: 0 6px 0 12px;
+            vertical-align: middle;
+            border-spacing: 8px;
+            background: #EEF2F7;
+            border-bottom: 1px solid #D5DEE9;
+            color: #0F172A;
+        }
+        html.darktheme .popup-titlebar {
+            background: #111827;
+            border-bottom-color: #1E293B;
+            color: #F8FAFC;
+        }
+        .popup-tb-icon {
+            size: 18px;
+            background-size: 18px 18px;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+        .popup-tb-title {
+            width: *;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .popup-tb-close {
+            width: 28px;
+            height: 26px;
+            line-height: 24px;
+            text-align: center;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            color: #475569;
+            border: none;
+            background: transparent;
+        }
+        .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
+        html.darktheme .popup-tb-close { color: #CBD5E1; }
+        html.darktheme .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
+        .pm-body {
+            padding: 12px 16px;
+            overflow-y: auto;
+            size: *;
+        }
+        .pm-label {
+            font-size: 12.5px;
+            font-weight: 700;
+            margin-top: 8px;
+            margin-bottom: 4px;
+            color: #0284C7;
+        }
+        html.darktheme .pm-label { color: #38BDF8; }
+        .pm-input, .pm-textarea {
+            width: *;
+            padding: 6px 8px;
+            border: 1px solid #CBD5E1;
+            border-radius: 5px;
+            background: #FFFFFF;
+            color: #0F172A;
+            font-size: 12.5px;
+        }
+        html.darktheme .pm-input, html.darktheme .pm-textarea {
+            background: #1E293B;
+            color: #F8FAFC;
+            border-color: #334155;
+        }
+        .pm-textarea { height: 50px; }
+        .pm-row { flow: horizontal; border-spacing: 6px; vertical-align: middle; margin-top: 4px; }
+        .pm-pill {
+            padding: 4px 9px;
+            border-radius: 4px;
+            border: 1px solid #CBD5E1;
+            background: #FFFFFF;
+            color: #0F172A;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .pm-pill.active {
+            background: #0284C7;
+            border-color: #0284C7;
+            color: #FFFFFF;
+        }
+        html.darktheme .pm-pill { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        html.darktheme .pm-pill.active { background: #0284C7; border-color: #0284C7; color: #FFFFFF; }
+        .pm-swatch {
+            width: 22px;
+            height: 22px;
+            border-radius: 4px;
+            border: 1px solid #94A3B8;
+            cursor: pointer;
+            padding: 0;
+        }
+        .pm-hex {
+            width: 82px;
+            padding: 4px 6px;
+            border: 1px solid #CBD5E1;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            background: #FFFFFF;
+            color: #0F172A;
+        }
+        html.darktheme .pm-hex { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        .pm-picker-box {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            background: #FFFFFF;
+        }
+        html.darktheme .pm-picker-box { background: #111827; border-color: #1E293B; }
+        .pm-slider-track {
+            width: *;
+            height: 15px;
+            border-radius: 8px;
+            border: 1px solid #94A3B8;
+            position: relative;
+            cursor: pointer;
+        }
+        #pm-hue-bar {
+            background: linear-gradient(to right, #FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000);
+        }
+        #pm-lit-bar {
+            background: linear-gradient(to right, #000000, #0284C7, #FFFFFF);
+        }
+        .pm-slider-thumb {
+            position: absolute;
+            top: -2px;
+            width: 15px;
+            height: 15px;
+            border-radius: 8px;
+            background: #FFFFFF;
+            border: 2px solid #0F172A;
+            margin-left: -7px;
+        }
+        .pm-btn {
+            padding: 6px 12px;
+            border-radius: 5px;
+            border: 1px solid #CBD5E1;
+            background: #E2E8F0;
+            color: #0F172A;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        html.darktheme .pm-btn { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        .pm-btn-primary { background: #0284C7 !important; border-color: #0284C7 !important; color: #FFFFFF !important; }
+        .pm-btn-close {
+            color: #DC2626 !important;
+            border-color: #FCA5A5 !important;
+            font-weight: 700;
+            background: #FEF2F2 !important;
+        }
+        html.darktheme .pm-btn-close {
+            color: #F87171 !important;
+            border-color: #7F1D1D !important;
+            background: #450A0A !important;
+        }
+        .pm-footer {
+            padding: 10px 16px;
+            border-top: 1px solid #E2E8F0;
+            flow: horizontal;
+            border-spacing: 8px;
+            horizontal-align: right;
+        }
+        html.darktheme .pm-footer { border-top-color: #1E293B; }
+        #pm-status { width: *; font-size: 12px; color: #16A34A; font-weight: 600; vertical-align: middle; }
+    </style>
+    <script type="text/tiscript">
+        include "common.tis";
+        var p = view.parameters || {};
+        var DEFAULT_PM_TITLE = "HỆ THỐNG ĐANG ĐƯỢC BẢO TRÌ TỪ XA BỞI DUY NAM";
+        var DEFAULT_PM_DETAIL = "Đã khóa bàn phím & chuột để bảo vệ dữ liệu.\nVui lòng không ngắt kết nối thiết bị khi đang xử lý  0901756639... !";
+        var activeTarget = "fg";
+        var curTitleSize = "72";
+        var curDetailSize = "42";
+
+        function hslToHex(h, s, l) {
+            s /= 100.0;
+            l /= 100.0;
+            var c = (1.0 - Math.abs(2.0 * l - 1.0)) * s;
+            var x = c * (1.0 - Math.abs(((h / 60.0) % 2.0) - 1.0));
+            var m = l - c / 2.0;
+            var r = 0.0, g = 0.0, b = 0.0;
+            if (h < 60) { r = c; g = x; }
+            else if (h < 120) { r = x; g = c; }
+            else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; }
+            else if (h < 300) { r = x; b = c; }
+            else { r = c; b = x; }
+            function hex2(v) {
+                var n = Math.round((v + m) * 255.0);
+                if (n < 0) n = 0; if (n > 255) n = 255;
+                var s2 = n.toString(16).toUpperCase();
+                return s2.length < 2 ? ("0" + s2) : s2;
+            }
+            return "#" + hex2(r) + hex2(g) + hex2(b);
+        }
+
+        function setAct(el, cond) {
+            if (el) el.attributes.toggleClass("active", !!cond);
+        }
+
+        function refreshPills() {
+            setAct($(#tsz-52), curTitleSize == "52");
+            setAct($(#tsz-72), curTitleSize == "72");
+            setAct($(#tsz-96), curTitleSize == "96");
+            setAct($(#tsz-120), curTitleSize == "120");
+
+            setAct($(#dsz-32), curDetailSize == "32");
+            setAct($(#dsz-42), curDetailSize == "42");
+            setAct($(#dsz-58), curDetailSize == "58");
+            setAct($(#dsz-72), curDetailSize == "72");
+
+            setAct($(#tgt-fg), activeTarget == "fg");
+            setAct($(#tgt-dfg), activeTarget == "dfg");
+            setAct($(#tgt-bg), activeTarget == "bg");
+        }
+
+        function savePrivacyNow(msg) {
+            var t = $(#pm-title-input).value || "";
+            var d = $(#pm-detail-input).value || "";
+            var fg = $(#pm-fg-input).value || "#FFFFFF";
+            var dfg = $(#pm-detail-fg-input).value || "#E2E8F0";
+            var bg = $(#pm-bg-input).value || "#000000";
+            var img = $(#pm-bg-img-input).value || "";
+            if (p.setOption) {
+                p.setOption("privacy-mode-detail-color", dfg);
+                p.setOption("privacy-mode-title-size", curTitleSize);
+                p.setOption("privacy-mode-detail-size", curDetailSize);
+            }
+            if (p.onSavePrivacy) {
+                p.onSavePrivacy(t, d, fg, bg, img);
+            }
+            if (msg) $(#pm-status).text = msg;
+        }
+
+        function applyPickedColor(hex) {
+            if (activeTarget == "fg") $(#pm-fg-input).value = hex;
+            else if (activeTarget == "dfg") $(#pm-detail-fg-input).value = hex;
+            else $(#pm-bg-input).value = hex;
+            $(#pm-preview-dot).style#background = hex;
+            savePrivacyNow("Đã cập nhật màu " + hex);
+        }
+
+        var curHue = 200.0;
+        var curLit = 50.0;
+        var pmSaveTimerPending = false;
+
+        view.setTheme = function(dark) {
+            applyDarkTheme(!!dark);
+        }
+
+        function self.closing() {
+            if (p.onClose) p.onClose();
+            return true;
+        }
+
+        function updatePmSliderVisuals() {
+            var huePct = Math.max(0.0, Math.min(100.0, curHue / 360.0 * 100.0));
+            var litPct = Math.max(0.0, Math.min(100.0, (curLit - 5.0) / 90.0 * 100.0));
+            if ($(#pm-hue-thumb)) $(#pm-hue-thumb).style#left = String.printf("%.1f%%", huePct);
+            if ($(#pm-lit-thumb)) $(#pm-lit-thumb).style#left = String.printf("%.1f%%", litPct);
+            var pureHue = hslToHex(curHue, 90.0, 50.0);
+            if ($(#pm-lit-bar)) {
+                $(#pm-lit-bar).style#background = "linear-gradient(to right, #000000, " + pureHue + ", #FFFFFF)";
+            }
+        }
+
+        function self.ready() {
+            try { view.windowFrame = #solid; } catch(e) {}
+            if (p.icon) {
+                try { view.windowIcon = self.url(p.icon); } catch(e) {}
+                if ($(#pm-tb-icon)) {
+                    try { $(#pm-tb-icon).style#background-image = "url('" + p.icon + "')"; } catch(e) {}
+                }
+            }
+            applyDarkTheme(!!p.dark);
+            if (p.getOption) {
+                $(#pm-title-input).value = p.getOption("privacy-mode-text") || DEFAULT_PM_TITLE;
+                $(#pm-detail-input).value = p.getOption("privacy-mode-detail") || DEFAULT_PM_DETAIL;
+                $(#pm-fg-input).value = p.getOption("privacy-mode-fg-color") || "#FFFFFF";
+                $(#pm-detail-fg-input).value = p.getOption("privacy-mode-detail-color") || "#E2E8F0";
+                $(#pm-bg-input).value = p.getOption("privacy-mode-bg-color") || "#000000";
+                curTitleSize = p.getOption("privacy-mode-title-size") || "72";
+                curDetailSize = p.getOption("privacy-mode-detail-size") || "42";
+                $(#pm-bg-img-input).value = p.getOption("privacy-mode-bg-image") || "";
+            }
+            function bindPmBar(barEl, onRatio) {
+                if (!barEl) return;
+                var dragging = false;
+                function handleEvt(evt, immediate) {
+                    var w = barEl.box(#width);
+                    if (w <= 0) w = 200;
+                    var ratio = evt.x.toFloat() / w.toFloat();
+                    if (ratio < 0.0) ratio = 0.0;
+                    if (ratio > 1.0) ratio = 1.0;
+                    onRatio(ratio, immediate);
+                }
+                barEl << event mousedown (evt) {
+                    if (evt.mainButton) { dragging = true; this.capture(true); handleEvt(evt, false); return true; }
+                };
+                barEl << event mousemove (evt) {
+                    if (dragging) { handleEvt(evt, false); return true; }
+                };
+                barEl << event mouseup (evt) {
+                    if (dragging) { dragging = false; this.capture(false); handleEvt(evt, true); return true; }
+                };
+            }
+            bindPmBar($(#pm-hue-bar), function(r, imm) {
+                curHue = r * 360.0;
+                updatePmFromSliders(imm);
+            });
+            bindPmBar($(#pm-lit-bar), function(r, imm) {
+                curLit = 5.0 + r * 90.0;
+                updatePmFromSliders(imm);
+            });
+            refreshPills();
+            updatePmSliderVisuals();
+        }
+
+        function closeSelf() {
+            pmSaveTimerPending = false;
+            if (p && p.onClose) { try { p.onClose(); } catch(e) {} }
+            view.close();
+        }
+        self << event click $(#pm-tb-close) { closeSelf(); }
+        self << event click $(#pm-close-btn) { closeSelf(); }
+        self << event click $(#pm-save-btn) { savePrivacyNow("Đã lưu cấu hình màn hình bảo mật!"); }
+        self << event click $(#pm-reset-btn) {
+            $(#pm-title-input).value = DEFAULT_PM_TITLE;
+            $(#pm-detail-input).value = DEFAULT_PM_DETAIL;
+            $(#pm-fg-input).value = "#FFFFFF";
+            $(#pm-detail-fg-input).value = "#E2E8F0";
+            $(#pm-bg-input).value = "#000000";
+            curTitleSize = "72";
+            curDetailSize = "42";
+            $(#pm-bg-img-input).value = "";
+            if (p.setOption) {
+                p.setOption("privacy-mode-detail-color", "");
+                p.setOption("privacy-mode-title-size", "");
+                p.setOption("privacy-mode-detail-size", "");
+            }
+            if (p.onSavePrivacy) p.onSavePrivacy("", "", "", "", "");
+            refreshPills();
+            $(#pm-status).text = "Đã khôi phục mặc định!";
+        }
+        self << event click $(#pm-pick-img-btn) {
+            var picked = view.selectFile(#open, "Image Files (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All Files (*.*)|*.*");
+            if (picked) $(#pm-bg-img-input).value = URL.toPath(picked.toString());
+        }
+        self << event click $(#pm-clear-img-btn) { $(#pm-bg-img-input).value = ""; }
+
+        self << event click $(#tgt-fg) { activeTarget = "fg"; refreshPills(); }
+        self << event click $(#tgt-dfg) { activeTarget = "dfg"; refreshPills(); }
+        self << event click $(#tgt-bg) { activeTarget = "bg"; refreshPills(); }
+
+        self << event click $(#tsz-52) { curTitleSize = "52"; refreshPills(); savePrivacyNow("Cỡ tiêu đề: Nhỏ"); }
+        self << event click $(#tsz-72) { curTitleSize = "72"; refreshPills(); savePrivacyNow("Cỡ tiêu đề: Vừa"); }
+        self << event click $(#tsz-96) { curTitleSize = "96"; refreshPills(); savePrivacyNow("Cỡ tiêu đề: To"); }
+        self << event click $(#tsz-120) { curTitleSize = "120"; refreshPills(); savePrivacyNow("Cỡ tiêu đề: Rất to"); }
+
+        self << event click $(#dsz-32) { curDetailSize = "32"; refreshPills(); savePrivacyNow("Cỡ nội dung: Nhỏ"); }
+        self << event click $(#dsz-42) { curDetailSize = "42"; refreshPills(); savePrivacyNow("Cỡ nội dung: Vừa"); }
+        self << event click $(#dsz-58) { curDetailSize = "58"; refreshPills(); savePrivacyNow("Cỡ nội dung: To"); }
+        self << event click $(#dsz-72) { curDetailSize = "72"; refreshPills(); savePrivacyNow("Cỡ nội dung: Rất to"); }
+
+        function updatePmFromSliders(immediate) {
+            updatePmSliderVisuals();
+            var hex = hslToHex(curHue, 90, curLit);
+            if (activeTarget == "fg") $(#pm-fg-input).value = hex;
+            else if (activeTarget == "dfg") $(#pm-detail-fg-input).value = hex;
+            else $(#pm-bg-input).value = hex;
+            $(#pm-preview-dot).style#background = hex;
+            if (immediate) {
+                pmSaveTimerPending = false;
+                savePrivacyNow("Đã cập nhật màu " + hex);
+            } else if (!pmSaveTimerPending) {
+                pmSaveTimerPending = true;
+                self.timer(40ms, function() {
+                    pmSaveTimerPending = false;
+                    savePrivacyNow("Đã cập nhật màu " + hex);
+                });
+            }
+        }
+
+        self << event click $(#sw-1) { applyPickedColor("#FFFFFF"); }
+        self << event click $(#sw-2) { applyPickedColor("#000000"); }
+        self << event click $(#sw-3) { applyPickedColor("#0F172A"); }
+        self << event click $(#sw-4) { applyPickedColor("#1E3A8A"); }
+        self << event click $(#sw-5) { applyPickedColor("#0284C7"); }
+        self << event click $(#sw-6) { applyPickedColor("#16A34A"); }
+        self << event click $(#sw-7) { applyPickedColor("#FACC15"); }
+        self << event click $(#sw-8) { applyPickedColor("#FB923C"); }
+        self << event click $(#sw-9) { applyPickedColor("#EF4444"); }
+        self << event click $(#sw-10) { applyPickedColor("#EC4899"); }
+    </script>
+</head>
+<body>
+    <div .popup-titlebar role="window-caption">
+        <div #pm-tb-icon .popup-tb-icon />
+        <div .popup-tb-title>Tùy chỉnh màn hình bảo mật — VNview</div>
+        <button #pm-tb-close .popup-tb-close title="Đóng">&#x00D7;</button>
+    </div>
+    <div .pm-body>
+        <div .pm-label>Tiêu đề chính</div>
+        <input|text #pm-title-input .pm-input />
+        <div .pm-row>
+            <span style="font-size:12px;">Cỡ tiêu đề:</span>
+            <button #tsz-52 .pm-pill>Nhỏ</button>
+            <button #tsz-72 .pm-pill>Vừa</button>
+            <button #tsz-96 .pm-pill>To</button>
+            <button #tsz-120 .pm-pill>Rất to</button>
+            <input|text #pm-fg-input .pm-hex value="#FFFFFF" />
+        </div>
+
+        <div .pm-label>Nội dung chi tiết</div>
+        <textarea #pm-detail-input .pm-textarea />
+        <div .pm-row>
+            <span style="font-size:12px;">Cỡ nội dung:</span>
+            <button #dsz-32 .pm-pill>Nhỏ</button>
+            <button #dsz-42 .pm-pill>Vừa</button>
+            <button #dsz-58 .pm-pill>To</button>
+            <button #dsz-72 .pm-pill>Rất to</button>
+            <input|text #pm-detail-fg-input .pm-hex value="#E2E8F0" />
+        </div>
+
+        <div .pm-label>Màu nền: <input|text #pm-bg-input .pm-hex value="#000000" style="margin-left:6px;" /></div>
+
+        <div .pm-picker-box>
+            <div .pm-row style="margin-top:0;">
+                <span style="font-size:12px;font-weight:700;">Áp dụng màu cho:</span>
+                <button #tgt-fg .pm-pill>Chữ tiêu đề</button>
+                <button #tgt-dfg .pm-pill>Chữ nội dung</button>
+                <button #tgt-bg .pm-pill>Màu nền</button>
+                <div #pm-preview-dot style="width:20px;height:20px;border-radius:4px;border:1px solid #94A3B8;background:#FFFFFF;" />
+            </div>
+            <div .pm-row style="margin-top:6px;">
+                <span style="font-size:11.5px;width:58px;">Tông màu:</span>
+                <div #pm-hue-bar .pm-slider-track>
+                    <div #pm-hue-thumb .pm-slider-thumb style="left:55%;" />
+                </div>
+            </div>
+            <div .pm-row style="margin-top:6px;">
+                <span style="font-size:11.5px;width:58px;">Độ sáng:</span>
+                <div #pm-lit-bar .pm-slider-track>
+                    <div #pm-lit-thumb .pm-slider-thumb style="left:50%;" />
+                </div>
+            </div>
+            <div .pm-row style="margin-top:6px;">
+                <button #sw-1 .pm-swatch style="background:#FFFFFF;" />
+                <button #sw-2 .pm-swatch style="background:#000000;" />
+                <button #sw-3 .pm-swatch style="background:#0F172A;" />
+                <button #sw-4 .pm-swatch style="background:#1E3A8A;" />
+                <button #sw-5 .pm-swatch style="background:#0284C7;" />
+                <button #sw-6 .pm-swatch style="background:#16A34A;" />
+                <button #sw-7 .pm-swatch style="background:#FACC15;" />
+                <button #sw-8 .pm-swatch style="background:#FB923C;" />
+                <button #sw-9 .pm-swatch style="background:#EF4444;" />
+                <button #sw-10 .pm-swatch style="background:#EC4899;" />
+            </div>
+        </div>
+
+        <div .pm-label>Hình ảnh thay thế nền (tùy chọn)</div>
+        <div .pm-row>
+            <input|text #pm-bg-img-input .pm-input readonly novalue="(Chưa chọn ảnh)" />
+            <button #pm-pick-img-btn .pm-btn>Chọn ảnh</button>
+            <button #pm-clear-img-btn .pm-btn>Xóa</button>
+        </div>
+    </div>
+    <div .pm-footer>
+        <div #pm-status />
+        <button #pm-reset-btn .pm-btn>Mặc định</button>
+        <button #pm-close-btn .pm-btn .pm-btn-close>Đóng</button>
+        <button #pm-save-btn .pm-btn .pm-btn-primary>Lưu</button>
+    </div>
+</body>
+</html>

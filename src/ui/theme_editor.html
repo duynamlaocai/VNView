@@ -1,0 +1,586 @@
+<html window-frame="solid" window-resizable="true">
+<head>
+    <style>
+        @import url(common.css);
+        html, body {
+            margin: 0;
+            padding: 0;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            background: #F8FAFC;
+            color: #0F172A;
+            size: *;
+            overflow: hidden;
+            flow: vertical;
+            border: 1px solid #CBD5E1;
+        }
+        html.darktheme, html.darktheme body {
+            background: #0B1120;
+            color: #F8FAFC;
+            border-color: #1E293B;
+        }
+        .popup-titlebar {
+            flow: horizontal;
+            width: *;
+            height: 36px;
+            padding: 0 6px 0 12px;
+            vertical-align: middle;
+            border-spacing: 8px;
+            background: #EEF2F7;
+            border-bottom: 1px solid #D5DEE9;
+            color: #0F172A;
+        }
+        html.darktheme .popup-titlebar {
+            background: #111827;
+            border-bottom-color: #1E293B;
+            color: #F8FAFC;
+        }
+        .popup-tb-icon {
+            size: 18px;
+            background-size: 18px 18px;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+        .popup-tb-title {
+            width: *;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .popup-tb-close {
+            width: 28px;
+            height: 26px;
+            line-height: 24px;
+            text-align: center;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            color: #475569;
+            border: none;
+            background: transparent;
+        }
+        .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
+        html.darktheme .popup-tb-close { color: #CBD5E1; }
+        html.darktheme .popup-tb-close:hover { background: #EF4444; color: #FFFFFF; }
+
+        .te-body { padding: 10px 14px; overflow-y: auto; size: *; }
+        .te-label { font-size: 12.5px; font-weight: 700; margin-top: 8px; margin-bottom: 4px; color: #0284C7; }
+        html.darktheme .te-label { color: #38BDF8; }
+        .te-row { flow: horizontal; border-spacing: 6px; vertical-align: middle; margin-top: 4px; }
+        .te-wrap { flow: horizontal-flow; border-spacing: 5px; vertical-align: middle; }
+        .te-pill {
+            padding: 4px 9px;
+            border-radius: 4px;
+            border: 1px solid #CBD5E1;
+            background: #FFFFFF;
+            color: #0F172A;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .te-pill.active { background: #0284C7; border-color: #0284C7; color: #FFFFFF; }
+        html.darktheme .te-pill { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        html.darktheme .te-pill.active { background: #0284C7; border-color: #0284C7; color: #FFFFFF; }
+        .te-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid #94A3B8; cursor: pointer; padding: 0; }
+        .te-hex { width: 78px; padding: 3px 6px; border: 1px solid #CBD5E1; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: #FFF; color: #0F172A; }
+        html.darktheme .te-hex { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        .te-hex-lbl { font-size: 11.5px; width: 72px; }
+        .te-picker-box {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            background: #FFFFFF;
+        }
+        html.darktheme .te-picker-box { background: #111827; border-color: #1E293B; }
+        .te-picker-split {
+            flow: horizontal;
+            border-spacing: 10px;
+            vertical-align: middle;
+            margin-top: 6px;
+        }
+        #te-wheel {
+            width: 120px;
+            height: 120px;
+            cursor: crosshair;
+            border-radius: 60px;
+        }
+        .te-sliders-col {
+            width: *;
+            flow: vertical;
+            border-spacing: 6px;
+        }
+        .te-slider-track {
+            width: *;
+            height: 16px;
+            border-radius: 8px;
+            border: 1px solid #94A3B8;
+            position: relative;
+            cursor: pointer;
+        }
+        #te-hue-bar {
+            background: linear-gradient(to right, #FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000);
+        }
+        #te-lit-bar {
+            background: linear-gradient(to right, #000000, #0284C7, #FFFFFF);
+        }
+        .te-slider-thumb {
+            position: absolute;
+            top: -2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: #FFFFFF;
+            border: 2px solid #0F172A;
+            margin-left: -8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+        }
+        .te-btn { padding: 6px 12px; border-radius: 5px; border: 1px solid #CBD5E1; background: #E2E8F0; color: #0F172A; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+        html.darktheme .te-btn { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+        .te-btn-primary { background: #0284C7 !important; border-color: #0284C7 !important; color: #FFFFFF !important; }
+        .te-btn-close {
+            color: #DC2626 !important;
+            border-color: #FCA5A5 !important;
+            font-weight: 700;
+            background: #FEF2F2 !important;
+        }
+        html.darktheme .te-btn-close {
+            color: #F87171 !important;
+            border-color: #7F1D1D !important;
+            background: #450A0A !important;
+        }
+        .te-footer { padding: 9px 14px; border-top: 1px solid #E2E8F0; flow: horizontal; border-spacing: 8px; horizontal-align: right; }
+        html.darktheme .te-footer { border-top-color: #1E293B; }
+        #te-status { width: *; font-size: 12px; color: #16A34A; font-weight: 600; vertical-align: middle; }
+    </style>
+    <script type="text/tiscript">
+        include "common.tis";
+        var p = view.parameters || {};
+        var activeTarget = "bg";
+        var curFontScale = "";
+        var curIdSize = "";
+        var curHue = 205.0;
+        var curSat = 90.0;
+        var curLit = 50.0;
+        var wheelImg = null;
+        var applyTimerPending = false;
+
+        function hslToRgbArr(h, s, l) {
+            h = ((h % 360.0) + 360.0) % 360.0;
+            s /= 100.0;
+            l /= 100.0;
+            var c = (1.0 - Math.abs(2.0 * l - 1.0)) * s;
+            var x = c * (1.0 - Math.abs(((h / 60.0) % 2.0) - 1.0));
+            var m = l - c / 2.0;
+            var r = 0.0, g = 0.0, b = 0.0;
+            if (h < 60) { r = c; g = x; }
+            else if (h < 120) { r = x; g = c; }
+            else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; }
+            else if (h < 300) { r = x; b = c; }
+            else { r = c; b = x; }
+            var rr = Math.round((r + m) * 255.0);
+            var gg = Math.round((g + m) * 255.0);
+            var bb = Math.round((b + m) * 255.0);
+            if (rr < 0) rr = 0; if (rr > 255) rr = 255;
+            if (gg < 0) gg = 0; if (gg > 255) gg = 255;
+            if (bb < 0) bb = 0; if (bb > 255) bb = 255;
+            return [rr, gg, bb];
+        }
+
+        function hslToHex(h, s, l) {
+            var rgb = hslToRgbArr(h, s, l);
+            function hex2(n) {
+                var s2 = n.toString(16).toUpperCase();
+                return s2.length < 2 ? ("0" + s2) : s2;
+            }
+            return "#" + hex2(rgb[0]) + hex2(rgb[1]) + hex2(rgb[2]);
+        }
+
+        function buildWheelImage() {
+            var sz = 120;
+            var cx = 60.0, cy = 60.0, rad = 58.0;
+            wheelImg = new Image(sz, sz, function(gfx) {
+                gfx.noLine();
+                for (var deg = 0; deg < 360; deg += 2) {
+                    var a1 = deg * Math.PI / 180.0;
+                    var a2 = (deg + 2.5) * Math.PI / 180.0;
+                    var rgb = hslToRgbArr(deg.toFloat(), 100.0, 50.0);
+                    gfx.fillColor(color(rgb[0], rgb[1], rgb[2]));
+                    gfx.polygon([
+                        cx, cy,
+                        cx + rad * Math.cos(a1), cy + rad * Math.sin(a1),
+                        cx + rad * Math.cos(a2), cy + rad * Math.sin(a2)
+                    ]);
+                }
+                gfx.fillRadialGradient(cx, cy, rad, color(255, 255, 255, 255), color(255, 255, 255, 0));
+                gfx.ellipse(cx, cy, rad, rad);
+            });
+        }
+
+        function updateSliderVisuals() {
+            var huePct = Math.max(0.0, Math.min(100.0, curHue / 360.0 * 100.0));
+            var litPct = Math.max(0.0, Math.min(100.0, (curLit - 5.0) / 90.0 * 100.0));
+            if ($(#te-hue-thumb)) $(#te-hue-thumb).style#left = String.printf("%.1f%%", huePct);
+            if ($(#te-lit-thumb)) $(#te-lit-thumb).style#left = String.printf("%.1f%%", litPct);
+            var pureHue = hslToHex(curHue, curSat, 50.0);
+            if ($(#te-lit-bar)) {
+                $(#te-lit-bar).style#background = "linear-gradient(to right, #000000, " + pureHue + ", #FFFFFF)";
+            }
+            if ($(#te-wheel)) $(#te-wheel).refresh();
+        }
+
+        function setAct(el, cond) {
+            if (el) el.attributes.toggleClass("active", !!cond);
+        }
+
+        function refreshPills() {
+            setAct($(#fs-def), curFontScale == "");
+            setAct($(#fs-12), curFontScale == "12px");
+            setAct($(#fs-14), curFontScale == "14px");
+            setAct($(#fs-16), curFontScale == "16px");
+            setAct($(#fs-18), curFontScale == "18px");
+
+            setAct($(#ids-def), curIdSize == "");
+            setAct($(#ids-26), curIdSize == "26px");
+            setAct($(#ids-30), curIdSize == "30px");
+            setAct($(#ids-34), curIdSize == "34px");
+            setAct($(#ids-38), curIdSize == "38px");
+
+            setAct($(#tgt-bg), activeTarget == "bg");
+            setAct($(#tgt-card), activeTarget == "card");
+            setAct($(#tgt-title), activeTarget == "title");
+            setAct($(#tgt-text), activeTarget == "text");
+            setAct($(#tgt-id), activeTarget == "id");
+            setAct($(#tgt-copy), activeTarget == "copy");
+            setAct($(#tgt-accent), activeTarget == "accent");
+        }
+
+        function saveAndApply(msg) {
+            if (p.setOption) {
+                p.setOption("ui-custom-bg", ($(#te-bg).value || "").trim());
+                p.setOption("ui-custom-card", ($(#te-card).value || "").trim());
+                p.setOption("ui-custom-title", ($(#te-title).value || "").trim());
+                p.setOption("ui-custom-text-color", ($(#te-text-color).value || "").trim());
+                p.setOption("ui-custom-font-scale", curFontScale);
+                p.setOption("ui-custom-id-color", ($(#te-id-color).value || "").trim());
+                p.setOption("ui-custom-id-size", curIdSize);
+                p.setOption("ui-custom-copy-color", ($(#te-copy-color).value || "").trim());
+                p.setOption("ui-custom-accent", ($(#te-accent).value || "").trim());
+            }
+            if (p.onApplyTheme) p.onApplyTheme();
+            if (msg && $(#te-status)) $(#te-status).text = msg;
+        }
+
+        function setTargetInput(hex) {
+            if (activeTarget == "bg") $(#te-bg).value = hex;
+            else if (activeTarget == "card") $(#te-card).value = hex;
+            else if (activeTarget == "title") $(#te-title).value = hex;
+            else if (activeTarget == "text") $(#te-text-color).value = hex;
+            else if (activeTarget == "id") $(#te-id-color).value = hex;
+            else if (activeTarget == "copy") $(#te-copy-color).value = hex;
+            else $(#te-accent).value = hex;
+            if ($(#te-preview-dot)) $(#te-preview-dot).style#background = hex;
+        }
+
+        function applyPickedColor(hex, immediate) {
+            setTargetInput(hex);
+            if (immediate) {
+                applyTimerPending = false;
+                saveAndApply("Đã đổi màu " + hex);
+            } else {
+                if ($(#te-status)) $(#te-status).text = "Đang chọn: " + hex;
+                if (!applyTimerPending) {
+                    applyTimerPending = true;
+                    self.timer(40ms, function() {
+                        applyTimerPending = false;
+                        saveAndApply("Đã đổi màu " + hex);
+                    });
+                }
+            }
+        }
+
+        function updateFromSliders(immediate) {
+            updateSliderVisuals();
+            applyPickedColor(hslToHex(curHue, curSat, curLit), immediate);
+        }
+
+        view.setTheme = function(dark) {
+            applyDarkTheme(!!dark);
+        }
+
+        function self.closing() {
+            if (p.onClose) p.onClose();
+            return true;
+        }
+
+        function self.ready() {
+            try { view.windowFrame = #solid; } catch(e) {}
+            try { view.windowMinSize = (450, 620); } catch(e) {}
+            if (p.icon) {
+                try { view.windowIcon = self.url(p.icon); } catch(e) {}
+                if ($(#te-tb-icon)) {
+                    try { $(#te-tb-icon).style#background-image = "url('" + p.icon + "')"; } catch(e) {}
+                }
+            }
+            applyDarkTheme(!!p.dark);
+            buildWheelImage();
+
+            var wheelEl = $(#te-wheel);
+            if (wheelEl) {
+                wheelEl.paintContent = function(gfx) {
+                    if (wheelImg) gfx.drawImage(wheelImg, 0, 0);
+                    var rad = 58.0;
+                    var dist = (curSat / 100.0) * rad;
+                    var a = curHue * Math.PI / 180.0;
+                    var px = 60.0 + dist * Math.cos(a);
+                    var py = 60.0 + dist * Math.sin(a);
+                    gfx.noFill();
+                    gfx.strokeWidth(2.0);
+                    gfx.strokeColor(color(255, 255, 255));
+                    gfx.ellipse(px, py, 5.5, 5.5);
+                    gfx.strokeWidth(1.0);
+                    gfx.strokeColor(color(15, 23, 42));
+                    gfx.ellipse(px, py, 4.0, 4.0);
+                    return true;
+                };
+                var wheelDragging = false;
+                function pickWheel(evt, immediate) {
+                    var dx = evt.x - 60.0;
+                    var dy = evt.y - 60.0;
+                    var dist = Math.sqrt(dx * dx + dy * dy);
+                    var rad = 58.0;
+                    curHue = (Math.atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0;
+                    curSat = Math.min(100.0, (dist / rad) * 100.0);
+                    updateFromSliders(immediate);
+                }
+                wheelEl << event mousedown (evt) {
+                    if (evt.mainButton) {
+                        wheelDragging = true;
+                        this.capture(true);
+                        pickWheel(evt, false);
+                        return true;
+                    }
+                };
+                wheelEl << event mousemove (evt) {
+                    if (wheelDragging) {
+                        pickWheel(evt, false);
+                        return true;
+                    }
+                };
+                wheelEl << event mouseup (evt) {
+                    if (wheelDragging) {
+                        wheelDragging = false;
+                        this.capture(false);
+                        pickWheel(evt, true);
+                        return true;
+                    }
+                };
+            }
+
+            function bindBar(barEl, onRatio) {
+                if (!barEl) return;
+                var dragging = false;
+                function handleEvt(evt, immediate) {
+                    var w = barEl.box(#width);
+                    if (w <= 0) w = 200;
+                    var ratio = evt.x.toFloat() / w.toFloat();
+                    if (ratio < 0.0) ratio = 0.0;
+                    if (ratio > 1.0) ratio = 1.0;
+                    onRatio(ratio, immediate);
+                }
+                barEl << event mousedown (evt) {
+                    if (evt.mainButton) {
+                        dragging = true;
+                        this.capture(true);
+                        handleEvt(evt, false);
+                        return true;
+                    }
+                };
+                barEl << event mousemove (evt) {
+                    if (dragging) {
+                        handleEvt(evt, false);
+                        return true;
+                    }
+                };
+                barEl << event mouseup (evt) {
+                    if (dragging) {
+                        dragging = false;
+                        this.capture(false);
+                        handleEvt(evt, true);
+                        return true;
+                    }
+                };
+            }
+
+            bindBar($(#te-hue-bar), function(ratio, immediate) {
+                curHue = ratio * 360.0;
+                curSat = 92.0;
+                updateFromSliders(immediate);
+            });
+            bindBar($(#te-lit-bar), function(ratio, immediate) {
+                curLit = 5.0 + ratio * 90.0;
+                updateFromSliders(immediate);
+            });
+
+            if (p.getOption) {
+                $(#te-bg).value = p.getOption("ui-custom-bg") || "";
+                $(#te-card).value = p.getOption("ui-custom-card") || "";
+                $(#te-title).value = p.getOption("ui-custom-title") || "";
+                $(#te-text-color).value = p.getOption("ui-custom-text-color") || "";
+                curFontScale = p.getOption("ui-custom-font-scale") || "";
+                $(#te-id-color).value = p.getOption("ui-custom-id-color") || "";
+                curIdSize = p.getOption("ui-custom-id-size") || "";
+                $(#te-copy-color).value = p.getOption("ui-custom-copy-color") || "";
+                $(#te-accent).value = p.getOption("ui-custom-accent") || "";
+            }
+            refreshPills();
+            updateSliderVisuals();
+        }
+
+        function closeSelf() {
+            applyTimerPending = false;
+            if (p && p.onClose) { try { p.onClose(); } catch(e) {} }
+            view.close();
+        }
+        self << event click $(#te-tb-close) { closeSelf(); }
+        self << event click $(#te-close-btn) { closeSelf(); }
+        self << event click $(#te-save-btn) { saveAndApply("Đã lưu giao diện!"); }
+        self << event click $(#te-reset-btn) {
+            $(#te-bg).value = "";
+            $(#te-card).value = "";
+            $(#te-title).value = "";
+            $(#te-text-color).value = "";
+            curFontScale = "";
+            $(#te-id-color).value = "";
+            curIdSize = "";
+            $(#te-copy-color).value = "";
+            $(#te-accent).value = "";
+            refreshPills();
+            saveAndApply("Đã khôi phục mặc định!");
+        }
+
+        self << event click $(#tgt-bg) { activeTarget = "bg"; refreshPills(); }
+        self << event click $(#tgt-card) { activeTarget = "card"; refreshPills(); }
+        self << event click $(#tgt-title) { activeTarget = "title"; refreshPills(); }
+        self << event click $(#tgt-text) { activeTarget = "text"; refreshPills(); }
+        self << event click $(#tgt-id) { activeTarget = "id"; refreshPills(); }
+        self << event click $(#tgt-copy) { activeTarget = "copy"; refreshPills(); }
+        self << event click $(#tgt-accent) { activeTarget = "accent"; refreshPills(); }
+
+        self << event click $(#fs-def) { curFontScale = ""; refreshPills(); saveAndApply("Cỡ chữ: Mặc định"); }
+        self << event click $(#fs-12) { curFontScale = "12px"; refreshPills(); saveAndApply("Cỡ chữ: Nhỏ"); }
+        self << event click $(#fs-14) { curFontScale = "14px"; refreshPills(); saveAndApply("Cỡ chữ: Vừa"); }
+        self << event click $(#fs-16) { curFontScale = "16px"; refreshPills(); saveAndApply("Cỡ chữ: To"); }
+        self << event click $(#fs-18) { curFontScale = "18px"; refreshPills(); saveAndApply("Cỡ chữ: Rất to"); }
+
+        self << event click $(#ids-def) { curIdSize = ""; refreshPills(); saveAndApply("Cỡ ID: Mặc định"); }
+        self << event click $(#ids-26) { curIdSize = "26px"; refreshPills(); saveAndApply("Cỡ ID: 26px"); }
+        self << event click $(#ids-30) { curIdSize = "30px"; refreshPills(); saveAndApply("Cỡ ID: 30px"); }
+        self << event click $(#ids-34) { curIdSize = "34px"; refreshPills(); saveAndApply("Cỡ ID: 34px"); }
+        self << event click $(#ids-38) { curIdSize = "38px"; refreshPills(); saveAndApply("Cỡ ID: 38px"); }
+
+        self << event change $(.te-hex) { saveAndApply("Đã cập nhật mã màu"); }
+
+        self << event click $(#sw-1) { applyPickedColor("#FFFFFF", true); }
+        self << event click $(#sw-2) { applyPickedColor("#000000", true); }
+        self << event click $(#sw-3) { applyPickedColor("#0F172A", true); }
+        self << event click $(#sw-4) { applyPickedColor("#1E293B", true); }
+        self << event click $(#sw-5) { applyPickedColor("#EFF6FF", true); }
+        self << event click $(#sw-6) { applyPickedColor("#0284C7", true); }
+        self << event click $(#sw-7) { applyPickedColor("#16A34A", true); }
+        self << event click $(#sw-8) { applyPickedColor("#FACC15", true); }
+        self << event click $(#sw-9) { applyPickedColor("#EF4444", true); }
+        self << event click $(#sw-10) { applyPickedColor("#7C3AED", true); }
+    </script>
+</head>
+<body>
+    <div .popup-titlebar role="window-caption">
+        <div #te-tb-icon .popup-tb-icon />
+        <div .popup-tb-title>Tùy chỉnh giao diện chính — VNview</div>
+        <button #te-tb-close .popup-tb-close title="Đóng">&#x00D7;</button>
+    </div>
+    <div .te-body>
+        <div .te-label style="margin-top:2px;">Cỡ chữ toàn bộ giao diện chính</div>
+        <div .te-row>
+            <button #fs-def .te-pill>Mặc định</button>
+            <button #fs-12 .te-pill>Nhỏ</button>
+            <button #fs-14 .te-pill>Vừa</button>
+            <button #fs-16 .te-pill>To</button>
+            <button #fs-18 .te-pill>Rất to</button>
+        </div>
+
+        <div .te-label>Cỡ chữ số ID của bạn</div>
+        <div .te-row>
+            <button #ids-def .te-pill>Mặc định</button>
+            <button #ids-26 .te-pill>26px</button>
+            <button #ids-30 .te-pill>30px</button>
+            <button #ids-34 .te-pill>34px</button>
+            <button #ids-38 .te-pill>38px</button>
+        </div>
+
+        <div .te-picker-box>
+            <div .te-label style="margin-top:0;">Chọn mục cần đổi màu:</div>
+            <div .te-wrap>
+                <button #tgt-bg .te-pill>Màu nền chính</button>
+                <button #tgt-card .te-pill>Màu khung thẻ</button>
+                <button #tgt-title .te-pill>Màu tiêu đề</button>
+                <button #tgt-text .te-pill>Màu chữ phụ</button>
+                <button #tgt-id .te-pill>Màu số ID</button>
+                <button #tgt-copy .te-pill>Màu nút Sao chép</button>
+                <button #tgt-accent .te-pill>Màu nút Kết nối</button>
+                <div #te-preview-dot style="width:20px;height:20px;border-radius:4px;border:1px solid #94A3B8;background:#0284C7;" />
+            </div>
+
+            <div .te-picker-split>
+                <div #te-wheel title="Kéo chọn màu trên vòng tròn nhiều màu" />
+                <div .te-sliders-col>
+                    <div style="font-size:11.5px;font-weight:600;">Tông màu (kéo thanh để đổi màu):</div>
+                    <div #te-hue-bar .te-slider-track>
+                        <div #te-hue-thumb .te-slider-thumb style="left:57%;" />
+                    </div>
+                    <div style="font-size:11.5px;font-weight:600;margin-top:2px;">Độ sáng (tối — sáng):</div>
+                    <div #te-lit-bar .te-slider-track>
+                        <div #te-lit-thumb .te-slider-thumb style="left:50%;" />
+                    </div>
+                </div>
+            </div>
+
+            <div .te-row style="margin-top:8px;">
+                <button #sw-1 .te-swatch style="background:#FFFFFF;" />
+                <button #sw-2 .te-swatch style="background:#000000;" />
+                <button #sw-3 .te-swatch style="background:#0F172A;" />
+                <button #sw-4 .te-swatch style="background:#1E293B;" />
+                <button #sw-5 .te-swatch style="background:#EFF6FF;" />
+                <button #sw-6 .te-swatch style="background:#0284C7;" />
+                <button #sw-7 .te-swatch style="background:#16A34A;" />
+                <button #sw-8 .te-swatch style="background:#FACC15;" />
+                <button #sw-9 .te-swatch style="background:#EF4444;" />
+                <button #sw-10 .te-swatch style="background:#7C3AED;" />
+            </div>
+        </div>
+
+        <div .te-label>Mã màu đang áp dụng</div>
+        <div .te-row>
+            <span .te-hex-lbl>Màu nền:</span><input|text #te-bg .te-hex novalue="Mặc định" />
+            <span .te-hex-lbl>Màu khung:</span><input|text #te-card .te-hex novalue="Mặc định" />
+        </div>
+        <div .te-row>
+            <span .te-hex-lbl>Màu tiêu đề:</span><input|text #te-title .te-hex novalue="Mặc định" />
+            <span .te-hex-lbl>Màu chữ phụ:</span><input|text #te-text-color .te-hex novalue="Mặc định" />
+        </div>
+        <div .te-row>
+            <span .te-hex-lbl>Màu số ID:</span><input|text #te-id-color .te-hex novalue="Mặc định" />
+            <span .te-hex-lbl>Nút Sao chép:</span><input|text #te-copy-color .te-hex novalue="Mặc định" />
+        </div>
+        <div .te-row>
+            <span .te-hex-lbl>Nút Kết nối:</span><input|text #te-accent .te-hex novalue="Mặc định" />
+        </div>
+    </div>
+    <div .te-footer>
+        <div #te-status />
+        <button #te-reset-btn .te-btn>Mặc định</button>
+        <button #te-close-btn .te-btn .te-btn-close>Đóng</button>
+        <button #te-save-btn .te-btn .te-btn-primary>Lưu</button>
+    </div>
+</body>
+</html>

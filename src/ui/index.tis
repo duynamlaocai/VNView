@@ -122,12 +122,6 @@ function createNewConnect(id, type) {
     id = id.replace(/\s/g, "");
     app.remote_id.value = formatId(id);
     if (!id) return;
-    var lic = null;
-    try { lic = JSON.parse(handler.check_license_before_connect()); } catch(e) {}
-    if (!lic || !lic.ok) {
-        showLicenseModal(lic && lic.message ? lic.message : "Vui lòng kích hoạt Key bản quyền trước khi bắt đầu kết nối.");
-        return;
-    }
     var force_relay = false; 
     if (id == my_id && !(type == "connect" && handler.own_id_reaches_other_session())) {
         msgbox("custom-error", "Error", "This ID belongs to this computer. To reach it, connect from another device.");
@@ -253,13 +247,12 @@ function getUserName() {
 
 function updateTheme() {
     var root_element = self;
-    if (handler.get_option("allow-darktheme") == "Y") {
-        root_element.attributes.toggleClass("darktheme", true);
-        try { view.nativeTheme(true); } catch (e) {}
-    } else {
-        root_element.attributes.toggleClass("darktheme", false);
-        try { view.nativeTheme(false); } catch (e) {}
-    }
+    var isDark = handler.get_option("allow-darktheme") == "Y";
+    root_element.attributes.toggleClass("darktheme", isDark);
+    try { view.nativeTheme(isDark); } catch (e) {}
+    if (settingsPopup) { try { settingsPopup.setTheme(isDark); } catch(e) {} }
+    if (themeEditorPopup) { try { themeEditorPopup.setTheme(isDark); } catch(e) {} }
+    if (privacyEditorPopup) { try { privacyEditorPopup.setTheme(isDark); } catch(e) {} }
     try { applyCustomUiTheme(); } catch (e) {}
 }
 
@@ -598,10 +591,10 @@ class App: Reactor.Component
                     </div>
                     {titlebarMenuOpen ? <div .tb-dropdown>
                         <div #tb-menu-settings .tb-dropdown-item tabindex="0">{translate('Settings')}</div>
-                        <div #tb-menu-theme .tb-dropdown-item .tb-dropdown-toggle tabindex="0">
-                            <span>{translate('Dark Mode')}</span>
+                        <div .tb-dropdown-item .tb-dropdown-toggle>
+                            <span #tb-menu-theme tabindex="0" style="width:*;cursor:pointer;">{translate('Dark Mode')}</span>
                             <button #tb-theme-eye .tb-eye-btn tabindex="0" title="Tùy chỉnh màu nền, tiêu đề, chữ ID... (cửa sổ nổi)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="size:14px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-                            <div class={"toggle-switch " + (handler.get_option("allow-darktheme") == "Y" ? "toggle-on" : "toggle-off")}><div .toggle-knob /></div>
+                            <div #tb-dark-toggle class={"toggle-switch " + (handler.get_option("allow-darktheme") == "Y" ? "toggle-on" : "toggle-off")} tabindex="0"><div .toggle-knob /></div>
                         </div>
                         <div #tb-menu-license .tb-dropdown-item tabindex="0">Bản Quyền &amp; Hỗ Trợ</div>
                         <div #tb-menu-about .tb-dropdown-item tabindex="0">{translate('About') + " VNview"}</div>
@@ -1017,17 +1010,14 @@ class App: Reactor.Component
 		openSettingsPopup();
 	}
 
-	event click $(#tb-theme-eye) (evt) {
+	event click $(#tb-theme-eye) {
 		titlebarMenuOpen = false;
 		app.update();
 		openThemeEditorPopup();
 		return true;
 	}
 
-	event click $(#tb-menu-theme) (evt, me) {
-		if (evt && evt.target && (evt.target.id == "tb-theme-eye" || evt.target.$p(#tb-theme-eye))) {
-			return true;
-		}
+	function toggleTitlebarDark() {
 		titlebarMenuOpen = false;
 		var dark = handler.get_option("allow-darktheme") == "Y";
 		handler.set_option("allow-darktheme", dark ? "" : "Y");
@@ -1035,7 +1025,21 @@ class App: Reactor.Component
 		if (settingsPopup) {
 			try { settingsPopup.setTheme(!dark); } catch(e) {}
 		}
+		if (themeEditorPopup) {
+			try { themeEditorPopup.setTheme(!dark); } catch(e) {}
+		}
+		if (privacyEditorPopup) {
+			try { privacyEditorPopup.setTheme(!dark); } catch(e) {}
+		}
 		app.update();
+	}
+
+	event click $(#tb-menu-theme) {
+		toggleTitlebarDark();
+	}
+
+	event click $(#tb-dark-toggle) {
+		toggleTitlebarDark();
 	}
 
 	event click $(#tb-menu-license) {
@@ -1781,6 +1785,7 @@ function openSettingsPopup() {
     directBase = handler.direct_connections_blocker();
     if (settingsPopup) {
         try {
+            if (!settingsPopup.root || !settingsPopup.root.isVisible) throw "closed";
             settingsPopup.windowState = View.WINDOW_SHOWN;
             settingsPopup.refreshSettings();
             return;
@@ -1822,9 +1827,12 @@ function openSettingsPopup() {
             },
             onSavePrivacy: function(t, d, fg, bg, img) {
                 handler.save_privacy_options((t || "").trim(), (d || "").trim(), (fg || "").trim(), (bg || "").trim(), (img || "").trim());
-                if (settingsPopup) {
-                    try { settingsPopup.refreshSettings(); } catch(e) {}
-                }
+                self.post(function() {
+                    if (settingsPopup) {
+                        try { settingsPopup.refreshSettings(); } catch(e) {}
+                    }
+                    app.update();
+                });
             },
             onClose: function() { settingsPopup = null; },
         },
@@ -1836,6 +1844,7 @@ var privacyEditorPopup = null;
 function openPrivacyEditorPopup() {
     if (privacyEditorPopup) {
         try {
+            if (!privacyEditorPopup.root || !privacyEditorPopup.root.isVisible) throw "closed";
             privacyEditorPopup.windowState = View.WINDOW_SHOWN;
             return;
         } catch(e) {
@@ -1856,11 +1865,14 @@ function openPrivacyEditorPopup() {
             setOption: function(k, v) { handler.set_option(k, v); },
             onSavePrivacy: function(t, d, fg, bg, img) {
                 handler.save_privacy_options((t || "").trim(), (d || "").trim(), (fg || "").trim(), (bg || "").trim(), (img || "").trim());
-                if (settingsPopup) {
-                    try { settingsPopup.refreshSettings(); } catch(e) {}
-                }
-                app.update();
-            }
+                self.post(function() {
+                    if (settingsPopup) {
+                        try { settingsPopup.refreshSettings(); } catch(e) {}
+                    }
+                    app.update();
+                });
+            },
+            onClose: function() { privacyEditorPopup = null; }
         }
     };
     privacyEditorPopup = view.window(params);
@@ -1875,39 +1887,57 @@ function applyCustomUiTheme() {
     var fscale = handler.get_option("ui-custom-font-scale");
     var idc = handler.get_option("ui-custom-id-color");
     var ids = handler.get_option("ui-custom-id-size");
+    var copyc = handler.get_option("ui-custom-copy-color");
     var acc = handler.get_option("ui-custom-accent");
 
     for (var b in $$(body, .app, .custom-titlebar, .main-content)) {
-        b.style#background = bg || undefined;
+        try { b.style#background = bg || undefined; } catch(e) {}
     }
     for (var c in $$(.card-device, .card-remote, .sessions-area)) {
-        c.style#background = card || undefined;
+        try { c.style#background = card || undefined; } catch(e) {}
     }
     for (var h in $$(.card-header, .titlebar-title, .id-label, .id-label > span)) {
-        h.style#color = title || undefined;
-        h.style#font-size = fscale || undefined;
+        try {
+            h.style#color = title || undefined;
+            h.style#font-size = fscale || undefined;
+        } catch(e) {}
     }
     for (var t in $$(.pw-label, #unattendedlabel, .device-name, div.sessions-tab span, .connect-status, #passwordbox)) {
-        t.style#color = txtc || undefined;
-        t.style#font-size = fscale || undefined;
+        try {
+            t.style#color = txtc || undefined;
+            t.style#font-size = fscale || undefined;
+        } catch(e) {}
     }
-    if ($(#idbox)) {
-        $(#idbox).style#color = idc || undefined;
-        $(#idbox).style#font-size = ids || undefined;
+    try {
+        if ($(#idbox)) {
+            $(#idbox).style#color = idc || undefined;
+            $(#idbox).style#font-size = ids || undefined;
+        }
+    } catch(e) {}
+    for (var cp in $$(.copy-pill, .pw-pill, .invite-pill)) {
+        try {
+            cp.style#color = copyc || undefined;
+            cp.style#border-color = copyc || undefined;
+        } catch(e) {}
     }
-    if ($(#connect)) {
-        $(#connect).style#background = acc || undefined;
-        $(#connect).style#border-color = acc || undefined;
-    }
+    try {
+        if ($(#connect)) {
+            $(#connect).style#background = acc || undefined;
+            $(#connect).style#border-color = acc || undefined;
+        }
+    } catch(e) {}
     for (var activeTab in $$(div.sessions-tab span.active)) {
-        activeTab.style#color = acc || title || undefined;
-        activeTab.style#border-color = acc || undefined;
+        try {
+            activeTab.style#color = acc || title || undefined;
+            activeTab.style#border-color = acc || undefined;
+        } catch(e) {}
     }
 }
 
 function openThemeEditorPopup() {
     if (themeEditorPopup) {
         try {
+            if (!themeEditorPopup.root || !themeEditorPopup.root.isVisible) throw "closed";
             themeEditorPopup.windowState = View.WINDOW_SHOWN;
             return;
         } catch(e) {
@@ -1916,8 +1946,8 @@ function openThemeEditorPopup() {
     }
     var params = {
         type: View.FRAME_WINDOW,
-        width: scaleIt(460),
-        height: scaleIt(580),
+        width: scaleIt(490),
+        height: scaleIt(650),
         client: true,
         caption: "Tùy chỉnh giao diện chính — VNview",
         url: self.url("theme_editor.html"),
@@ -1928,9 +1958,10 @@ function openThemeEditorPopup() {
             setOption: function(k, v) { handler.set_option(k, v); },
             onApplyTheme: function() {
                 applyCustomUiTheme();
-                self.post(:: applyCustomUiTheme());
-                self.timer(30ms, :: applyCustomUiTheme());
-            }
+                self.post(function() { applyCustomUiTheme(); });
+                self.timer(30ms, function() { applyCustomUiTheme(); });
+            },
+            onClose: function() { themeEditorPopup = null; }
         }
     };
     themeEditorPopup = view.window(params);

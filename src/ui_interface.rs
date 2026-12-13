@@ -514,8 +514,12 @@ pub fn set_option(key: String, value: String) {
     if key == "privacy-mode-text"
         || key == "privacy-mode-detail"
         || key == "privacy-mode-fg-color"
+        || key == "privacy-mode-detail-color"
         || key == "privacy-mode-bg-color"
+        || key == "privacy-mode-title-size"
+        || key == "privacy-mode-detail-size"
         || key == "privacy-mode-bg-image"
+        || key == "disable-custom-privacy"
     {
         std::thread::spawn(crate::privacy_mode::update_privacy_mode_image);
     }
@@ -665,7 +669,7 @@ pub fn save_privacy_options(
     bg: String,
     bg_img: String,
 ) {
-    {
+    let opts_snapshot = {
         let mut options = OPTIONS.lock().unwrap();
         let pairs = [
             ("privacy-mode-text", &title),
@@ -682,10 +686,11 @@ pub fn save_privacy_options(
             }
             Config::set_option(k.to_owned(), v.clone());
         }
-        ipc::set_options(options.clone()).ok();
-    }
-    #[cfg(all(windows, not(any(target_os = "android", target_os = "ios", feature = "flutter"))))]
+        options.clone()
+    };
     std::thread::spawn(move || {
+        ipc::set_options(opts_snapshot).ok();
+        #[cfg(all(windows, not(any(target_os = "android", target_os = "ios", feature = "flutter"))))]
         crate::privacy_mode::update_privacy_mode_image_with(title, detail, fg, bg, bg_img);
     });
 }

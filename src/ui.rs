@@ -1133,6 +1133,22 @@ impl UI {
         crate::ui::new_remote(id, remote_type, force_relay, None, None, None);
     }
 
+    fn get_license_status(&self) -> String {
+        crate::license::get_license_status_json()
+    }
+
+    fn activate_license(&self, key: String) -> String {
+        crate::license::activate_key(&key)
+    }
+
+    fn check_license_before_connect(&self) -> String {
+        match crate::license::verify_before_connect() {
+            Ok(cap) if cap != 0 => serde_json::json!({ "ok": true, "cap": cap }).to_string(),
+            Ok(_) => serde_json::json!({ "ok": false, "message": "Token không hợp lệ." }).to_string(),
+            Err(e) => serde_json::json!({ "ok": false, "message": e }).to_string(),
+        }
+    }
+
     fn is_process_trusted(&mut self, _prompt: bool) -> bool {
         is_process_trusted(_prompt)
     }
@@ -1689,6 +1705,9 @@ impl wireui::EventHandler for UI {
         fn closing(i32, i32, i32, i32);
         fn get_size();
         fn new_remote(String, String, bool);
+        fn get_license_status();
+        fn activate_license(String);
+        fn check_license_before_connect();
         fn send_wol(String);
         fn remove_peer(String);
         fn remove_discovered(String);

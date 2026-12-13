@@ -6025,6 +6025,28 @@ impl Connection {
     }
 
     async fn turn_on_privacy(&mut self, impl_key: String) {
+        let lic_res = tokio::task::spawn_blocking(crate::license::verify_before_connect).await;
+        match lic_res {
+            Ok(Ok(cap)) if cap != 0 => {}
+            Ok(Err(e)) => {
+                let msg_out = crate::common::make_privacy_mode_msg_with_details(
+                    back_notification::PrivacyModeState::PrvOnFailed,
+                    e,
+                    impl_key,
+                );
+                let _ = self.send(msg_out).await;
+                return;
+            }
+            _ => {
+                let msg_out = crate::common::make_privacy_mode_msg_with_details(
+                    back_notification::PrivacyModeState::PrvOnFailed,
+                    "Chưa kích hoạt bản quyền — không thể dùng màn hình riêng tư.".to_string(),
+                    impl_key,
+                );
+                let _ = self.send(msg_out).await;
+                return;
+            }
+        }
 		let msg_out = if !privacy_mode::is_privacy_mode_available_now() {
             crate::common::make_privacy_mode_msg_with_details(
                 back_notification::PrivacyModeState::PrvNotSupported,
@@ -6057,6 +6079,7 @@ impl Connection {
 							5_000,
 							);
 						if err_msg.is_empty() {
+							self.tx_input.send(MessageInput::BlockOn).ok();
 							crate::common::make_privacy_mode_msg(
 								back_notification::PrivacyModeState::PrvOnSucceeded,
 								impl_key,
@@ -6104,6 +6127,7 @@ impl Connection {
     }
 
     async fn turn_off_privacy(&mut self, impl_key: String) {
+        self.tx_input.send(MessageInput::BlockOff).ok();
         let msg_out = if !privacy_mode::is_privacy_mode_supported() {
             crate::common::make_privacy_mode_msg_with_details(
                 back_notification::PrivacyModeState::PrvNotSupported,
