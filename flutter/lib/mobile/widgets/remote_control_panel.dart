@@ -24,6 +24,7 @@ class RemoteControlPanel extends StatefulWidget {
   final VoidCallback onOpenDisplayOptions;
   final VoidCallback onOpenChat;
   final VoidCallback onOpenMoreActions;
+  final VoidCallback? onCloseAllApps;
   final VoidCallback onDisconnect;
 
   const RemoteControlPanel({
@@ -40,6 +41,7 @@ class RemoteControlPanel extends StatefulWidget {
     required this.onOpenDisplayOptions,
     required this.onOpenChat,
     required this.onOpenMoreActions,
+    this.onCloseAllApps,
     required this.onDisconnect,
   });
 
@@ -50,7 +52,9 @@ class RemoteControlPanel extends StatefulWidget {
 class _RemoteControlPanelState extends State<RemoteControlPanel> {
   bool _editOrder = false;
   List<String> _tileOrder = [];
+  List<String> _hiddenTiles = ['lock_pc', 'reset_canvas', 'pc_kb', 'close_all'];
   static const _kPanelOrderKey = 'mobile_panel_order';
+  static const _kPanelHiddenKey = 'mobile_panel_hidden_v1';
 
   SessionID get _sessionId => widget.ffi.sessionId;
 
@@ -61,6 +65,13 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     if (saved.isNotEmpty) {
       _tileOrder = saved.split(',').where((e) => e.isNotEmpty).toList();
     }
+    final savedHidden = bind.mainGetLocalOption(key: _kPanelHiddenKey);
+    if (savedHidden.isNotEmpty) {
+      _hiddenTiles = savedHidden
+          .split(',')
+          .where((e) => e.isNotEmpty && e != '_none_')
+          .toList();
+    }
   }
 
   void _saveOrder(List<String> order) {
@@ -68,9 +79,19 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     bind.mainSetLocalOption(key: _kPanelOrderKey, value: order.join(','));
   }
 
-  List<_ControlTileData> _applyOrder(List<_ControlTileData> tiles) {
-    if (_tileOrder.isEmpty) return tiles;
-    final map = {for (final t in tiles) t.id: t};
+  void _saveHidden(List<String> hidden) {
+    _hiddenTiles = hidden;
+    bind.mainSetLocalOption(
+      key: _kPanelHiddenKey,
+      value: hidden.isEmpty ? '_none_' : hidden.join(','),
+    );
+  }
+
+  List<_ControlTileData> _applyOrder(List<_ControlTileData> allTiles) {
+    final visibleTiles =
+        allTiles.where((t) => !_hiddenTiles.contains(t.id)).toList();
+    if (_tileOrder.isEmpty) return visibleTiles;
+    final map = {for (final t in visibleTiles) t.id: t};
     final ordered = <_ControlTileData>[];
     for (final id in _tileOrder) {
       final t = map.remove(id);
@@ -78,6 +99,245 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     }
     ordered.addAll(map.values);
     return ordered;
+  }
+
+  void _showTileEditSheet(
+    _ControlTileData target,
+    List<_ControlTileData> currentVisible,
+    List<_ControlTileData> allTiles,
+  ) {
+    final pool = allTiles.where((t) => t.id != target.id).toList();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Thay thế / Xóa: ${target.label}',
+                      style: const TextStyle(
+                        fontFamily: 'VNFont',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                  ),
+                  if (currentVisible.length > 3)
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        final order = currentVisible.map((e) => e.id).toList();
+                        order.remove(target.id);
+                        setState(() {
+                          _saveOrder(order);
+                          _saveHidden([..._hiddenTiles, target.id]);
+                        });
+                      },
+                      icon: const Icon(Icons.remove_circle_outline,
+                          color: Color(0xFFE53935), size: 18),
+                      label: const Text(
+                        'Bỏ nút này',
+                        style: TextStyle(
+                          fontFamily: 'VNFont',
+                          color: Color(0xFFE53935),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Chọn nút thay thế:',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: pool.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.5,
+                  ),
+                  itemBuilder: (_, idx) {
+                    final cand = pool[idx];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        final order = currentVisible.map((e) => e.id).toList();
+                        final targetPos = order.indexOf(target.id);
+                        final candPos = order.indexOf(cand.id);
+                        if (targetPos >= 0) {
+                          if (candPos >= 0) {
+                            order[targetPos] = cand.id;
+                            order[candPos] = target.id;
+                          } else {
+                            order[targetPos] = cand.id;
+                            final hidden = List<String>.from(_hiddenTiles)
+                              ..remove(cand.id);
+                            if (!hidden.contains(target.id)) {
+                              hidden.add(target.id);
+                            }
+                            _saveHidden(hidden);
+                          }
+                        }
+                        setState(() => _saveOrder(order));
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3F4F6),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(cand.icon,
+                                size: 19, color: const Color(0xFF111827)),
+                            const SizedBox(height: 3),
+                            Text(
+                              cand.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'VNFont',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAddTileSheet(
+    List<_ControlTileData> currentVisible,
+    List<_ControlTileData> allTiles,
+  ) {
+    final hiddenList = allTiles
+        .where((t) => _hiddenTiles.contains(t.id))
+        .toList();
+    if (hiddenList.isEmpty) {
+      showToast('Tất cả các nút đều đang hiển thị');
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Thêm nút vào bảng điều khiển',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: hiddenList.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.5,
+                  ),
+                  itemBuilder: (_, idx) {
+                    final cand = hiddenList[idx];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        final hidden = List<String>.from(_hiddenTiles)
+                          ..remove(cand.id);
+                        final order = [
+                          ...currentVisible.map((e) => e.id),
+                          cand.id,
+                        ];
+                        setState(() {
+                          _saveHidden(hidden);
+                          _saveOrder(order);
+                        });
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDBEAFE),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(cand.icon,
+                                size: 19, color: const Color(0xFF1D4ED8)),
+                            const SizedBox(height: 3),
+                            Text(
+                              cand.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'VNFont',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF1D4ED8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _refresh() {
@@ -607,6 +867,43 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         onTap: _toggleRotate,
                       ),
                       _ControlTileData(
+                        id: 'pc_kb',
+                        icon: Icons.keyboard_alt_outlined,
+                        label: 'Bàn phím riêng',
+                        onTap: () {
+                          widget.onClose();
+                          widget.onOpenKeyboard();
+                        },
+                      ),
+                      _ControlTileData(
+                        id: 'lock_pc',
+                        icon: Icons.phonelink_lock_outlined,
+                        label: 'Khóa máy',
+                        onTap: () {
+                          widget.onClose();
+                          bind.sessionLockScreen(sessionId: _sessionId);
+                        },
+                      ),
+                      _ControlTileData(
+                        id: 'reset_canvas',
+                        icon: Icons.fit_screen_outlined,
+                        label: 'Cài đặt canvas',
+                        onTap: () {
+                          widget.onClose();
+                          widget.ffi.cursorModel.reset();
+                        },
+                      ),
+                      if (widget.onCloseAllApps != null)
+                        _ControlTileData(
+                          id: 'close_all',
+                          icon: Icons.layers_clear_outlined,
+                          label: 'Đóng tất cả',
+                          onTap: () {
+                            widget.onClose();
+                            widget.onCloseAllApps!();
+                          },
+                        ),
+                      _ControlTileData(
                         id: 'more',
                         icon: Icons.more_horiz,
                         label: 'Thêm',
@@ -621,22 +918,93 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                     return Flexible(
                       child: SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
-                        child: GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                      itemCount: tiles.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        childAspectRatio: 1.32,
-                      ),
-                      itemBuilder: (_, index) {
-                        final tile = _ControlTile(
-                          data: tiles[index],
-                          editing: _editOrder,
-                        );
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_editOrder)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 6),
+                                          side: const BorderSide(
+                                              color: Color(0xFF2563EB)),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                        ),
+                                        onPressed: () =>
+                                            _showAddTileSheet(tiles, rawTiles),
+                                        icon: const Icon(Icons.add,
+                                            size: 16, color: Color(0xFF2563EB)),
+                                        label: const Text(
+                                          'Thêm nút',
+                                          style: TextStyle(
+                                            fontFamily: 'VNFont',
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF2563EB),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 6),
+                                        side: const BorderSide(
+                                            color: Color(0xFFD1D5DB)),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10)),
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _saveHidden([
+                                            'lock_pc',
+                                            'reset_canvas',
+                                            'pc_kb',
+                                            'close_all'
+                                          ]);
+                                          _saveOrder([]);
+                                        });
+                                      },
+                                      child: const Text(
+                                        'Mặc định',
+                                        style: TextStyle(
+                                          fontFamily: 'VNFont',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF374151),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: tiles.length,
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: 1.32,
+                              ),
+                              itemBuilder: (_, index) {
+                                final tile = _ControlTile(
+                                  data: tiles[index],
+                                  editing: _editOrder,
+                                  onEditTap: () => _showTileEditSheet(
+                                      tiles[index], tiles, rawTiles),
+                                );
                         if (!_editOrder) return tile;
                         return DragTarget<int>(
                           onWillAcceptWithDetails: (details) =>
@@ -680,6 +1048,8 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                           },
                         );
                       },
+                        ),
+                          ],
                         ),
                       ),
                     );
@@ -790,8 +1160,13 @@ class _ControlTileData {
 class _ControlTile extends StatelessWidget {
   final _ControlTileData data;
   final bool editing;
+  final VoidCallback? onEditTap;
 
-  const _ControlTile({required this.data, this.editing = false});
+  const _ControlTile({
+    required this.data,
+    this.editing = false,
+    this.onEditTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -805,29 +1180,46 @@ class _ControlTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: editing ? null : data.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(data.icon, size: 20, color: fgColor),
-              const SizedBox(height: 4),
-              Text(
-                data.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'VNFont',
-                  color: fgColor,
-                  fontSize: 11,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
+        onTap: editing ? onEditTap : data.onTap,
+        child: Stack(
+          children: [
+            Center(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(data.icon, size: 20, color: fgColor),
+                    const SizedBox(height: 4),
+                    Text(
+                      data.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'VNFont',
+                        color: fgColor,
+                        fontSize: 11,
+                        height: 1.15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            if (editing)
+              const Positioned(
+                top: 3,
+                right: 3,
+                child: Icon(
+                  Icons.swap_horiz_rounded,
+                  size: 14,
+                  color: Color(0xFFE53935),
+                ),
+              ),
+          ],
         ),
       ),
     );

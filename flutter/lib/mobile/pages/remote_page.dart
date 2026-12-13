@@ -316,6 +316,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ? Duration.zero
           : DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
+      final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
+      if (minutes > 0 && pausedDuration >= Duration(minutes: minutes)) {
+        closeConnection();
+        return;
+      }
       trySyncClipboard();
       if (pausedDuration > const Duration(seconds: 2) ||
           gFFI.ffiModel.pi.isSet.isFalse) {
@@ -994,6 +1000,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   setState(() => _showEdit = false);
                   showActions(widget.id);
                 },
+                onCloseAllApps: _showCloseAllDialog,
                 onDisconnect: () => clientClose(sessionId, gFFI.dialogManager),
               ),
             );

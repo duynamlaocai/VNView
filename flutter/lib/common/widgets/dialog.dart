@@ -1265,8 +1265,7 @@ void showRestartRemoteDevice(PeerInfo pi, String id, SessionID sessionId,
                   child: Text(translate("Restart remote device"))
                       .paddingOnly(left: 10)),
             ]),
-            content: Text(
-                "${translate('Are you sure you want to restart')} \n${pi.username}@${pi.hostname}($id) ?"),
+            content: const SizedBox.shrink(),
             actions: [
               dialogButton(
                 "Cancel",

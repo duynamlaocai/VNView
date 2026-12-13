@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'dnviewkey_input.dart';
 
-enum _KbMode { alpha, symbols1, symbols2, pcKeys }
+enum _KbMode { alpha, symbols1, symbols2, pcKeys, shortcuts }
 
 class PcVirtualKeyboard extends StatefulWidget {
   final FFI ffi;
@@ -24,8 +23,8 @@ class PcVirtualKeyboard extends StatefulWidget {
 
 class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   _KbMode _mode = _KbMode.alpha;
-  static const double _keyHeight = 58.0;
-  static const double _fontSize = 28.0;
+  static const double _keyHeight = 64.0;
+  static const double _fontSize = 31.0;
   static const bool _boldFont = true;
   static const double _keyGap = 0.8;
   static const bool _isLight = false;
@@ -235,7 +234,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           command: true,
         );
       }
-      await Future.delayed(const Duration(milliseconds: 8));
+      await Future.delayed(const Duration(milliseconds: 16));
       await bind.sessionInputKey(
         sessionId: _sessionId,
         name: name,
@@ -246,7 +245,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         shift: shift,
         command: command,
       );
-      await Future.delayed(const Duration(milliseconds: 8));
+      await Future.delayed(const Duration(milliseconds: 16));
       await bind.sessionInputKey(
         sessionId: _sessionId,
         name: name,
@@ -257,7 +256,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
         shift: shift,
         command: command,
       );
-      await Future.delayed(const Duration(milliseconds: 8));
+      await Future.delayed(const Duration(milliseconds: 12));
       if (command) {
         await bind.sessionInputKey(
           sessionId: _sessionId,
@@ -312,8 +311,19 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     await bind.sessionInputKey(
       sessionId: _sessionId,
       name: name,
+      down: true,
+      press: false,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
+    );
+    await Future.delayed(const Duration(milliseconds: 12));
+    await bind.sessionInputKey(
+      sessionId: _sessionId,
+      name: name,
       down: false,
-      press: true,
+      press: false,
       alt: false,
       ctrl: false,
       shift: false,
@@ -511,7 +521,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
                           color: fg,
                           fontSize: fontSize ?? _fontSize,
                           fontWeight: _boldFont
-                              ? FontWeight.w800
+                              ? FontWeight.w900
                               : (special ? FontWeight.w600 : FontWeight.w500),
                         ),
                       ),
@@ -635,6 +645,37 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
                   color: _isVietnamese ? Colors.white : fg,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () {
+              setState(() {
+                _mode = _mode == _KbMode.shortcuts
+                    ? _KbMode.alpha
+                    : _KbMode.shortcuts;
+              });
+            },
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _mode == _KbMode.shortcuts
+                    ? const Color(0xFF0A84FF)
+                    : pillBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Phím tắt',
+                style: TextStyle(
+                  color: _mode == _KbMode.shortcuts ? Colors.white : fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  fontFamily: 'VNFont',
                 ),
               ),
             ),
@@ -939,19 +980,19 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             _keyTile(
               label: 'Esc',
               special: true,
-              fontSize: 13,
+              fontSize: 15,
               onTap: () => _sendPcKey('VK_ESCAPE'),
             ),
             for (int f = 1; f <= 6; f++)
               _keyTile(
                 label: 'F$f',
-                fontSize: 13.5,
+                fontSize: 15.5,
                 onTap: () => _sendPcKey('VK_F$f'),
               ),
             _keyTile(
               label: 'Del',
               special: true,
-              fontSize: 13,
+              fontSize: 15,
               onTap: () => _sendPcKey('VK_DELETE'),
             ),
           ],
@@ -961,17 +1002,17 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             _keyTile(
               label: 'Tab',
               special: true,
-              fontSize: 13,
+              fontSize: 15,
               onTap: () => _sendPcKey('VK_TAB'),
             ),
             for (int f = 7; f <= 12; f++)
               _keyTile(
                 label: 'F$f',
-                fontSize: 13.5,
+                fontSize: 15,
                 onTap: () => _sendPcKey('VK_F$f'),
               ),
             _keyTile(
-              label: 'Prt',
+              label: 'PrtScr',
               special: true,
               fontSize: 12.5,
               onTap: () => _sendPcKey('VK_SNAPSHOT'),
@@ -984,47 +1025,55 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               label: 'Ctrl',
               special: true,
               active: _ctrl,
-              fontSize: 13,
+              fontSize: 15,
               onTap: () => setState(() => _ctrl = !_ctrl),
             ),
             _keyTile(
               label: 'Alt',
               special: true,
               active: _alt,
-              fontSize: 13,
+              fontSize: 15,
               onTap: () => setState(() => _alt = !_alt),
             ),
             _keyTile(
               label: 'Win',
               special: true,
               active: _win,
-              fontSize: 13,
-              onTap: () => setState(() => _win = !_win),
+              fontSize: 15,
+              onTap: () {
+                if (_win) {
+                  setState(() => _win = false);
+                  _sendKeyNow('VK_LWIN');
+                } else {
+                  setState(() => _win = true);
+                }
+              },
             ),
             _keyTile(
               label: 'Home',
-              fontSize: 12,
+              fontSize: 13.5,
               onTap: () => _sendPcKey('VK_HOME'),
             ),
             _keyTile(
               label: 'End',
-              fontSize: 12.5,
+              fontSize: 14,
               onTap: () => _sendPcKey('VK_END'),
             ),
             _keyTile(
               label: '↑',
               special: true,
               repeatable: true,
+              fontSize: 22,
               onTap: () => _sendPcKey('VK_UP', clearModifiers: false),
             ),
             _keyTile(
-              label: 'PgU',
-              fontSize: 12,
+              label: 'PgUp',
+              fontSize: 13.5,
               onTap: () => _sendPcKey('VK_PRIOR'),
             ),
             _keyTile(
-              label: 'PgD',
-              fontSize: 12,
+              label: 'PgDn',
+              fontSize: 13.5,
               onTap: () => _sendPcKey('VK_NEXT'),
             ),
           ],
@@ -1035,28 +1084,28 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               label: 'ABC',
               flex: 14,
               accent: true,
-              fontSize: 13.5,
+              fontSize: 15,
               onTap: () => setState(() => _mode = _KbMode.alpha),
             ),
             _keyTile(
               label: 'Ctrl+C',
               flex: 13,
               special: true,
-              fontSize: 11.5,
+              fontSize: 13.5,
               onTap: () => sendCombo('VK_C', ctrl: true),
             ),
             _keyTile(
               label: 'Ctrl+V',
               flex: 13,
               special: true,
-              fontSize: 11.5,
+              fontSize: 13.5,
               onTap: () => sendCombo('VK_V', ctrl: true),
             ),
             _keyTile(
               label: 'Ctrl+A',
               flex: 13,
               special: true,
-              fontSize: 11.5,
+              fontSize: 13.5,
               onTap: () => sendCombo('VK_A', ctrl: true),
             ),
             _keyTile(
@@ -1064,6 +1113,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               flex: 11,
               special: true,
               repeatable: true,
+              fontSize: 22,
               onTap: () => _sendPcKey('VK_LEFT', clearModifiers: false),
             ),
             _keyTile(
@@ -1071,6 +1121,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               flex: 11,
               special: true,
               repeatable: true,
+              fontSize: 22,
               onTap: () => _sendPcKey('VK_DOWN', clearModifiers: false),
             ),
             _keyTile(
@@ -1078,11 +1129,270 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
               flex: 11,
               special: true,
               repeatable: true,
+              fontSize: 22,
               onTap: () => _sendPcKey('VK_RIGHT', clearModifiers: false),
             ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _shortcutTile({
+    required String line1,
+    String? line2,
+    String? line3,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: Container(
+        height: _keyHeight,
+        margin: const EdgeInsets.all(2.2),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          elevation: 0.6,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      line1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF111827),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'VNFont',
+                        height: 1.15,
+                      ),
+                    ),
+                    if (line2 != null)
+                      Text(
+                        line2,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFF1F2937),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'VNFont',
+                          height: 1.15,
+                        ),
+                      ),
+                    if (line3 != null)
+                      Text(
+                        line3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFF1F2937),
+                          fontSize: 11.0,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'VNFont',
+                          height: 1.15,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShortcutsView() {
+    final sideTallHeight = _keyHeight * 2 + 4.4;
+    return Container(
+      color: const Color(0xFFD1D5DB),
+      padding: const EdgeInsets.all(2.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 40,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    _shortcutTile(
+                      line1: 'Ctrl+C',
+                      line2: 'Sao chép',
+                      onTap: () => _sendKeyNow('VK_C', ctrl: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Ctrl+V',
+                      line2: 'Dán',
+                      onTap: () => _sendKeyNow('VK_V', ctrl: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Ctrl+X',
+                      line2: 'Cắt',
+                      onTap: () => _sendKeyNow('VK_X', ctrl: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Ctrl+A',
+                      line2: 'Chọn tất cả',
+                      onTap: () => _sendKeyNow('VK_A', ctrl: true),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    _shortcutTile(
+                      line1: 'Ctrl+Z',
+                      line2: 'Hoàn tác',
+                      onTap: () => _sendKeyNow('VK_Z', ctrl: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Ctrl+S',
+                      line2: 'Lưu',
+                      onTap: () => _sendKeyNow('VK_S', ctrl: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+D',
+                      line2: 'Hiển thị\ndesktop',
+                      onTap: () => _sendKeyNow('VK_D', command: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+Tab',
+                      line2: 'Chuyển cửa sổ',
+                      onTap: () => _sendKeyNow('VK_TAB', command: true),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    _shortcutTile(
+                      line1: 'Alt+F4',
+                      line2: 'Đóng cửa sổ',
+                      onTap: () => _sendKeyNow('VK_F4', alt: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+R',
+                      line2: 'Chạy',
+                      onTap: () => _sendKeyNow('VK_R', command: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+L',
+                      line2: 'Khóa hệ thống',
+                      onTap: () {
+                        if (!_input.keyboardPerm || _input.isViewCamera) return;
+                        _commitComposing();
+                        bind.sessionLockScreen(sessionId: _sessionId);
+                      },
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+E',
+                      line2: 'Trình quản lý',
+                      onTap: () => _sendKeyNow('VK_E', command: true),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    _shortcutTile(
+                      line1: 'Ctrl+Shift',
+                      line2: '+Esc',
+                      line3: 'Task Manager',
+                      onTap: () => _sendKeyNow(
+                        'VK_ESCAPE',
+                        ctrl: true,
+                        shift: true,
+                      ),
+                    ),
+                    _shortcutTile(
+                      line1: 'Ctrl+Alt',
+                      line2: '+Del',
+                      onTap: () {
+                        if (!_input.keyboardPerm || _input.isViewCamera) return;
+                        _commitComposing();
+                        bind.sessionCtrlAltDel(sessionId: _sessionId);
+                      },
+                    ),
+                    _shortcutTile(
+                      line1: 'Alt+PrtScr',
+                      line2: 'Chụp cửa sổ',
+                      onTap: () => _sendKeyNow('VK_SNAPSHOT', alt: true),
+                    ),
+                    _shortcutTile(
+                      line1: 'Win+Q',
+                      line2: 'Tìm kiếm',
+                      onTap: () => _sendKeyNow('VK_Q', command: true),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 5,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  height: sideTallHeight,
+                  margin: const EdgeInsets.all(2.2),
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    elevation: 0.6,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: widget.onClose,
+                      child: const Center(
+                        child: Icon(
+                          Icons.cancel_rounded,
+                          color: Color(0xFF374151),
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  height: sideTallHeight,
+                  margin: const EdgeInsets.all(2.2),
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    elevation: 0.6,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _mode = _KbMode.alpha),
+                      child: const Center(
+                        child: Text(
+                          'Mặc\nđịnh',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFF111827),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            fontFamily: 'VNFont',
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1117,6 +1427,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
                   _KbMode.symbols1 => _buildSymbolsView(false),
                   _KbMode.symbols2 => _buildSymbolsView(true),
                   _KbMode.pcKeys => _buildPcKeysView(),
+                  _KbMode.shortcuts => _buildShortcutsView(),
                 },
               ),
             ],
