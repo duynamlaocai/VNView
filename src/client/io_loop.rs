@@ -1276,12 +1276,17 @@ impl<T: InvokeUiSession> Remote<T> {
         if lc.version >= hbb_common::get_version_number("1.2.4")
             && lc.get_toggle_option("privacy-mode")
         {
-            let impl_key = lc.get_option("privacy-mode-impl-key");
-            if impl_key == crate::privacy_mode::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY
+            let raw_impl = lc.get_option("privacy-mode-impl-key");
+            if raw_impl == crate::privacy_mode::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY
                 && !self.peer_info.is_support_virtual_display()
             {
                 return;
             }
+            let impl_key = if let Some(proof) = crate::license::create_session_license_proof() {
+                format!("{}#LIC:{}", raw_impl, proof)
+            } else {
+                raw_impl
+            };
             let mut misc = Misc::new();
             misc.set_toggle_privacy_mode(TogglePrivacyMode {
                 impl_key,

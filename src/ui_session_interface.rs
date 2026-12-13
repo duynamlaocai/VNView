@@ -460,9 +460,18 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn toggle_privacy_mode(&self, impl_key: String, on: bool) {
+        let final_key = if on {
+            if let Some(proof) = crate::license::create_session_license_proof() {
+                format!("{}#LIC:{}", impl_key, proof)
+            } else {
+                impl_key
+            }
+        } else {
+            impl_key
+        };
         let mut misc = Misc::new();
         misc.set_toggle_privacy_mode(TogglePrivacyMode {
-            impl_key,
+            impl_key: final_key,
             on,
             ..Default::default()
         });

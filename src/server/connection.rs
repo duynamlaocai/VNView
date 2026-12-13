@@ -5495,10 +5495,11 @@ impl Connection {
         if !self.is_authed_remote_conn() || (t.on && !self.keyboard) {
             return;
         }
+        let (clean_impl_key, peer_proof) = crate::license::split_privacy_impl_and_proof(&t.impl_key);
         if t.on {
-            self.turn_on_privacy(t.impl_key).await;
+            self.turn_on_privacy(clean_impl_key, peer_proof).await;
         } else {
-            self.turn_off_privacy(t.impl_key).await;
+            self.turn_off_privacy(clean_impl_key).await;
         }
     }
 
@@ -5862,7 +5863,7 @@ impl Connection {
                 if self.keyboard {
                     match q {
                         BoolOption::Yes => {
-							self.turn_on_privacy("".to_owned()).await;
+							self.turn_on_privacy("".to_owned(), None).await;
                         }
                         BoolOption::No => {
 							self.turn_off_privacy("".to_owned()).await;
@@ -6024,10 +6025,13 @@ impl Connection {
         }
     }
 
-    async fn turn_on_privacy(&mut self, impl_key: String) {
-        let lic_res = tokio::task::spawn_blocking(crate::license::verify_before_connect).await;
+    async fn turn_on_privacy(&mut self, impl_key: String, peer_proof: Option<String>) {
+        let lic_res = tokio::task::spawn_blocking(move || {
+            crate::license::verify_privacy_gate(peer_proof.as_deref())
+        })
+        .await;
         match lic_res {
-            Ok(Ok(cap)) if cap != 0 => {}
+            Ok(Ok(cap)) if cap != 0 && (cap & 0xFFFF) != 0 && (cap >> 16) != 0 => {}
             Ok(Err(e)) => {
                 let msg_out = crate::common::make_privacy_mode_msg_with_details(
                     back_notification::PrivacyModeState::PrvOnFailed,
