@@ -98,13 +98,14 @@ pub async fn discover() -> ResultType<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "ios"))]
 pub fn send_wol(id: String) {
+    #[cfg(not(target_os = "ios"))]
     let interfaces = default_net::get_interfaces();
     for peer in &config::LanPeers::load().peers {
         if peer.id == id {
             for (_, mac) in peer.ip_mac.iter() {
                 if let Ok(mac_addr) = mac.parse() {
+                    #[cfg(not(target_os = "ios"))]
                     for interface in &interfaces {
                         for ipv4 in &interface.ipv4 {
                             // remove below mask check to avoid unexpected bug
@@ -112,6 +113,11 @@ pub fn send_wol(id: String) {
                             log::info!("Send wol to {mac_addr} of {}", ipv4.addr);
                             allow_err!(wol::send_wol(mac_addr, None, Some(IpAddr::V4(ipv4.addr))));
                         }
+                    }
+                    #[cfg(target_os = "ios")]
+                    {
+                        log::info!("Send wol (iOS) to {mac_addr}");
+                        allow_err!(wol::send_wol(mac_addr, None, None));
                     }
                 }
             }
