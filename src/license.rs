@@ -36,6 +36,11 @@ const ENC_EP_ACTIVATE: [u8; 8] = obf(b"activate", OBF_SEED);
 const ENC_EP_VALIDATE: [u8; 8] = obf(b"validate", OBF_SEED);
 const ENC_EP_HEARTBEAT: [u8; 9] = obf(b"heartbeat", OBF_SEED);
 const ENC_LIC_FILE: [u8; 10] = obf(b"vn_lic.dat", OBF_SEED);
+const ENC_TRIAL_FILE: [u8; 12] = obf(b"vn_trial.dat", OBF_SEED);
+const ENC_TRIAL_DOMAIN: [u8; 24] = obf(b"VNVIEW_TRIAL_GUARD_V1:::", OBF_SEED);
+const ENC_REG_SUBKEY: [u8; 15] = obf(b"Software\\VNview", OBF_SEED);
+const ENC_REG_VAL: [u8; 10] = obf(b"TrialState", OBF_SEED);
+const TRIAL_DURATION_SECS: u64 = 15 * 86400;
 const ENC_MAC_DOMAIN: [u8; 24] = obf(b"VNVIEW_DUYNAM_GUARD_V1::", OBF_SEED);
 const ENC_PROOF_DOMAIN: [u8; 30] = obf(b"VNVIEW_PEER_LIC_PROOF_V2::2026", OBF_SEED);
 const ENC_NTDLL: [u8; 9] = obf(b"ntdll.dll", OBF_SEED);
@@ -1030,6 +1035,209 @@ pub fn verify_peer_license_proof(proof: &str) -> Result<u64, String> {
     Ok(cap)
 }
 
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct StoredTrial {
+    hwid: String,
+    started_at: u64,
+    last_seen_at: u64,
+    mac: String,
+}
+
+fn compute_trial_mac(tr: &StoredTrial) -> String {
+    let mut h = Sha256::new();
+    h.update(deobf(&ENC_TRIAL_DOMAIN, OBF_SEED).as_bytes());
+    h.update(tr.hwid.as_bytes());
+    h.update(b"|");
+    h.update(tr.started_at.to_le_bytes());
+    h.update(b"|");
+    h.update(tr.last_seen_at.to_le_bytes());
+    hex_upper(&h.finalize())
+}
+
+fn trial_file_path() -> PathBuf {
+    let base = Config::path("");
+    let mut p = PathBuf::from(base);
+    if p.as_os_str().is_empty() {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            p = PathBuf::from(appdata).join("VNview");
+        }
+    }
+    let _ = std::fs::create_dir_all(&p);
+    p.join(deobf(&ENC_TRIAL_FILE, OBF_SEED))
+}
+
+#[cfg(windows)]
+fn reg_write_trial_bytes(data: &[u8]) {
+    use winapi::um::winnt::{KEY_WRITE, REG_BINARY};
+    use winapi::um::winreg::{RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY_CURRENT_USER};
+    let sub: Vec<u16> = deobf(&ENC_REG_SUBKEY, OBF_SEED)
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let val: Vec<u16> = deobf(&ENC_REG_VAL, OBF_SEED)
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let mut hkey = std::ptr::null_mut();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            sub.as_ptr(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            KEY_WRITE,
+            std::ptr::null_mut(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            let _ = RegSetValueExW(
+                hkey,
+                val.as_ptr(),
+                0,
+                REG_BINARY,
+                data.as_ptr(),
+                data.len() as u32,
+            );
+            RegCloseKey(hkey);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn reg_read_trial_bytes() -> Option<Vec<u8>> {
+    use winapi::um::winnt::KEY_READ;
+    use winapi::um::winreg::{RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER};
+    let sub: Vec<u16> = deobf(&ENC_REG_SUBKEY, OBF_SEED)
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let val: Vec<u16> = deobf(&ENC_REG_VAL, OBF_SEED)
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let mut hkey = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+            return None;
+        }
+        let mut sz: u32 = 0;
+        let mut ty: u32 = 0;
+        if RegQueryValueExW(
+            hkey,
+            val.as_ptr(),
+            std::ptr::null_mut(),
+            &mut ty,
+            std::ptr::null_mut(),
+            &mut sz,
+        ) != 0
+            || sz == 0
+            || sz > 8192
+        {
+            RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf = vec![0u8; sz as usize];
+        let ok = RegQueryValueExW(
+            hkey,
+            val.as_ptr(),
+            std::ptr::null_mut(),
+            &mut ty,
+            buf.as_mut_ptr(),
+            &mut sz,
+        ) == 0;
+        RegCloseKey(hkey);
+        if ok {
+            buf.truncate(sz as usize);
+            Some(buf)
+        } else {
+            None
+        }
+    }
+}
+
+fn decode_trial_blob(raw: &[u8]) -> Option<StoredTrial> {
+    #[cfg(windows)]
+    let plain = win_guard::dpapi_unprotect(raw).unwrap_or_else(|| raw.to_vec());
+    #[cfg(not(windows))]
+    let plain = raw.to_vec();
+    let tr: StoredTrial = serde_json::from_slice(&plain).ok()?;
+    if tr.hwid != get_hwid() || tr.started_at == 0 {
+        return None;
+    }
+    if tr.mac != compute_trial_mac(&tr) {
+        return None;
+    }
+    Some(tr)
+}
+
+fn save_trial_record(tr: &mut StoredTrial) {
+    tr.mac = compute_trial_mac(tr);
+    if let Ok(json) = serde_json::to_vec(tr) {
+        #[cfg(windows)]
+        let data = win_guard::dpapi_protect(&json).unwrap_or(json);
+        #[cfg(not(windows))]
+        let data = json;
+        let _ = std::fs::write(trial_file_path(), &data);
+        #[cfg(windows)]
+        reg_write_trial_bytes(&data);
+    }
+}
+
+pub fn check_trial_status() -> (bool, u64, u64) {
+    let now = now_unix();
+    let hwid = get_hwid();
+    let from_file = std::fs::read(trial_file_path())
+        .ok()
+        .and_then(|b| decode_trial_blob(&b));
+    #[cfg(windows)]
+    let from_reg = reg_read_trial_bytes().and_then(|b| decode_trial_blob(&b));
+    #[cfg(not(windows))]
+    let from_reg: Option<StoredTrial> = None;
+
+    let mut tr = match (from_file.clone(), from_reg.clone()) {
+        (Some(f), Some(r)) => {
+            if f.started_at <= r.started_at {
+                f
+            } else {
+                r
+            }
+        }
+        (Some(f), None) => f,
+        (None, Some(r)) => r,
+        (None, None) => {
+            let mut fresh = StoredTrial {
+                hwid,
+                started_at: now,
+                last_seen_at: now,
+                mac: String::new(),
+            };
+            save_trial_record(&mut fresh);
+            return (true, 15, TRIAL_DURATION_SECS);
+        }
+    };
+
+    if now > 0 && tr.last_seen_at > now + 300 {
+        // Clock rollback detected: lock trial
+        return (false, 0, 0);
+    }
+    if now > tr.last_seen_at + 60 || from_file.is_none() || from_reg.is_none() {
+        if now > tr.last_seen_at {
+            tr.last_seen_at = now;
+        }
+        save_trial_record(&mut tr);
+    }
+    let expires_at = tr.started_at.saturating_add(TRIAL_DURATION_SECS);
+    let remaining = expires_at.saturating_sub(now);
+    if remaining == 0 {
+        (false, 0, 0)
+    } else {
+        let days = (remaining + 86399) / 86400;
+        (true, days, remaining)
+    }
+}
+
 pub fn verify_privacy_gate(peer_proof: Option<&str>) -> Result<u64, String> {
     let cap = security_guard_check()?;
     if cap == 0 {
@@ -1047,7 +1255,11 @@ pub fn verify_privacy_gate(peer_proof: Option<&str>) -> Result<u64, String> {
             }
         }
     }
-    Err("Chưa kích hoạt bản quyền (cần kích hoạt ít nhất 1 bên máy khiển hoặc máy khách) để dùng màn hình riêng tư.".to_string())
+    let (trial_active, _days_left, _rem) = check_trial_status();
+    if trial_active {
+        return Ok(cap);
+    }
+    Err("Đã hết 15 ngày dùng thử! Vui lòng mua & kích hoạt Key bản quyền để tiếp tục dùng màn hình riêng tư.".to_string())
 }
 
 pub fn get_license_status_json() -> String {
@@ -1057,6 +1269,7 @@ pub fn get_license_status_json() -> String {
         Ok(_) => (false, String::new()),
         Err(e) => (true, e),
     };
+    let (trial_active, trial_days_left, trial_rem_secs) = check_trial_status();
     if let Some(st) = load_stored_license() {
         serde_json::json!({
             "active": !tamper,
@@ -1064,19 +1277,34 @@ pub fn get_license_status_json() -> String {
             "key": st.key,
             "expires_at": format_expiry_vn(&st.expires_at),
             "plan": st.plan,
+            "trial_active": false,
+            "trial_days_left": 0,
+            "trial_remaining_secs": 0,
+            "trial_expired": false,
             "message": if tamper { tamper_reason.clone() } else { "ĐÃ KÍCH HOẠT BẢN QUYỀN".to_string() },
             "tamper": tamper,
             "tamper_reason": tamper_reason,
         })
         .to_string()
     } else {
+        let trial_msg = if tamper {
+            tamper_reason.clone()
+        } else if trial_active {
+            format!("DÙNG THỬ MIỄN PHÍ: CÒN {} NGÀY (Màn hình riêng tư)", trial_days_left)
+        } else {
+            "HẾT 15 NGÀY DÙNG THỬ — VUI LÒNG MUA KEY BẢN QUYỀN".to_string()
+        };
         serde_json::json!({
             "active": false,
             "hwid": hwid,
             "key": "",
             "expires_at": "",
             "plan": "",
-            "message": if tamper { tamper_reason.clone() } else { "CHƯA KÍCH HOẠT BẢN QUYỀN".to_string() },
+            "trial_active": trial_active,
+            "trial_days_left": trial_days_left,
+            "trial_remaining_secs": trial_rem_secs,
+            "trial_expired": !trial_active,
+            "message": trial_msg,
             "tamper": tamper,
             "tamper_reason": tamper_reason,
         })

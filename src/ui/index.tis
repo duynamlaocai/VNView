@@ -66,13 +66,29 @@ function get_id() {
 }
 
 class ConnectStatus: Reactor.Component {
+    function getTrialBadge() {
+        var st = null;
+        try { st = JSON.parse(handler.get_license_status()); } catch(e) {}
+        if (!st || st.active) return "";
+        if (st.trial_active) {
+            return <span #lic-trial-pill tabindex="0" style="margin-left:auto;font-size:0.9em;font-weight:700;color:#D97706;cursor:pointer;">{"Dùng thử màn hình đen: còn " + st.trial_days_left + " ngày"}</span>;
+        }
+        return <span #lic-trial-pill tabindex="0" style="margin-left:auto;font-size:0.9em;font-weight:700;color:#DC2626;cursor:pointer;">Hết 15 ngày dùng thử — Mua Key</span>;
+    }
+
     function render() {
         return
             <div .connect-status #statusfooter>
                 <span class={"connect-status-icon connect-status" + (service_stopped || site_switch == "off" ? 0 : connect_status)} />
                 {site_switch == "off" ? "" : this.getConnectStatusStr()}
                 {site_switch != "off" && service_stopped && !handler.is_outgoing_only() ? <span .link tabindex="0" #start-service>{translate('Enable Incoming Connections')}</span> : ""}
+                {this.getTrialBadge()}
             </div>;
+    }
+
+    event click $(#lic-trial-pill) () {
+        showLicenseModal();
+        return true;
     }
 
     function getConnectStatusStr() {
@@ -1715,10 +1731,14 @@ function showLicenseModal(noticeMsg = "") {
     try {
         st = JSON.parse(handler.get_license_status());
     } catch(e) {}
-    var statusColor = st.active ? "#16A34A" : "#DC2626";
-    var statusText = st.active ? "● TRẠNG THÁI: ĐÃ KÍCH HOẠT BẢN QUYỀN" : "● TRẠNG THÁI: CHƯA KÍCH HOẠT BẢN QUYỀN";
+    var statusColor = st.active ? "#16A34A" : (st.trial_active ? "#D97706" : "#DC2626");
+    var statusText = st.active
+        ? "● TRẠNG THÁI: ĐÃ KÍCH HOẠT BẢN QUYỀN"
+        : (st.trial_active
+            ? ("● DÙNG THỬ: CÒN " + st.trial_days_left + " NGÀY (Màn hình riêng tư)")
+            : "● HẾT 15 NGÀY DÙNG THỬ — CẦN MUA KEY BẢN QUYỀN");
     var expFmt = formatExpiryDate(st.expires_at);
-    var subNotice = noticeMsg || (expFmt ? ("Hạn sử dụng: " + expFmt) : (st.tamper ? st.tamper_reason : ""));
+    var subNotice = noticeMsg || (expFmt ? ("Hạn sử dụng: " + expFmt) : (st.tamper ? st.tamper_reason : (st.trial_active ? "Hết 15 ngày dùng thử sẽ khóa chức năng đen màn hình riêng tư." : "Vui lòng kích hoạt Key để tiếp tục dùng màn hình riêng tư.")));
     var html = "<div .lic-box>"
         + "<div .lic-title>THÔNG TIN BẢN QUYỀN CHÍNH HÃNG VNview " + versionLabel() + "</div>"
         + "<div #lic-status .lic-status style=\"color:" + statusColor + ";\">" + statusText + "</div>"
