@@ -78,6 +78,24 @@ mod view_style;
 pub mod drop_history;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod support_logs;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod license;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod license {
+    pub fn split_privacy_impl_and_proof(raw: &str) -> (String, Option<String>) {
+        if let Some((impl_k, proof)) = raw.split_once("#LIC:") {
+            (impl_k.to_string(), Some(proof.to_string()))
+        } else {
+            (raw.to_string(), None)
+        }
+    }
+    pub fn create_session_license_proof() -> Option<String> {
+        None
+    }
+    pub fn verify_privacy_gate(_peer_proof: Option<&str>) -> Result<u64, String> {
+        Ok(0x0001_0001)
+    }
+}
 #[cfg(not(target_os = "ios"))]
 pub mod settings_file;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
