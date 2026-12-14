@@ -298,9 +298,9 @@ class Header: Reactor.Component {
                 <li #adjust-window title={translate("Adjust Window")}>{translate('Adjust Window')}</li>
                 {remoteResolutionShown() && !bound_session ? <li #resolution title={translate("Resolution")}>{translate("Resolution")}</li> : ""}
                 <div .separator />
-                <li #original type="view-style" title={translate("Original")}>{translate('Original')}</li>
-                <li #shrink type="view-style" title={translate("Shrink")}>{translate('Shrink')}</li>
-                <li #stretch type="view-style" title={translate("Stretch")}>{translate('Stretch')}</li>
+                <li #original .toggle-option type="view-style" title={translate("Original")}><span .toggle-track><span .toggle-knob /></span>{translate('Original')}</li>
+                <li #shrink .toggle-option type="view-style" title={translate("Shrink")}><span .toggle-track><span .toggle-knob /></span>{translate('Shrink')}</li>
+                <li #stretch .toggle-option type="view-style" title={translate("Stretch")}><span .toggle-track><span .toggle-knob /></span>{translate('Stretch')}</li>
                 <div .separator />
                 <li #zoom-in type="zoom" title={translate("Zoom In")}>{translate("Zoom In")}</li>
                 <li #zoom-out type="zoom" title={translate("Zoom Out")}>{translate("Zoom Out")}</li>
@@ -319,19 +319,19 @@ class Header: Reactor.Component {
                 {relativeMouseShown() ? <li #relative-mouse title={translate("Relative mouse mode")}>{translate("Relative mouse mode")}</li> : ""}
                 <div .separator />
                 <li #ultra-sharp .toggle-option title="Bật chuẩn nét cao nhất (VP9 + Màu thực 4:4:4 + Bitrate 500%)"><span .toggle-track><span .toggle-knob /></span><b>Siêu Nét</b></li>
-                <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
-                <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
-                <li #low type="image-quality" title={translate("Optimize reaction time")}>{translate('Optimize reaction time')}</li>
-                <li #custom type="image-quality" title={translate("Custom")}>{translate('Custom')}</li>
+                <li #best .toggle-option type="image-quality" title={translate("Good image quality")}><span .toggle-track><span .toggle-knob /></span>{translate('Good image quality')}</li>
+                <li #balanced .toggle-option type="image-quality" title={translate("Balanced")}><span .toggle-track><span .toggle-knob /></span>{translate('Balanced')}</li>
+                <li #low .toggle-option type="image-quality" title={translate("Optimize reaction time")}><span .toggle-track><span .toggle-knob /></span>{translate('Optimize reaction time')}</li>
+                <li #custom .toggle-option type="image-quality" title={translate("Custom")}><span .toggle-track><span .toggle-knob /></span>{translate('Custom')}</li>
                 <div .separator />
                 <li #frame-rate title={translate("Frame rate")}>{translate('Frame rate')}</li>
                 {show_codec ? <div>
                 <div .separator />
-                <li #auto type="codec-preference" title={translate("Auto")}>Auto</li>
-                {codecs[0] ? <li #vp8 type="codec-preference">VP8 Codec</li> : ""}
-                <li #vp9 type="codec-preference">VP9 Codec</li>
-                {codecs[1] ? <li #h264 type="codec-preference">H264 Codec</li> : ""}
-                {codecs[2] ? <li #h265 type="codec-preference">H265 Codec</li> : ""}
+                <li #auto .toggle-option type="codec-preference" title={translate("Auto")}><span .toggle-track><span .toggle-knob /></span>Auto</li>
+                {codecs[0] ? <li #vp8 .toggle-option type="codec-preference"><span .toggle-track><span .toggle-knob /></span>VP8 Codec</li> : ""}
+                <li #vp9 .toggle-option type="codec-preference"><span .toggle-track><span .toggle-knob /></span>VP9 Codec</li>
+                {codecs[1] ? <li #h264 .toggle-option type="codec-preference"><span .toggle-track><span .toggle-knob /></span>H264 Codec</li> : ""}
+                {codecs[2] ? <li #h265 .toggle-option type="codec-preference"><span .toggle-track><span .toggle-knob /></span>H265 Codec</li> : ""}
                 </div> : ""}
                 <div .separator />
                 {keyboard_enabled ? <li #view-only .toggle-option title={translate("View only")}><span .toggle-track><span .toggle-knob /></span>{translate('View only')}</li> : ""}
@@ -668,44 +668,46 @@ class Header: Reactor.Component {
             toggleI444(me.id);
         } else if (me.id == "virtual-display") {
             toggleVirtualDisplay();
+        } else if (me.attributes["type"] == "image-quality" || me.attributes["type"] == "view-style" || me.attributes["type"] == "codec-preference" || me.attributes["type"] == "zoom" || me.attributes["type"] == "cursor-size-cycle" || me.attributes["type"] == "scroll-speed-cycle") {
+            if (!me.attributes.hasClass("selected")) {
+                var type = me.attributes["type"];
+                if (type == "image-quality") {
+                    handler.save_image_quality(me.id);
+                    if (me.id == "best") {
+                        if (!handler.get_toggle_option("i444")) handler.toggle_option("i444");
+                    } else if (me.id == "low" || me.id == "balanced") {
+                        if (handler.get_toggle_option("i444")) handler.toggle_option("i444");
+                    }
+                    try { handler.refresh_video(0); } catch(e) {}
+                } else if (type == "view-style") {
+                    handler.pick_view_style(me.id);
+                    adaptDisplay();
+                } else if (type == "zoom") {
+                    if (me.id == "zoom-in") handler.applyZoomDelta(1.25);
+                    else if (me.id == "zoom-out") handler.applyZoomDelta(1.0 / 1.25);
+                    else if (me.id == "zoom-reset") handler.resetZoom();
+                } else if (type == "codec-preference") {
+                    handler.set_option("codec-preference", me.id);
+                    handler.update_supported_decodings();
+                } else if (type == "cursor-size-cycle") {
+                    var cur = handler.get_option("cursor-size") || "cursor-size-1";
+                    handler.set_option("cursor-size", cycleValue(["cursor-size-1", "cursor-size-1-5", "cursor-size-2"], cur));
+                    refreshCursor();
+                    me.text = translate(cursorSizeLabel());
+                    me.attributes["title"] = translate(cursorSizeLabel());
+                } else if (type == "scroll-speed-cycle") {
+                    var cur = handler.get_option("scroll-speed") || "scroll-speed-1";
+                    handler.set_option("scroll-speed", cycleValue(["scroll-speed-1", "scroll-speed-2", "scroll-speed-4"], cur));
+                    refreshScrollSpeed();
+                    me.text = translate(scrollSpeedLabel());
+                    me.attributes["title"] = translate(scrollSpeedLabel());
+                }
+                toggleMenuState();
+            }
         } else if (me.attributes.hasClass("toggle-option")) {
             handler.toggle_option(me.id);
             toggleMenuState();
             if (me.id == "view-only") header.update();
-        } else if (!me.attributes.hasClass("selected")) {
-            var type =  me.attributes["type"];
-            if (type == "image-quality") {
-                handler.save_image_quality(me.id);
-                if (me.id == "best") {
-                    if (!handler.get_toggle_option("i444")) handler.toggle_option("i444");
-                } else if (me.id == "low" || me.id == "balanced") {
-                    if (handler.get_toggle_option("i444")) handler.toggle_option("i444");
-                }
-                try { handler.refresh_video(0); } catch(e) {}
-            } else if (type == "view-style") {
-                handler.pick_view_style(me.id);
-                adaptDisplay();
-            } else if (type == "zoom") {
-                if (me.id == "zoom-in") handler.applyZoomDelta(1.25);
-                else if (me.id == "zoom-out") handler.applyZoomDelta(1.0 / 1.25);
-                else if (me.id == "zoom-reset") handler.resetZoom();
-            } else if (type == "codec-preference") {
-                handler.set_option("codec-preference", me.id);
-                handler.update_supported_decodings();
-            } else if (type == "cursor-size-cycle") {
-                var cur = handler.get_option("cursor-size") || "cursor-size-1";
-                handler.set_option("cursor-size", cycleValue(["cursor-size-1", "cursor-size-1-5", "cursor-size-2"], cur));
-                refreshCursor();
-                me.text = translate(cursorSizeLabel());
-                me.attributes["title"] = translate(cursorSizeLabel());
-            } else if (type == "scroll-speed-cycle") {
-                var cur = handler.get_option("scroll-speed") || "scroll-speed-1";
-                handler.set_option("scroll-speed", cycleValue(["scroll-speed-1", "scroll-speed-2", "scroll-speed-4"], cur));
-                refreshScrollSpeed();
-                me.text = translate(scrollSpeedLabel());
-                me.attributes["title"] = translate(scrollSpeedLabel());
-            }
-            toggleMenuState();
         }
         keepDisplayMenuOpen();
     }

@@ -302,8 +302,7 @@ function adaptDisplay() {
             var scale_x = bw.toFloat() / w;
             var scale_y = bh.toFloat() / h;
             var scale = scale_x < scale_y ? scale_x : scale_y;
-            if ((scale > 1 && style == "stretch") ||
-                (scale < 1 && style == "shrink")) {
+            if ((scale < 1 && style == "shrink") || style == "stretch") {
                 display_scale = scale;
                 w = w * scale;
                 h = h * scale;
@@ -1217,12 +1216,30 @@ handler.setCursorPosition = function(x, y) {
     }
 }
 
+function resetDisplayDefaults() {
+    user_zoom_factor = 1.0;
+    try { handler.pick_view_style("shrink"); } catch(e) {}
+    try { handler.save_image_quality("balanced"); } catch(e) {}
+    try { handler.set_option("codec-preference", "auto"); } catch(e) {}
+    try { handler.set_option("cursor-size", "cursor-size-1"); } catch(e) {}
+    try { handler.set_option("scroll-speed", "scroll-speed-1"); } catch(e) {}
+    for (var id in ["show-remote-cursor", "enable-file-copy-paste"]) {
+        try { if (!handler.get_toggle_option(id)) handler.toggle_option(id); } catch(e) {}
+    }
+    for (var id in ["ultra-sharp", "i444", "view-only", "show-quality-monitor", "show-my-cursor", "disable-audio", "disable-clipboard", "swap-left-right-mouse", "lock-after-session-end", "allow_swap_key"]) {
+        try { if (handler.get_toggle_option(id)) handler.toggle_option(id); } catch(e) {}
+    }
+}
+
 var launch_monitor = handler.get_launch_monitor();
 var launch_cascade = handler.get_launch_cascade();
 function self.ready() {
     if (kvm_link) {
         view.windowState = View.WINDOW_HIDDEN;
         return;
+    }
+    if (!is_file_transfer && !is_port_forward && !is_terminal) {
+        resetDisplayDefaults();
     }
     applyDarkTheme();
     var w = scaleIt(960);
