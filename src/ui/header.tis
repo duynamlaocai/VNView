@@ -318,6 +318,7 @@ class Header: Reactor.Component {
                 <li #scroll-speed-cycle type="scroll-speed-cycle" title={translate(scrollSpeedLabel())}>{translate(scrollSpeedLabel())}</li>
                 {relativeMouseShown() ? <li #relative-mouse title={translate("Relative mouse mode")}>{translate("Relative mouse mode")}</li> : ""}
                 <div .separator />
+                <li #ultra-sharp .toggle-option title="Bật chuẩn nét cao nhất (VP9 + Màu thực 4:4:4 + Bitrate 500%)"><span .toggle-track><span .toggle-knob /></span><b>Siêu Nét</b></li>
                 <li #best type="image-quality" title={translate("Good image quality")}>{translate('Good image quality')}</li>
                 <li #balanced type="image-quality" title={translate("Balanced")}>{translate('Balanced')}</li>
                 <li #low type="image-quality" title={translate("Optimize reaction time")}>{translate('Optimize reaction time')}</li>
@@ -641,12 +642,20 @@ class Header: Reactor.Component {
     event click $(menu#display-options li) (_, me) {
         if (me.id == "custom") {
             handle_custom_image_quality();
+            return;
         } else if (me.id == "frame-rate") {
             handle_frame_rate();
+            return;
         } else if (me.id == "resolution") {
             handle_remote_resolution();
+            return;
         } else if (me.id == "relative-mouse") {
             askRelativeMouse();
+            return;
+        } else if (me.id == "ultra-sharp") {
+            toggleUltraSharp();
+            keepDisplayMenuOpen();
+            return;
         } else if (me.id == "all-one-window") {
             if (pi.current_display != -1) enterAllDisplays();
         } else if (me.id == "each-window") {
@@ -667,6 +676,12 @@ class Header: Reactor.Component {
             var type =  me.attributes["type"];
             if (type == "image-quality") {
                 handler.save_image_quality(me.id);
+                if (me.id == "best") {
+                    if (!handler.get_toggle_option("i444")) handler.toggle_option("i444");
+                } else if (me.id == "low" || me.id == "balanced") {
+                    if (handler.get_toggle_option("i444")) handler.toggle_option("i444");
+                }
+                try { handler.refresh_video(0); } catch(e) {}
             } else if (type == "view-style") {
                 handler.pick_view_style(me.id);
                 adaptDisplay();
@@ -692,6 +707,7 @@ class Header: Reactor.Component {
             }
             toggleMenuState();
         }
+        keepDisplayMenuOpen();
     }
 
     event click $(menu#keyboard-options>li) (_, me) {
@@ -836,7 +852,7 @@ function toggleMenuState() {
         if (el.attributes.hasClass("selected") != want)
             el.attributes.toggleClass("selected", want);
     }
-    for (var id in ["view-only", "show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "swap-left-right-mouse", "allow_swap_key", "i444"]) {
+    for (var id in ["ultra-sharp", "view-only", "show-remote-cursor", "show-my-cursor", "follow-remote-cursor", "follow-remote-window", "show-quality-monitor", "disable-audio", "enable-file-copy-paste", "disable-clipboard", "lock-after-session-end", "swap-left-right-mouse", "allow_swap_key", "i444"]) {
         var el = self.select('#' + id);
         if (el) {
             var value = handler.get_toggle_option(id);
@@ -1374,6 +1390,34 @@ function toggleQualityMonitor(name) {
         $(#quality-monitor).style.set{ display: "block" };
     }
     handler.toggle_option(name);
+    toggleMenuState();
+}
+
+function keepDisplayMenuOpen() {
+    var dispBtn = $(#display);
+    var menu = $(menu#display-options);
+    if (dispBtn && menu) {
+        self.timer(15ms, function() {
+            showPopupMenu(dispBtn, menu);
+        });
+    }
+}
+
+function toggleUltraSharp() {
+    handler.toggle_option("ultra-sharp");
+    var on = handler.get_toggle_option("ultra-sharp");
+    if (on) {
+        if (!handler.get_toggle_option("i444")) handler.toggle_option("i444");
+        handler.set_option("codec-preference", "vp9");
+        handler.save_custom_image_quality(500);
+        handler.save_image_quality("custom");
+        handler.update_supported_decodings();
+    } else {
+        handler.set_option("codec-preference", "auto");
+        handler.save_image_quality("balanced");
+        handler.update_supported_decodings();
+    }
+    try { handler.refresh_video(0); } catch(e) {}
     toggleMenuState();
 }
 

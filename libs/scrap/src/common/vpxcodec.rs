@@ -310,7 +310,10 @@ impl VpxEncoder {
             && self.drop_watch.coarse
             && self.last_quantizer().map_or(false, |q| q <= self.calm_q_max);
         match self.drop_watch.on_frame(ms, dropped, coded_in_calm_range) {
-            Some(QMaxChange::GoCoarse) => self.apply_q_max(MOTION_Q_MAX, true),
+            Some(QMaxChange::GoCoarse) => {
+                let target_q = if self.calm_q_max <= 22 { 24 } else { MOTION_Q_MAX };
+                self.apply_q_max(target_q, true);
+            }
             Some(QMaxChange::Restore) => self.apply_q_max(self.calm_q_max, false),
             None => {}
         }
@@ -429,13 +432,13 @@ impl VpxEncoder {
     #[inline]
     fn calc_q_values(ratio: f32) -> (u32, u32) {
         let b = (ratio * 100.0) as u32;
-        let b = std::cmp::min(b, 200);
+        let b = std::cmp::min(b, 500);
         let q_min1 = 36;
         let q_min2 = 0;
         let q_max1 = 56;
-        let q_max2 = 37;
+        let q_max2 = 12;
 
-        let t = b as f32 / 200.0;
+        let t = b as f32 / 500.0;
 
         let mut q_min: u32 = ((1.0 - t) * q_min1 as f32 + t * q_min2 as f32).round() as u32;
         let mut q_max = ((1.0 - t) * q_max1 as f32 + t * q_max2 as f32).round() as u32;
