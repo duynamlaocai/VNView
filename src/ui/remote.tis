@@ -320,6 +320,33 @@ function adaptDisplay() {
         width: w / scaleFactor + "px",
         height: h / scaleFactor + "px",
     };
+    if (user_zoom_factor == 1.0 && display_scale <= 1.0 && scroll_body) {
+        try { scroll_body.scrollTo(0, 0, false); } catch(e) {}
+    }
+}
+
+var _adaptResizeScheduled = false;
+function scheduleAdaptDisplay() {
+    if (_adaptResizeScheduled) return;
+    _adaptResizeScheduled = true;
+    self.timer(25ms, function() {
+        _adaptResizeScheduled = false;
+        adaptDisplay();
+    });
+}
+
+view << event size {
+    scheduleAdaptDisplay();
+}
+
+view << event statechange {
+    scheduleAdaptDisplay();
+}
+
+if ($(body)) {
+    $(body).onSize = function() {
+        scheduleAdaptDisplay();
+    };
 }
 
 event click $(li#adjust-window) {
@@ -903,16 +930,20 @@ function handler.onMouse(evt)
         break;
       case Event.MOUSE_MOVE:
         if (display_cursor_embedded) {
+            if (cursor_img.style#display != "none") {
+                cursor_img.style#display = "none";
+            }
             break;
         }
-        if (cursor_img.style#display != "none" && keyboard_enabled) {
-            cursor_img.style#display = "none";
-        }
-        if (!keyboard_enabled && !useSystemCursor) {
+        if (keyboard_enabled) {
+            if (cursor_img.style#display != "none") {
+                cursor_img.style#display = "none";
+            }
+            if (useSystemCursor) {
+                updateCursor(false);
+            }
+        } else if (!useSystemCursor) {
             updateCursor(true);
-        }
-        if (keyboard_enabled && useSystemCursor) {
-            updateCursor();
         }
         checkAutoPan(evt.x, evt.y);
 		break;
@@ -1119,7 +1150,7 @@ function scaleCursorImage(img) {
 
 var useSystemCursor = true;
 function updateCursor(system=false) {
-    useSystemCursor = true; //system;
+    useSystemCursor = system;
     if (system) {
         handler.style#cursor = undefined;
     } else if (cur_img) {
@@ -1165,16 +1196,21 @@ handler.setCursorId = function(id) {
 var got_mouse_control = true;
 handler.setCursorPosition = function(x, y) {
     if (!image_binded) return;
-    got_mouse_control = false;
+    if (keyboard_enabled && entered && !display_cursor_embedded) {
+        if (cursor_img.style#display != "none") {
+            cursor_img.style#display = "none";
+        }
+        return;
+    }
     cur_x = x - display_origin_x;
     cur_y = y - display_origin_y;
-    var x = cur_x - cur_hotx * cursor_size_scale;
-    var y = cur_y - cur_hoty * cursor_size_scale;
-    x *= display_scale / scaleFactor;
-    y *= display_scale / scaleFactor;
+    var px = cur_x - cur_hotx * cursor_size_scale;
+    var py = cur_y - cur_hoty * cursor_size_scale;
+    px *= display_scale / scaleFactor;
+    py *= display_scale / scaleFactor;
     cursor_img.style.set {
-        left: x + "px",
-        top: y + "px",
+        left: px + "px",
+        top: py + "px",
     };
     if (cursor_img.style#display == 'none') {
         cursor_img.style#display = "block";
