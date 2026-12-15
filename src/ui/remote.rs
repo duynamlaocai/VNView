@@ -1067,6 +1067,8 @@ impl wireui::EventHandler for RemoteSession {
         fn get_session_tabs();
         fn focus_session_tab(i32);
         fn unregister_session_tab();
+        fn show_tooltip(i32, i32, String);
+        fn hide_tooltip();
     }
 }
 
@@ -2147,14 +2149,17 @@ impl RemoteSession {
         let id = self.get_id();
         let mut arr = Self::load_live_tabs();
         let mut found = false;
+        let mut other_pids: Vec<u32> = Vec::new();
         for item in arr.iter_mut() {
-            if item.get("pid").and_then(|v| v.as_u64()) == Some(pid as u64) {
+            let p = item.get("pid").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            if p == pid {
                 if let Some(obj) = item.as_object_mut() {
                     obj.insert("id".to_string(), serde_json::Value::String(id.clone()));
                     obj.insert("title".to_string(), serde_json::Value::String(title.clone()));
                 }
                 found = true;
-                break;
+            } else if p > 0 {
+                other_pids.push(p);
             }
         }
         if !found {
@@ -2165,6 +2170,58 @@ impl RemoteSession {
             }));
         }
         Self::save_live_tabs(&arr);
+        #[cfg(windows)]
+        if !found && !other_pids.is_empty() {
+            unsafe {
+                use winapi::shared::minwindef::{BOOL, LPARAM};
+                use winapi::shared::windef::{HWND, RECT};
+                use winapi::um::winuser::{
+                    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+                    IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE,
+                    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
+                };
+                struct FindCtx { pid: u32, hwnd: HWND }
+                unsafe extern "system" fn find_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                    let ctx = &mut *(lparam as *mut FindCtx);
+                    let mut win_pid: u32 = 0;
+                    GetWindowThreadProcessId(hwnd, &mut win_pid);
+                    if win_pid == ctx.pid && IsWindowVisible(hwnd) != 0 {
+                        ctx.hwnd = hwnd;
+                        return 0;
+                    }
+                    1
+                }
+                let mut my_ctx = FindCtx { pid, hwnd: std::ptr::null_mut() };
+                EnumWindows(Some(find_cb), &mut my_ctx as *mut FindCtx as LPARAM);
+                for op in other_pids {
+                    let mut o_ctx = FindCtx { pid: op, hwnd: std::ptr::null_mut() };
+                    EnumWindows(Some(find_cb), &mut o_ctx as *mut FindCtx as LPARAM);
+                    if !o_ctx.hwnd.is_null() {
+                        if !my_ctx.hwnd.is_null() {
+                            if IsZoomed(o_ctx.hwnd) != 0 {
+                                ShowWindow(my_ctx.hwnd, SW_MAXIMIZE);
+                            } else {
+                                let mut rc: RECT = std::mem::zeroed();
+                                if GetWindowRect(o_ctx.hwnd, &mut rc) != 0 {
+                                    ShowWindow(my_ctx.hwnd, SW_RESTORE);
+                                    SetWindowPos(
+                                        my_ctx.hwnd,
+                                        std::ptr::null_mut(),
+                                        rc.left,
+                                        rc.top,
+                                        rc.right - rc.left,
+                                        rc.bottom - rc.top,
+                                        SWP_NOZORDER | SWP_NOACTIVATE,
+                                    );
+                                }
+                            }
+                            SetForegroundWindow(my_ctx.hwnd);
+                        }
+                        ShowWindow(o_ctx.hwnd, SW_HIDE);
+                    }
+                }
+            }
+        }
     }
 
     fn get_session_tabs(&self) -> String {
@@ -2188,28 +2245,30 @@ impl RemoteSession {
             use winapi::um::winuser::{
                 EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
                 SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER,
-                SW_MAXIMIZE, SW_RESTORE,
+                SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW,
             };
             struct FindCtx {
                 pid: u32,
                 hwnd: HWND,
+                any_only: bool,
             }
             unsafe extern "system" fn find_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
                 let ctx = &mut *(lparam as *mut FindCtx);
                 let mut win_pid: u32 = 0;
                 GetWindowThreadProcessId(hwnd, &mut win_pid);
-                if win_pid == ctx.pid && IsWindowVisible(hwnd) != 0 {
+                if win_pid == ctx.pid && (ctx.any_only || IsWindowVisible(hwnd) != 0) {
                     ctx.hwnd = hwnd;
                     return 0;
                 }
                 1
             }
-            let mut src_ctx = FindCtx { pid: std::process::id(), hwnd: std::ptr::null_mut() };
-            let mut dst_ctx = FindCtx { pid: target_pid as u32, hwnd: std::ptr::null_mut() };
+            let mut src_ctx = FindCtx { pid: std::process::id(), hwnd: std::ptr::null_mut(), any_only: false };
+            let mut dst_ctx = FindCtx { pid: target_pid as u32, hwnd: std::ptr::null_mut(), any_only: true };
             EnumWindows(Some(find_cb), &mut src_ctx as *mut FindCtx as LPARAM);
             EnumWindows(Some(find_cb), &mut dst_ctx as *mut FindCtx as LPARAM);
             if !dst_ctx.hwnd.is_null() {
-                if !src_ctx.hwnd.is_null() {
+                ShowWindow(dst_ctx.hwnd, SW_SHOW);
+                if !src_ctx.hwnd.is_null() && src_ctx.hwnd != dst_ctx.hwnd {
                     if IsZoomed(src_ctx.hwnd) != 0 {
                         ShowWindow(dst_ctx.hwnd, SW_MAXIMIZE);
                     } else {
@@ -2227,6 +2286,7 @@ impl RemoteSession {
                             );
                         }
                     }
+                    ShowWindow(src_ctx.hwnd, SW_HIDE);
                 } else {
                     ShowWindow(dst_ctx.hwnd, SW_RESTORE);
                 }
@@ -2240,6 +2300,169 @@ impl RemoteSession {
         let mut arr = Self::load_live_tabs();
         arr.retain(|item| item.get("pid").and_then(|v| v.as_u64()) != Some(pid as u64));
         Self::save_live_tabs(&arr);
+        #[cfg(windows)]
+        if let Some(next_pid) = arr.last().and_then(|v| v.get("pid")).and_then(|v| v.as_u64()) {
+            self.focus_session_tab(next_pid as i32);
+        }
+    }
+
+    fn show_tooltip(&self, x: i32, y: i32, text: String) {
+        if text.is_empty() {
+            self.hide_tooltip();
+            return;
+        }
+        #[cfg(windows)]
+        unsafe {
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            use std::sync::atomic::{AtomicIsize, Ordering};
+            use std::sync::Mutex;
+            use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
+            use winapi::shared::windef::{HWND, RECT, SIZE};
+            use winapi::um::libloaderapi::GetModuleHandleW;
+            use winapi::um::wingdi::{
+                CreateFontW, CreateSolidBrush, DeleteObject, GetTextExtentPoint32W, SelectObject,
+                SetBkMode, SetTextColor, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DEFAULT_PITCH,
+                FF_SWISS, FW_BOLD, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, TRANSPARENT,
+            };
+            use winapi::um::winuser::{
+                BeginPaint, CreateWindowExW, DefWindowProcW, DrawTextW, EndPaint, FillRect,
+                FrameRect, GetDC, GetSystemMetrics, InvalidateRect, RegisterClassW, ReleaseDC,
+                SetWindowPos, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HWND_TOPMOST, PAINTSTRUCT,
+                SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_ERASEBKGND,
+                WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            };
+
+            static TIP_HWND: AtomicIsize = AtomicIsize::new(0);
+            static TIP_REG: std::sync::Once = std::sync::Once::new();
+            static TIP_TXT: Mutex<String> = Mutex::new(String::new());
+
+            unsafe extern "system" fn tip_proc(
+                hwnd: HWND,
+                msg: UINT,
+                wparam: WPARAM,
+                lparam: LPARAM,
+            ) -> LRESULT {
+                match msg {
+                    WM_ERASEBKGND => 1,
+                    WM_PAINT => {
+                        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                        let hdc = BeginPaint(hwnd, &mut ps);
+                        let mut rc: RECT = std::mem::zeroed();
+                        winapi::um::winuser::GetClientRect(hwnd, &mut rc);
+                        let bg = CreateSolidBrush(0x00170F0B); // #0B0F17
+                        let border = CreateSolidBrush(0x00F8BD38); // #38BDF8
+                        FillRect(hdc, &rc, bg);
+                        FrameRect(hdc, &rc, border);
+                        DeleteObject(bg as _);
+                        DeleteObject(border as _);
+
+                        let font_name: Vec<u16> = OsStr::new("Segoe UI").encode_wide().chain(Some(0)).collect();
+                        let font = CreateFontW(
+                            -20, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                            DEFAULT_PITCH | FF_SWISS, font_name.as_ptr(),
+                        );
+                        let old_font = SelectObject(hdc, font as _);
+                        SetBkMode(hdc, TRANSPARENT as i32);
+                        SetTextColor(hdc, 0x00FCFAF8); // #F8FAFC
+                        let txt = TIP_TXT.lock().unwrap().clone();
+                        let mut wide: Vec<u16> = OsStr::new(&txt).encode_wide().collect();
+                        DrawTextW(
+                            hdc,
+                            wide.as_mut_ptr(),
+                            wide.len() as i32,
+                            &mut rc,
+                            DT_SINGLELINE | DT_CENTER | DT_VCENTER,
+                        );
+                        SelectObject(hdc, old_font);
+                        DeleteObject(font as _);
+                        EndPaint(hwnd, &ps);
+                        0
+                    }
+                    _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+                }
+            }
+
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let cls: Vec<u16> = OsStr::new("VNviewBoldTipWnd").encode_wide().chain(Some(0)).collect();
+            TIP_REG.call_once(|| {
+                let mut wc: WNDCLASSW = std::mem::zeroed();
+                wc.lpfnWndProc = Some(tip_proc);
+                wc.hInstance = hinst;
+                wc.lpszClassName = cls.as_ptr();
+                RegisterClassW(&wc);
+            });
+
+            let mut hwnd = TIP_HWND.load(Ordering::SeqCst) as HWND;
+            if hwnd.is_null() {
+                hwnd = CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    cls.as_ptr(),
+                    std::ptr::null(),
+                    WS_POPUP,
+                    0, 0, 100, 32,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    hinst,
+                    std::ptr::null_mut(),
+                );
+                TIP_HWND.store(hwnd as isize, Ordering::SeqCst);
+            }
+            if !hwnd.is_null() {
+                *TIP_TXT.lock().unwrap() = text.clone();
+                let hdc = GetDC(hwnd);
+                let font_name: Vec<u16> = OsStr::new("Segoe UI").encode_wide().chain(Some(0)).collect();
+                let font = CreateFontW(
+                    -20, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                    DEFAULT_PITCH | FF_SWISS, font_name.as_ptr(),
+                );
+                let old_font = SelectObject(hdc, font as _);
+                let wide: Vec<u16> = OsStr::new(&text).encode_wide().collect();
+                let mut sz: SIZE = std::mem::zeroed();
+                GetTextExtentPoint32W(hdc, wide.as_ptr(), wide.len() as i32, &mut sz);
+                SelectObject(hdc, old_font);
+                DeleteObject(font as _);
+                ReleaseDC(hwnd, hdc);
+
+                let w = sz.cx + 26;
+                let h = sz.cy + 14;
+                let sw = GetSystemMetrics(SM_CXSCREEN);
+                let sh = GetSystemMetrics(SM_CYSCREEN);
+                let px = x.min(sw - w - 8).max(8);
+                let py = y.min(sh - h - 8).max(8);
+                SetWindowPos(hwnd, HWND_TOPMOST, px, py, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                InvalidateRect(hwnd, std::ptr::null(), 1);
+            }
+        }
+    }
+
+    fn hide_tooltip(&self) {
+        #[cfg(windows)]
+        unsafe {
+            use winapi::shared::minwindef::{BOOL, LPARAM};
+            use winapi::shared::windef::HWND;
+            use winapi::um::winuser::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, ShowWindow, SW_HIDE};
+            unsafe extern "system" fn hide_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let target_pid = lparam as u32;
+                let mut wp: u32 = 0;
+                GetWindowThreadProcessId(hwnd, &mut wp);
+                if wp == target_pid {
+                    let mut buf = [0u16; 32];
+                    let len = GetClassNameW(hwnd, buf.as_mut_ptr(), 32);
+                    if len > 0 {
+                        let name = String::from_utf16_lossy(&buf[..len as usize]);
+                        if name == "VNviewBoldTipWnd" {
+                            ShowWindow(hwnd, SW_HIDE);
+                            return 0;
+                        }
+                    }
+                }
+                1
+            }
+            EnumWindows(Some(hide_cb), std::process::id() as LPARAM);
+        }
     }
 }
 

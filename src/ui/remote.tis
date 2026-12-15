@@ -1404,6 +1404,7 @@ function self.closing(by_close_button=false) {
     }
     if (recording) handler.record_screen(false, 0, display_width, display_height);
     if (is_terminal && terminal_opened) handler.send_terminal_close(terminal_id);
+    try { handler.hide_tooltip(); } catch(e) {}
     try { handler.unregister_session_tab(); } catch(e) {}
     try { if (chatbox) { chatbox.close(); chatbox = null; } } catch(e) {}
 }

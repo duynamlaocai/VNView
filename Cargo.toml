@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.147"
+version = "1.46.148"
 authors = ["Duy Nam <support@suncloudvn.store>"]
 edition = "2021"
 build= "build.rs"
@@ -100,6 +100,7 @@ vt100 = "0.15"
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = { version = "0.3", features = [
 	"winuser",
+	"wingdi",
 	"dwmapi",
     "wincrypt",
     "devguid",

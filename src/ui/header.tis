@@ -214,6 +214,25 @@ function refreshSessionTabs() {
     } catch (e) {}
 }
 
+var toolbar_tips = {};
+event mouseenter $(header button, header #secure, header .session-tab) (evt, me) {
+    var id = me.id || "";
+    var tip = me.attributes["data-tip"] || me.attributes["title"] || (id ? toolbar_tips[id] : "");
+    if (tip) {
+        if (id) toolbar_tips[id] = tip;
+        if (me.attributes["title"]) me.attributes.remove("title");
+        showToolbarTooltip(me, tip);
+    }
+}
+
+event mouseleave $(header button, header #secure, header .session-tab) {
+    hideToolbarTooltip();
+}
+
+event mousedown $(header button, header #secure, header .session-tab) {
+    hideToolbarTooltip();
+}
+
 class Header: Reactor.Component {
     this var conn_note = "";
     
@@ -421,19 +440,6 @@ class Header: Reactor.Component {
         toggleFullscreen();
     }
     
-    event mouseenter $(button, #secure, .session-tab) (evt, me) {
-        var tip = me.attributes["data-tip"] || me.attributes["title"];
-        if (tip && !me.attributes["data-tip"]) {
-            me.attributes["data-tip"] = tip;
-            me.attributes.remove("title");
-        }
-        if (tip) showToolbarTooltip(me, tip);
-    }
-
-    event mouseleave $(button, #secure, .session-tab) {
-        hideToolbarTooltip();
-    }
-
     event click $(.session-tab) (_, me) {
         var pid = (me.attributes["pid"] || "0").toInteger();
         if (pid > 0 && pid != self_session_pid) {
@@ -1425,20 +1431,14 @@ function updatePrivacyMode() {
 handler.updatePrivacyMode = updatePrivacyMode;
 
 function showToolbarTooltip(el, text) {
-    var tip = $(popup#toolbar-tip);
-    if (!tip) {
-        tip = Element.create(<popup #toolbar-tip style="background:#0F172A;color:#F8FAFC;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-family:'SF Pro Text','SF Pro Display',-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;white-space:nowrap;" />);
-        $(header).append(tip);
-    }
-    tip.text = text;
-    try { el.popup(tip, (2 << 16) | 8); } catch(e) {}
+    try {
+        var (x, y, w, h) = el.box(#rectw, #border, #screen);
+        handler.show_tooltip(x, y + h + 6, text);
+    } catch(e) {}
 }
 
 function hideToolbarTooltip() {
-    var tip = $(popup#toolbar-tip);
-    if (tip) {
-        try { tip.closePopup(); } catch(e) {}
-    }
+    try { handler.hide_tooltip(); } catch(e) {}
 }
 
 function showPrivacyLicenseToast(msg) {
