@@ -215,23 +215,33 @@ function refreshSessionTabs() {
 }
 
 var toolbar_tips = {};
-event mouseenter $(header button, header #secure, header .session-tab) (evt, me) {
-    var id = me.id || "";
-    var tip = me.attributes["data-tip"] || me.attributes["title"] || (id ? toolbar_tips[id] : "");
-    if (tip) {
-        if (id) toolbar_tips[id] = tip;
-        if (me.attributes["title"]) me.attributes.remove("title");
-        showToolbarTooltip(me, tip);
+function syncToolbarTips() {
+    for (var el in $$(header button, header #secure, header .session-tab)) {
+        var t = el.attributes["title"];
+        if (t) {
+            el.attributes["data-tip"] = t;
+            if (el.id) toolbar_tips[el.id] = t;
+            el.attributes.remove("title");
+        }
     }
 }
 
-event mouseleave $(header button, header #secure, header .session-tab) {
-    hideToolbarTooltip();
-}
+self.on("mouseover", "header button, header #secure, header .session-tab", function(evt) {
+    syncToolbarTips();
+    var tip = this.attributes["data-tip"] || (this.id ? toolbar_tips[this.id] : "");
+    if (tip) {
+        if (this.id) toolbar_tips[this.id] = tip;
+        showToolbarTooltip(this, tip);
+    }
+});
 
-event mousedown $(header button, header #secure, header .session-tab) {
+self.on("mouseout", "header button, header #secure, header .session-tab", function(evt) {
     hideToolbarTooltip();
-}
+});
+
+self.on("mousedown", "header button, header #secure, header .session-tab", function(evt) {
+    hideToolbarTooltip();
+});
 
 class Header: Reactor.Component {
     this var conn_note = "";
@@ -274,8 +284,9 @@ class Header: Reactor.Component {
         updateWindowToolbarPosition();
         var style = "flow:horizontal;";
         style += is_osx ? "margin:*" : "margin:* 0;";
-		self.timer(1ms, updatePrivacyMode);
+        self.timer(1ms, updatePrivacyMode);
         self.timer(1ms, toggleMenuState);
+        self.timer(1ms, syncToolbarTips);
 		privacyon = handler.get_toggle_option("privacy-mode");
         var remoteIdTooltip = get_id() != handler.get_id() ? handler.get_id() : "";
         var can_switch = !is_view_camera && handler.is_switchsides_supported() && !handler.is_watching_shared_screen() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD");
@@ -284,7 +295,7 @@ class Header: Reactor.Component {
             {!is_file_transfer && !is_view_camera && session_tabs.length > 0 ? <div #session-tabs>
                 {session_tabs.map(function(tab) {
                     var activeCls = (tab.pid == self_session_pid) ? "session-tab active" : "session-tab";
-                    var label = tab.id || tab.title || "VNview";
+                    var label = tab.title || tab.id || "VNview";
                     return <div class={activeCls} pid={tab.pid} data-tip={"ID: " + label}>{label}</div>;
                 })}
             </div> : ""}
@@ -1216,7 +1227,10 @@ handler.updatePi = function(v) {
         if (caption && caption != handler.get_id()) {
             try { view.windowCaption = caption; } catch (e) {}
         }
-        try { handler.register_session_tab(handler.get_id()); } catch(e) {}
+        var alias = "";
+        try { alias = (handler.get_option("session-peer-alias") || "").trim(); } catch(e) {}
+        var tabLabel = alias ? (handler.get_id() + " - " + alias) : handler.get_id();
+        try { handler.register_session_tab(tabLabel); } catch(e) {}
         refreshSessionTabs();
     }
     if (is_port_forward) {

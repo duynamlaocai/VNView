@@ -227,7 +227,7 @@ popup[role="tooltip"] {
   border: 1px solid #334155;
   border-radius: 6px;
   padding: 4px 10px;
-  max-width: 150px;
+  max-width: 220px;
   @ELLIPSIS;
   cursor: pointer;
 }

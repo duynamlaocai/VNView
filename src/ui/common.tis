@@ -286,6 +286,8 @@ function msgbox(type, title, content, link="", callback=null, height=180, width=
                 view.close();
                 return;
             }
+            var alias = (res.peer_alias || "").trim();
+            try { handler.set_option("session-peer-alias", alias); } catch(e) {}
             handler.login("", "", res.password, res.remember); 
             if (!is_port_forward) {
               if (is_file_transfer) handler.msgbox("connecting", "Connecting...", "Logging in...");
