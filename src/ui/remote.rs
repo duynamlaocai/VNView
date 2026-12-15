@@ -2184,23 +2184,54 @@ impl RemoteSession {
         #[cfg(windows)]
         unsafe {
             use winapi::shared::minwindef::{BOOL, LPARAM};
-            use winapi::shared::windef::HWND;
+            use winapi::shared::windef::{HWND, RECT};
             use winapi::um::winuser::{
-                EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow,
-                ShowWindow, SW_RESTORE,
+                EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
+                SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER,
+                SW_MAXIMIZE, SW_RESTORE,
             };
-            unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-                let target = lparam as u32;
+            struct FindCtx {
+                pid: u32,
+                hwnd: HWND,
+            }
+            unsafe extern "system" fn find_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let ctx = &mut *(lparam as *mut FindCtx);
                 let mut win_pid: u32 = 0;
                 GetWindowThreadProcessId(hwnd, &mut win_pid);
-                if win_pid == target && IsWindowVisible(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                    SetForegroundWindow(hwnd);
+                if win_pid == ctx.pid && IsWindowVisible(hwnd) != 0 {
+                    ctx.hwnd = hwnd;
                     return 0;
                 }
                 1
             }
-            EnumWindows(Some(enum_cb), target_pid as LPARAM);
+            let mut src_ctx = FindCtx { pid: std::process::id(), hwnd: std::ptr::null_mut() };
+            let mut dst_ctx = FindCtx { pid: target_pid as u32, hwnd: std::ptr::null_mut() };
+            EnumWindows(Some(find_cb), &mut src_ctx as *mut FindCtx as LPARAM);
+            EnumWindows(Some(find_cb), &mut dst_ctx as *mut FindCtx as LPARAM);
+            if !dst_ctx.hwnd.is_null() {
+                if !src_ctx.hwnd.is_null() {
+                    if IsZoomed(src_ctx.hwnd) != 0 {
+                        ShowWindow(dst_ctx.hwnd, SW_MAXIMIZE);
+                    } else {
+                        let mut rc: RECT = std::mem::zeroed();
+                        if GetWindowRect(src_ctx.hwnd, &mut rc) != 0 {
+                            ShowWindow(dst_ctx.hwnd, SW_RESTORE);
+                            SetWindowPos(
+                                dst_ctx.hwnd,
+                                std::ptr::null_mut(),
+                                rc.left,
+                                rc.top,
+                                rc.right - rc.left,
+                                rc.bottom - rc.top,
+                                SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                        }
+                    }
+                } else {
+                    ShowWindow(dst_ctx.hwnd, SW_RESTORE);
+                }
+                SetForegroundWindow(dst_ctx.hwnd);
+            }
         }
     }
 

@@ -592,7 +592,7 @@ class App: Reactor.Component
                     {titlebarMenuOpen ? <div .tb-dropdown>
                         <div #tb-menu-settings .tb-dropdown-item tabindex="0">{translate('Settings')}</div>
                         <div .tb-dropdown-item .tb-dropdown-toggle>
-                            <span #tb-menu-theme tabindex="0" style={"width:*;cursor:pointer;font-weight:600;color:" + (handler.get_option("allow-darktheme") == "Y" ? "#F8FAFC" : "#0F172A") + ";"}>{handler.get_option("allow-darktheme") == "Y" ? "Chế độ tối" : "Chế độ sáng"}</span>
+                            <span #tb-menu-theme tabindex="0" style={"width:*;cursor:pointer;font-size:14px;font-weight:700;color:" + (handler.get_option("allow-darktheme") == "Y" ? "#F8FAFC" : "#0F172A") + ";"}>{handler.get_option("allow-darktheme") == "Y" ? "Chế độ tối" : "Chế độ sáng"}</span>
                             <button #tb-theme-eye .tb-eye-btn tabindex="0" title="Tùy chỉnh màu nền, tiêu đề, chữ ID... (cửa sổ nổi)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="size:14px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                             <div #tb-dark-toggle class={"toggle-switch " + (handler.get_option("allow-darktheme") == "Y" ? "toggle-on" : "toggle-off")} tabindex="0"><div .toggle-knob /></div>
                         </div>

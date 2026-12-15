@@ -263,8 +263,8 @@ class Header: Reactor.Component {
             {!is_file_transfer && !is_view_camera && session_tabs.length > 0 ? <div #session-tabs>
                 {session_tabs.map(function(tab) {
                     var activeCls = (tab.pid == self_session_pid) ? "session-tab active" : "session-tab";
-                    var label = tab.title || tab.id || "VNview";
-                    return <div class={activeCls} pid={tab.pid} title={label}>{label}</div>;
+                    var label = tab.id || tab.title || "VNview";
+                    return <div class={activeCls} pid={tab.pid} data-tip={"ID: " + label}>{label}</div>;
                 })}
             </div> : ""}
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
@@ -418,7 +418,7 @@ class Header: Reactor.Component {
         toggleFullscreen();
     }
     
-    event mouseenter $(header button, header #secure, header .session-tab) (evt, me) {
+    event mouseenter $(button, #secure, .session-tab) (evt, me) {
         var tip = me.attributes["data-tip"] || me.attributes["title"];
         if (tip && !me.attributes["data-tip"]) {
             me.attributes["data-tip"] = tip;
@@ -427,7 +427,7 @@ class Header: Reactor.Component {
         if (tip) showToolbarTooltip(me, tip);
     }
 
-    event mouseleave $(header button, header #secure, header .session-tab) {
+    event mouseleave $(button, #secure, .session-tab) {
         hideToolbarTooltip();
     }
 
@@ -1201,7 +1201,7 @@ handler.updatePi = function(v) {
         if (caption && caption != handler.get_id()) {
             try { view.windowCaption = caption; } catch (e) {}
         }
-        try { handler.register_session_tab(caption || handler.get_id()); } catch(e) {}
+        try { handler.register_session_tab(handler.get_id()); } catch(e) {}
         refreshSessionTabs();
     }
     if (is_port_forward) {
@@ -1416,27 +1416,20 @@ function updatePrivacyMode() {
 handler.updatePrivacyMode = updatePrivacyMode;
 
 function showToolbarTooltip(el, text) {
-    var tip = $(div#toolbar-tip);
+    var tip = $(popup#toolbar-tip);
     if (!tip) {
-        tip = Element.create(<div #toolbar-tip style="position:fixed;display:none;z-index:20000;background:#0F172A;color:#F8FAFC;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-family:'SF Pro Text','SF Pro Display',-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;white-space:nowrap;pointer-events:none;" />);
-        $(body).append(tip);
+        tip = Element.create(<popup #toolbar-tip style="background:#0F172A;color:#F8FAFC;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-family:'SF Pro Text','SF Pro Display',-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;white-space:nowrap;" />);
+        $(header).append(tip);
     }
     tip.text = text;
-    var (x, y, w, h) = el.box(#rectw, #border, #view);
-    var bw = $(body).box(#width, #border) || 900;
-    var tx = x;
-    if (tx + 220 > bw) tx = bw - 220;
-    if (tx < 8) tx = 8;
-    tip.style.set {
-        left: (tx / scaleFactor) + "px",
-        top: ((y + h + 6) / scaleFactor) + "px",
-        display: "block",
-    };
+    try { el.popup(tip, (2 << 16) | 8); } catch(e) {}
 }
 
 function hideToolbarTooltip() {
-    var tip = $(div#toolbar-tip);
-    if (tip) tip.style.set { display: "none" };
+    var tip = $(popup#toolbar-tip);
+    if (tip) {
+        try { tip.closePopup(); } catch(e) {}
+    }
 }
 
 function showPrivacyLicenseToast(msg) {
@@ -1606,7 +1599,7 @@ function startChat() {
         width: w,
         height: h,
         client: true,
-        parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; } },
+        parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; if (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") { try { handler.send_chat("__VNVIEW_CHAT_CLOSE__"); } catch(e) {} } } },
         caption: "Trò chuyện",
     };
     var html = handler.get_chatbox();

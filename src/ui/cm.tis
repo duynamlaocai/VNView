@@ -782,6 +782,11 @@ handler.removeConnection = function(id, close) {
 }
 
 handler.newMessage = function(id, text) { 
+    if (text == "__VNVIEW_CHAT_CLOSE__") {
+        show_chat = false;
+        collapse_cm();
+        return;
+    }
     var idx = -1;
     connections.map(function(c, i) {
         if (c.id == id) idx = i;
