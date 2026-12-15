@@ -242,6 +242,7 @@ popup[role="tooltip"] {
   max-width: 260px;
   @ELLIPSIS;
   cursor: pointer;
+  context-menu: selector(menu#session-tab-menu);
 }
 
 .session-tab:hover {

@@ -368,6 +368,8 @@ class Header: Reactor.Component {
                 <li #auto .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('Auto')}</li>
                 { is_map_mode_supported && <li #map .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('Remote layout')}</li> }
                 { is_translate_mode_supported && <li #translate .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('My layout')}</li> }
+                <div .separator />
+                <li #close-keyboard-menu style="color:#EF4444;font-weight:700;">Đóng</li>
             </menu>;
     }
 
@@ -485,13 +487,17 @@ class Header: Reactor.Component {
     event mousedown $(.session-tab) (evt, me) {
         if (evt.buttons == 2 || evt.propButton) {
             this._rightClickedTabPid = (me.attributes["pid"] || "0").toInteger();
-            var menu = $(menu#session-tab-menu);
-            if (menu && this._rightClickedTabPid > 0) {
-                hideToolbarTooltip();
-                showPopupMenu(me, menu);
-            }
-            return true;
         }
+    }
+
+    event contextmenu $(.session-tab) (evt, me) {
+        this._rightClickedTabPid = (me.attributes["pid"] || "0").toInteger();
+        var menu = $(menu#session-tab-menu);
+        if (menu && this._rightClickedTabPid > 0) {
+            hideToolbarTooltip();
+            showPopupMenu(me, menu);
+        }
+        return true;
     }
 
     event click $(li#close-session-tab) {
@@ -841,6 +847,10 @@ class Header: Reactor.Component {
     }
 
     event click $(menu#keyboard-options>li) (_, me) {
+        if (me.id == "close-keyboard-menu") {
+            closePopupMenu();
+            return;
+        }
         handler.save_keyboard_mode(me.id);
         toggleMenuState();
     }
