@@ -5855,21 +5855,16 @@ impl Connection {
                 }
             }
         }
-        // For compatibility with old versions ( < 1.40.8 ).
-        if hbb_common::get_version_number(&self.lr.version)
-            < hbb_common::get_version_number("1.40.8")
-        {
-            if let Ok(q) = o.privacy_mode.enum_value() {
-                if self.keyboard {
-                    match q {
-                        BoolOption::Yes => {
-							self.turn_on_privacy("".to_owned(), None).await;
-                        }
-                        BoolOption::No => {
-							self.turn_off_privacy("".to_owned()).await;
-                        }
-                        _ => {}
+        if let Ok(q) = o.privacy_mode.enum_value() {
+            if self.keyboard {
+                match q {
+                    BoolOption::Yes => {
+                        self.turn_on_privacy("".to_owned(), None).await;
                     }
+                    BoolOption::No => {
+                        self.turn_off_privacy("".to_owned()).await;
+                    }
+                    _ => {}
                 }
             }
         }

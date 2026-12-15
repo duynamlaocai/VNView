@@ -344,17 +344,27 @@ div.chatbox div.name {
   margin-bottom: 3px;
 }
 
-div.chatbox div.right-side div.name {
-  color: #0A84FF;
+div.chatbox div.right-side {
+  flow: vertical;
+  horizontal-align: right;
+  width: *;
 }
 
-div.chatbox div.right-side div {
+div.chatbox div.left-side {
+  flow: vertical;
+  horizontal-align: left;
+  width: *;
+}
+
+div.chatbox div.right-side div.name {
+  color: #0A84FF;
   text-align: right;
 }
 
 div.chatbox div.text {
-  display: inline-block;
-  margin-top: 2px;
+  display: block;
+  width: max-content;
+  margin: 2px * 0 0;
   padding: 9px 14px;
   border-radius: 18px 18px 18px 4px;
   background: #E5E7EB;
@@ -375,6 +385,7 @@ html.darktheme div.chatbox div.text {
 div.chatbox div.right-side div.text {
   background: #0A84FF;
   color: #FFFFFF;
+  margin: 2px 0 0 *;
   border-radius: 18px 18px 4px 18px;
 }
 

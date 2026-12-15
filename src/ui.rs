@@ -1141,6 +1141,22 @@ impl UI {
         crate::license::activate_key(&key)
     }
 
+    fn check_for_update_async(&self) {
+        crate::updater::check_for_update_async();
+    }
+
+    fn poll_update_check(&self) -> String {
+        crate::updater::poll_update_check()
+    }
+
+    fn start_update_download(&self, normal_download: String, filename: String) {
+        crate::updater::start_update_download(normal_download, filename);
+    }
+
+    fn get_update_download_progress(&self) -> String {
+        crate::updater::get_update_download_progress()
+    }
+
     fn check_license_before_connect(&self) -> String {
         match crate::license::verify_before_connect() {
             Ok(cap) if cap != 0 => serde_json::json!({ "ok": true, "cap": cap }).to_string(),
@@ -1707,6 +1723,10 @@ impl wireui::EventHandler for UI {
         fn new_remote(String, String, bool);
         fn get_license_status();
         fn activate_license(String);
+        fn check_for_update_async();
+        fn poll_update_check();
+        fn start_update_download(String, String);
+        fn get_update_download_progress();
         fn check_license_before_connect();
         fn send_wol(String);
         fn remove_peer(String);

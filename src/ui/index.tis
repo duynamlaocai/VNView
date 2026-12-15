@@ -3048,3 +3048,112 @@ function showSavedLogs(path) {
         if (el && el.attributes && el.attributes['url'] == "open") handler.show_in_folder(path);
     }, 210);
 }
+
+var skippedUpdateVersion = "";
+var updateModalOpen = false;
+var lastUpdateCheckAt = 0;
+
+function escHtmlUpdate(s) {
+    return (s || "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("\n", "<br/>");
+}
+
+function showMediaFireUpdateModal(info) {
+    if (!info || !info.has_update || updateModalOpen) return;
+    if (skippedUpdateVersion == info.version) return;
+    updateModalOpen = true;
+    var changelogHtml = escHtmlUpdate(info.changelog || "• Cải thiện hiệu năng, độ ổn định và sửa lỗi.");
+    var html = "<div style='font-family:\"SF Pro Text\",\"SF Pro Display\",-apple-system,\"Segoe UI\",sans-serif;padding:4px 2px;'>"
+        + "<div style='display:inline-block;background:#DBEAFE;color:#1D4ED8;font-weight:700;font-size:13px;padding:4px 10px;border-radius:999px;margin-bottom:8px;'>Phiên bản mới: Ver " + escHtmlUpdate(info.version) + "</div>"
+        + "<div style='font-weight:700;font-size:14px;color:#0F172A;margin-bottom:4px;'>" + escHtmlUpdate(info.filename) + "</div>"
+        + "<div style='font-size:12.5px;color:#475569;margin-bottom:10px;'>Hiện tại: Ver " + escHtmlUpdate(info.current_version) + " &bull; Dung lượng: " + escHtmlUpdate(info.size_mb) + " MB</div>"
+        + "<div style='font-weight:700;font-size:13px;color:#0284C7;margin-bottom:4px;'>Nội dung chỉnh sửa</div>"
+        + "<div style='max-height:140px;overflow-y:auto;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#1E293B;'>" + changelogHtml + "</div>"
+        + "<div #upd-prog-wrap style='display:none;margin-top:10px;'>"
+        +   "<div style='width:*;height:10px;background:#E2E8F0;border-radius:999px;overflow:hidden;'><div #upd-prog-bar style='width:0%;height:10px;background:#0284C7;border-radius:999px;' /></div>"
+        +   "<div #upd-prog-txt style='font-size:12.5px;font-weight:600;color:#0284C7;margin-top:4px;text-align:center;'>Đang chuẩn bị tải...</div>"
+        + "</div>"
+        + "<div #upd-err-txt style='display:none;color:#DC2626;font-size:12.5px;font-weight:600;margin-top:8px;'></div>"
+        + "<div style='flow:horizontal;margin-top:14px;horizontal-align:right;border-spacing:8px;'>"
+        +   "<button #upd-skip-btn .custom-event style='padding:8px 16px;border-radius:8px;border:1px solid #CBD5E1;background:#FFFFFF;color:#334155;font-weight:700;cursor:pointer;'>Bỏ qua</button>"
+        +   "<button #upd-now-btn .custom-event style='padding:8px 18px;border-radius:8px;border:none;background:#0A84FF;color:#FFFFFF;font-weight:700;cursor:pointer;'>&#x2B07; Cập nhật ngay</button>"
+        + "</div>"
+        + "</div>";
+    var downloading = false;
+    msgbox("custom-nocancel-nook-hasclose-bluecap", "Cập nhật phiên bản mới", html, "", function(el = null) {
+        if (!el) {
+            updateModalOpen = false;
+            return;
+        }
+        if (el.id == "upd-skip-btn") {
+            if (!downloading) {
+                skippedUpdateVersion = info.version;
+                updateModalOpen = false;
+                $(#msgbox).style.set { display: "none" };
+                $(#msgbox).content("");
+            }
+            return true;
+        }
+        if (el.id == "upd-now-btn" && !downloading) {
+            downloading = true;
+            el.attributes["disabled"] = true;
+            if ($(#upd-skip-btn)) $(#upd-skip-btn).attributes["disabled"] = true;
+            if ($(#upd-prog-wrap)) $(#upd-prog-wrap).style.set { display: "block" };
+            if ($(#upd-err-txt)) $(#upd-err-txt).style.set { display: "none" };
+            handler.start_update_download(info.normal_download, info.filename);
+            self.timer(100ms, function() {
+                if (!updateModalOpen) return false;
+                try {
+                    var st = JSON.parse(handler.get_update_download_progress());
+                    if (st.status == "resolving") {
+                        if ($(#upd-prog-txt)) $(#upd-prog-txt).text = "Đang lấy link tải trực tiếp...";
+                    } else if (st.status == "downloading") {
+                        var pct = st.percent || 0;
+                        var dlMb = ((st.downloaded || 0) / 1048576.0);
+                        var totMb = ((st.total || 0) / 1048576.0);
+                        if ($(#upd-prog-bar)) $(#upd-prog-bar).style.set { width: pct + "%" };
+                        if ($(#upd-prog-txt)) $(#upd-prog-txt).text = pct + "% (" + String.printf("%.2f", dlMb) + " MB / " + String.printf("%.2f", totMb) + " MB)";
+                    } else if (st.status == "launching") {
+                        if ($(#upd-prog-bar)) $(#upd-prog-bar).style.set { width: "100%" };
+                        if ($(#upd-prog-txt)) $(#upd-prog-txt).text = "Đang khởi chạy bộ cài đặt...";
+                        return false;
+                    } else if (st.status == "error") {
+                        downloading = false;
+                        el.attributes.remove("disabled");
+                        if ($(#upd-skip-btn)) $(#upd-skip-btn).attributes.remove("disabled");
+                        if ($(#upd-err-txt)) {
+                            $(#upd-err-txt).text = st.error || "Tải cập nhật thất bại.";
+                            $(#upd-err-txt).style.set { display: "block" };
+                        }
+                        return false;
+                    }
+                } catch (e) {}
+                return true;
+            });
+            return true;
+        }
+    }, 420);
+}
+
+function triggerUpdateCheck(force = false) {
+    var now = (new Date()).valueOf();
+    if (!force && (now - lastUpdateCheckAt) < 30000) return;
+    lastUpdateCheckAt = now;
+    try { handler.check_for_update_async(); } catch(e) { return; }
+    self.timer(300ms, function() {
+        try {
+            var raw = handler.poll_update_check();
+            if (!raw) return true;
+            var info = JSON.parse(raw);
+            if (info && info.has_update) {
+                showMediaFireUpdateModal(info);
+            }
+            return false;
+        } catch(e) { return false; }
+    });
+}
+
+self.timer(2500ms, function() { triggerUpdateCheck(true); });
+self.timer(300000ms, function() { triggerUpdateCheck(true); return true; });
+view << event activate (evt) {
+    if (evt.reason) triggerUpdateCheck(false);
+};

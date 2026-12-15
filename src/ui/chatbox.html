@@ -1,12 +1,39 @@
-<html window-resizable>
+<html window-resizable window-frame="extended">
     <head>
-        <title>Trò chuyện</title>
         <style>
             @import url(common.css);
-            @media platform != "OSX" {
-                body {
-                    border-top: color(border) solid 1px;
-                }
+            header.chat-win-bar {
+                flow: horizontal;
+                width: *;
+                height: 38px;
+                background: linear-gradient(135deg, #0284C7, #0A84FF);
+                color: #FFFFFF;
+                vertical-align: middle;
+                padding: 0 8px 0 14px;
+            }
+            header.chat-win-bar .chat-win-title {
+                width: *;
+                font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                font-size: 16px;
+                font-weight: 700;
+                color: #FFFFFF;
+            }
+            header.chat-win-bar button#chat-win-close {
+                width: 28px;
+                height: 28px;
+                background: transparent;
+                border: none;
+                border-radius: 6px;
+                color: #FFFFFF;
+                font-size: 18px;
+                font-weight: 700;
+                cursor: pointer;
+                padding: 0;
+                line-height: 28px;
+                text-align: center;
+            }
+            header.chat-win-bar button#chat-win-close:hover {
+                background: rgba(255, 255, 255, 0.22);
             }
         </style>
         <script type="text/tiscript">
@@ -15,7 +42,7 @@
             view.refresh = function() {
                 var old = $(input);
                 var draft = old ? old.value : "";
-                $(body).content(<ChatBox msgs={p.msgs} callback={p.callback} />);
+                $(#chat-body-root).content(<ChatBox msgs={p.msgs} callback={p.callback} />);
                 $(input).value = draft;
                 view.focus = $(input);
             }
@@ -26,11 +53,20 @@
             view.windowIcon = self.url(p.icon);
             function self.ready() {
                 applyDarkTheme(p.dark);
-                try { view.windowCaption = "Trò chuyện"; } catch(e) {}
+                try { view.windowCaption = "Trò Chuyện"; } catch(e) {}
                 view.windowTopmost = true;
                 view.refresh();
             }
+            event click $(#chat-win-close) {
+                view.close();
+            }
         </script>
     </head>
-    <body></body>
+    <header .chat-win-bar role="window-caption">
+        <div .chat-win-title>Trò Chuyện</div>
+        <button #chat-win-close title="Đóng">&#x00D7;</button>
+    </header>
+    <body>
+        <div #chat-body-root style="size:*;" />
+    </body>
 </html>

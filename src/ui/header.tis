@@ -325,11 +325,6 @@ class Header: Reactor.Component {
                 })}
             </div> : ""}
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
-            <div #screens>
-                <span #secure title={title_conn}>{icon_conn}</span>
-                <div .remote-id title={remoteIdTooltip}>{is_file_transfer ? "Truyền Tệp" : get_id()}</div>
-                {renderScreenSwitcher()}
-            </div>
             <span .toolbar-sep />
             {is_view_camera ? "" : <button #chat title={translate("Chat")}>{svg_chat}</button>}
             {!is_view_camera && !is_file_transfer && !handler.is_port_forward() && !is_terminal && handler.is_voice_call_supported() && !bound_session ? <button #voice-call title={translate(voice_call_state == "off" ? "Voice call" : "Stop voice call")}>{voice_call_state == "on" ? svg_voice_call_on : (voice_call_state == "waiting" ? svg_voice_call_waiting : svg_voice_call)}</button> : ""}
@@ -350,6 +345,12 @@ class Header: Reactor.Component {
 			{can_switch && !bound_session ? <button #switch-sides style="display:block" title={translate('Switch Sides')}>{svg_switchsides}</button> : ""}
 			{can_switch ? <button #show-my-screen style="display:block" title={translate('Show my screen')}>{svg_showscreen}</button> : ""}
 			{!is_view_camera && keyboard_enabled && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD") ? <button #privacy-mode title={translate('Privacy Mode')}>{privacyon ? svg_privacymodeon : svg_privacymodeoff}</button> : ""}
+            <span .toolbar-sep />
+            <div #screens>
+                <span #secure title={title_conn}>{icon_conn}</span>
+                <div .remote-id title={remoteIdTooltip}>{is_file_transfer ? "Truyền Tệp" : get_id()}</div>
+                {renderScreenSwitcher()}
+            </div>
             {is_view_camera ? "" : this.renderKeyboardPop()}
             {this.renderDisplayPop()}
             {kvm_ok ? this.renderKvmPop() : ""}

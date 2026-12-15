@@ -125,7 +125,18 @@ header span:active, header button:not(.window):active, header #screen:active {
   border-color: color(button);
 }
 
-button#fullscreen.active, button#annotate.active {
+button#fullscreen.active, button#fullscreen.active:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border: 1.5px solid #EF4444;
+  color: #EF4444;
+  border-radius: 6px;
+}
+
+button#fullscreen.active svg {
+  color: #EF4444;
+}
+
+button#annotate.active {
   background: color(border);
   border-radius: 4px;
 }
@@ -202,6 +213,7 @@ menu#kvm-options li:hover,
 menu.context li:hover {
   font-size: 16.5px;
   font-weight: 700;
+  color: #0284C7;
 }
 
 popup[role="tooltip"] {

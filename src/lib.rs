@@ -80,6 +80,8 @@ pub mod drop_history;
 pub mod support_logs;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod license;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod updater;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod license {
     pub fn split_privacy_impl_and_proof(raw: &str) -> (String, Option<String>) {
