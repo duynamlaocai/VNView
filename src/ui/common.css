@@ -369,6 +369,7 @@ div.chatbox div.text {
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
+}
 
 div.chatbox div.name {
   color: color(light-text);

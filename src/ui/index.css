@@ -88,12 +88,16 @@ body {
     horizontal-align: center;
     width: 30px;
     height: 28px;
+    line-height: 28px;
+    text-align: center;
     padding: 0;
+    margin: 0;
     border: none;
     border-radius: 6px;
     cursor: pointer;
     color: #1E293B;
     background: transparent;
+    font-family: "Segoe UI", sans-serif;
     font-size: 13px;
     font-weight: 700;
 }
@@ -1011,7 +1015,8 @@ div.search-id {
 #remote_id {
     border-radius: 12px;
     border: 1.5px solid #CBD5E1;
-    padding: 8px 14px;
+    padding: 10px 14px;
+    font-size: 28px;
     font-weight: 700;
 }
 
@@ -1795,9 +1800,9 @@ div.remote-session {
     width: 150px;
     padding: 0;
     position: relative;
-    border: none;
+    border: 1px solid rgba(37, 99, 235, 0.25);
     background: white;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
 }
 
 div.remote-session:hover, div.remote-session-list:hover {
@@ -1815,16 +1820,16 @@ div.remote-session .platform {
 div.remote-session .platform .username{
     left: 0;
     right: 0;
-    color: #eee;
+    color: #FFFFFF;
     position: absolute;
-    bottom: 26px;
-    font-size: 0.8em;
-	font-weight: 600;
+    bottom: 29px;
+    font-size: 12.5px;
+	font-weight: 700;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 0 4px;
+    padding: 0 6px;
 }
 
 div.remote-session .mac_address {
@@ -1842,9 +1847,9 @@ div.remote-session .mac_address {
 }
 
 div.remote-session .platform svg {
-    width: 36px;
-    height: 36px;
-    margin: 14px * 0 *;
+    width: 40px;
+    height: 40px;
+    margin: 10px * 0 *;
     background: none;
 }
 
@@ -1902,9 +1907,11 @@ div.remote-session .text {
 }
 
 div.remote-session .text > div {
-    padding-top: 1em;
-    padding-left: 1em;
+    padding-top: 0.7em;
+    padding-left: 0.9em;
     width: *;
+    font-size: 15.5px;
+    font-weight: 700;
 }
 
 svg#menu {
@@ -2437,6 +2444,148 @@ div.about-links {
 
 div.about-links > div.link {
     line-height: 24px;
+}
+
+div.about-desc {
+    font-size: 13.5px;
+    line-height: 22px;
+    padding: 12px 14px;
+    border: 1px solid rgba(128,128,128,0.22);
+    border-radius: 8px;
+}
+
+div.about-bullet {
+    font-size: 13.5px;
+    line-height: 22px;
+}
+
+button.pm-eye-btn {
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid #CBD5E1;
+    background: #F1F5F9;
+    color: #0284C7;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+button.pm-eye-btn:hover {
+    background: #DBEAFE;
+}
+
+button.tb-eye-btn {
+    padding: 2px 6px;
+    margin-right: 6px;
+    border-radius: 5px;
+    border: 1px solid #CBD5E1;
+    background: #F1F5F9;
+    color: #0284C7;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+button.tb-eye-btn:hover {
+    background: #DBEAFE;
+}
+
+div.lic-box {
+    padding: 6px 8px;
+    font-size: 13px;
+}
+
+div.lic-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #0284C7;
+    margin-bottom: 6px;
+}
+
+div.lic-status {
+    font-size: 13px;
+    font-weight: bold;
+    margin-bottom: 4px;
+}
+
+div.lic-msg {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #DC2626;
+    margin-bottom: 10px;
+    min-height: 16px;
+}
+
+div.lic-row {
+    flow: horizontal;
+    vertical-align: middle;
+    margin-bottom: 8px;
+    border-spacing: 8px;
+}
+
+span.lic-lbl {
+    width: 82px;
+    font-weight: bold;
+    font-size: 12.5px;
+}
+
+input.lic-input {
+    width: *;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+button.lic-btn-blue {
+    width: 112px;
+    height: 30px;
+    background: #0284C7;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button.lic-btn-green {
+    width: 112px;
+    height: 30px;
+    background: #16A34A;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+div.lic-support {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+
+div.lic-support-title {
+    font-weight: bold;
+    color: #D97706;
+    margin-bottom: 8px;
+}
+
+div.lic-support-btns {
+    flow: horizontal;
+    border-spacing: 10px;
+}
+
+button.lic-btn-support {
+    width: *;
+    height: 32px;
+    background: #0284C7;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-weight: bold;
+    cursor: pointer;
 }
 
 div.about-copyright {

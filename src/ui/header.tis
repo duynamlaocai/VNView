@@ -1582,9 +1582,13 @@ function updateWindowToolbarPosition() {
     if (is_osx) return;
     self.timer(1ms, function() {
         var el = $(div.window-toolbar);
+        if (!el || !$(header)) return;
         var w1 = el.box(#width, #border);
         var w2 = $(header).box(#width, #border);
         var x = (w2 - w1) / 2 / scaleFactor;
+        var maxX = (w2 / scaleFactor) - (w1 / scaleFactor) - 108;
+        if (x > maxX) x = maxX;
+        if (x < 34) x = 34;
         el.style.set {
             left: x + "px",
             display: "block",
