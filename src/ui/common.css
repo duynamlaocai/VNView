@@ -21,7 +21,7 @@ html {
     var(dark-green): #22C55E;
     var(blood-red): #EF4444;
     var(topbox): #F8FAFC;
-    var(bottombox): #93C5FD;
+    var(bottombox): #4F8FF7;
 }
 
 html.darktheme {
@@ -282,10 +282,11 @@ header caption {
 
 div.chatbox {
   size: *;
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 div.chatbox div.send svg {
-  size: 14px;
+  size: 16px;
   color: white;
 }
 
@@ -295,15 +296,15 @@ div.chatbox div.send span:active {
 
 div.chatbox div.send span {
   display: inline-block;
-  padding: 8px;
-  background: color(button);
+  padding: 9px;
+  background: #0A84FF;
   border-radius: 50%;
   cursor: pointer;
   margin-left: 8px;
 }
 
 div.chatbox div.send span:hover {
-  background: color(accent);
+  background: #0070E0;
 }
 
 div.chatbox .msgs {
@@ -312,8 +313,8 @@ div.chatbox .msgs {
   border-bottom: none;
   overflow-x: hidden;
   overflow-y: scroll-indicator;
-  border-spacing: 0.8em;
-  padding: 1em;
+  border-spacing: 0.7em;
+  padding: 12px 14px;
   background: color(bg);
 }
 
@@ -326,22 +327,25 @@ div.chatbox div.send {
 }
 
 div.chatbox div.send input {
-  height: 32px !important;
-  border-radius: 16px;
+  height: 36px !important;
+  border-radius: 18px;
   border: color(border) 1px solid;
-  padding-left: 12px;
-  font-size: 1em;
+  padding: 0 14px;
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 15px;
+  font-weight: 600;
   background: color(bg);
 }
 
 div.chatbox div.name {
-  color: color(button);
-  font-size: 0.85em;
-  font-weight: 600;
+  color: color(light-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-bottom: 3px;
 }
 
 div.chatbox div.right-side div.name {
-  color: color(dark-green);
+  color: #0A84FF;
 }
 
 div.chatbox div.right-side div {
@@ -349,12 +353,33 @@ div.chatbox div.right-side div {
 }
 
 div.chatbox div.text {
-  margin-top: 0.3em;
-  line-height: 1.4em;
+  display: inline-block;
+  margin-top: 2px;
+  padding: 9px 14px;
+  border-radius: 18px 18px 18px 4px;
+  background: #E5E7EB;
+  color: #0F172A;
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.38em;
+  max-width: 82%;
+  text-align: left;
+}
+
+html.darktheme div.chatbox div.text {
+  background: #334155;
+  color: #F8FAFC;
+}
+
+div.chatbox div.right-side div.text {
+  background: #0A84FF;
+  color: #FFFFFF;
+  border-radius: 18px 18px 4px 18px;
 }
 
 div.chatbox div.msg {
-  padding: 6px 0;
+  padding: 4px 0;
 }
 
 @media platform != "OSX" {

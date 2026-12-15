@@ -103,6 +103,28 @@ pub fn translate(name: String) -> String {
 
 pub fn translate_locale(name: String, locale: &str) -> String {
     let mut lang = hbb_common::config::LocalConfig::get_option("lang").to_lowercase();
+    #[cfg(windows)]
+    if lang.is_empty() {
+        unsafe {
+            use winapi::um::winreg::{RegCloseKey, RegOpenKeyExA, RegQueryValueExA, HKEY_CURRENT_USER};
+            use winapi::um::winnt::KEY_READ;
+            let mut hkey = std::ptr::null_mut();
+            let subkey = b"Software\\VNview\0";
+            if RegOpenKeyExA(HKEY_CURRENT_USER, subkey.as_ptr() as *const i8, 0, KEY_READ, &mut hkey) == 0 {
+                let mut buf = [0u8; 32];
+                let mut len: u32 = buf.len() as u32;
+                let mut ty: u32 = 0;
+                let valname = b"InstallLang\0";
+                if RegQueryValueExA(hkey, valname.as_ptr() as *const i8, std::ptr::null_mut(), &mut ty, buf.as_mut_ptr(), &mut len) == 0 && len > 1 {
+                    let s = std::ffi::CStr::from_bytes_until_nul(&buf[..len as usize]).ok().and_then(|c| c.to_str().ok()).unwrap_or("");
+                    if !s.is_empty() {
+                        lang = s.to_lowercase();
+                    }
+                }
+                RegCloseKey(hkey);
+            }
+        }
+    }
     if lang.is_empty() {
         // zh_CN on Linux, zh-Hans-CN on mac, zh_CN_#Hans on Android
         if locale.starts_with("zh") {
