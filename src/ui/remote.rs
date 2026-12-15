@@ -2359,7 +2359,7 @@ impl RemoteSession {
 
                         let font_name: Vec<u16> = OsStr::new("Segoe UI").encode_wide().chain(Some(0)).collect();
                         let font = CreateFontW(
-                            -22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+                            -28, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                             DEFAULT_PITCH | FF_SWISS, font_name.as_ptr(),
                         );
@@ -2414,7 +2414,7 @@ impl RemoteSession {
                 let hdc = GetDC(hwnd);
                 let font_name: Vec<u16> = OsStr::new("Segoe UI").encode_wide().chain(Some(0)).collect();
                 let font = CreateFontW(
-                    -22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+                    -28, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
                     OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                     DEFAULT_PITCH | FF_SWISS, font_name.as_ptr(),
                 );
@@ -2426,8 +2426,8 @@ impl RemoteSession {
                 DeleteObject(font as _);
                 ReleaseDC(hwnd, hdc);
 
-                let w = sz.cx + 26;
-                let h = sz.cy + 14;
+                let w = sz.cx + 34;
+                let h = sz.cy + 18;
                 let sw = GetSystemMetrics(SM_CXSCREEN);
                 let sh = GetSystemMetrics(SM_CYSCREEN);
                 let px = x.min(sw - w - 8).max(8);

@@ -201,10 +201,13 @@ function toggleFullscreen() {
 
 var session_tabs = [];
 var self_session_pid = 0;
+var _lastSessionTabsRaw = "";
 function refreshSessionTabs() {
     if (is_file_transfer || handler.is_port_forward() || is_terminal || kvm_link) return;
     try {
         var raw = handler.get_session_tabs();
+        if (raw == _lastSessionTabsRaw) return;
+        _lastSessionTabsRaw = raw;
         var data = JSON.parse(raw);
         if (data) {
             self_session_pid = data.self_pid || 0;
@@ -215,6 +218,7 @@ function refreshSessionTabs() {
 }
 
 var toolbar_tips = {};
+var _lastTipEl = null;
 function syncToolbarTips() {
     for (var el in $$(header button, header #secure, header .session-tab)) {
         var t = el.attributes["title"];
@@ -226,21 +230,43 @@ function syncToolbarTips() {
     }
 }
 
-self.on("mouseover", "header button, header #secure, header .session-tab", function(evt) {
-    syncToolbarTips();
-    var tip = this.attributes["data-tip"] || (this.id ? toolbar_tips[this.id] : "");
-    if (tip) {
-        if (this.id) toolbar_tips[this.id] = tip;
-        showToolbarTooltip(this, tip);
+self.on("mousemove", function(evt) {
+    var hdr = $(header);
+    if (!hdr) return;
+    var el = null;
+    if (evt.target && (evt.target == hdr || evt.target.$p(header))) {
+        el = evt.target.match("button, #secure, .session-tab") ? evt.target : evt.target.$p(button, #secure, .session-tab);
+    }
+    if (el) {
+        if (el !== _lastTipEl) {
+            _lastTipEl = el;
+            syncToolbarTips();
+            var tip = el.attributes["data-tip"] || (el.id ? toolbar_tips[el.id] : "");
+            if (tip) {
+                if (el.id) toolbar_tips[el.id] = tip;
+                showToolbarTooltip(el, tip);
+            } else {
+                hideToolbarTooltip();
+            }
+        }
+    } else if (_lastTipEl) {
+        _lastTipEl = null;
+        hideToolbarTooltip();
     }
 });
 
-self.on("mouseout", "header button, header #secure, header .session-tab", function(evt) {
-    hideToolbarTooltip();
+self.on("mouseleave", function(evt) {
+    if (_lastTipEl) {
+        _lastTipEl = null;
+        hideToolbarTooltip();
+    }
 });
 
-self.on("mousedown", "header button, header #secure, header .session-tab", function(evt) {
-    hideToolbarTooltip();
+self.on("mousedown", function(evt) {
+    if (_lastTipEl) {
+        _lastTipEl = null;
+        hideToolbarTooltip();
+    }
 });
 
 class Header: Reactor.Component {
@@ -255,7 +281,6 @@ class Header: Reactor.Component {
     }
 
     function render() {
-        closePopupMenu();
         var code = this.security_numbers;
         var icon_conn;
         var title_conn;
