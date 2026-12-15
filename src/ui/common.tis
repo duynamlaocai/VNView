@@ -263,7 +263,14 @@ class ChatBox: Reactor.Component {
             {msgs}
         </htmlarea>
         <menu.context #chat-msg-menu>
-            <li #chat-copy-msg>Sao chép nội dung</li>
+            <li #chat-copy-msg>Sao chép</li>
+            <li #chat-select-all-msg>Chọn tất cả</li>
+        </menu>
+        <menu.context #chat-input-menu>
+            <li #inp-cut>Cắt</li>
+            <li #inp-copy>Sao chép</li>
+            <li #inp-paste>Dán</li>
+            <li #inp-all>Chọn tất cả</li>
         </menu>
         <div .send>
             <span #chat-attach tabindex="0" title="Gửi tệp / ảnh">{svg_attach}</span>
@@ -306,14 +313,25 @@ class ChatBox: Reactor.Component {
   this var _copyTargetText = "";
 
   event mousedown $(div.text) (evt, me) {
-      if (evt.propButton) {
-          if (me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return false;
+      if (me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return false;
+      this._copyTargetText = me.text || "";
+      if (evt.buttons == 2 || evt.propButton) {
           var sel = "";
           try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
-          this._copyTargetText = sel || me.text || "";
+          if (sel) this._copyTargetText = sel;
           var menu = this.$(menu#chat-msg-menu);
-          if (menu && this._copyTargetText) {
-              me.popup(menu, evt.xView, evt.yView);
+          if (menu) {
+              me.popup(menu, (2 << 16) | 8);
+              return true;
+          }
+      }
+  }
+
+  event mousedown $(textarea.chat-input) (evt, me) {
+      if (evt.buttons == 2 || evt.propButton) {
+          var menu = this.$(menu#chat-input-menu);
+          if (menu) {
+              me.popup(menu, (2 << 16) | 8);
               return true;
           }
       }
@@ -321,16 +339,65 @@ class ChatBox: Reactor.Component {
 
   event click $(li#chat-copy-msg) {
       var h = this.getChatH();
-      if (h && this._copyTargetText) h.chat_copy_text(this._copyTargetText);
+      var sel = "";
+      try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
+      var txt = sel || this._copyTargetText;
+      if (h && txt) h.chat_copy_text(txt);
   }
 
-  event keydown $(div.chatbox) (evt) {
+  event click $(li#chat-select-all-msg) {
+      try {
+          var m = this.$(.msgs);
+          view.focus = m;
+          m.execCommand("edit:selectall");
+      } catch(e) {}
+  }
+
+  event click $(li#inp-cut) {
+      try { var el = this.$(textarea.chat-input); view.focus = el; el.execCommand("edit:cut"); } catch(e) {}
+  }
+
+  event click $(li#inp-copy) {
+      try {
+          var el = this.$(textarea.chat-input);
+          view.focus = el;
+          var txt = "";
+          try { txt = el.selection.text || ""; } catch(e) {}
+          if (!txt) txt = el.value || "";
+          var h = this.getChatH();
+          if (h && txt) h.chat_copy_text(txt);
+          else el.execCommand("edit:copy");
+      } catch(e) {}
+  }
+
+  event click $(li#inp-paste) {
+      try {
+          var el = this.$(textarea.chat-input);
+          view.focus = el;
+          var h = this.getChatH();
+          if (h) {
+              var imgPayload = h.chat_clipboard_image();
+              if (imgPayload && imgPayload.indexOf("__VNVIEW_IMG__:") == 0) {
+                  if (this.callback) this.callback(imgPayload);
+                  return;
+              }
+          }
+          el.execCommand("edit:paste");
+      } catch(e) {}
+  }
+
+  event click $(li#inp-all) {
+      try { var el = this.$(textarea.chat-input); view.focus = el; el.execCommand("edit:selectall"); } catch(e) {}
+  }
+
+  event keydown $(htmlarea.msgs) (evt) {
       if (evt.ctrlKey && (evt.keyCode == 'C' || evt.keyCode == 'c' || evt.keyCode == 67)) {
           var sel = "";
           try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
-          if (sel) {
+          var txt = sel || this._copyTargetText;
+          if (txt) {
               var h = this.getChatH();
-              if (h) h.chat_copy_text(sel);
+              if (h) h.chat_copy_text(txt);
               return true;
           }
       }
