@@ -1,50 +1,25 @@
-<html window-resizable window-frame="extended">
+<html window-resizable>
     <head>
+        <title>Trò Chuyện</title>
         <style>
             @import url(common.css);
-            header.chat-win-bar {
-                flow: horizontal;
-                width: *;
-                height: 38px;
-                background: linear-gradient(135deg, #0284C7, #0A84FF);
-                color: #FFFFFF;
-                vertical-align: middle;
-                padding: 0 8px 0 14px;
-            }
-            header.chat-win-bar .chat-win-title {
-                width: *;
-                font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                font-size: 16px;
-                font-weight: 700;
-                color: #FFFFFF;
-            }
-            header.chat-win-bar button#chat-win-close {
-                width: 28px;
-                height: 28px;
-                background: transparent;
-                border: none;
-                border-radius: 6px;
-                color: #FFFFFF;
-                font-size: 18px;
-                font-weight: 700;
-                cursor: pointer;
-                padding: 0;
-                line-height: 28px;
-                text-align: center;
-            }
-            header.chat-win-bar button#chat-win-close:hover {
-                background: rgba(255, 255, 255, 0.22);
-            }
         </style>
         <script type="text/tiscript">
             include "common.tis";
             var p = view.parameters;
+            if (p && p.handler) {
+                var _h = p.handler;
+                if (!self.chat_handler) self.chat_handler = _h;
+            }
             view.refresh = function() {
-                var old = $(input);
+                var old = $(textarea.chat-input) || $(input);
                 var draft = old ? old.value : "";
-                $(#chat-body-root).content(<ChatBox msgs={p.msgs} callback={p.callback} />);
-                $(input).value = draft;
-                view.focus = $(input);
+                $(body).content(<ChatBox msgs={p.msgs} callback={p.callback} chatHandler={p.handler} />);
+                var inp = $(textarea.chat-input) || $(input);
+                if (inp) {
+                    inp.value = draft;
+                    view.focus = inp;
+                }
             }
             function self.closing() {
                 if (p.onclose) p.onclose();
@@ -56,17 +31,9 @@
                 try { view.windowCaption = "Trò Chuyện"; } catch(e) {}
                 view.windowTopmost = true;
                 view.refresh();
-            }
-            event click $(#chat-win-close) {
-                view.close();
+                try { if (p && p.handler) p.handler.style_chat_window(); } catch(e) {}
             }
         </script>
     </head>
-    <header .chat-win-bar role="window-caption">
-        <div .chat-win-title>Trò Chuyện</div>
-        <button #chat-win-close title="Đóng">&#x00D7;</button>
-    </header>
-    <body>
-        <div #chat-body-root style="size:*;" />
-    </body>
+    <body></body>
 </html>

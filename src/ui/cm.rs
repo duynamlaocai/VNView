@@ -283,6 +283,22 @@ impl CmConnectionManager {
         crate::ui_cm_interface::elevate_portable(id);
     }
 
+    fn chat_read_file_payload(&self, path: String) -> String {
+        crate::common::chat_read_file_payload(path)
+    }
+
+    fn chat_save_file_payload(&self, dest: String, b64: String) -> bool {
+        crate::common::chat_save_file_payload(dest, b64)
+    }
+
+    fn chat_clipboard_image(&self) -> String {
+        crate::common::chat_clipboard_image()
+    }
+
+    fn chat_copy_text(&self, text: String) {
+        crate::common::chat_copy_text(text);
+    }
+
     fn get_option(&self, key: String) -> String {
         crate::ui_interface::get_option(key)
     }
@@ -373,6 +389,10 @@ impl wireui::EventHandler for CmConnectionManager {
         fn elevate_portable(i32);
         fn get_option(String);
         fn is_cm_hidden();
+        fn chat_read_file_payload(String);
+        fn chat_save_file_payload(String, String);
+        fn chat_clipboard_image();
+        fn chat_copy_text(String);
         fn is_permission_locked(String);
         fn is_permission_denied(String);
         fn accept_invite(i32);

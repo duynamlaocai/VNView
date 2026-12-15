@@ -1069,6 +1069,11 @@ impl wireui::EventHandler for RemoteSession {
         fn unregister_session_tab();
         fn show_tooltip(i32, i32, String);
         fn hide_tooltip();
+        fn style_chat_window();
+        fn chat_read_file_payload(String);
+        fn chat_save_file_payload(String, String);
+        fn chat_clipboard_image();
+        fn chat_copy_text(String);
     }
 }
 
@@ -2463,6 +2468,50 @@ impl RemoteSession {
             }
             EnumWindows(Some(hide_cb), std::process::id() as LPARAM);
         }
+    }
+
+    fn style_chat_window(&self) {
+        #[cfg(windows)]
+        unsafe {
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            use winapi::um::dwmapi::DwmSetWindowAttribute;
+            use winapi::um::winuser::FindWindowW;
+            let title: Vec<u16> = OsStr::new("Trò Chuyện").encode_wide().chain(Some(0)).collect();
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                let cap_color: u32 = 0x00C78402; // RGB(2, 132, 199) #0284C7
+                let txt_color: u32 = 0x00FFFFFF;
+                let _ = DwmSetWindowAttribute(
+                    hwnd as _,
+                    35, // DWMWA_CAPTION_COLOR
+                    &cap_color as *const u32 as _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd as _,
+                    36, // DWMWA_TEXT_COLOR
+                    &txt_color as *const u32 as _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+
+    fn chat_read_file_payload(&self, path: String) -> String {
+        crate::common::chat_read_file_payload(path)
+    }
+
+    fn chat_save_file_payload(&self, dest: String, b64: String) -> bool {
+        crate::common::chat_save_file_payload(dest, b64)
+    }
+
+    fn chat_clipboard_image(&self) -> String {
+        crate::common::chat_clipboard_image()
+    }
+
+    fn chat_copy_text(&self, text: String) {
+        crate::common::chat_copy_text(text);
     }
 }
 

@@ -196,12 +196,48 @@ function getNowStr() {
 class ChatBox: Reactor.Component {
   this var msgs = [];
   this var callback;
+  this var chatHandler;
 
   function this(params) {
       if (params) {
           this.msgs = params.msgs || [];
           this.callback = params.callback;
+          this.chatHandler = params.chatHandler || (typeof handler != "undefined" ? handler : null);
       }
+  }
+
+  function getChatH() {
+      return this.chatHandler || (typeof handler != "undefined" ? handler : null);
+  }
+
+  function sendPayloadFromPath(path) {
+      var h = this.getChatH();
+      if (!h || !path) return;
+      var payload = h.chat_read_file_payload(path);
+      if (!payload) return;
+      if (payload.indexOf("ERR:") == 0) {
+          if (this.callback) this.callback(payload.substr(4));
+          return;
+      }
+      if (this.callback) this.callback(payload);
+  }
+
+  function renderMsgBody(msg) {
+      var t = msg.text || "";
+      if (t.indexOf("__VNVIEW_IMG__:") == 0) {
+          var src = t.substr(15);
+          return <div .text .chat-img-wrap><img .chat-img src={src} data-b64={src} title="Bấm để lưu ảnh" /></div>;
+      }
+      if (t.indexOf("__VNVIEW_FILE__:") == 0) {
+          var body = t.substr(16);
+          var p1 = body.indexOf("|");
+          var p2 = p1 >= 0 ? body.indexOf("|", p1 + 1) : -1;
+          var fname = p1 >= 0 ? body.substr(0, p1) : "file";
+          var fsize = (p1 >= 0 && p2 > p1) ? body.substr(p1 + 1, p2 - p1 - 1) : "";
+          var fb64 = p2 >= 0 ? body.substr(p2 + 1) : "";
+          return <div .text .chat-file data-name={fname} data-b64={fb64} title="Bấm để lưu tệp">&#x1F4C4; {fname} ({fsize})</div>;
+      }
+      return <div .text selectable="true">{t}</div>;
   }
 
   function renderMsg(msg) {
@@ -211,7 +247,7 @@ class ChatBox: Reactor.Component {
         <div .name>{msg.time + "  "} me</div> :
         <div .name>{msg.name} {"  " + msg.time}</div>
         }
-        <div .text>{msg.text}</div>
+        {this.renderMsgBody(msg)}
       </div>;
   }
 
@@ -221,36 +257,100 @@ class ChatBox: Reactor.Component {
       self.timer(1ms, function() {
           scrollToBottom(me.msgs);
       });
-      return <div .chatbox>
+      return <div .chatbox filedrop>
         <htmlarea spellcheck="false" readonly .msgs @{this.msgs} >
             {msgs}
         </htmlarea>
         <div .send>
-            <input|text .outline-focus />
-            <span tabindex="0" title={translate('Send')}>{svg_send}</span>
+            <span #chat-attach tabindex="0" title="Gửi tệp / ảnh">&#x1F4CE;</span>
+            <textarea .chat-input .outline-focus />
+            <span #chat-send tabindex="0" title={translate('Send')}>{svg_send}</span>
         </div>
       </div>;
   }
 
   function send() {
-      var el = this.$(input);
+      var el = this.$(textarea.chat-input) || this.$(input);
       var value = (el.value || "").trim();
       el.value = "";
       if (!value) return;
       if (this.callback) this.callback(value);
   }
 
-  event keydown $(input) (evt) {
-    if (!evt.shortcutKey) {
+  event click $(img.chat-img) (_, me) {
+      var b64 = me.attributes["data-b64"];
+      var h = this.getChatH();
+      if (!b64 || !h) return;
+      var path = view.selectFile(#save, "PNG Image (*.png)|*.png|All Files (*.*)|*.*", "png", "image.png", "Lưu ảnh");
+      if (path) h.chat_save_file_payload(path, b64);
+  }
+
+  event click $(div.chat-file) (_, me) {
+      var b64 = me.attributes["data-b64"];
+      var fname = me.attributes["data-name"] || "file";
+      var h = this.getChatH();
+      if (!b64 || !h) return;
+      var path = view.selectFile(#save, "All Files (*.*)|*.*", "", fname, "Lưu tệp");
+      if (path) h.chat_save_file_payload(path, b64);
+  }
+
+  event click $(div.text) (evt, me) {
+      if (evt.altKey || me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return;
+      // Right-click or double-click copies text easily
+  }
+
+  event dblclick $(div.text) (_, me) {
+      if (me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return;
+      var h = this.getChatH();
+      if (h && me.text) h.chat_copy_text(me.text);
+  }
+
+  event click $(span#chat-attach) {
+      var fn = view.selectFile(#open, "All Files (*.*)|*.*", "", "", "Chọn tệp hoặc ảnh");
+      if (fn) this.sendPayloadFromPath(fn);
+  }
+
+  event dragaccept $(div.chatbox) (evt) {
+      if (evt.draggingDataType == #file) return true;
+      return false;
+  }
+
+  event drop $(div.chatbox) (evt) {
+      if (evt.draggingDataType == #file) {
+          var files = evt.dragging;
+          if (typeof files == #array) {
+              for (var f in files) this.sendPayloadFromPath(f);
+          } else if (files) {
+              this.sendPayloadFromPath(files);
+          }
+          return true;
+      }
+      return false;
+  }
+
+  event keydown $(textarea.chat-input) (evt) {
+    if (evt.ctrlKey && (evt.keyCode == 'V' || evt.keyCode == 'v' || evt.keyCode == 86)) {
+        var h = this.getChatH();
+        if (h) {
+            var imgPayload = h.chat_clipboard_image();
+            if (imgPayload && imgPayload.indexOf("__VNVIEW_IMG__:") == 0) {
+                if (this.callback) this.callback(imgPayload);
+                return true;
+            }
+        }
+    }
+    if (!evt.shortcutKey && !evt.shiftKey) {
         if (isEnterKey(evt)) {
             this.send();
+            return true;
         }
     }
   }
 
-  event click $(div.send span) {
+  event click $(span#chat-send) {
       this.send();
-      view.focus = $(input);
+      var el = this.$(textarea.chat-input) || this.$(input);
+      if (el) view.focus = el;
   }
 }
 

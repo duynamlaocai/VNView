@@ -326,16 +326,49 @@ div.chatbox div.send {
   border-top: color(border) 1px solid;
 }
 
-div.chatbox div.send input {
+div.chatbox div.send textarea.chat-input {
+  width: *;
   height: 36px !important;
+  min-height: 36px;
+  max-height: 72px;
   border-radius: 18px;
   border: color(border) 1px solid;
-  padding: 0 14px;
+  padding: 7px 14px;
   font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 15px;
   font-weight: 600;
   background: color(bg);
+  color: color(text);
+  overflow-y: auto;
+  vertical-align: middle;
 }
+
+div.chatbox div.send span#chat-attach {
+  background: #E2E8F0;
+  color: #0F172A;
+  font-size: 16px;
+  margin-left: 0;
+  margin-right: 8px;
+  padding: 7px 10px;
+}
+
+div.chatbox img.chat-img {
+  max-width: 210px;
+  max-height: 210px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: block;
+}
+
+div.chatbox div.chat-file {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+div.chatbox div.text {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 
 div.chatbox div.name {
   color: color(light-text);

@@ -1648,13 +1648,14 @@ function startChat() {
         width: w,
         height: h,
         client: true,
-        parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; if (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") { try { handler.send_chat("__VNVIEW_CHAT_CLOSE__"); } catch(e) {} } } },
-        caption: "Trò chuyện",
+        parameters: { msgs: chat_msgs, callback: sendMsg, handler: handler, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; if (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux") { try { handler.send_chat("__VNVIEW_CHAT_CLOSE__"); } catch(e) {} } } },
+        caption: "Trò Chuyện",
     };
     var html = handler.get_chatbox();
     if (html) params.html = html;
     else params.url = self.url("chatbox.html");
     chatbox = view.window(params);
+    self.timer(50ms, function() { try { handler.style_chat_window(); } catch(e) {} });
 }
 
 var _base_msgbox_retry = handler.msgbox_retry;

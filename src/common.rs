@@ -1157,6 +1157,119 @@ pub fn decode64<T: AsRef<[u8]>>(input: T) -> Result<Vec<u8>, base64::DecodeError
     base64::decode(input)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn strip_file_url(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    if let Some(rest) = s.strip_prefix("file:///") {
+        s = rest.to_string();
+    } else if let Some(rest) = s.strip_prefix("file://") {
+        s = rest.to_string();
+    }
+    s = s.replace("%20", " ");
+    #[cfg(windows)]
+    {
+        s = s.replace('/', "\\");
+    }
+    s
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn chat_read_file_payload(raw_path: String) -> String {
+    let path_str = strip_file_url(&raw_path);
+    let path = std::path::Path::new(&path_str);
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) => return format!("ERR:Không đọc được tệp: {}", e),
+    };
+    let size = meta.len();
+    if size > 8 * 1024 * 1024 {
+        return "ERR:Tệp vượt quá 8 MB, vui lòng dùng Truyền Tệp.".to_string();
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return format!("ERR:Không đọc được tệp: {}", e),
+    };
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let b64 = encode64(&bytes);
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => {
+            let mime = if ext == "jpg" { "jpeg" } else { ext.as_str() };
+            format!("__VNVIEW_IMG__:data:image/{};base64,{}", mime, b64)
+        }
+        _ => {
+            let size_str = if size >= 1024 * 1024 {
+                format!("{:.2} MB", (size as f64) / 1048576.0)
+            } else if size >= 1024 {
+                format!("{:.1} KB", (size as f64) / 1024.0)
+            } else {
+                format!("{} B", size)
+            };
+            format!("__VNVIEW_FILE__:{}|{}|{}", name, size_str, b64)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn chat_save_file_payload(dest_path: String, payload_b64: String) -> bool {
+    let clean_b64 = if let Some(idx) = payload_b64.find("base64,") {
+        &payload_b64[idx + 7..]
+    } else {
+        payload_b64.as_str()
+    };
+    let Ok(bytes) = decode64(clean_b64.trim()) else {
+        return false;
+    };
+    let p = strip_file_url(&dest_path);
+    std::fs::write(p, bytes).is_ok()
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn chat_clipboard_image() -> String {
+    let Ok(mut cb) = arboard::Clipboard::new() else {
+        return String::new();
+    };
+    let Ok(img) = cb.get_image() else {
+        return String::new();
+    };
+    let png_bytes: Vec<u8> = match img {
+        arboard::ImageData::Png(p) => p.into_owned(),
+        arboard::ImageData::Rgba(p) => {
+            let Some(rgba) = image::RgbaImage::from_raw(p.width as u32, p.height as u32, p.bytes.into_owned()) else {
+                return String::new();
+            };
+            let mut out = std::io::Cursor::new(Vec::new());
+            if image::DynamicImage::ImageRgba8(rgba)
+                .write_to(&mut out, image::ImageOutputFormat::Png)
+                .is_err()
+            {
+                return String::new();
+            }
+            out.into_inner()
+        }
+        arboard::ImageData::Svg(_) => return String::new(),
+    };
+    if png_bytes.len() > 8 * 1024 * 1024 {
+        return "ERR:Ảnh dán vượt quá 8 MB.".to_string();
+    }
+    format!("__VNVIEW_IMG__:data:image/png;base64,{}", encode64(&png_bytes))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn chat_copy_text(text: String) {
+    if let Ok(mut cb) = arboard::Clipboard::new() {
+        let _ = cb.set_text(text);
+    }
+}
+
 
 #[allow(unused_mut)]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
