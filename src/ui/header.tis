@@ -355,6 +355,9 @@ class Header: Reactor.Component {
             {this.renderDisplayPop()}
             {kvm_ok ? this.renderKvmPop() : ""}
             {is_view_camera ? "" : this.renderActionPop()}
+            <menu.context #session-tab-menu>
+                <li #close-session-tab style="color:#EF4444;font-weight:700;">Đóng / Ngắt kết nối phiên này</li>
+            </menu>
         </div>;
     }
 
@@ -477,6 +480,33 @@ class Header: Reactor.Component {
         toggleFullscreen();
     }
     
+    this var _rightClickedTabPid = 0;
+
+    event mousedown $(.session-tab) (evt, me) {
+        if (evt.buttons == 2 || evt.propButton) {
+            this._rightClickedTabPid = (me.attributes["pid"] || "0").toInteger();
+            var menu = $(menu#session-tab-menu);
+            if (menu && this._rightClickedTabPid > 0) {
+                hideToolbarTooltip();
+                showPopupMenu(me, menu);
+            }
+            return true;
+        }
+    }
+
+    event click $(li#close-session-tab) {
+        var pid = this._rightClickedTabPid;
+        closePopupMenu();
+        if (pid > 0) {
+            if (pid == self_session_pid) {
+                view.close();
+            } else {
+                try { handler.close_session_tab(pid); } catch(e) {}
+                self.timer(150ms, refreshSessionTabs);
+            }
+        }
+    }
+
     event click $(.session-tab) (_, me) {
         var pid = (me.attributes["pid"] || "0").toInteger();
         if (pid > 0 && pid != self_session_pid) {

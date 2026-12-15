@@ -1066,6 +1066,7 @@ impl wireui::EventHandler for RemoteSession {
         fn register_session_tab(String);
         fn get_session_tabs();
         fn focus_session_tab(i32);
+        fn close_session_tab(i32);
         fn unregister_session_tab();
         fn show_tooltip(i32, i32, String);
         fn hide_tooltip();
@@ -2297,6 +2298,33 @@ impl RemoteSession {
                 }
                 SetForegroundWindow(dst_ctx.hwnd);
             }
+        }
+    }
+
+    fn close_session_tab(&self, target_pid: i32) {
+        if target_pid <= 0 {
+            return;
+        }
+        #[cfg(windows)]
+        unsafe {
+            use winapi::shared::minwindef::{BOOL, LPARAM};
+            use winapi::shared::windef::HWND;
+            use winapi::um::winuser::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+            unsafe extern "system" fn close_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let target = lparam as u32;
+                let mut wp: u32 = 0;
+                GetWindowThreadProcessId(hwnd, &mut wp);
+                if wp == target {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                1
+            }
+            EnumWindows(Some(close_cb), target_pid as LPARAM);
+        }
+        if target_pid as u32 != std::process::id() {
+            let mut arr = Self::load_live_tabs();
+            arr.retain(|item| item.get("pid").and_then(|v| v.as_u64()) != Some(target_pid as u64));
+            Self::save_live_tabs(&arr);
         }
     }
 
