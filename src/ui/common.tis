@@ -178,6 +178,7 @@ var svg_eye = <svg viewBox="0 0 469.33 469.33">
 var svg_send = <svg viewBox="0 0 448 448">
 <polygon points="0.213 32 0 181.33 320 224 0 266.67 0.213 416 448 224"/>
 </svg>;
+var svg_attach = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>;
 var svg_chat = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
 var svg_close = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
 var svg_ctrl_alt_del = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="8" width="6" height="8" rx="1.5" ry="1.5"/><rect x="9" y="8" width="6" height="8" rx="1.5" ry="1.5"/><rect x="16.5" y="8" width="6" height="8" rx="1.5" ry="1.5"/></svg>;
@@ -261,8 +262,11 @@ class ChatBox: Reactor.Component {
         <htmlarea spellcheck="false" readonly .msgs @{this.msgs} >
             {msgs}
         </htmlarea>
+        <menu.context #chat-msg-menu>
+            <li #chat-copy-msg>Sao chép nội dung</li>
+        </menu>
         <div .send>
-            <span #chat-attach tabindex="0" title="Gửi tệp / ảnh">&#x1F4CE;</span>
+            <span #chat-attach tabindex="0" title="Gửi tệp / ảnh">{svg_attach}</span>
             <textarea .chat-input .outline-focus />
             <span #chat-send tabindex="0" title={translate('Send')}>{svg_send}</span>
         </div>
@@ -297,6 +301,39 @@ class ChatBox: Reactor.Component {
   event click $(div.text) (evt, me) {
       if (evt.altKey || me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return;
       // Right-click or double-click copies text easily
+  }
+
+  this var _copyTargetText = "";
+
+  event mousedown $(div.text) (evt, me) {
+      if (evt.propButton) {
+          if (me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return false;
+          var sel = "";
+          try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
+          this._copyTargetText = sel || me.text || "";
+          var menu = this.$(menu#chat-msg-menu);
+          if (menu && this._copyTargetText) {
+              me.popup(menu, evt.xView, evt.yView);
+              return true;
+          }
+      }
+  }
+
+  event click $(li#chat-copy-msg) {
+      var h = this.getChatH();
+      if (h && this._copyTargetText) h.chat_copy_text(this._copyTargetText);
+  }
+
+  event keydown $(div.chatbox) (evt) {
+      if (evt.ctrlKey && (evt.keyCode == 'C' || evt.keyCode == 'c' || evt.keyCode == 67)) {
+          var sel = "";
+          try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
+          if (sel) {
+              var h = this.getChatH();
+              if (h) h.chat_copy_text(sel);
+              return true;
+          }
+      }
   }
 
   event dblclick $(div.text) (_, me) {

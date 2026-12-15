@@ -1641,8 +1641,8 @@ function startChat() {
     }
     var icon = handler.get_icon();
     var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
-    var w = scaleIt(320);
-    var h = scaleIt(420);
+    var w = scaleIt(360);
+    var h = scaleIt(480);
     var x = sx + sw - w - scaleIt(20);
     var y = sy + scaleIt(60);
     var params = {

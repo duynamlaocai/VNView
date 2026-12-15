@@ -286,7 +286,7 @@ div.chatbox {
 }
 
 div.chatbox div.send svg {
-  size: 16px;
+  size: 20px;
   color: white;
 }
 
@@ -296,7 +296,7 @@ div.chatbox div.send span:active {
 
 div.chatbox div.send span {
   display: inline-block;
-  padding: 9px;
+  padding: 11px;
   background: #0A84FF;
   border-radius: 50%;
   cursor: pointer;
@@ -320,22 +320,23 @@ div.chatbox .msgs {
 
 div.chatbox div.send {
   flow: horizontal;
+  vertical-align: middle;
   height: auto;
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: color(gray-bg);
   border-top: color(border) 1px solid;
 }
 
 div.chatbox div.send textarea.chat-input {
   width: *;
-  height: 36px !important;
-  min-height: 36px;
-  max-height: 72px;
-  border-radius: 18px;
+  height: 44px !important;
+  min-height: 44px;
+  max-height: 88px;
+  border-radius: 22px;
   border: color(border) 1px solid;
-  padding: 7px 14px;
+  padding: 10px 16px;
   font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   background: color(bg);
   color: color(text);
@@ -346,10 +347,18 @@ div.chatbox div.send textarea.chat-input {
 div.chatbox div.send span#chat-attach {
   background: #E2E8F0;
   color: #0F172A;
-  font-size: 16px;
   margin-left: 0;
   margin-right: 8px;
-  padding: 7px 10px;
+  padding: 11px;
+}
+
+div.chatbox div.send span#chat-attach svg {
+  size: 20px;
+  color: #0F172A;
+}
+
+div.chatbox div.send span#chat-attach:hover {
+  background: #CBD5E1;
 }
 
 div.chatbox img.chat-img {
