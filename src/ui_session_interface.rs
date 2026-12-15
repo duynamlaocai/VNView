@@ -582,6 +582,11 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     #[cfg(not(feature = "flutter"))]
+    pub fn check_privacy_license(&self) -> bool {
+        crate::license::verify_privacy_gate(None).is_ok()
+    }
+
+    #[cfg(not(feature = "flutter"))]
     pub fn is_remote_printing_supported(&self) -> bool {
         self.lc.read().unwrap().is_remote_printing_supported()
     }

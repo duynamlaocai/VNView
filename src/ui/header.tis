@@ -244,7 +244,7 @@ class Header: Reactor.Component {
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
-                <div .remote-id title={remoteIdTooltip}>{get_id()}</div>
+                <div .remote-id title={remoteIdTooltip}>{is_file_transfer ? "Truyền Tệp" : get_id()}</div>
                 {renderScreenSwitcher()}
             </div>
             <span .toolbar-sep />
@@ -277,9 +277,9 @@ class Header: Reactor.Component {
         const is_map_mode_supported = handler.is_keyboard_mode_supported("map");
         const is_translate_mode_supported = handler.is_keyboard_mode_supported("translate");
         return <menu.context #keyboard-options>
-                <li #auto>{translate('Auto')}</li>
-                { is_map_mode_supported && <li #map>{translate('Remote layout')}</li> }
-                { is_translate_mode_supported && <li #translate>{translate('My layout')}</li> }
+                <li #auto .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('Auto')}</li>
+                { is_map_mode_supported && <li #map .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('Remote layout')}</li> }
+                { is_translate_mode_supported && <li #translate .toggle-option><span .toggle-track><span .toggle-knob /></span>{translate('My layout')}</li> }
             </menu>;
     }
 
@@ -371,7 +371,7 @@ class Header: Reactor.Component {
                 {restart_enabled && !bound_session && (pi.platform == "Linux" || pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "FreeBSD") ? <li #restart_remote_device>{translate('Restart Remote Device')}</li> : ""}
                 {restart_enabled && !bound_session && handler.is_safe_mode_restart_supported() ? <li #restart_remote_device_safe_mode>{translate('Restart in Safe Mode')}</li> : ""}
                 {keyboard_enabled ? <li #lock-screen>{translate('Insert Lock')}</li> : ""}
-                {keyboard_enabled && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? "" : "unavailable"}>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
+                {keyboard_enabled && !bound_session && (pi.platform == "Windows" || pi.platform == "Mac OS") ? <li #block-input class={canBlockInput() ? (input_blocked ? "toggle-option selected" : "toggle-option") : "toggle-option unavailable"}><span .toggle-track><span .toggle-knob /></span>{translate(input_blocked ? "Unblock user input" : "Block user input")}</li> : ""}
                 <li #note>{translate('Note')}</li>
                 <li #connection-history>{translate('Connection History')}</li>
                 <li #refresh>{translate('Refresh')}</li>
@@ -862,6 +862,8 @@ function toggleMenuState() {
                 el.attributes.toggleClass("selected", value);
         }
     }
+    var bi = self.select('menu#action-options li#block-input');
+    if (bi) bi.attributes.toggleClass("selected", input_blocked ? true : false);
     showVirtualDisplayState(pi.virtual_display_on ? true : false);
 }
 
@@ -1146,9 +1148,13 @@ handler.updatePi = function(v) {
         startKvmLink();
         return;
     }
-    var caption = get_id();
-    if (caption && caption != handler.get_id()) {
-        try { view.windowCaption = caption; } catch (e) {}
+    if (is_file_transfer) {
+        try { view.windowCaption = "Truyền Tệp"; } catch (e) {}
+    } else {
+        var caption = get_id();
+        if (caption && caption != handler.get_id()) {
+            try { view.windowCaption = caption; } catch (e) {}
+        }
     }
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
@@ -1361,11 +1367,29 @@ function updatePrivacyMode() {
 }
 handler.updatePrivacyMode = updatePrivacyMode;
 
+function showPrivacyLicenseToast(msg) {
+    var existing = $(div#privacy-lic-toast);
+    if (existing) existing.remove();
+    var el = Element.create(<div #privacy-lic-toast .screenshot-toast style="font-size: 13px; font-weight: 600; padding: 8px 14px; background: rgba(185, 28, 28, 0.94);">{msg}</div>);
+    $(body).append(el);
+    self.timer(2800ms, function() {
+        try { if (el && el.parent) el.remove(); } catch(e) {}
+    });
+}
+
 function togglePrivacyMode(privacy_id) {
     var supported = handler.is_privacy_mode_supported();
     if (!supported) {
         msgbox("nocancel|info", translate("Privacy mode"), translate("Unsupported"), "", function() { });
     } else {
+        if (!privacyon) {
+            var licOk = true;
+            try { licOk = handler.check_privacy_license(); } catch(e) {}
+            if (!licOk) {
+                showPrivacyLicenseToast("Yêu cầu mua Key lên VIP Pro để dùng Màn hình riêng tư!");
+                return;
+            }
+        }
         handler.toggle_option(privacy_id);
     }
 }
@@ -1512,7 +1536,7 @@ function startChat() {
         height: h,
         client: true,
         parameters: { msgs: chat_msgs, callback: sendMsg, icon: icon, dark: isDarkTheme(), onclose: function() { chatbox = null; } },
-        caption: get_id(),
+        caption: "Trò chuyện",
     };
     var html = handler.get_chatbox();
     if (html) params.html = html;

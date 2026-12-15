@@ -632,7 +632,7 @@ class App: Reactor.Component
                                     <ID @{this.remote_id} />
                                     <div .connect-buttons>
                                         <button .button #connect title={translate('Start a remote desktop session with the partner device')}>{translate('Connect')}</button>
-                                        <button .button .outline #file-transfer title={translate('Open a file transfer session to send or receive files')}>{translate('Transfer File')}</button>
+                                        <button .button .outline #file-transfer style="font-weight: 700; font-size: 14.5px;" title={translate('Open a file transfer session to send or receive files')}>Truyền Tệp</button>
                                         <button .button .outline #connect-more title={translate('Menu')}>&#x2022;&#x2022;&#x2022;</button>
                                     </div>
                                     <menu.context #connect-more-menu>
@@ -1719,10 +1719,10 @@ function showLicenseModal(noticeMsg = "") {
     var statusText = st.active
         ? "● TRẠNG THÁI: ĐÃ KÍCH HOẠT BẢN QUYỀN"
         : (st.trial_active
-            ? ("● DÙNG THỬ: CÒN " + st.trial_days_left + " NGÀY (Màn hình riêng tư)")
+            ? "Dùng Thử 15 Ngày Pro"
             : "● HẾT 15 NGÀY DÙNG THỬ — CẦN MUA KEY BẢN QUYỀN");
     var expFmt = formatExpiryDate(st.expires_at);
-    var subNotice = noticeMsg || (expFmt ? ("Hạn sử dụng: " + expFmt) : (st.tamper ? st.tamper_reason : (st.trial_active ? "Hết 15 ngày dùng thử sẽ khóa chức năng đen màn hình riêng tư." : "Vui lòng kích hoạt Key để tiếp tục dùng màn hình riêng tư.")));
+    var subNotice = noticeMsg || (expFmt ? ("Hạn sử dụng: " + expFmt) : (st.tamper ? st.tamper_reason : (st.trial_active ? "" : "Vui lòng kích hoạt Key để tiếp tục dùng màn hình riêng tư.")));
     var html = "<div .lic-box>"
         + "<div .lic-title>THÔNG TIN BẢN QUYỀN CHÍNH HÃNG VNview " + versionLabel() + "</div>"
         + "<div #lic-status .lic-status style=\"color:" + statusColor + ";\">" + statusText + "</div>"

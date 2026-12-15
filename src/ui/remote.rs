@@ -1000,6 +1000,7 @@ impl wireui::EventHandler for RemoteSession {
         fn handle_screenshot(String);
         fn get_toggle_option(String);
         fn is_privacy_mode_supported();
+        fn check_privacy_license();
         fn is_remote_printing_supported();
         fn is_voice_call_supported();
         fn kvm_available();

@@ -1244,7 +1244,10 @@ function self.ready() {
     applyDarkTheme();
     var w = scaleIt(960);
     var h = scaleIt(640);
-    if (is_file_transfer || is_port_forward || is_terminal) {
+    if (is_file_transfer) {
+        view.windowState = View.WINDOW_SHOWN;
+        centerize(scaleIt(860), scaleIt(560));
+    } else if (is_port_forward || is_terminal) {
         var r = handler.get_size();
         if (isReasonableSize(r) && r[2] > 0) {
             var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
