@@ -60,6 +60,7 @@ header #secure svg {
 
 header .remote-id {
   @ELLIPSIS;
+  max-width: 95px;
   padding-left: 2px;
   padding-right: 0.5em;
   margin: * 0;

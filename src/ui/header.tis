@@ -356,7 +356,7 @@ class Header: Reactor.Component {
             {kvm_ok ? this.renderKvmPop() : ""}
             {is_view_camera ? "" : this.renderActionPop()}
             <menu.context #session-tab-menu>
-                <li #close-session-tab style="color:#EF4444;font-weight:700;">Đóng / Ngắt kết nối phiên này</li>
+                <li #close-session-tab style="color:#EF4444;font-weight:700;">Đóng</li>
             </menu>
         </div>;
     }
@@ -1623,10 +1623,17 @@ function updateWindowToolbarPosition() {
     self.timer(1ms, function() {
         var el = $(div.window-toolbar);
         if (!el || !$(header)) return;
-        var w1 = el.box(#width, #border);
         var w2 = $(header).box(#width, #border);
+        var rid = $(header .remote-id);
+        if (rid) rid.style.set { display: "block" };
+        var w1 = el.box(#width, #border);
+        var avail = (w2 / scaleFactor) - 148;
+        if ((w1 / scaleFactor) > avail && rid) {
+            rid.style.set { display: "none" };
+            w1 = el.box(#width, #border);
+        }
         var x = (w2 - w1) / 2 / scaleFactor;
-        var maxX = (w2 / scaleFactor) - (w1 / scaleFactor) - 108;
+        var maxX = (w2 / scaleFactor) - (w1 / scaleFactor) - 112;
         if (x > maxX) x = maxX;
         if (x < 34) x = 34;
         el.style.set {

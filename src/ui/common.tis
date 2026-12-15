@@ -194,6 +194,9 @@ function getNowStr() {
     return String.printf("%02d:%02d:%02d", now.hour, now.minute, now.second);
 }
 
+var _chatPayloads = {};
+var _chatPayloadSeq = 0;
+
 class ChatBox: Reactor.Component {
   this var msgs = [];
   this var callback;
@@ -227,7 +230,9 @@ class ChatBox: Reactor.Component {
       var t = msg.text || "";
       if (t.indexOf("__VNVIEW_IMG__:") == 0) {
           var src = t.substr(15);
-          return <div .text .chat-img-wrap><img .chat-img src={src} data-b64={src} title="Bấm để lưu ảnh" /></div>;
+          var k = "p" + (++_chatPayloadSeq);
+          _chatPayloads[k] = src;
+          return <div .text .chat-img-wrap><img .chat-img src={src} data-pkey={k} title="Bấm để lưu ảnh" /></div>;
       }
       if (t.indexOf("__VNVIEW_FILE__:") == 0) {
           var body = t.substr(16);
@@ -236,17 +241,20 @@ class ChatBox: Reactor.Component {
           var fname = p1 >= 0 ? body.substr(0, p1) : "file";
           var fsize = (p1 >= 0 && p2 > p1) ? body.substr(p1 + 1, p2 - p1 - 1) : "";
           var fb64 = p2 >= 0 ? body.substr(p2 + 1) : "";
-          return <div .text .chat-file data-name={fname} data-b64={fb64} title="Bấm để lưu tệp">&#x1F4C4; {fname} ({fsize})</div>;
+          var k2 = "p" + (++_chatPayloadSeq);
+          _chatPayloads[k2] = fb64;
+          return <div .text .chat-file data-name={fname} data-pkey={k2} title="Bấm để lưu tệp">&#x1F4C4; {fname} ({fsize})</div>;
       }
-      return <div .text selectable="true">{t}</div>;
+      return <div .text>{t}</div>;
   }
 
   function renderMsg(msg) {
       var cls = msg.name == "me" ? "right-side msg" : "left-side msg";
+      var isMedia = (msg.text || "").indexOf("__VNVIEW_IMG__:") == 0 || (msg.text || "").indexOf("__VNVIEW_FILE__:") == 0;
       return <div class={cls}>
         {msg.name == "me" ?
-        <div .name>{msg.time + "  "} me</div> :
-        <div .name>{msg.name} {"  " + msg.time}</div>
+        <div .name>{!isMedia ? <span .msg-copy-btn data-copy={msg.text} style="color:#64748B;cursor:pointer;margin-right:6px;text-decoration:underline;">Chép</span> : ""}{msg.time + "  "} me</div> :
+        <div .name>{msg.name} {"  " + msg.time}{!isMedia ? <span .msg-copy-btn data-copy={msg.text} style="color:#64748B;cursor:pointer;margin-left:6px;text-decoration:underline;">Chép</span> : ""}</div>
         }
         {this.renderMsgBody(msg)}
       </div>;
@@ -289,7 +297,8 @@ class ChatBox: Reactor.Component {
   }
 
   event click $(img.chat-img) (_, me) {
-      var b64 = me.attributes["data-b64"];
+      var k = me.attributes["data-pkey"];
+      var b64 = k ? _chatPayloads[k] : "";
       var h = this.getChatH();
       if (!b64 || !h) return;
       var path = view.selectFile(#save, "PNG Image (*.png)|*.png|All Files (*.*)|*.*", "png", "image.png", "Lưu ảnh");
@@ -297,7 +306,8 @@ class ChatBox: Reactor.Component {
   }
 
   event click $(div.chat-file) (_, me) {
-      var b64 = me.attributes["data-b64"];
+      var k = me.attributes["data-pkey"];
+      var b64 = k ? _chatPayloads[k] : "";
       var fname = me.attributes["data-name"] || "file";
       var h = this.getChatH();
       if (!b64 || !h) return;
@@ -305,35 +315,36 @@ class ChatBox: Reactor.Component {
       if (path) h.chat_save_file_payload(path, b64);
   }
 
-  event click $(div.text) (evt, me) {
-      if (evt.altKey || me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return;
-      // Right-click or double-click copies text easily
+  event click $(span.msg-copy-btn) (_, me) {
+      var txt = me.attributes["data-copy"] || "";
+      var h = this.getChatH();
+      if (h && txt) {
+          h.chat_copy_text(txt);
+          me.text = "Đã chép";
+          self.timer(1200ms, function() { try { if (me) me.text = "Chép"; } catch(e) {} });
+      }
   }
 
   this var _copyTargetText = "";
 
-  event mousedown $(div.text) (evt, me) {
+  event contextmenu $(div.text) (evt, me) {
       if (me.attributes.hasClass("chat-file") || me.attributes.hasClass("chat-img-wrap")) return false;
       this._copyTargetText = me.text || "";
-      if (evt.buttons == 2 || evt.propButton) {
-          var sel = "";
-          try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
-          if (sel) this._copyTargetText = sel;
-          var menu = this.$(menu#chat-msg-menu);
-          if (menu) {
-              me.popup(menu, (2 << 16) | 8);
-              return true;
-          }
+      var sel = "";
+      try { sel = this.$(.msgs).selection.text || ""; } catch(e) {}
+      if (sel) this._copyTargetText = sel;
+      var menu = this.$(menu#chat-msg-menu);
+      if (menu) {
+          me.popup(menu, (2 << 16) | 8);
+          return true;
       }
   }
 
-  event mousedown $(textarea.chat-input) (evt, me) {
-      if (evt.buttons == 2 || evt.propButton) {
-          var menu = this.$(menu#chat-input-menu);
-          if (menu) {
-              me.popup(menu, (2 << 16) | 8);
-              return true;
-          }
+  event contextmenu $(textarea.chat-input) (evt, me) {
+      var menu = this.$(menu#chat-input-menu);
+      if (menu) {
+          me.popup(menu, (2 << 16) | 8);
+          return true;
       }
   }
 
