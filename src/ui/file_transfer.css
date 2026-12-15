@@ -22,6 +22,17 @@ div#file-transfer {
     background: color(gray-bg);
     padding: 10px;
     border-spacing: 10px;
+    font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14.5px;
+    font-weight: 600;
+}
+
+div#file-transfer button,
+div#file-transfer input,
+div#file-transfer span,
+div#file-transfer div {
+    font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-weight: 600;
 }
 
 div.ft-panes {
@@ -34,7 +45,9 @@ div.ft-panes {
 
 table
 {
-  font: system;
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14.5px;
+  font-weight: 600;
   min-height: 0;
   border: 1px solid color(border);
   border-radius: 6px;
@@ -62,8 +75,8 @@ table > tbody {
 
 table th {
   background-color: color(gray-bg-grad);
-  font-weight: 600;
-  font-size: 0.9em;
+  font-weight: 700;
+  font-size: 13.5px;
   color: color(light-text);
 }
 

@@ -211,6 +211,39 @@ popup[role="tooltip"] {
   padding: 5px 10px;
 }
 
+#session-tabs {
+  flow: horizontal;
+  vertical-align: middle;
+  margin: * 8px * 4px;
+  border-spacing: 4px;
+}
+
+.session-tab {
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #94A3B8;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 4px 10px;
+  max-width: 150px;
+  @ELLIPSIS;
+  cursor: pointer;
+}
+
+.session-tab:hover {
+  color: #F8FAFC;
+  background: #334155;
+}
+
+.session-tab.active {
+  color: #FFFFFF;
+  background: #0284C7;
+  border-color: #38BDF8;
+  font-weight: 700;
+}
+
 menu#display-options li#adjust-window,
 menu#display-options li#resolution,
 menu#display-options li#best,

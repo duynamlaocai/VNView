@@ -197,11 +197,30 @@ function toggleFullscreen() {
     if (is_linux) { self.timer(150ms, function() { view.windowState = View.WINDOW_FULL_SCREEN; }); }
 }
 
+var session_tabs = [];
+var self_session_pid = 0;
+function refreshSessionTabs() {
+    if (is_file_transfer || handler.is_port_forward() || is_terminal || kvm_link) return;
+    try {
+        var raw = handler.get_session_tabs();
+        var data = JSON.parse(raw);
+        if (data) {
+            self_session_pid = data.self_pid || 0;
+            session_tabs = data.tabs || [];
+            if (header) header.update();
+        }
+    } catch (e) {}
+}
+
 class Header: Reactor.Component {
     this var conn_note = "";
     
     function this() {
         header = this;
+        self.timer(1000ms, function() {
+            refreshSessionTabs();
+            return true;
+        });
     }
 
     function render() {
@@ -226,10 +245,10 @@ class Header: Reactor.Component {
                 title_conn = translate("Relayed and unencrypted connection");
             }
         }
-        var title = get_id();
-        if (pi.hostname) title += " (" + pi.username + "@" + pi.hostname + ")";
+        var title = is_file_transfer ? "Truyền Tệp" : get_id();
+        if (!is_file_transfer && pi.hostname) title += " (" + pi.username + "@" + pi.hostname + ")";
         if ((pi.displays || []).length == 0) {
-            return <div .ellipsis style="size:*;text-align:center;margin:* 0;">{title}</div>;
+            return <div .ellipsis style="size:*;text-align:center;margin:* 0;font-weight:700;font-size:15px;">{title}</div>;
         }
         updateWindowToolbarPosition();
         var style = "flow:horizontal;";
@@ -241,6 +260,13 @@ class Header: Reactor.Component {
         var can_switch = !is_view_camera && handler.is_switchsides_supported() && !handler.is_watching_shared_screen() && (pi.platform == "Windows" || pi.platform == "Mac OS" || pi.platform == "Linux" || pi.platform == "FreeBSD");
         var kvm_ok = kvmShown();
         return <div style={style}>
+            {!is_file_transfer && !is_view_camera && session_tabs.length > 0 ? <div #session-tabs>
+                {session_tabs.map(function(tab) {
+                    var activeCls = (tab.pid == self_session_pid) ? "session-tab active" : "session-tab";
+                    var label = tab.title || tab.id || "VNview";
+                    return <div class={activeCls} pid={tab.pid} title={label}>{label}</div>;
+                })}
+            </div> : ""}
             {is_xfce ? "" : <button #fullscreen title={translate("Full Screen")}>{svg_fullscreen}</button>}
             <div #screens>
                 <span #secure title={title_conn}>{icon_conn}</span>
@@ -392,6 +418,26 @@ class Header: Reactor.Component {
         toggleFullscreen();
     }
     
+    event mouseenter $(header button, header #secure, header .session-tab) (evt, me) {
+        var tip = me.attributes["data-tip"] || me.attributes["title"];
+        if (tip && !me.attributes["data-tip"]) {
+            me.attributes["data-tip"] = tip;
+            me.attributes.remove("title");
+        }
+        if (tip) showToolbarTooltip(me, tip);
+    }
+
+    event mouseleave $(header button, header #secure, header .session-tab) {
+        hideToolbarTooltip();
+    }
+
+    event click $(.session-tab) (_, me) {
+        var pid = (me.attributes["pid"] || "0").toInteger();
+        if (pid > 0 && pid != self_session_pid) {
+            try { handler.focus_session_tab(pid); } catch(e) {}
+        }
+    }
+
     event click $(#chat) {
         startChat();
     }
@@ -1155,6 +1201,8 @@ handler.updatePi = function(v) {
         if (caption && caption != handler.get_id()) {
             try { view.windowCaption = caption; } catch (e) {}
         }
+        try { handler.register_session_tab(caption || handler.get_id()); } catch(e) {}
+        refreshSessionTabs();
     }
     if (is_port_forward) {
         view.windowState = View.WINDOW_MINIMIZED;
@@ -1367,6 +1415,30 @@ function updatePrivacyMode() {
 }
 handler.updatePrivacyMode = updatePrivacyMode;
 
+function showToolbarTooltip(el, text) {
+    var tip = $(div#toolbar-tip);
+    if (!tip) {
+        tip = Element.create(<div #toolbar-tip style="position:fixed;display:none;z-index:20000;background:#0F172A;color:#F8FAFC;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-family:'SF Pro Text','SF Pro Display',-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;white-space:nowrap;pointer-events:none;" />);
+        $(body).append(tip);
+    }
+    tip.text = text;
+    var (x, y, w, h) = el.box(#rectw, #border, #view);
+    var bw = $(body).box(#width, #border) || 900;
+    var tx = x;
+    if (tx + 220 > bw) tx = bw - 220;
+    if (tx < 8) tx = 8;
+    tip.style.set {
+        left: (tx / scaleFactor) + "px",
+        top: ((y + h + 6) / scaleFactor) + "px",
+        display: "block",
+    };
+}
+
+function hideToolbarTooltip() {
+    var tip = $(div#toolbar-tip);
+    if (tip) tip.style.set { display: "none" };
+}
+
 function showPrivacyLicenseToast(msg) {
     var existing = $(div#privacy-lic-toast);
     if (existing) existing.remove();
@@ -1518,16 +1590,15 @@ function startChat() {
     if (chatbox) {
         chatbox.windowState = View.WINDOW_SHOWN;
         chatbox.windowTopmost = true;
-        chatbox.windowTopmost = false;
         chatbox.refresh();
         return;
     }
     var icon = handler.get_icon();
     var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
-    var w = scaleIt(300);
-    var h = scaleIt(400);
-    var x = (sx + sw - w) / 2;
-    var y = sy + scaleIt(80);
+    var w = scaleIt(320);
+    var h = scaleIt(420);
+    var x = sx + sw - w - scaleIt(20);
+    var y = sy + scaleIt(60);
     var params = {
         type: View.FRAME_WINDOW,
         x: x,

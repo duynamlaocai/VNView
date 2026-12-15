@@ -70,7 +70,7 @@ class Body: Reactor.Component
 
     function render() {
         if (cm_collapsed) {
-            var bubble_svg = <svg viewBox="0 0 40 40" style="size:32px;display:block;margin:*;"><rect x="2" y="2" width="36" height="36" rx="9" fill="#E11D48"/><polygon points="20,9 31,20 20,31 9,20" fill="#FFFFFF"/><polygon points="20,14 26,20 20,26 14,20" fill="#E11D48"/></svg>;
+            var bubble_svg = <svg viewBox="0 0 40 40" style="size:34px;display:block;margin:*;"><rect x="2" y="2" width="36" height="36" rx="12" fill="#E11D48"/><polygon points="20,9 31,20 20,31 9,20" fill="#FFFFFF"/><polygon points="20,14 26,20 20,26 14,20" fill="#E11D48"/></svg>;
             return <button #cm-bubble tabindex="-1">{bubble_svg}</button>;
         }
         if (connections.length == 0)
@@ -210,14 +210,9 @@ class Body: Reactor.Component
     function sendMsg(text) {
         if (!text) return;
         var { cid, connection } = this;
-        checkClickTime(function() {
-            connection.msgs.push({ name: "me", text: text, time: getNowStr()});
-            handler.send_msg(cid, text);
-            body.update();
-        }, function() {
-            var el = $(div.right-panel div.send input);
-            if (el && !el.value) el.value = text;
-        });
+        connection.msgs.push({ name: "me", text: text, time: getNowStr()});
+        handler.send_msg(cid, text);
+        body.update();
     }
 
     event click $(div.perm.keyboard) (e) {
@@ -772,17 +767,17 @@ handler.removeConnection = function(id, close) {
     if (connections[i].incoming_link_dashboard) {
         clearLinkDashboardBanner(connections[i]);
     }
-    if (close) {
-        connections.splice(i, 1);
-    } else {
-        var conn = connections[i];
-        conn.disconnected = true;
+    if (!close) {
+        try { handler.remove_disconnected_connection(id); } catch(e) {}
     }
+    connections.splice(i, 1);
     if (connections.length == 0) {
         handler.quit();
         return;
     }
-    if (body.cur >= i && body.cur > 0 && close) body.cur -= 1;
+    if (body.cur >= i && body.cur > 0) body.cur -= 1;
+    show_chat = false;
+    collapse_cm();
     update();
 }
 

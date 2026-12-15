@@ -1063,6 +1063,10 @@ impl wireui::EventHandler for RemoteSession {
         fn write_mcp_state(String, String);
         fn set_mcp_debug(String);
         fn get_mcp_debug();
+        fn register_session_tab(String);
+        fn get_session_tabs();
+        fn focus_session_tab(i32);
+        fn unregister_session_tab();
     }
 }
 
@@ -2090,6 +2094,121 @@ impl RemoteSession {
 
     fn get_mcp_debug(&self) -> String {
         MCP_DEBUG.lock().unwrap().clone()
+    }
+
+    fn session_tabs_file() -> std::path::PathBuf {
+        hbb_common::fs::private_temp_dir().join("vnview_session_tabs.json")
+    }
+
+    fn is_pid_alive(pid: u32) -> bool {
+        #[cfg(windows)]
+        unsafe {
+            let h = winapi::um::processthreadsapi::OpenProcess(
+                winapi::um::winnt::PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            );
+            if h.is_null() {
+                return false;
+            }
+            let mut code: u32 = 0;
+            let ok = winapi::um::processthreadsapi::GetExitCodeProcess(h, &mut code);
+            winapi::um::handleapi::CloseHandle(h);
+            ok != 0 && code == 259 // STILL_ACTIVE
+        }
+        #[cfg(not(windows))]
+        {
+            pid > 0
+        }
+    }
+
+    fn load_live_tabs() -> Vec<serde_json::Value> {
+        let path = Self::session_tabs_file();
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut arr: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
+        arr.retain(|item| {
+            item.get("pid")
+                .and_then(|v| v.as_u64())
+                .map(|p| Self::is_pid_alive(p as u32))
+                .unwrap_or(false)
+        });
+        arr
+    }
+
+    fn save_live_tabs(arr: &[serde_json::Value]) {
+        let path = Self::session_tabs_file();
+        if let Ok(s) = serde_json::to_string(arr) {
+            let _ = std::fs::write(&path, s.as_bytes());
+        }
+    }
+
+    fn register_session_tab(&self, title: String) {
+        let pid = std::process::id();
+        let id = self.get_id();
+        let mut arr = Self::load_live_tabs();
+        let mut found = false;
+        for item in arr.iter_mut() {
+            if item.get("pid").and_then(|v| v.as_u64()) == Some(pid as u64) {
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("id".to_string(), serde_json::Value::String(id.clone()));
+                    obj.insert("title".to_string(), serde_json::Value::String(title.clone()));
+                }
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            arr.push(serde_json::json!({
+                "pid": pid,
+                "id": id,
+                "title": title,
+            }));
+        }
+        Self::save_live_tabs(&arr);
+    }
+
+    fn get_session_tabs(&self) -> String {
+        let pid = std::process::id();
+        let arr = Self::load_live_tabs();
+        serde_json::json!({
+            "self_pid": pid,
+            "tabs": arr,
+        })
+        .to_string()
+    }
+
+    fn focus_session_tab(&self, target_pid: i32) {
+        if target_pid <= 0 {
+            return;
+        }
+        #[cfg(windows)]
+        unsafe {
+            use winapi::shared::minwindef::{BOOL, LPARAM};
+            use winapi::shared::windef::HWND;
+            use winapi::um::winuser::{
+                EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow,
+                ShowWindow, SW_RESTORE,
+            };
+            unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let target = lparam as u32;
+                let mut win_pid: u32 = 0;
+                GetWindowThreadProcessId(hwnd, &mut win_pid);
+                if win_pid == target && IsWindowVisible(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                    SetForegroundWindow(hwnd);
+                    return 0;
+                }
+                1
+            }
+            EnumWindows(Some(enum_cb), target_pid as LPARAM);
+        }
+    }
+
+    fn unregister_session_tab(&self) {
+        let pid = std::process::id();
+        let mut arr = Self::load_live_tabs();
+        arr.retain(|item| item.get("pid").and_then(|v| v.as_u64()) != Some(pid as u64));
+        Self::save_live_tabs(&arr);
     }
 }
 
