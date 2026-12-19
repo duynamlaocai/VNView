@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
-const FOLDER_KEY: &str = "hfnwm68rd5jnd";
+const DRIVE_FOLDER_ID: &str = "1fsGvfjE3dyLGzLFy4BNDvkhPOQp8CKqP";
 const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 #[derive(Clone, serde::Serialize)]
@@ -84,29 +84,82 @@ fn parse_semver(s: &str) -> Option<(u32, u32, u32)> {
     best
 }
 
-fn extract_mediafire_direct_url(html: &str) -> Option<String> {
-    let mut search_from = 0;
-    while let Some(pos) = html[search_from..].find("https://download") {
-        let abs = search_from + pos;
-        let rest = &html[abs..];
-        let end = rest
-            .find(|c: char| c == '"' || c == '\'' || c == '<' || c == '>' || c.is_whitespace())
-            .unwrap_or(rest.len());
-        let candidate = &rest[..end];
-        if candidate.contains(".mediafire.com/") {
-            return Some(candidate.replace("&amp;", "&"));
+fn decode_drive_js_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            let next = bytes[i + 1];
+            if next == b'x' && i + 3 < bytes.len() {
+                if let Ok(hex) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
+                    if let Ok(val) = u8::from_str_radix(hex, 16) {
+                        out.push(val as char);
+                        i += 4;
+                        continue;
+                    }
+                }
+            } else if next == b'/' {
+                out.push('/');
+                i += 2;
+                continue;
+            } else if next == b'\\' {
+                out.push('\\');
+                i += 2;
+                continue;
+            }
         }
-        search_from = abs + 16;
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
-    None
+    out
 }
 
-fn fetch_txt_changelog(client: &reqwest::blocking::Client, normal_dl: &str) -> Option<String> {
-    let html = client.get(normal_dl).send().ok()?.text().ok()?;
-    let direct = extract_mediafire_direct_url(&html)?;
-    let txt = client.get(&direct).send().ok()?.text().ok()?;
+fn extract_drive_entries(html: &str) -> Result<Vec<serde_json::Value>, String> {
+    let marker = "_DRIVE_ivd'] = '";
+    let start = html
+        .find(marker)
+        .ok_or_else(|| "Google Drive _DRIVE_ivd missing".to_string())?
+        + marker.len();
+    let rest = &html[start..];
+    let mut end = 0;
+    let bytes = rest.as_bytes();
+    while end < bytes.len() {
+        if bytes[end] == b'\'' && (end == 0 || bytes[end - 1] != b'\\') {
+            break;
+        }
+        end += 1;
+    }
+    let decoded = decode_drive_js_string(&rest[..end]);
+    let root: serde_json::Value =
+        serde_json::from_str(&decoded).map_err(|e| format!("Drive JSON parse error: {}", e))?;
+    let arr = root
+        .get(0)
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(arr)
+}
+
+fn extract_input_val(html: &str, name: &str) -> Option<String> {
+    let needle = format!("name=\"{}\"", name);
+    let pos = html.find(&needle)?;
+    let slice = &html[pos..html.len().min(pos + 240)];
+    let vpos = slice.find("value=\"")? + 7;
+    let vrest = &slice[vpos..];
+    let vend = vrest.find('"')?;
+    Some(vrest[..vend].to_string())
+}
+
+fn fetch_drive_txt_changelog(client: &reqwest::blocking::Client, file_id: &str) -> Option<String> {
+    let url = format!(
+        "https://drive.usercontent.google.com/download?id={}&export=download&confirm=t",
+        file_id
+    );
+    let txt = client.get(&url).send().ok()?.text().ok()?;
     let trimmed = txt.trim().to_string();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.starts_with("<!DOCTYPE") || trimmed.starts_with("<html") {
         None
     } else {
         Some(trimmed)
@@ -116,35 +169,40 @@ fn fetch_txt_changelog(client: &reqwest::blocking::Client, normal_dl: &str) -> O
 fn check_update_blocking() -> Result<UpdateInfo, String> {
     let cur_str = env!("CARGO_PKG_VERSION").to_string();
     let cur_ver = parse_semver(&cur_str).unwrap_or((1, 0, 0));
-    let client = build_client(20)?;
-    let api_url = format!(
-        "https://www.mediafire.com/api/1.5/folder/get_content.php?content_type=files&filter=all&order_by=name&order_direction=desc&chunk=1&version=1.5&folder_key={}&response_format=json",
-        FOLDER_KEY
-    );
-    let json: serde_json::Value = client
-        .get(&api_url)
+    let client = build_client(25)?;
+    let folder_url = format!("https://drive.google.com/drive/folders/{}", DRIVE_FOLDER_ID);
+    let html = client
+        .get(&folder_url)
         .send()
         .map_err(|e| format!("Network error: {}", e))?
-        .json()
-        .map_err(|e| format!("JSON parse error: {}", e))?;
+        .text()
+        .map_err(|e| format!("Read Drive folder error: {}", e))?;
 
-    let files = json
-        .pointer("/response/folder_content/files")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| "MediaFire folder_content.files missing".to_string())?;
-
+    let entries = extract_drive_entries(&html)?;
     let mut best_ver: Option<(u32, u32, u32)> = None;
-    let mut best_file: Option<&serde_json::Value> = None;
-    let mut txt_note_url: Option<String> = None;
+    let mut best_id = String::new();
+    let mut best_name = String::new();
+    let mut best_size: u64 = 0;
+    let mut txt_note_id: Option<String> = None;
 
-    for f in files {
-        let fname = f.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+    for e in &entries {
+        let fid = e.get(0).and_then(|v| v.as_str()).unwrap_or("");
+        let fname = e.get(2).and_then(|v| v.as_str()).unwrap_or("");
+        if fid.is_empty() || fname.is_empty() {
+            continue;
+        }
         let lower = fname.to_lowercase();
         if lower.ends_with(".exe") {
             if let Some(v) = parse_semver(fname) {
                 if best_ver.map_or(true, |bv| v > bv) {
                     best_ver = Some(v);
-                    best_file = Some(f);
+                    best_id = fid.to_string();
+                    best_name = fname.to_string();
+                    best_size = e
+                        .get(13)
+                        .and_then(|v| v.as_u64())
+                        .or_else(|| e.get(37).and_then(|v| v.as_u64()))
+                        .unwrap_or(0);
                 }
             }
         } else if lower.ends_with(".txt")
@@ -152,15 +210,13 @@ fn check_update_blocking() -> Result<UpdateInfo, String> {
                 || lower.contains("update")
                 || lower.contains("note")
                 || lower.contains("capnhat"))
-            && txt_note_url.is_none()
+            && txt_note_id.is_none()
         {
-            if let Some(u) = f.pointer("/links/normal_download").and_then(|v| v.as_str()) {
-                txt_note_url = Some(u.to_string());
-            }
+            txt_note_id = Some(fid.to_string());
         }
     }
 
-    let Some(bf) = best_file else {
+    if best_id.is_empty() {
         return Ok(UpdateInfo {
             has_update: false,
             version: cur_str.clone(),
@@ -172,7 +228,7 @@ fn check_update_blocking() -> Result<UpdateInfo, String> {
             changelog: String::new(),
             error: String::new(),
         });
-    };
+    }
 
     let bv = best_ver.unwrap();
     if bv <= cur_ver {
@@ -189,28 +245,13 @@ fn check_update_blocking() -> Result<UpdateInfo, String> {
         });
     }
 
-    let filename = bf.get("filename").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let size_bytes = bf
-        .get("size")
-        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-        .unwrap_or(0);
-    let normal_download = bf
-        .pointer("/links/normal_download")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let normal_download = format!(
+        "https://drive.usercontent.google.com/download?id={}&export=download&confirm=t",
+        best_id
+    );
 
-    let desc = bf
-        .get("description")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    let changelog = if !desc.is_empty() {
-        desc
-    } else if let Some(u) = txt_note_url {
-        fetch_txt_changelog(&client, &u)
+    let changelog = if let Some(tid) = txt_note_id {
+        fetch_drive_txt_changelog(&client, &tid)
             .unwrap_or_else(|| "• Cải thiện hiệu năng, độ ổn định và sửa lỗi.".to_string())
     } else {
         "• Cải thiện hiệu năng, độ ổn định và sửa lỗi.".to_string()
@@ -220,9 +261,9 @@ fn check_update_blocking() -> Result<UpdateInfo, String> {
         has_update: true,
         version: format!("{}.{}.{}", bv.0, bv.1, bv.2),
         current_version: cur_str,
-        filename,
-        size_bytes,
-        size_mb: format!("{:.2}", (size_bytes as f64) / (1024.0 * 1024.0)),
+        filename: best_name,
+        size_bytes: best_size,
+        size_mb: format!("{:.2}", (best_size as f64) / (1024.0 * 1024.0)),
         normal_download,
         changelog,
         error: String::new(),
@@ -274,22 +315,48 @@ pub fn start_update_download(normal_download: String, filename: String) {
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {
             let client = build_client(300)?;
-            let html = client
-                .get(&normal_download)
-                .send()
-                .map_err(|e| format!("Không tải được trang tải về: {}", e))?
-                .text()
-                .map_err(|e| format!("Lỗi đọc trang tải về: {}", e))?;
-            let direct_url = extract_mediafire_direct_url(&html)
-                .ok_or_else(|| "Không tìm thấy link tải trực tiếp từ MediaFire.".to_string())?;
-
             let mut resp = client
-                .get(&direct_url)
+                .get(&normal_download)
                 .send()
                 .map_err(|e| format!("Lỗi kết nối tải file: {}", e))?;
             if !resp.status().is_success() {
                 return Err(format!("Server trả về mã {}", resp.status()));
             }
+
+            let is_html = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|ct| ct.to_lowercase().contains("text/html"))
+                .unwrap_or(false);
+
+            if is_html {
+                let html = resp
+                    .text()
+                    .map_err(|e| format!("Lỗi đọc trang xác nhận Google Drive: {}", e))?;
+                let id = extract_input_val(&html, "id").unwrap_or_default();
+                let confirm = extract_input_val(&html, "confirm").unwrap_or_else(|| "t".to_string());
+                let uuid = extract_input_val(&html, "uuid").unwrap_or_default();
+                if id.is_empty() {
+                    return Err("Google Drive yêu cầu xác nhận nhưng không lấy được ID tải.".to_string());
+                }
+                let mut dl2 = format!(
+                    "https://drive.usercontent.google.com/download?id={}&export=download&confirm={}",
+                    id, confirm
+                );
+                if !uuid.is_empty() {
+                    dl2.push_str("&uuid=");
+                    dl2.push_str(&uuid);
+                }
+                resp = client
+                    .get(&dl2)
+                    .send()
+                    .map_err(|e| format!("Lỗi tải trực tiếp từ Google Drive: {}", e))?;
+                if !resp.status().is_success() {
+                    return Err(format!("Server trả về mã {}", resp.status()));
+                }
+            }
+
             let total = resp.content_length().unwrap_or(0);
             {
                 let mut st = DL_STATE.lock().unwrap();
