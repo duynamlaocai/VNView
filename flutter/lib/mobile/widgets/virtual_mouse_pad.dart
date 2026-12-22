@@ -17,8 +17,9 @@ class VirtualMousePad extends StatefulWidget {
 enum _MouseZone { none, center, left, right, topPin, wheel, close }
 
 class _VirtualMousePadState extends State<VirtualMousePad> {
-  static const double _padSize = 172.0;
-  static const double _miniSize = 46.0;
+  static const double _padSize = 210.0;
+  static const double _padScale = _padSize / 172.0;
+  static const double _miniSize = 56.0;
   static const Duration _idleDuration = Duration(seconds: 6);
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
@@ -133,13 +134,13 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     final pos = _pos ?? Offset.zero;
     if (_expanded) {
       return Offset(
-        (pos.dx + 22).clamp(0.0, screen.width).toDouble(),
-        (pos.dy + 16).clamp(0.0, screen.height).toDouble(),
+        (pos.dx + 22.0 * _padScale).clamp(0.0, screen.width).toDouble(),
+        (pos.dy + 16.0 * _padScale).clamp(0.0, screen.height).toDouble(),
       );
     }
     return Offset(
-      (pos.dx - 10).clamp(0.0, screen.width).toDouble(),
-      (pos.dy + 10).clamp(0.0, screen.height).toDouble(),
+      (pos.dx - 10.0).clamp(0.0, screen.width).toDouble(),
+      (pos.dy + 10.0).clamp(0.0, screen.height).toDouble(),
     );
   }
 
@@ -293,17 +294,18 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   _MouseZone _hitTestExpanded(Offset local) {
-    if ((local - const Offset(140, 31)).distance <= 20) {
+    final p = local / _padScale;
+    if ((p - const Offset(140, 31)).distance <= 20) {
       return _MouseZone.close;
     }
-    if ((local - const Offset(86, 38.5)).distance <= 18) {
+    if ((p - const Offset(86, 38.5)).distance <= 18) {
       return _MouseZone.topPin;
     }
-    if ((local - const Offset(86, 133.5)).distance <= 18) {
+    if ((p - const Offset(86, 133.5)).distance <= 18) {
       return _MouseZone.wheel;
     }
-    const center = Offset(_padSize * 0.5, _padSize * 0.5);
-    final v = local - center;
+    const center = Offset(86.0, 86.0);
+    final v = p - center;
     final dist = v.distance;
     if (dist <= 30) {
       return _MouseZone.center;
@@ -558,11 +560,11 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
               ),
               if (_expanded)
                 const Positioned(
-                  left: 22.0,
-                  top: 16.0,
+                  left: 22.0 * _padScale,
+                  top: 16.0 * _padScale,
                   child: IgnorePointer(
                     child: CustomPaint(
-                      size: Size(14, 17),
+                      size: Size(16, 20),
                       painter: _CursorArrowPainter(),
                     ),
                   ),
@@ -618,7 +620,9 @@ class _MiniMouseIconPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
+    final s = size.width / 46.0;
     canvas.translate(size.width * 0.5, size.height * 0.5);
+    canvas.scale(s, s);
     canvas.rotate(-42 * math.pi / 180);
 
     final stroke = Paint()
@@ -671,7 +675,10 @@ class _AwesunMousePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final s = size.width / 172.0;
+    canvas.save();
+    canvas.scale(s, s);
+    const center = Offset(86.0, 86.0);
 
     final baseColor = const Color(0xFFE5E7EB).withOpacity(0.86);
     final activeColor = const Color(0xFFEF4444).withOpacity(0.55);
@@ -758,6 +765,7 @@ class _AwesunMousePainter extends CustomPainter {
         closePos + const Offset(3.2, 3.2), xPaint);
     canvas.drawLine(closePos + const Offset(3.2, -3.2),
         closePos + const Offset(-3.2, 3.2), xPaint);
+    canvas.restore();
   }
 
   void _drawCrescent(

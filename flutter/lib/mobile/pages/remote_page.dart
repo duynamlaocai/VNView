@@ -151,6 +151,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       }
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
+      if (gFFI.ffiModel.isPeerAndroid) {
+        unawaited(() async {
+          final pref = await bind.sessionGetOption(
+              sessionId: gFFI.sessionId, arg: kOptionCodecPreference);
+          if (pref == null || pref.isEmpty || pref == 'auto') {
+            await bind.sessionPeerOption(
+                sessionId: gFFI.sessionId,
+                name: kOptionCodecPreference,
+                value: 'vp8');
+            await bind.sessionChangePreferCodec(sessionId: gFFI.sessionId);
+          }
+        }());
+      }
     });
     _textController.addListener(_onSoftKeyboardTextChanged);
     _dnviewkeyController = DnviewkeyController(
@@ -323,11 +336,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         return;
       }
       trySyncClipboard();
-      if (pausedDuration > const Duration(seconds: 2) ||
-          gFFI.ffiModel.pi.isSet.isFalse) {
-        gFFI.dialogManager.dismissAll();
-        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+      final connState = bind.sessionGetCommonSync(
+              sessionId: sessionId, key: 'conn_state', param: '') ??
+          '';
+      if (connState == 'closed') {
+        return;
       }
+      if (connState == 'connecting') {
+        return;
+      }
+      if (connState == 'connected' && gFFI.ffiModel.pi.isSet.isTrue) {
+        if (pausedDuration > const Duration(milliseconds: 500)) {
+          bind.sessionRefresh(
+              sessionId: sessionId,
+              display: gFFI.ffiModel.pi.currentDisplay);
+        }
+        return;
+      }
+      gFFI.dialogManager.dismissAll();
+      bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
     } else if (state == AppLifecycleState.paused) {
       _pausedAt = DateTime.now();
       final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
@@ -546,7 +573,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void openSystemKeyboard() {
     if (isAndroid) {
       if (_showPcKeyboard) {
-        setState(() => _showPcKeyboard = false);
+        setState(() {
+          _showPcKeyboard = false;
+          gFFI.inputModel.keyboardLockMouse = false;
+        });
       }
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
@@ -579,37 +609,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void openKeyboard() {
-    if (isAndroid) {
-      if (_mobileFocusNode.hasFocus) {
-        _mobileFocusNode.unfocus();
-      }
-      if (_showEdit || _showPcKeyboard) {
-        setState(() {
-          _showEdit = false;
-          _showPcKeyboard = false;
-        });
-      }
-      unawaited(_keyboardChannel.invokeMethod('toggle'));
-      return;
-    }
-    if (isIOS) {
-      gFFI.invokeMethod("enable_soft_keyboard", false);
-      if (_mobileFocusNode.hasFocus) {
-        _mobileFocusNode.unfocus();
-      }
-      setState(() {
-        _showEdit = false;
-        _showPcKeyboard = !_showPcKeyboard;
-        gFFI.inputModel.keyboardLockMouse = _showPcKeyboard;
-      });
-      return;
-    }
     gFFI.invokeMethod("enable_soft_keyboard", false);
-    _mobileFocusNode.unfocus();
+    if (isAndroid) {
+      unawaited(_keyboardChannel.invokeMethod('close'));
+    }
+    if (_mobileFocusNode.hasFocus) {
+      _mobileFocusNode.unfocus();
+    }
     setState(() {
       _showEdit = false;
       _showPcKeyboard = !_showPcKeyboard;
-      gFFI.inputModel.keyboardLockMouse = _showPcKeyboard;
+      gFFI.inputModel.keyboardLockMouse = false;
     });
   }
   
@@ -623,6 +633,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
+        if (_showPcKeyboard) {
+          setState(() {
+            _showPcKeyboard = false;
+            gFFI.inputModel.keyboardLockMouse = false;
+          });
+          return false;
+        }
         clientClose(sessionId, gFFI.dialogManager);
         return false;
       },
@@ -698,12 +715,30 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               }
                               return Container(
                                 color: MyTheme.canvasColor,
-                                child: inputModel.isPhysicalMouse.value
-                                    ? getBodyForMobile()
-                                    : RawTouchGestureDetectorRegion(
-                                        child: getBodyForMobile(),
-                                        ffi: gFFI,
+                                child: Stack(
+                                  children: [
+                                    inputModel.isPhysicalMouse.value
+                                        ? getBodyForMobile()
+                                        : RawTouchGestureDetectorRegion(
+                                            child: getBodyForMobile(),
+                                            ffi: gFFI,
+                                          ),
+                                    if (_showPcKeyboard)
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: PcVirtualKeyboard(
+                                          ffi: gFFI,
+                                          onClose: () => setState(() {
+                                            _showPcKeyboard = false;
+                                            gFFI.inputModel.keyboardLockMouse =
+                                                false;
+                                          }),
+                                        ),
                                       ),
+                                  ],
+                                ),
                               );
                             }),
                           ),
@@ -1005,22 +1040,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             );
           }));
-          if (_showPcKeyboard) {
-            paints.add(
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: PcVirtualKeyboard(
-                  ffi: gFFI,
-                  onClose: () => setState(() {
-                    _showPcKeyboard = false;
-                    gFFI.inputModel.keyboardLockMouse = false;
-                  }),
-                ),
-              ),
-            );
-          }
           return paints;
         }()));
   }

@@ -2356,6 +2356,12 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()
+        } else if key == "conn_state" {
+            s.connection_round_state
+                .lock()
+                .unwrap()
+                .conn_state_str()
+                .to_owned()
         } else {
             "".to_owned()
         };

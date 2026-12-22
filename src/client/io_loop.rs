@@ -232,6 +232,15 @@ impl<T: InvokeUiSession> Remote<T> {
         .await
         {
             Ok((mut peer, _relay, direct, security_numbers, avatar_image, changed_peer_pk)) => {
+                if self
+                    .handler
+                    .connection_round_state
+                    .lock()
+                    .unwrap()
+                    .is_stale_round(round)
+                {
+                    return;
+                }
                 self.changed_peer_pk = changed_peer_pk;
                 self.handler
                     .connection_round_state
@@ -277,18 +286,29 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut fps_instant = Instant::now();
 
                 loop {
+                    let is_stale_round = || {
+                        self.handler
+                            .connection_round_state
+                            .lock()
+                            .unwrap()
+                            .is_stale_round(round)
+                    };
                     #[cfg(feature = "fips")]
                     if !peer.is_secured() {
-                        self.handler.msgbox("error", "Connection Error", "FIPS mode: the connection is not encrypted", "");
+                        if !is_stale_round() {
+                            self.handler.msgbox("error", "Connection Error", "FIPS mode: the connection is not encrypted", "");
+                        }
                         break;
                     }
                     if !peer.is_secured() && !self.handler.lc.read().unwrap().allow_insecure {
-                        self.handler.msgbox(
-                            "input-insecure-nocancel-nook-hasyes-hasno",
-                            "Connection not secure",
-                            "A secure connection could not be established. Continue anyway?",
-                            "",
-                        );
+                        if !is_stale_round() {
+                            self.handler.msgbox(
+                                "input-insecure-nocancel-nook-hasyes-hasno",
+                                "Connection not secure",
+                                "A secure connection could not be established. Continue anyway?",
+                                "",
+                            );
+                        }
                         break;
                     }
                     tokio::select! {
@@ -307,7 +327,9 @@ impl<T: InvokeUiSession> Remote<T> {
                             if let Some(res) = res {
                                 match res {
                                     Err(err) => {
-                                        self.handler.on_establish_connection_error(err.to_string());
+                                        if !is_stale_round() {
+                                            self.handler.on_establish_connection_error(err.to_string());
+                                        }
                                         break;
                                     }
                                     Ok(ref bytes) => {
@@ -326,7 +348,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                 }
                             } else {
                                 log::info!("Connection lost");
-                                self.handler.msgbox("error", "Connection Error", "Connection lost", "");
+                                if !is_stale_round() {
+                                    self.handler.msgbox("error", "Connection Error", "Connection lost", "");
+                                }
                                 break;
                             }
                         }
@@ -342,17 +366,27 @@ impl<T: InvokeUiSession> Remote<T> {
                            self.handle_local_clipboard_msg(&mut peer, _msg).await;
                         }
                         _ = self.timer.tick() => {
-                            if self.moved_to_direct && last_status_tick.elapsed() >= crate::direct_probe::STALLED_LOOP {
-                                last_recv_time = Instant::now();
+                            if last_status_tick.elapsed() >= crate::direct_probe::STALLED_LOOP {
+                                last_status_tick = Instant::now();
+                                if self.moved_to_direct {
+                                    last_recv_time = Instant::now();
+                                } else {
+                                    let grace = SEC30.saturating_sub(Duration::from_secs(10));
+                                    last_recv_time = Instant::now() - grace;
+                                }
                             }
                             if last_recv_time.elapsed() >= SEC30 && crate::direct_probe::idle(&self.direct_activity) >= SEC30 {
-                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                if !is_stale_round() {
+                                    self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                }
                                 break;
                             }
                             if !self.read_jobs.is_empty() {
                                 let burst = fs::host_limits_write_backlog(self.handler.lc.read().unwrap().version);
                                 if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer, burst).await {
-                                    self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
+                                    if !is_stale_round() {
+                                        self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
+                                    }
                                     break;
                                 }
                                 self.update_jobs_status();
@@ -367,7 +401,9 @@ impl<T: InvokeUiSession> Remote<T> {
                             last_status_tick = Instant::now();
                             if self.direct_activity.as_ref().is_some_and(|activity| activity.link_ended()) {
                                 log::info!("[direct] move (viewer): the direct link ended, reconnecting");
-                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                if !is_stale_round() {
+                                    self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                }
                                 break;
                             }
                             if self.moved_to_direct
@@ -375,7 +411,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                 && crate::direct_probe::idle(&self.direct_activity) >= crate::direct_probe::SILENCE_LIMIT
                             {
                                 log::info!("[direct] move (viewer): the direct link went silent, reconnecting");
-                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                if !is_stale_round() {
+                                    self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                }
                                 break;
                             }
                             self.relay_finished_recordings(&mut peer).await;
@@ -450,9 +488,17 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
             }
             Err(err) => {
-                let err = err.to_string();
-                if !self.handler.ask_outside_eu(&err) {
-                    self.handler.on_establish_connection_error(err);
+                if !self
+                    .handler
+                    .connection_round_state
+                    .lock()
+                    .unwrap()
+                    .is_stale_round(round)
+                {
+                    let err = err.to_string();
+                    if !self.handler.ask_outside_eu(&err) {
+                        self.handler.on_establish_connection_error(err);
+                    }
                 }
             }
         }

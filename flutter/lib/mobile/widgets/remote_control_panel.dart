@@ -748,23 +748,25 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                       ),
                       _ControlTileData(
                         id: 'display',
-                        icon: Icons.mobile_screen_share,
-                        label: 'Chia sẻ màn hình',
+                        icon: Icons.home_outlined,
+                        label: 'Home',
                         onTap: () {
                           widget.onClose();
-                          final page = ServerPage();
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => Scaffold(
-                                appBar: AppBar(
-                                  backgroundColor: MyTheme.headerGray,
-                                  title: Text(page.title),
-                                  actions: page.appBarActions,
-                                ),
-                                body: page,
-                              ),
-                            ),
-                          );
+                          widget.ffi.cursorModel.reset();
+                          if (!widget.ffi.ffiModel.viewOnly &&
+                              widget.ffi.ffiModel.keyboard &&
+                              !widget.ffi.ffiModel.isPeerAndroid) {
+                            bind.sessionInputKey(
+                              sessionId: _sessionId,
+                              name: 'VK_D',
+                              down: false,
+                              press: true,
+                              alt: false,
+                              ctrl: false,
+                              shift: false,
+                              command: true,
+                            );
+                          }
                         },
                       ),
                       _ControlTileData(

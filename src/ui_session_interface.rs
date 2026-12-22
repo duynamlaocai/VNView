@@ -168,6 +168,22 @@ impl ConnectionRoundState {
         !self.closed && matches!(self.state, ConnectionState::Connected)
     }
 
+    pub fn is_stale_round(&self, round: u32) -> bool {
+        self.closed || self.is_round_gt(round)
+    }
+
+    pub fn conn_state_str(&self) -> &'static str {
+        if self.closed {
+            "closed"
+        } else {
+            match self.state {
+                ConnectionState::Connecting => "connecting",
+                ConnectionState::Connected => "connected",
+                ConnectionState::Disconnected => "disconnected",
+            }
+        }
+    }
+
     pub fn is_round_gt(&self, round: u32) -> bool {
         if round == u32::MAX && self.round == 0 {
             true

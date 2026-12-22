@@ -183,151 +183,15 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     bool command = false,
   }) async {
     if (!_input.keyboardPerm || _input.isViewCamera) return;
-    if (ctrl || alt || shift || command) {
-      // Server sync_modifiers only presses modifiers on key_event.down == true,
-      // so send explicit down/up sequences instead of press: true.
-      if (ctrl) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_CONTROL',
-          down: true,
-          press: false,
-          alt: false,
-          ctrl: true,
-          shift: false,
-          command: false,
-        );
-      }
-      if (alt) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_MENU',
-          down: true,
-          press: false,
-          alt: true,
-          ctrl: ctrl,
-          shift: false,
-          command: false,
-        );
-      }
-      if (shift) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_SHIFT',
-          down: true,
-          press: false,
-          alt: alt,
-          ctrl: ctrl,
-          shift: true,
-          command: false,
-        );
-      }
-      if (command) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_LWIN',
-          down: true,
-          press: false,
-          alt: alt,
-          ctrl: ctrl,
-          shift: shift,
-          command: true,
-        );
-      }
-      await Future.delayed(const Duration(milliseconds: 16));
-      await bind.sessionInputKey(
-        sessionId: _sessionId,
-        name: name,
-        down: true,
-        press: false,
-        alt: alt,
-        ctrl: ctrl,
-        shift: shift,
-        command: command,
-      );
-      await Future.delayed(const Duration(milliseconds: 16));
-      await bind.sessionInputKey(
-        sessionId: _sessionId,
-        name: name,
-        down: false,
-        press: false,
-        alt: alt,
-        ctrl: ctrl,
-        shift: shift,
-        command: command,
-      );
-      await Future.delayed(const Duration(milliseconds: 12));
-      if (command) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_LWIN',
-          down: false,
-          press: false,
-          alt: false,
-          ctrl: false,
-          shift: false,
-          command: false,
-        );
-      }
-      if (shift) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_SHIFT',
-          down: false,
-          press: false,
-          alt: false,
-          ctrl: false,
-          shift: false,
-          command: false,
-        );
-      }
-      if (alt) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_MENU',
-          down: false,
-          press: false,
-          alt: false,
-          ctrl: false,
-          shift: false,
-          command: false,
-        );
-      }
-      if (ctrl) {
-        await bind.sessionInputKey(
-          sessionId: _sessionId,
-          name: 'VK_CONTROL',
-          down: false,
-          press: false,
-          alt: false,
-          ctrl: false,
-          shift: false,
-          command: false,
-        );
-      }
-      return;
-    }
-
-    await bind.sessionInputKey(
-      sessionId: _sessionId,
-      name: name,
-      down: true,
-      press: false,
-      alt: false,
-      ctrl: false,
-      shift: false,
-      command: false,
-    );
-    await Future.delayed(const Duration(milliseconds: 12));
     await bind.sessionInputKey(
       sessionId: _sessionId,
       name: name,
       down: false,
-      press: false,
-      alt: false,
-      ctrl: false,
-      shift: false,
-      command: false,
+      press: true,
+      alt: alt,
+      ctrl: ctrl,
+      shift: shift,
+      command: command,
     );
   }
 
@@ -598,9 +462,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
       ),
       child: Row(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () {
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) {
               setState(() {
                 _mode =
                     _mode == _KbMode.pcKeys ? _KbMode.alpha : _KbMode.pcKeys;
@@ -628,9 +492,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: _toggleLanguage,
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => _toggleLanguage(),
             child: Container(
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -650,9 +514,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             ),
           ),
           const SizedBox(width: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () {
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) {
               setState(() {
                 _mode = _mode == _KbMode.shortcuts
                     ? _KbMode.alpha
@@ -682,9 +546,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
           ),
           const Expanded(child: SizedBox.shrink()),
           const SizedBox(width: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: widget.onClose,
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => widget.onClose(),
             child: Container(
               width: 34,
               height: 32,
@@ -1144,19 +1008,35 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     String? line3,
     required VoidCallback onTap,
   }) {
+    final tag = 'sc_${line1}_${line2 ?? ''}';
     return Expanded(
-      child: Container(
-        height: _keyHeight,
-        margin: const EdgeInsets.all(2.2),
-        child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          elevation: 0.6,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Padding(
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) {
+          _pressedKey.value = tag;
+          onTap();
+        },
+        onPointerUp: (_) => _pressedKey.value = null,
+        onPointerCancel: (_) => _pressedKey.value = null,
+        child: ValueListenableBuilder<String?>(
+          valueListenable: _pressedKey,
+          builder: (_, pressed, __) {
+            final isDown = pressed == tag;
+            return Container(
+              height: _keyHeight,
+              margin: const EdgeInsets.all(2.2),
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              decoration: BoxDecoration(
+                color: isDown ? const Color(0xFFE5E7EB) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x26000000),
+                    offset: Offset(0, 1),
+                    blurRadius: 1,
+                  ),
+                ],
+              ),
               child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1205,8 +1085,8 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
                   ],
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -1342,47 +1222,59 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  height: sideTallHeight,
-                  margin: const EdgeInsets.all(2.2),
-                  child: Material(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    elevation: 0.6,
-                    child: InkWell(
+                Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (_) => widget.onClose(),
+                  child: Container(
+                    height: sideTallHeight,
+                    margin: const EdgeInsets.all(2.2),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
-                      onTap: widget.onClose,
-                      child: const Center(
-                        child: Icon(
-                          Icons.cancel_rounded,
-                          color: Color(0xFF374151),
-                          size: 22,
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x26000000),
+                          offset: Offset(0, 1),
+                          blurRadius: 1,
                         ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.cancel_rounded,
+                        color: Color(0xFF374151),
+                        size: 22,
                       ),
                     ),
                   ),
                 ),
-                Container(
-                  height: sideTallHeight,
-                  margin: const EdgeInsets.all(2.2),
-                  child: Material(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    elevation: 0.6,
-                    child: InkWell(
+                Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (_) => setState(() => _mode = _KbMode.alpha),
+                  child: Container(
+                    height: sideTallHeight,
+                    margin: const EdgeInsets.all(2.2),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () => setState(() => _mode = _KbMode.alpha),
-                      child: const Center(
-                        child: Text(
-                          'Mặc\nđịnh',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Color(0xFF111827),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            fontFamily: 'VNFont',
-                            height: 1.2,
-                          ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x26000000),
+                          offset: Offset(0, 1),
+                          blurRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'Mặc\nđịnh',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFF111827),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'VNFont',
+                          height: 1.2,
                         ),
                       ),
                     ),
@@ -1401,17 +1293,9 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
     final bottomPad = MediaQuery.of(context).padding.bottom;
     const bgColor = Color(0xFF18181B);
 
-    return GestureDetector(
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      onTap: () {},
-      onDoubleTap: () {},
-      onLongPress: () {},
-      onLongPressStart: (_) {},
-      onLongPressMoveUpdate: (_) {},
-      onLongPressEnd: (_) {},
-      onPanStart: (_) {},
-      onPanUpdate: (_) {},
-      onPanEnd: (_) {},
+      onPointerDown: (_) {},
       child: Container(
         decoration: const BoxDecoration(color: bgColor),
         child: Material(
