@@ -91,6 +91,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   String? _tiltTargetOrientation;
   static const _orientationChannel = MethodChannel('vnview_orientation');
   static const _keyboardChannel = MethodChannel('vnview_keyboard');
+  static const _keepAliveChannel =
+      MethodChannel('com.vnview.app/session_keepalive');
+  bool _keepAliveThisSession = isIOS;
+  bool _clipboardAllowedThisSession = !isIOS;
+  bool _sessionPrefsPrompted = false;
+  int _lastPasteboardChangeCount = -1;
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -275,6 +281,129 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       });
     }
     WidgetsBinding.instance.addObserver(this);
+    if (isIOS) {
+      unawaited(_setIosKeepAlive(_keepAliveThisSession));
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (mounted && !_sessionPrefsPrompted) {
+          _promptIosSessionOptionsOnce();
+        }
+      });
+    }
+  }
+
+  Future<void> _setIosKeepAlive(bool enabled) async {
+    if (!isIOS) return;
+    try {
+      await _keepAliveChannel
+          .invokeMethod(enabled ? 'start_keepalive' : 'stop_keepalive');
+    } catch (_) {}
+  }
+
+  Future<int> _getIosPasteboardChangeCount() async {
+    if (!isIOS) return -1;
+    try {
+      final v =
+          await _keepAliveChannel.invokeMethod<int>('pasteboard_change_count');
+      return v ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  Future<void> _promptIosSessionOptionsOnce() async {
+    if (!isIOS || _sessionPrefsPrompted || !mounted) return;
+    _sessionPrefsPrompted = true;
+    bool keepAlive = _keepAliveThisSession;
+    bool allowClipboard = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1C1F26),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: const Text(
+                'Tùy chọn phiên kết nối',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MyTheme.accent,
+                    title: const Text(
+                      'Luôn chạy ngầm trong phiên kết nối lần này',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Giữ kết nối liên tục khi ẩn app, không bị rớt hay chớp tắt',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                    value: keepAlive,
+                    onChanged: (v) => setDlgState(() => keepAlive = v),
+                  ),
+                  const Divider(color: Colors.white12, height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: MyTheme.accent,
+                    title: const Text(
+                      'Cho phép sao chép bộ nhớ tạm',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Chỉ hỏi 1 lần cho phiên này, tránh hiện thông báo lặp lại',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                    value: allowClipboard,
+                    onChanged: (v) => setDlgState(() => allowClipboard = v),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Để sau',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: MyTheme.accent),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Áp dụng',
+                      style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (!mounted) return;
+    if (confirmed == true) {
+      _keepAliveThisSession = keepAlive;
+      _clipboardAllowedThisSession = allowClipboard;
+      unawaited(_setIosKeepAlive(_keepAliveThisSession));
+      if (_clipboardAllowedThisSession) {
+        _lastPasteboardChangeCount = await _getIosPasteboardChangeCount();
+        trySyncClipboard();
+      }
+    } else {
+      // Keep background alive active by default even if dismissed
+      unawaited(_setIosKeepAlive(_keepAliveThisSession));
+    }
   }
 
   @override
@@ -283,6 +412,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _textController.removeListener(_onSoftKeyboardTextChanged);
     _dnviewkeyController.dispose();
     WidgetsBinding.instance.removeObserver(this);
+    if (isIOS) {
+      unawaited(_setIosKeepAlive(false));
+    }
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
@@ -329,13 +461,30 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ? Duration.zero
           : DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
-      final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
-      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
-      if (minutes > 0 && pausedDuration >= Duration(minutes: minutes)) {
-        closeConnection();
-        return;
+      if (!_keepAliveThisSession) {
+        final raw =
+            bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+        final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
+        if (minutes > 0 && pausedDuration >= Duration(minutes: minutes)) {
+          closeConnection();
+          return;
+        }
+      } else if (isIOS) {
+        unawaited(_setIosKeepAlive(true));
       }
-      trySyncClipboard();
+      if (_clipboardAllowedThisSession) {
+        if (isIOS) {
+          _getIosPasteboardChangeCount().then((cnt) {
+            if (!mounted) return;
+            if (cnt >= 0 && cnt != _lastPasteboardChangeCount) {
+              _lastPasteboardChangeCount = cnt;
+              trySyncClipboard();
+            }
+          });
+        } else {
+          trySyncClipboard();
+        }
+      }
       final connState = bind.sessionGetCommonSync(
               sessionId: sessionId, key: 'conn_state', param: '') ??
           '';
@@ -346,7 +495,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         return;
       }
       if (connState == 'connected' && gFFI.ffiModel.pi.isSet.isTrue) {
-        if (pausedDuration > const Duration(milliseconds: 500)) {
+        if (!_keepAliveThisSession &&
+            pausedDuration > const Duration(seconds: 2)) {
           bind.sessionRefresh(
               sessionId: sessionId,
               display: gFFI.ffiModel.pi.currentDisplay);
@@ -357,9 +507,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
     } else if (state == AppLifecycleState.paused) {
       _pausedAt = DateTime.now();
-      final raw = bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
-      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
       _bgDisconnectTimer?.cancel();
+      if (_keepAliveThisSession) {
+        if (isIOS) {
+          unawaited(_setIosKeepAlive(true));
+        }
+        return;
+      }
+      final raw =
+          bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
       if (minutes > 0) {
         _bgDisconnectTimer = Timer(Duration(minutes: minutes), () {
           if (mounted) {

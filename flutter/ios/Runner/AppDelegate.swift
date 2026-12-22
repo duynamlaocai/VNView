@@ -10,6 +10,105 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     }
 }
 
+/// Keeps the iOS app alive in the background during an active remote desktop session
+/// using a silent zero-amplitude audio loop under AVAudioSession.Category.playback (.mixWithOthers).
+private final class BackgroundKeepAlive {
+    static let shared = BackgroundKeepAlive()
+
+    private var engine: AVAudioEngine?
+    private var player: AVAudioPlayerNode?
+    private var isActive = false
+
+    private init() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMediaReset(_:)),
+            name: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil
+        )
+    }
+
+    func start() {
+        isActive = true
+        startEngineIfNeeded()
+    }
+
+    func stop() {
+        isActive = false
+        player?.stop()
+        engine?.stop()
+        player = nil
+        engine = nil
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        } catch {
+            NSLog("[KeepAlive] Failed to deactivate audio session: %@", error.localizedDescription)
+        }
+    }
+
+    private func startEngineIfNeeded() {
+        guard isActive else { return }
+        if let eng = engine, eng.isRunning { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+
+            let eng = AVAudioEngine()
+            let node = AVAudioPlayerNode()
+            eng.attach(node)
+
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: 44100.0, channels: 1),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100) else {
+                return
+            }
+            buffer.frameLength = 44100
+            // Buffer is zero-initialized (pure silence)
+            if let ch = buffer.floatChannelData?[0] {
+                memset(ch, 0, Int(buffer.frameLength) * MemoryLayout<Float>.size)
+            }
+
+            eng.connect(node, to: eng.mainMixerNode, format: format)
+            eng.mainMixerNode.outputVolume = 0.0
+            try eng.start()
+            node.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+            node.play()
+
+            self.engine = eng
+            self.player = node
+            NSLog("[KeepAlive] Silent background audio started")
+        } catch {
+            NSLog("[KeepAlive] Failed to start silent audio: %@", error.localizedDescription)
+        }
+    }
+
+    @objc private func handleInterruption(_ notification: Notification) {
+        guard isActive,
+              let info = notification.userInfo,
+              let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeVal) else {
+            return
+        }
+        if type == .ended {
+            startEngineIfNeeded()
+        }
+    }
+
+    @objc private func handleMediaReset(_ notification: Notification) {
+        guard isActive else { return }
+        player = nil
+        engine = nil
+        startEngineIfNeeded()
+    }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   override func application(
@@ -42,6 +141,7 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
       setUpBroadcast(controller: controller, window: window)
+      setUpKeepAlive(controller: controller)
     } else {
       NSLog("[AppDelegate] scene connected without a FlutterViewController")
     }
@@ -50,6 +150,27 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
       launchOptions[.url] = launchURL
     }
     _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func setUpKeepAlive(controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(
+      name: "com.vnview.app/session_keepalive",
+      binaryMessenger: controller.binaryMessenger
+    )
+    channel.setMethodCallHandler { (call, result) in
+      switch call.method {
+      case "start_keepalive":
+        BackgroundKeepAlive.shared.start()
+        result(true)
+      case "stop_keepalive":
+        BackgroundKeepAlive.shared.stop()
+        result(true)
+      case "pasteboard_change_count":
+        result(UIPasteboard.general.changeCount)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 
   private func setUpBroadcast(controller: FlutterViewController, window: UIWindow?) {

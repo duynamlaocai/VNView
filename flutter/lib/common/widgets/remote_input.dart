@@ -128,6 +128,9 @@ class _RawTouchGestureDetectorRegionState
   Offset _lastPosOfDoubleTapDown = Offset.zero;
   bool _touchModePanStarted = false;
   bool _leftDownSent = false;
+  bool _longPressTriggered = false;
+  bool _longPressDragActive = false;
+  Offset _lastLongPressMovePos = Offset.zero;
   Offset _doubleFinerTapPosition = Offset.zero;
   Offset? _lastTapDownGlobalPosition;
 
@@ -238,6 +241,9 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
+    _longPressTriggered = false;
+    _longPressDragActive = false;
+    _lastLongPressMovePos = d.localPosition;
     if (handleTouch) {
       _lastPosOfDoubleTapDown = d.localPosition;
       _cacheLongPressPosition = d.localPosition;
@@ -251,6 +257,8 @@ class _RawTouchGestureDetectorRegionState
         _leftDownSent = true;
         await inputModel.tapDown(MouseButtons.left);
       }
+    } else {
+      _cacheLongPressPosition = d.localPosition;
     }
   }
 
@@ -259,19 +267,15 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if (handleTouch) {
+    if (_longPressDragActive) {
+      _longPressDragActive = false;
+      _longPressTriggered = false;
       _leftDownSent = false;
       await inputModel.tapUp(MouseButtons.left);
-    }
-  }
-
-  // for mobiles
-  onLongPress() async {
-    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
-    if (isNotTouchBasedDevice()) {
       return;
     }
-    if (!ffi.ffiModel.isPeerMobile) {
+    if (!ffi.ffiModel.isPeerMobile && _longPressTriggered) {
+      _longPressTriggered = false;
       if (handleTouch) {
         final isMoved = await ffi.cursorModel
             .move(_cacheLongPressPosition.dx, _cacheLongPressPosition.dy);
@@ -280,23 +284,75 @@ class _RawTouchGestureDetectorRegionState
         }
       }
       await inputModel.tap(MouseButtons.right);
-    } else {
-      // It's better to send a message to tell the controlled device that the long press event is triggered.
-      // We're now using a `TimerTask` in `InputService.kt` to decide whether to trigger the long press event.
-      // It's not accurate and it's better to use the same detection logic in the controlling side.
+      return;
+    }
+    if (handleTouch && _leftDownSent) {
+      _leftDownSent = false;
+      await inputModel.tapUp(MouseButtons.left);
+    }
+  }
+
+  // for mobiles: hold still -> right click on release; hold + drag -> left-button drag (scrollbars/windows)
+  onLongPress() async {
+    if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
+    if (isNotTouchBasedDevice()) {
+      return;
+    }
+    if (!ffi.ffiModel.isPeerMobile) {
+      _longPressTriggered = true;
+      _longPressDragActive = false;
+      _lastLongPressMovePos = _cacheLongPressPosition;
     }
   }
 
   onLongPressMoveUpdate(LongPressMoveUpdateDetails d) async {
     if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
-    if (!ffiModel.isPeerMobile || isNotTouchBasedDevice()) {
+    if (isNotTouchBasedDevice()) {
       return;
     }
+    if (ffiModel.isPeerMobile) {
+      if (handleTouch) {
+        if (!ffi.cursorModel.isInRemoteRect(d.localPosition)) {
+          return;
+        }
+        await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
+      }
+      return;
+    }
+    // PC peer: press-and-hold then drag moves with left mouse button held down (drags scrollbars smoothly)
     if (handleTouch) {
       if (!ffi.cursorModel.isInRemoteRect(d.localPosition)) {
         return;
       }
+      if (!_longPressDragActive) {
+        if ((d.localPosition - _cacheLongPressPosition).distance < 4.0) {
+          return;
+        }
+        _longPressDragActive = true;
+        final isMoved = await ffi.cursorModel
+            .move(_cacheLongPressPosition.dx, _cacheLongPressPosition.dy);
+        if (!isMoved) {
+          _longPressDragActive = false;
+          return;
+        }
+        _leftDownSent = true;
+        await inputModel.tapDown(MouseButtons.left);
+      }
       await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
+    } else {
+      final delta = d.localPosition - _lastLongPressMovePos;
+      if (!_longPressDragActive) {
+        if ((d.localPosition - _cacheLongPressPosition).distance < 4.0) {
+          return;
+        }
+        _longPressDragActive = true;
+        _leftDownSent = true;
+        await inputModel.tapDown(MouseButtons.left);
+      }
+      _lastLongPressMovePos = d.localPosition;
+      if (delta != Offset.zero) {
+        await ffi.cursorModel.updatePan(delta, d.localPosition, handleTouch);
+      }
     }
   }
 
