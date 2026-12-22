@@ -38,9 +38,9 @@ jobs:
           if ! command -v ldid >/dev/null 2>&1; then
             ARCH=$(uname -m)
             if [ "$ARCH" = "arm64" ]; then
-              LDID_BIN="ldid_macos_arm64"
+              LDID_BIN="ldid_macosx_arm64"
             else
-              LDID_BIN="ldid_macos_x86_64"
+              LDID_BIN="ldid_macosx_x86_64"
             fi
             curl -fsSL -L "https://github.com/ProcursusTeam/ldid/releases/latest/download/${LDID_BIN}" -o /usr/local/bin/ldid
             chmod +x /usr/local/bin/ldid
