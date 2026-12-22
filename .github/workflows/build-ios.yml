@@ -29,16 +29,30 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios
 
-      - name: Install Homebrew tools (ldid, dpkg, cmake, ninja, pkg-config)
+      - name: Install tools (ldid, cmake, ninja, pkg-config)
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
-          brew unlink openssl@1.1 2>/dev/null || true
-          for tool in ldid dpkg cmake ninja pkg-config; do
-            command -v "$tool" >/dev/null 2>&1 || brew install "$tool"
+          if ! command -v ldid >/dev/null 2>&1; then
+            ARCH=$(uname -m)
+            if [ "$ARCH" = "arm64" ]; then
+              LDID_BIN="ldid_macos_arm64"
+            else
+              LDID_BIN="ldid_macos_x86_64"
+            fi
+            curl -fsSL -L "https://github.com/ProcursusTeam/ldid/releases/latest/download/${LDID_BIN}" -o /usr/local/bin/ldid
+            chmod +x /usr/local/bin/ldid
+          fi
+          ldid -h >/dev/null 2>&1 || true
+          for tool in cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || brew install "$tool" || true
           done
+          TROLL_ONLY="${{ github.event.inputs.trollstore_only }}"
+          if [ "$TROLL_ONLY" = "false" ] && ! command -v dpkg-deb >/dev/null 2>&1; then
+            brew install dpkg || true
+          fi
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
