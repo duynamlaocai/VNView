@@ -716,13 +716,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               return Container(
                                 color: MyTheme.canvasColor,
                                 child: Stack(
+                                  fit: StackFit.expand,
                                   children: [
-                                    inputModel.isPhysicalMouse.value
-                                        ? getBodyForMobile()
-                                        : RawTouchGestureDetectorRegion(
-                                            child: getBodyForMobile(),
-                                            ffi: gFFI,
-                                          ),
+                                    Positioned.fill(
+                                      child: inputModel.isPhysicalMouse.value
+                                          ? getBodyForMobile()
+                                          : RawTouchGestureDetectorRegion(
+                                              child: getBodyForMobile(),
+                                              ffi: gFFI,
+                                            ),
+                                    ),
                                     if (_showPcKeyboard)
                                       Positioned(
                                         left: 0,
