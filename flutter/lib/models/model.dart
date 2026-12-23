@@ -2347,7 +2347,8 @@ class CursorModel with ChangeNotifier {
     notifyListeners();
   }
 
-  updatePan(Offset delta, Offset localPosition, bool touchMode) async {
+  updatePan(Offset delta, Offset localPosition, bool touchMode,
+      {bool precise = false}) async {
     if (touchMode) {
       await _handleTouchMode(delta, localPosition);
       return;
@@ -2357,11 +2358,17 @@ class CursorModel with ChangeNotifier {
     if (parent.target?.imageModel.image == null) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (isMobile) {
-      final mult = (1.0 / scale).clamp(1.6, 4.8);
-      final dist = delta.distance;
-      final accel = dist > 18.0 ? 1.55 : (dist > 8.0 ? 1.25 : 1.0);
-      dx *= mult * accel;
-      dy *= mult * accel;
+      if (precise) {
+        final mult = (1.0 / scale).clamp(1.35, 3.0);
+        dx *= mult;
+        dy *= mult;
+      } else {
+        final mult = (1.0 / scale).clamp(3.4, 9.0);
+        final dist = delta.distance;
+        final accel = dist > 14.0 ? 2.35 : (dist > 5.0 ? 1.60 : 1.20);
+        dx *= mult * accel;
+        dy *= mult * accel;
+      }
     } else {
       dx /= scale;
       dy /= scale;
@@ -2447,18 +2454,28 @@ class CursorModel with ChangeNotifier {
 
     final now = DateTime.now();
     if (_lastPanMoveSent == null ||
-        now.difference(_lastPanMoveSent!).inMilliseconds >= 8) {
+        now.difference(_lastPanMoveSent!).inMilliseconds >= 4) {
       _panMoveTimer?.cancel();
+      _panMoveTimer = null;
       _lastPanMoveSent = now;
-      parent.target?.inputModel.moveMouse(_x, _y);
+      await parent.target?.inputModel.moveMouse(_x, _y);
     } else {
       _panMoveTimer?.cancel();
-      _panMoveTimer = Timer(const Duration(milliseconds: 8), () {
+      _panMoveTimer = Timer(const Duration(milliseconds: 4), () {
         _lastPanMoveSent = DateTime.now();
         parent.target?.inputModel.moveMouse(_x, _y);
       });
     }
     notifyListeners();
+  }
+
+  Future<void> flushPendingMove() async {
+    if (_panMoveTimer != null) {
+      _panMoveTimer?.cancel();
+      _panMoveTimer = null;
+      _lastPanMoveSent = DateTime.now();
+      await parent.target?.inputModel.moveMouse(_x, _y);
+    }
   }
 
   bool _isInCurrentWindow(double x, double y) {

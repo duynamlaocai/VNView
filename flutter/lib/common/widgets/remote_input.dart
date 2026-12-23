@@ -130,7 +130,9 @@ class _RawTouchGestureDetectorRegionState
   bool _leftDownSent = false;
   bool _longPressTriggered = false;
   bool _longPressDragActive = false;
+  bool _holdDragActive = false;
   Offset _lastLongPressMovePos = Offset.zero;
+  Future<void> _dragQueue = Future.value();
   Offset _doubleFinerTapPosition = Offset.zero;
   Offset? _lastTapDownGlobalPosition;
 
@@ -270,8 +272,12 @@ class _RawTouchGestureDetectorRegionState
     if (_longPressDragActive) {
       _longPressDragActive = false;
       _longPressTriggered = false;
-      _leftDownSent = false;
-      await inputModel.tapUp(MouseButtons.left);
+      _dragQueue = _dragQueue.then((_) async {
+        await ffi.cursorModel.flushPendingMove();
+        _leftDownSent = false;
+        await inputModel.tapUp(MouseButtons.left);
+      });
+      await _dragQueue;
       return;
     }
     if (!ffi.ffiModel.isPeerMobile && _longPressTriggered) {
@@ -319,39 +325,60 @@ class _RawTouchGestureDetectorRegionState
       }
       return;
     }
-    // PC peer: press-and-hold then drag moves with left mouse button held down (drags scrollbars smoothly)
+    // PC peer: press-and-hold then drag moves strictly serialized (down -> precise move -> flush -> up)
     if (handleTouch) {
       if (!ffi.cursorModel.isInRemoteRect(d.localPosition)) {
         return;
       }
       if (!_longPressDragActive) {
-        if ((d.localPosition - _cacheLongPressPosition).distance < 4.0) {
+        if ((d.localPosition - _cacheLongPressPosition).distance < 1.5) {
           return;
         }
         _longPressDragActive = true;
-        final isMoved = await ffi.cursorModel
-            .move(_cacheLongPressPosition.dx, _cacheLongPressPosition.dy);
-        if (!isMoved) {
-          _longPressDragActive = false;
-          return;
-        }
-        _leftDownSent = true;
-        await inputModel.tapDown(MouseButtons.left);
+        final startPos = _cacheLongPressPosition;
+        final curPos = d.localPosition;
+        _dragQueue = _dragQueue.then((_) async {
+          final isMoved = await ffi.cursorModel.move(startPos.dx, startPos.dy);
+          if (!isMoved) {
+            return;
+          }
+          _leftDownSent = true;
+          await inputModel.tapDown(MouseButtons.left);
+          await ffi.cursorModel.move(curPos.dx, curPos.dy);
+        });
+        return;
       }
-      await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
+      final curPos = d.localPosition;
+      _dragQueue = _dragQueue.then((_) async {
+        await ffi.cursorModel.move(curPos.dx, curPos.dy);
+      });
     } else {
       final delta = d.localPosition - _lastLongPressMovePos;
       if (!_longPressDragActive) {
-        if ((d.localPosition - _cacheLongPressPosition).distance < 4.0) {
+        if ((d.localPosition - _cacheLongPressPosition).distance < 1.5) {
           return;
         }
         _longPressDragActive = true;
-        _leftDownSent = true;
-        await inputModel.tapDown(MouseButtons.left);
+        _lastLongPressMovePos = d.localPosition;
+        final localPos = d.localPosition;
+        _dragQueue = _dragQueue.then((_) async {
+          await ffi.cursorModel.flushPendingMove();
+          _leftDownSent = true;
+          await inputModel.tapDown(MouseButtons.left);
+          if (delta != Offset.zero) {
+            await ffi.cursorModel
+                .updatePan(delta, localPos, false, precise: true);
+          }
+        });
+        return;
       }
       _lastLongPressMovePos = d.localPosition;
       if (delta != Offset.zero) {
-        await ffi.cursorModel.updatePan(delta, d.localPosition, handleTouch);
+        final localPos = d.localPosition;
+        _dragQueue = _dragQueue.then((_) async {
+          await ffi.cursorModel
+              .updatePan(delta, localPos, false, precise: true);
+        });
       }
     }
   }
@@ -390,7 +417,12 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     if (!handleTouch) {
-      await inputModel.sendMouse('down', MouseButtons.left);
+      _holdDragActive = true;
+      _dragQueue = _dragQueue.then((_) async {
+        await ffi.cursorModel.flushPendingMove();
+        _leftDownSent = true;
+        await inputModel.sendMouse('down', MouseButtons.left);
+      });
     }
   }
 
@@ -399,8 +431,13 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if (!handleTouch) {
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+    if (!handleTouch && _holdDragActive) {
+      final delta = d.delta;
+      final localPos = d.localPosition;
+      _dragQueue = _dragQueue.then((_) async {
+        await ffi.cursorModel
+            .updatePan(delta, localPos, false, precise: true);
+      });
     }
   }
 
@@ -409,8 +446,14 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if (!handleTouch) {
-      await inputModel.sendMouse('up', MouseButtons.left);
+    if (!handleTouch && _holdDragActive) {
+      _holdDragActive = false;
+      _dragQueue = _dragQueue.then((_) async {
+        await ffi.cursorModel.flushPendingMove();
+        _leftDownSent = false;
+        await inputModel.sendMouse('up', MouseButtons.left);
+      });
+      await _dragQueue;
     }
   }
 
@@ -593,7 +636,8 @@ class _RawTouchGestureDetectorRegionState
       }),
       LongPressGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-              () => LongPressGestureRecognizer(), (instance) {
+              () => LongPressGestureRecognizer(
+                  duration: const Duration(milliseconds: 220)), (instance) {
         instance
           ..onLongPressDown = onLongPressDown
           ..onLongPressUp = onLongPressUp

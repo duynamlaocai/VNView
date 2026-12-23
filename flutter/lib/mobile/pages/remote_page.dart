@@ -97,6 +97,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _clipboardAllowedThisSession = !isIOS;
   bool _sessionPrefsPrompted = false;
   int _lastPasteboardChangeCount = -1;
+  String _lastSyncedClipboardText = '';
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -299,6 +300,56 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<bool> _getIosPasteboardHasStrings() async {
+    if (!isIOS) return true;
+    try {
+      final v =
+          await _keepAliveChannel.invokeMethod<bool>('pasteboard_has_strings');
+      return v ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _pushIosClipboardToPc({bool force = false}) async {
+    if (!mounted || !_clipboardAllowedThisSession) return;
+    final connState = bind.sessionGetCommonSync(
+            sessionId: sessionId, key: 'conn_state', param: '') ??
+        '';
+    if (connState != 'connected' || gFFI.ffiModel.pi.isSet.isFalse) {
+      // Wait until session is authenticated before consuming changeCount
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted && _clipboardAllowedThisSession) {
+          _pushIosClipboardToPc(force: force);
+        }
+      });
+      return;
+    }
+    if (isIOS) {
+      final hasStrings = await _getIosPasteboardHasStrings();
+      if (!hasStrings) return;
+      final cnt = await _getIosPasteboardChangeCount();
+      if (!force && cnt >= 0 && cnt == _lastPasteboardChangeCount) {
+        return;
+      }
+      _lastPasteboardChangeCount = cnt;
+    }
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (text != null &&
+          text.isNotEmpty &&
+          (force || text != _lastSyncedClipboardText)) {
+        _lastSyncedClipboardText = text;
+        bind.sessionGetCommonSync(
+          sessionId: sessionId,
+          key: 'set_clipboard',
+          param: text,
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<int> _getIosPasteboardChangeCount() async {
     if (!isIOS) return -1;
     try {
@@ -364,7 +415,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                           fontWeight: FontWeight.w600),
                     ),
                     subtitle: const Text(
-                      'Chỉ hỏi 1 lần cho phiên này, tránh hiện thông báo lặp lại',
+                      'Tự đồng bộ sang PC để chuột phải dán ngay',
                       style: TextStyle(color: Colors.white60, fontSize: 12),
                     ),
                     value: allowClipboard,
@@ -397,8 +448,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _clipboardAllowedThisSession = allowClipboard;
       unawaited(_setIosKeepAlive(_keepAliveThisSession));
       if (_clipboardAllowedThisSession) {
-        _lastPasteboardChangeCount = await _getIosPasteboardChangeCount();
-        trySyncClipboard();
+        await _pushIosClipboardToPc(force: true);
       }
     } else {
       // Keep background alive active by default even if dismissed
@@ -477,11 +527,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       }
       if (_clipboardAllowedThisSession) {
         if (isIOS) {
-          _getIosPasteboardChangeCount().then((cnt) {
-            if (!mounted) return;
-            if (cnt >= 0 && cnt != _lastPasteboardChangeCount) {
-              _lastPasteboardChangeCount = cnt;
-              trySyncClipboard();
+          Future.delayed(const Duration(milliseconds: 180), () {
+            if (mounted && _clipboardAllowedThisSession) {
+              _pushIosClipboardToPc();
             }
           });
         } else {

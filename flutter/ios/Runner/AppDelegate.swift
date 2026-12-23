@@ -167,6 +167,8 @@ private final class BackgroundKeepAlive {
         result(true)
       case "pasteboard_change_count":
         result(UIPasteboard.general.changeCount)
+      case "pasteboard_has_strings":
+        result(UIPasteboard.general.hasStrings)
       default:
         result(FlutterMethodNotImplemented)
       }
