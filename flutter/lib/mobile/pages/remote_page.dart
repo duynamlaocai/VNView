@@ -454,22 +454,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+      if (state == AppLifecycleState.resumed) {
       _bgDisconnectTimer?.cancel();
       _bgDisconnectTimer = null;
       final pausedDuration = _pausedAt == null
           ? Duration.zero
           : DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
-      if (!_keepAliveThisSession) {
-        final raw =
-            bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
-        final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
-        if (minutes > 0 && pausedDuration >= Duration(minutes: minutes)) {
-          closeConnection();
-          return;
+      final raw =
+          bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
+      final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
+      if (minutes > 0 && pausedDuration >= Duration(minutes: minutes)) {
+        if (isIOS) {
+          unawaited(_setIosKeepAlive(false));
         }
-      } else if (isIOS) {
+        unawaited(bind.sessionClose(sessionId: sessionId));
+        closeConnection();
+        return;
+      }
+      if (_keepAliveThisSession && isIOS) {
         unawaited(_setIosKeepAlive(true));
       }
       if (_clipboardAllowedThisSession) {
@@ -508,17 +511,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused) {
       _pausedAt = DateTime.now();
       _bgDisconnectTimer?.cancel();
-      if (_keepAliveThisSession) {
-        if (isIOS) {
-          unawaited(_setIosKeepAlive(true));
-        }
-        return;
+      if (_keepAliveThisSession && isIOS) {
+        unawaited(_setIosKeepAlive(true));
       }
       final raw =
           bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
       final minutes = int.tryParse(raw.isEmpty ? '5' : raw) ?? 5;
       if (minutes > 0) {
         _bgDisconnectTimer = Timer(Duration(minutes: minutes), () {
+          if (isIOS) {
+            unawaited(_setIosKeepAlive(false));
+          }
+          unawaited(bind.sessionClose(sessionId: sessionId));
           if (mounted) {
             closeConnection();
           }
@@ -1530,7 +1534,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (current.isEmpty) current = '5';
     const options = [
       ('Vô hiệu hóa (luôn giữ)', '0'),
+      ('1 phút', '1'),
+      ('2 phút', '2'),
+      ('3 phút', '3'),
       ('5 phút', '5'),
+      ('10 phút', '10'),
       ('15 phút', '15'),
       ('30 phút', '30'),
       ('60 phút', '60'),
@@ -1544,30 +1552,33 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             fontWeight: FontWeight.w700,
           ),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: options.map((opt) {
-            return RadioListTile<String>(
-              title: Text(
-                opt.$1,
-                style: const TextStyle(
-                  fontFamily: 'VNFont',
-                  fontWeight: FontWeight.w600,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: options.map((opt) {
+              return RadioListTile<String>(
+                dense: true,
+                title: Text(
+                  opt.$1,
+                  style: const TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              value: opt.$2,
-              groupValue: current,
-              onChanged: (v) async {
-                if (v == null) return;
-                setDialogState(() => current = v);
-                await bind.mainSetLocalOption(
-                  key: kOptionBackgroundDisconnectMinutes,
-                  value: v,
-                );
-                Future.delayed(const Duration(milliseconds: 120), close);
-              },
-            );
-          }).toList(),
+                value: opt.$2,
+                groupValue: current,
+                onChanged: (v) async {
+                  if (v == null) return;
+                  setDialogState(() => current = v);
+                  await bind.mainSetLocalOption(
+                    key: kOptionBackgroundDisconnectMinutes,
+                    value: v,
+                  );
+                  Future.delayed(const Duration(milliseconds: 120), close);
+                },
+              );
+            }).toList(),
+          ),
         ),
       );
     }, backDismiss: true, clickMaskDismiss: true);

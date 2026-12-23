@@ -1041,6 +1041,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
       ('3 phút', '3'),
       ('5 phút', '5'),
       ('10 phút', '10'),
+      ('15 phút', '15'),
+      ('30 phút', '30'),
+      ('60 phút', '60'),
       ('Vô hiệu hóa', '0'),
     ];
     gFFI.dialogManager.show((setDialogState, close, context) {
@@ -1052,27 +1055,29 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             fontWeight: FontWeight.w700,
           ),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: options.map((opt) {
-            return getRadio(
-              Text(opt.$1),
-              opt.$2,
-              current,
-              (v) async {
-                if (v == null) return;
-                setDialogState(() => current = v);
-                await bind.mainSetLocalOption(
-                  key: kOptionBackgroundDisconnectMinutes,
-                  value: v,
-                );
-                if (mounted) {
-                  setState(() => _backgroundDisconnectMinutes = v);
-                }
-                Future.delayed(const Duration(milliseconds: 150), close);
-              },
-            );
-          }).toList(),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: options.map((opt) {
+              return getRadio(
+                Text(opt.$1),
+                opt.$2,
+                current,
+                (v) async {
+                  if (v == null) return;
+                  setDialogState(() => current = v);
+                  await bind.mainSetLocalOption(
+                    key: kOptionBackgroundDisconnectMinutes,
+                    value: v,
+                  );
+                  if (mounted) {
+                    setState(() => _backgroundDisconnectMinutes = v);
+                  }
+                  Future.delayed(const Duration(milliseconds: 150), close);
+                },
+              );
+            }).toList(),
+          ),
         ),
       );
     }, backDismiss: true, clickMaskDismiss: true);
