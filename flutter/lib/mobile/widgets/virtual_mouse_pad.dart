@@ -24,6 +24,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
   final ValueNotifier<Offset?> _posNotifier = ValueNotifier<Offset?>(null);
   Offset? _pos;
+  Offset? _lastSentTip;
   bool _expanded = false;
   bool _leftDown = false;
   bool _rightDown = false;
@@ -144,9 +145,13 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
     );
   }
 
-  Future<void> _moveCursorToTipAsync() async {
+  Future<void> _moveCursorToTipAsync({bool force = false}) async {
     if (_pinned) return;
     final tip = _globalTip();
+    if (!force && _lastSentTip != null && (_lastSentTip! - tip).distance < 0.5) {
+      return;
+    }
+    _lastSentTip = tip;
     final moved = await _cursor.move(tip.dx, tip.dy);
     if (!moved) {
       final canvas = widget.ffi.canvasModel;

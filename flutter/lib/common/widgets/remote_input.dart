@@ -233,8 +233,19 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     _leftDownSent = false;
-    await inputModel.tap(MouseButtons.left);
-    await inputModel.tap(MouseButtons.left);
+    if (handleTouch) {
+      await ffi.cursorModel.move(
+          _lastPosOfDoubleTapDown.dx, _lastPosOfDoubleTapDown.dy);
+    } else {
+      await ffi.cursorModel.flushPendingMove();
+    }
+    await inputModel.tapDown(MouseButtons.left);
+    await Future.delayed(const Duration(milliseconds: 20));
+    await inputModel.tapUp(MouseButtons.left);
+    await Future.delayed(const Duration(milliseconds: 45));
+    await inputModel.tapDown(MouseButtons.left);
+    await Future.delayed(const Duration(milliseconds: 20));
+    await inputModel.tapUp(MouseButtons.left);
   }
 
   onLongPressDown(LongPressDownDetails d) async {
