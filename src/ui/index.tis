@@ -564,14 +564,7 @@ function renderDeviceQr(show_ip) {
     if (!qrSrc) return "";
     return <div .qr-box>
         <img #qr-img src={qrSrc} />
-        <div .qr-footer>
-            <div style="width:*;" />
-            <div .qr-cap>{qr_copied_state ? "Đã sao chép" : "Quét QR"}</div>
-            <div style="width:*;" />
-        </div>
-        <div #qr-eye-toggle .qr-eye-btn tabindex="0" title="Ẩn mã QR">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-        </div>
+        {qr_copied_state ? <div .qr-copied-toast>Đã sao chép</div> : ""}
         <menu.context #qr-ctx-menu>
             <li #qr-copy-img>Sao chép</li>
         </menu>
@@ -631,8 +624,11 @@ class App: Reactor.Component
                                 <div .card-header>
                                     <span>{translate('This Device')}</span>
                                     <div style="width:*;" />
-                                    {!qr_visible && key_confirmed && !show_ip ? <div #qr-eye-toggle .pw-icon-btn tabindex="0" title="Hiện mã QR">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                    {key_confirmed && !show_ip ? <div #qr-eye-toggle .pw-icon-btn tabindex="0" title={qr_visible ? "Ẩn mã QR" : "Hiện mã QR"}>
+                                        {qr_visible
+                                            ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                            : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                        }
                                     </div> : ""}
                                 </div>
                                 <div .card-body>
