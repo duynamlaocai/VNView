@@ -325,7 +325,7 @@ impl Peer {
                 let n = if direct_failures > 0 { 3 } else { 6 };
                 connect_timeout = self.listening_time_used * (n as u64);
             }
-            const MIN_REMOTE: u64 = 2500;
+            const MIN_REMOTE: u64 = 1500;
             if connect_timeout < MIN_REMOTE {
                 connect_timeout = MIN_REMOTE;
             }
@@ -521,7 +521,7 @@ async fn _connect_both(
         || peer_c.peer_addr.port() != 0
         || peer_c.peer_public_addr.port() != 0;
     let turn_delay = if has_direct_candidate && !relay_443_only {
-        Duration::from_millis(500)
+        Duration::from_millis(120)
     } else {
         Duration::ZERO
     };
@@ -680,7 +680,7 @@ async fn _connect_both(
             use hbb_common::protobuf::Enum;
             let attempt_start = std::time::Instant::now();
             loop {
-                let attempt_left = 3_000u64.saturating_sub(attempt_start.elapsed().as_millis() as u64);
+                let attempt_left = 1_800u64.saturating_sub(attempt_start.elapsed().as_millis() as u64);
                 let grace_left = pk_mismatch_at.map(|t| {
                     PK_MISMATCH_GRACE_MS.saturating_sub(t.elapsed().as_millis() as u64)
                 });

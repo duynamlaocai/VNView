@@ -1659,7 +1659,19 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         #[cfg(target_os = "android")]
-                        crate::clipboard::handle_msg_clipboard(cb);
+                        {
+                            if cb.format.enum_value_or_default() == ClipboardFormat::Text {
+                                let content: Vec<u8> = if cb.compress {
+                                    hbb_common::compress::decompress(&cb.content)
+                                } else {
+                                    cb.content.to_vec()
+                                };
+                                if let Ok(text) = String::from_utf8(content) {
+                                    self.handler.clipboard(text);
+                                }
+                            }
+                            crate::clipboard::handle_msg_clipboard(cb);
+                        }
                     }
                 }
                 Some(message::Union::MultiClipboards(_mcb)) => {
@@ -1717,7 +1729,22 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         #[cfg(target_os = "android")]
-                        crate::clipboard::handle_msg_multi_clipboards(_mcb);
+                        {
+                            for cb in &_mcb.clipboards {
+                                if cb.format.enum_value_or_default() == ClipboardFormat::Text {
+                                    let content: Vec<u8> = if cb.compress {
+                                        hbb_common::compress::decompress(&cb.content)
+                                    } else {
+                                        cb.content.to_vec()
+                                    };
+                                    if let Ok(text) = String::from_utf8(content) {
+                                        self.handler.clipboard(text);
+                                        break;
+                                    }
+                                }
+                            }
+                            crate::clipboard::handle_msg_multi_clipboards(_mcb);
+                        }
                     }
                 }
                 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]

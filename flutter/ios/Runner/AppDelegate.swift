@@ -231,10 +231,16 @@ private final class BackgroundKeepAlive {
       case "pasteboard_write_image":
         if let args = call.arguments as? [String: Any],
            let b64 = args["base64"] as? String,
-           let data = Data(base64Encoded: b64),
-           let img = UIImage(data: data) {
-          UIPasteboard.general.image = img
-          result(UIPasteboard.general.changeCount)
+           let data = Data(base64Encoded: b64) {
+          if let img = UIImage(data: data) {
+            UIPasteboard.general.setItems([["public.png": data]], options: [:])
+            if !UIPasteboard.general.hasImages {
+              UIPasteboard.general.image = img
+            }
+            result(UIPasteboard.general.changeCount)
+          } else {
+            result(nil)
+          }
         } else {
           result(nil)
         }

@@ -1345,6 +1345,25 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     },
             ),
             _getPopupDialogRadioEntry(
+              title: 'Thu phóng mặc định',
+              list: [
+                _RadioEntry('Vừa màn hình (Mặc định)', 'fit'),
+                _RadioEntry('Thu nhỏ 75%', '0.75'),
+                _RadioEntry('Phóng to 125%', '1.25'),
+                _RadioEntry('Phóng to 150%', '1.50'),
+                _RadioEntry('Phóng to 175%', '1.75'),
+                _RadioEntry('Phóng to 200%', '2.00'),
+              ],
+              getter: () {
+                final v = bind.mainGetLocalOption(key: 'mobile-default-zoom');
+                return v.isEmpty ? 'fit' : v;
+              },
+              asyncSetter: (value) async {
+                await bind.mainSetLocalOption(
+                    key: 'mobile-default-zoom', value: value);
+              },
+            ),
+            _getPopupDialogRadioEntry(
               title: 'Default Image Quality',
               list: [
                 _RadioEntry('Good image quality', kRemoteImageQualityBest),

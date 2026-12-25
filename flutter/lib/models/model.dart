@@ -1724,12 +1724,12 @@ class CanvasModel with ChangeNotifier {
     }
     _lastViewStyle = viewStyle;
     _scale = viewStyle.scale;
-    if (isMobile &&
-        style == kRemoteViewStyleAdaptive &&
-        size.height > size.width &&
-        _scale > 0 &&
-        _scale < 1.0) {
-      _scale = (_scale * 1.65).clamp(_scale, 1.0);
+    if (isMobile && style == kRemoteViewStyleAdaptive && _scale > 0) {
+      final zoomOpt = bind.mainGetLocalOption(key: 'mobile-default-zoom');
+      final factor = double.tryParse(zoomOpt);
+      if (factor != null && factor >= 0.5 && factor <= 3.0) {
+        _scale = (_scale * factor).clamp(0.1, 3.0);
+      }
     }
 
     _devicePixelRatio = ui.window.devicePixelRatio;

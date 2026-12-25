@@ -2362,6 +2362,18 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
                 .unwrap()
                 .conn_state_str()
                 .to_owned()
+        } else if key == "input_key" {
+            let mut parts = param.split(':');
+            if let Some(name) = parts.next() {
+                if !name.is_empty() {
+                    let ctrl = parts.next() == Some("1");
+                    let alt = parts.next() == Some("1");
+                    let shift = parts.next() == Some("1");
+                    let cmd = parts.next() == Some("1");
+                    s.input_key(name, false, true, alt, ctrl, shift, cmd);
+                }
+            }
+            "ok".to_owned()
         } else if key == "input_edit" {
             if let Some((del_str, text)) = param.split_once(':') {
                 let deletions = del_str.parse::<usize>().unwrap_or(0).min(64);

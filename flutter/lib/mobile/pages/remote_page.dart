@@ -177,6 +177,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         bind.sessionToggleOption(
             sessionId: sessionId, value: 'disable-audio');
       }
+      if (bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N' &&
+          bind.sessionGetToggleOptionSync(
+              sessionId: sessionId, arg: 'disable-clipboard')) {
+        bind.sessionToggleOption(
+            sessionId: sessionId, value: 'disable-clipboard');
+      }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
@@ -947,20 +953,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         return;
     }
 
-    Future<void> tapVk(String vk,
+    void tapVk(String vk,
         {bool alt = false,
         bool ctrl = false,
         bool shift = false,
-        bool command = false}) async {
-      await bind.sessionInputKey(
+        bool command = false}) {
+      final useCtrl = ctrl || _pcModCtrl;
+      final useAlt = alt || _pcModAlt;
+      final useShift = shift || _pcModShift;
+      final useCmd = command || _pcModWin;
+      bind.sessionGetCommonSync(
         sessionId: sessionId,
-        name: vk,
-        down: false,
-        press: true,
-        alt: alt || _pcModAlt,
-        ctrl: ctrl || _pcModCtrl,
-        shift: shift || _pcModShift,
-        command: command || _pcModWin,
+        key: 'input_key',
+        param:
+            '$vk:${useCtrl ? 1 : 0}:${useAlt ? 1 : 0}:${useShift ? 1 : 0}:${useCmd ? 1 : 0}',
       );
       if (_pcModCtrl || _pcModAlt || _pcModShift || _pcModWin) {
         if (mounted) {
@@ -976,164 +982,164 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     switch (label) {
       case 'Esc':
-        await tapVk('VK_ESCAPE');
+        tapVk('VK_ESCAPE');
         break;
       case 'Tab':
-        await tapVk('VK_TAB');
+        tapVk('VK_TAB');
         break;
       case 'Del':
-        await tapVk('VK_DELETE');
+        tapVk('VK_DELETE');
         break;
       case 'Home':
-        await tapVk('VK_HOME');
+        tapVk('VK_HOME');
         break;
       case 'End':
-        await tapVk('VK_END');
+        tapVk('VK_END');
         break;
       case 'PgUp':
-        await tapVk('VK_PRIOR');
+        tapVk('VK_PRIOR');
         break;
       case 'PgDn':
-        await tapVk('VK_NEXT');
+        tapVk('VK_NEXT');
         break;
       case 'PrtSc':
-        await tapVk('VK_SNAPSHOT');
+        tapVk('VK_SNAPSHOT');
         break;
       case 'ScrollLock':
-        await tapVk('VK_SCROLL');
+        tapVk('VK_SCROLL');
         break;
       case 'Pause':
-        await tapVk('VK_PAUSE');
+        tapVk('VK_PAUSE');
         break;
       case 'Ins':
-        await tapVk('VK_INSERT');
+        tapVk('VK_INSERT');
         break;
       case 'CapsLock':
       case 'Caps':
-        await tapVk('VK_CAPITAL');
+        tapVk('VK_CAPITAL');
         break;
       case '`':
-        await tapVk('VK_OEM_3');
+        tapVk('VK_OEM_3');
         break;
       case '-':
-        await tapVk('VK_OEM_MINUS');
+        tapVk('VK_OEM_MINUS');
         break;
       case '=':
-        await tapVk('VK_OEM_PLUS');
+        tapVk('VK_OEM_PLUS');
         break;
       case '[':
-        await tapVk('VK_OEM_4');
+        tapVk('VK_OEM_4');
         break;
       case ']':
-        await tapVk('VK_OEM_6');
+        tapVk('VK_OEM_6');
         break;
       case '\\':
-        await tapVk('VK_OEM_5');
+        tapVk('VK_OEM_5');
         break;
       case ';':
-        await tapVk('VK_OEM_1');
+        tapVk('VK_OEM_1');
         break;
       case "'":
-        await tapVk('VK_OEM_7');
+        tapVk('VK_OEM_7');
         break;
       case ',':
-        await tapVk('VK_OEM_COMMA');
+        tapVk('VK_OEM_COMMA');
         break;
       case '.':
-        await tapVk('VK_OEM_PERIOD');
+        tapVk('VK_OEM_PERIOD');
         break;
       case '/':
-        await tapVk('VK_OEM_2');
+        tapVk('VK_OEM_2');
         break;
       case 'Space':
-        await tapVk('VK_SPACE');
+        tapVk('VK_SPACE');
         break;
       case 'Enter':
-        await tapVk('VK_RETURN');
+        tapVk('VK_RETURN');
         break;
       case 'Backspace':
-        await tapVk('VK_BACK');
+        tapVk('VK_BACK');
         break;
       case 'Menu':
-        await tapVk('VK_APPS');
+        tapVk('VK_APPS');
         break;
       case '←':
-        await tapVk('VK_LEFT');
+        tapVk('VK_LEFT');
         break;
       case '↑':
-        await tapVk('VK_UP');
+        tapVk('VK_UP');
         break;
       case '↓':
-        await tapVk('VK_DOWN');
+        tapVk('VK_DOWN');
         break;
       case '→':
-        await tapVk('VK_RIGHT');
+        tapVk('VK_RIGHT');
         break;
       case 'Ctrl+A':
-        await tapVk('VK_A', ctrl: true);
+        tapVk('VK_A', ctrl: true);
         break;
       case 'Ctrl+C':
-        await tapVk('VK_C', ctrl: true);
+        tapVk('VK_C', ctrl: true);
         break;
       case 'Ctrl+V':
-        await tapVk('VK_V', ctrl: true);
+        tapVk('VK_V', ctrl: true);
         break;
       case 'Ctrl+X':
-        await tapVk('VK_X', ctrl: true);
+        tapVk('VK_X', ctrl: true);
         break;
       case 'Ctrl+Z':
-        await tapVk('VK_Z', ctrl: true);
+        tapVk('VK_Z', ctrl: true);
         break;
       case 'Ctrl+Y':
-        await tapVk('VK_Y', ctrl: true);
+        tapVk('VK_Y', ctrl: true);
         break;
       case 'Ctrl+S':
-        await tapVk('VK_S', ctrl: true);
+        tapVk('VK_S', ctrl: true);
         break;
       case 'Ctrl+F':
-        await tapVk('VK_F', ctrl: true);
+        tapVk('VK_F', ctrl: true);
         break;
       case 'Ctrl+W':
-        await tapVk('VK_W', ctrl: true);
+        tapVk('VK_W', ctrl: true);
         break;
       case 'Ctrl+T':
-        await tapVk('VK_T', ctrl: true);
+        tapVk('VK_T', ctrl: true);
         break;
       case 'Ctrl+N':
-        await tapVk('VK_N', ctrl: true);
+        tapVk('VK_N', ctrl: true);
         break;
       case 'Ctrl+R':
-        await tapVk('VK_R', ctrl: true);
+        tapVk('VK_R', ctrl: true);
         break;
       case 'Alt+Tab':
-        await tapVk('VK_TAB', alt: true);
+        tapVk('VK_TAB', alt: true);
         break;
       case 'Alt+F4':
-        await tapVk('VK_F4', alt: true);
+        tapVk('VK_F4', alt: true);
         break;
       case 'Win+D':
-        await tapVk('VK_D', command: true);
+        tapVk('VK_D', command: true);
         break;
       case 'Win+E':
-        await tapVk('VK_E', command: true);
+        tapVk('VK_E', command: true);
         break;
       case 'Win+R':
-        await tapVk('VK_R', command: true);
+        tapVk('VK_R', command: true);
         break;
       case 'Win+L':
-        await tapVk('VK_L', command: true);
+        tapVk('VK_L', command: true);
         break;
       case 'Ctrl+Shift+Esc':
-        await tapVk('VK_ESCAPE', ctrl: true, shift: true);
+        tapVk('VK_ESCAPE', ctrl: true, shift: true);
         break;
       case 'Ctrl+Alt+Del':
-        await bind.sessionCtrlAltDel(sessionId: sessionId);
+        unawaited(bind.sessionCtrlAltDel(sessionId: sessionId));
         break;
       default:
         if (label.startsWith('F') && label.length <= 3) {
-          await tapVk('VK_$label');
+          tapVk('VK_$label');
         } else if (label.length == 1 && RegExp(r'^[A-Z0-9]$').hasMatch(label)) {
-          await tapVk('VK_$label');
+          tapVk('VK_$label');
         }
         break;
     }
