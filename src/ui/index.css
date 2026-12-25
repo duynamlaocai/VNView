@@ -482,7 +482,6 @@ body {
 .qr-footer {
     flow: horizontal;
     vertical-align: middle;
-    horizontal-align: center;
     width: *;
     margin-top: 4px;
     margin-bottom: 2px;
