@@ -18,7 +18,7 @@ import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import 'home_page.dart';
-//import 'scan_page.dart';
+import 'scan_page.dart';
 import 'settings_page.dart';
 
 /// Connection page for connecting to a remote peer.
@@ -188,9 +188,47 @@ class _ConnectionPageState extends State<ConnectionPage> {
               child: PeerTabPage(),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2563EB),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () => _openQrScanner(context),
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                label: const Text(
+                  'Quét QR kết nối nhanh',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     ).marginOnly(top: 4, left: 10, right: 10);
+  }
+
+  Future<void> _openQrScanner(BuildContext context) async {
+    final res = await Navigator.of(context).push<QrConnectPayload>(
+      MaterialPageRoute(builder: (_) => const QrScanPage()),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      _idController.id = res.id;
+    });
+    await connect(context, res.id, password: res.password);
   }
 
   Widget _topIconButton({

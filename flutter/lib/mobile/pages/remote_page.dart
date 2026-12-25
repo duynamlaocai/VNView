@@ -98,6 +98,73 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _sessionPrefsPrompted = false;
   int _lastPasteboardChangeCount = -1;
   String _lastSyncedClipboardText = '';
+  bool _pcModCtrl = false;
+  bool _pcModAlt = false;
+  bool _pcModShift = false;
+  bool _pcModWin = false;
+  static const String _kCustomSysKbPcKeysOption = 'custom-syskb-pc-keys';
+  static const List<String> _allPcBarKeyOptions = [
+    'Esc',
+    'Tab',
+    'Ctrl',
+    'Alt',
+    'Shift',
+    'Win',
+    'Del',
+    'Ctrl+A',
+    'Ctrl+C',
+    'Ctrl+V',
+    'Ctrl+X',
+    'Ctrl+Z',
+    'Ctrl+Y',
+    'Ctrl+S',
+    'Ctrl+F',
+    'Alt+Tab',
+    'Alt+F4',
+    'Win+D',
+    'Win+E',
+    '←',
+    '↑',
+    '↓',
+    '→',
+    'Home',
+    'End',
+    'PgUp',
+    'PgDn',
+    'PrtSc',
+    'F1',
+    'F2',
+    'F3',
+    'F4',
+    'F5',
+    'F6',
+    'F7',
+    'F8',
+    'F9',
+    'F10',
+    'F11',
+    'F12',
+    'Ctrl+Alt+Del',
+  ];
+  List<String> _pcBarKeys = [
+    'Esc',
+    'Tab',
+    'Ctrl',
+    'Alt',
+    'Shift',
+    'Win',
+    'Del',
+    'Ctrl+A',
+    'Ctrl+C',
+    'Ctrl+V',
+    'Ctrl+Z',
+    '←',
+    '↑',
+    '↓',
+    '→',
+    'F5',
+    'Alt+F4',
+  ];
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -114,6 +181,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _loadCustomPcBarKeys();
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -794,31 +862,341 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
     }
-    final kbVisible = keyboardVisibilityController.isVisible && _showEdit;
-    final nextShow = !kbVisible;
-    gFFI.invokeMethod("enable_soft_keyboard", nextShow);
-      setState(() {
-        _showPcKeyboard = false;
-        gFFI.inputModel.keyboardLockMouse = false;
-        _showEdit = nextShow;
-      });
+    final nextShow = !_showEdit;
+    unawaited(gFFI.invokeMethod("enable_soft_keyboard", nextShow));
+    setState(() {
+      _showPcKeyboard = false;
+      gFFI.inputModel.keyboardLockMouse = false;
+      _showEdit = nextShow;
+    });
     if (nextShow) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_showEdit) return;
-        if (isIOS) {
-          _dnviewkeyController.start(_mobileFocusNode);
-        } else {
-          _mobileFocusNode.requestFocus();
-        }
-        SystemChannels.textInput.invokeMethod('TextInput.show');
-      });
+      if (isIOS) {
+        _dnviewkeyController.start(_mobileFocusNode);
+      } else {
+        _mobileFocusNode.requestFocus();
+      }
+      SystemChannels.textInput.invokeMethod('TextInput.show');
     } else {
       if (isIOS) {
         _dnviewkeyController.stop(_mobileFocusNode);
       } else {
         _mobileFocusNode.unfocus();
       }
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
     }
+  }
+
+  void _loadCustomPcBarKeys() {
+    final raw = bind.mainGetLocalOption(key: _kCustomSysKbPcKeysOption);
+    if (raw.trim().isNotEmpty) {
+      final parsed = raw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => _allPcBarKeyOptions.contains(e))
+          .toList();
+      if (parsed.isNotEmpty) {
+        _pcBarKeys = parsed;
+      }
+    }
+  }
+
+  Future<void> _saveCustomPcBarKeys(List<String> keys) async {
+    setState(() => _pcBarKeys = keys);
+    await bind.mainSetLocalOption(
+      key: _kCustomSysKbPcKeysOption,
+      value: keys.join(','),
+    );
+  }
+
+  Future<void> _sendPcBarKey(String label) async {
+    if (!gFFI.inputModel.keyboardPerm || gFFI.inputModel.isViewCamera) return;
+    switch (label) {
+      case 'Ctrl':
+        setState(() => _pcModCtrl = !_pcModCtrl);
+        return;
+      case 'Alt':
+        setState(() => _pcModAlt = !_pcModAlt);
+        return;
+      case 'Shift':
+        setState(() => _pcModShift = !_pcModShift);
+        return;
+      case 'Win':
+        setState(() => _pcModWin = !_pcModWin);
+        return;
+    }
+
+    Future<void> tapVk(String vk,
+        {bool alt = false,
+        bool ctrl = false,
+        bool shift = false,
+        bool command = false}) async {
+      await bind.sessionInputKey(
+        sessionId: sessionId,
+        name: vk,
+        down: false,
+        press: true,
+        alt: alt || _pcModAlt,
+        ctrl: ctrl || _pcModCtrl,
+        shift: shift || _pcModShift,
+        command: command || _pcModWin,
+      );
+      if (_pcModCtrl || _pcModAlt || _pcModShift || _pcModWin) {
+        if (mounted) {
+          setState(() {
+            _pcModCtrl = false;
+            _pcModAlt = false;
+            _pcModShift = false;
+            _pcModWin = false;
+          });
+        }
+      }
+    }
+
+    switch (label) {
+      case 'Esc':
+        await tapVk('VK_ESCAPE');
+        break;
+      case 'Tab':
+        await tapVk('VK_TAB');
+        break;
+      case 'Del':
+        await tapVk('VK_DELETE');
+        break;
+      case 'Home':
+        await tapVk('VK_HOME');
+        break;
+      case 'End':
+        await tapVk('VK_END');
+        break;
+      case 'PgUp':
+        await tapVk('VK_PRIOR');
+        break;
+      case 'PgDn':
+        await tapVk('VK_NEXT');
+        break;
+      case 'PrtSc':
+        await tapVk('VK_SNAPSHOT');
+        break;
+      case '←':
+        await tapVk('VK_LEFT');
+        break;
+      case '↑':
+        await tapVk('VK_UP');
+        break;
+      case '↓':
+        await tapVk('VK_DOWN');
+        break;
+      case '→':
+        await tapVk('VK_RIGHT');
+        break;
+      case 'Ctrl+A':
+        await tapVk('VK_A', ctrl: true);
+        break;
+      case 'Ctrl+C':
+        await tapVk('VK_C', ctrl: true);
+        break;
+      case 'Ctrl+V':
+        await tapVk('VK_V', ctrl: true);
+        break;
+      case 'Ctrl+X':
+        await tapVk('VK_X', ctrl: true);
+        break;
+      case 'Ctrl+Z':
+        await tapVk('VK_Z', ctrl: true);
+        break;
+      case 'Ctrl+Y':
+        await tapVk('VK_Y', ctrl: true);
+        break;
+      case 'Ctrl+S':
+        await tapVk('VK_S', ctrl: true);
+        break;
+      case 'Ctrl+F':
+        await tapVk('VK_F', ctrl: true);
+        break;
+      case 'Alt+Tab':
+        await tapVk('VK_TAB', alt: true);
+        break;
+      case 'Alt+F4':
+        await tapVk('VK_F4', alt: true);
+        break;
+      case 'Win+D':
+        await tapVk('VK_D', command: true);
+        break;
+      case 'Win+E':
+        await tapVk('VK_E', command: true);
+        break;
+      case 'Ctrl+Alt+Del':
+        await bind.sessionCtrlAltDel(sessionId: sessionId);
+        break;
+      default:
+        if (label.startsWith('F') && label.length <= 3) {
+          await tapVk('VK_$label');
+        }
+        break;
+    }
+  }
+
+  void _showCustomizePcBarDialog() {
+    final selected = List<String>.from(_pcBarKeys);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: const Color(0xFF1C1F26),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text(
+            'Tùy chỉnh phím PC',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700),
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _allPcBarKeyOptions.map((k) {
+                  final active = selected.contains(k);
+                  return FilterChip(
+                    label: Text(k),
+                    selected: active,
+                    selectedColor: const Color(0xFF2563EB),
+                    checkmarkColor: Colors.white,
+                    backgroundColor: const Color(0xFF2B313D),
+                    labelStyle: TextStyle(
+                      color: active ? Colors.white : Colors.white70,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                    onSelected: (v) {
+                      setDlgState(() {
+                        if (v) {
+                          selected.add(k);
+                        } else if (selected.length > 1) {
+                          selected.remove(k);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child:
+                  const Text('Hủy', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2563EB)),
+              onPressed: () {
+                _saveCustomPcBarKeys(selected);
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Lưu', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSystemKeyboardPcBar() {
+    return Container(
+      height: 44,
+      decoration: const BoxDecoration(
+        color: Color(0xFF161A22),
+        border: Border(
+          top: BorderSide(color: Colors.white12, width: 0.8),
+        ),
+      ),
+      child: Row(
+        children: [
+          // Far left: customize keys button
+          InkWell(
+            onTap: _showCustomizePcBarDialog,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Colors.white12, width: 0.8),
+                ),
+              ),
+              child: const Icon(
+                Icons.tune_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+          ),
+          // Middle: scrollable PC keys
+          Expanded(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              itemCount: _pcBarKeys.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, idx) {
+                final label = _pcBarKeys[idx];
+                final isLatched = (label == 'Ctrl' && _pcModCtrl) ||
+                    (label == 'Alt' && _pcModAlt) ||
+                    (label == 'Shift' && _pcModShift) ||
+                    (label == 'Win' && _pcModWin);
+                return Material(
+                  color: isLatched
+                      ? const Color(0xFF2563EB)
+                      : const Color(0xFF2A303C),
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _sendPcBarKey(label),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      alignment: Alignment.center,
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          fontFamily: 'VNFont',
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          // Far right: X button to close/hide keyboard
+          InkWell(
+            onTap: openSystemKeyboard,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: Colors.white12, width: 0.8),
+                ),
+              ),
+              child: const Icon(
+                Icons.close_rounded,
+                color: Colors.redAccent,
+                size: 22,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void openKeyboard() {
@@ -842,7 +1220,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = keyboardIsVisible || _showGestureHelp;
+    final showActionButton = _showGestureHelp;
 
     return WillPopScope(
       onWillPop: () async {
@@ -939,6 +1317,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                               ffi: gFFI,
                                             ),
                                     ),
+                                    if (_showEdit)
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: _buildSystemKeyboardPcBar(),
+                                      ),
                                     if (_showPcKeyboard)
                                       Positioned(
                                         left: 0,
@@ -1209,6 +1594,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 ffi: gFFI,
                 visible: panelVisible,
                 showVirtualMouse: _hidePcCursor,
+                showVirtualMousePad: _showVirtualMouse,
+                onToggleVirtualMousePad: () {
+                  setState(() {
+                    _showVirtualMouse = !_showVirtualMouse;
+                    if (!_showVirtualMouse) {
+                      gFFI.inputModel.virtualMouseActive = false;
+                    }
+                  });
+                },
                 onToggleVirtualMouse: () async {
                   final nextHide = !_hidePcCursor;
                   setState(() => _hidePcCursor = nextHide);

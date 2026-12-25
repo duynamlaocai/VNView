@@ -17,6 +17,8 @@ class RemoteControlPanel extends StatefulWidget {
   final bool visible;
   final bool showVirtualMouse;
   final VoidCallback onToggleVirtualMouse;
+  final bool showVirtualMousePad;
+  final VoidCallback? onToggleVirtualMousePad;
   final VoidCallback onClose;
   final VoidCallback onToggleVisible;
   final VoidCallback onOpenKeyboard;
@@ -34,6 +36,8 @@ class RemoteControlPanel extends StatefulWidget {
     required this.visible,
     required this.showVirtualMouse,
     required this.onToggleVirtualMouse,
+    this.showVirtualMousePad = true,
+    this.onToggleVirtualMousePad,
     required this.onClose,
     required this.onToggleVisible,
     required this.onOpenKeyboard,
@@ -714,12 +718,15 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         onTap: widget.onToggleVirtualMouse,
                       ),
                       _ControlTileData(
-                        id: 'keyboard',
-                        icon: Icons.keyboard_outlined,
-                        label: 'Bàn phím riêng',
+                        id: 'virtual_mouse_pad',
+                        icon: Icons.mouse_outlined,
+                        label: widget.showVirtualMousePad
+                            ? 'Ẩn chuột ảo'
+                            : 'Hiện chuột ảo',
+                        active: widget.showVirtualMousePad,
                         onTap: () {
                           widget.onClose();
-                          widget.onOpenKeyboard();
+                          widget.onToggleVirtualMousePad?.call();
                         },
                       ),
                       _ControlTileData(

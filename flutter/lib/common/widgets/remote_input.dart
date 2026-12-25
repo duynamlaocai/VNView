@@ -637,7 +637,7 @@ class _RawTouchGestureDetectorRegionState
       LongPressGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
               () => LongPressGestureRecognizer(
-                  duration: const Duration(milliseconds: 220)), (instance) {
+                  duration: const Duration(milliseconds: 140)), (instance) {
         instance
           ..onLongPressDown = onLongPressDown
           ..onLongPressUp = onLongPressUp

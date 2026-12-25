@@ -167,7 +167,9 @@ class DnviewkeyController extends TextEditingController {
   void _scheduleOrSync({required bool hasComposing}) {
     if (_committed == _sent) return;
 
-    // Pure deletion or word-boundary commit (space, newline, punctuation): flush immediately.
+    // Pure append (single/multi char without deleting previous chars), pure delete,
+    // or word-boundary commit (space, newline, punctuation): flush immediately (0ms).
+    final isPureAppend = _committed.startsWith(_sent);
     final isPureDelete =
         _committed.length < _sent.length && _sent.startsWith(_committed);
     final lastChar =
@@ -175,7 +177,7 @@ class DnviewkeyController extends TextEditingController {
     final isBoundary = lastChar.isNotEmpty &&
         RegExp(r'[\s\n.,!?;:()\[\]{}"/\\-]').hasMatch(lastChar);
 
-    if (isPureDelete || isBoundary) {
+    if (isPureAppend || isPureDelete || isBoundary) {
       _commitTimer?.cancel();
       _commitTimer = null;
       _synchronize();
@@ -190,10 +192,10 @@ class DnviewkeyController extends TextEditingController {
       return;
     }
 
-    // Mid-word edit (e.g. Laban Key / Gboard rewriting the whole word on each tone mark):
-    // coalesce rapid rewrites over 90ms so only the settled word diff is sent over the network.
+    // Mid-word replacement (e.g. Laban Key / Gboard rewriting the whole word on tone mark):
+    // short 32ms settle keeps typing snappy while coalescing multi-step rewrites.
     _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 90), () {
+    _commitTimer = Timer(const Duration(milliseconds: 32), () {
       _commitTimer = null;
       if (_accepting) {
         _synchronize();

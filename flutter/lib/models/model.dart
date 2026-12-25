@@ -2359,7 +2359,7 @@ class CursorModel with ChangeNotifier {
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (isMobile) {
       if (precise) {
-        final mult = (1.0 / scale).clamp(1.35, 3.0);
+        final mult = (1.0 / scale).clamp(1.4, 8.0);
         dx *= mult;
         dy *= mult;
       } else {
