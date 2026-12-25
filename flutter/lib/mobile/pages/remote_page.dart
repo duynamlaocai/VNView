@@ -1751,9 +1751,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             ),
           ];
-          if (showCursorPaint &&
-              !gFFI.inputModel.virtualMouseActive &&
-              !gFFI.inputModel.keyboardLockMouse) {
+          if (showCursorPaint) {
             paints.add(CursorPaint(widget.id));
           }
           if (_showVirtualMouse) {
