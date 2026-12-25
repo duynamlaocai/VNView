@@ -479,29 +479,34 @@ body {
     context-menu: selector(menu#qr-ctx-menu);
 }
 
+.qr-footer {
+    flow: horizontal;
+    vertical-align: middle;
+    horizontal-align: center;
+    width: *;
+    margin-top: 2px;
+    border-spacing: 4px;
+}
+
 .qr-eye-btn {
-    position: absolute;
-    bottom: 4px;
-    right: 4px;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: rgba(241, 245, 249, 0.92);
-    border: 1px solid #CBD5E1;
-    color: #1E293B;
+    width: 20px;
+    height: 20px;
+    background: transparent;
+    border: none;
+    color: #1565C0;
     cursor: pointer;
-    padding: 3px;
-    z-index: 5;
+    padding: 2px;
+    vertical-align: middle;
 }
 
 .qr-eye-btn:hover {
-    background: #DBEAFE;
-    color: #1565C0;
+    background: transparent;
+    color: #0D47A1;
 }
 
 .qr-eye-btn svg {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
     display: block;
     margin: *;
 }
@@ -517,7 +522,6 @@ body {
     font-size: 11px;
     font-weight: 700;
     color: #1565C0;
-    margin-top: 2px;
     text-align: center;
     white-space: nowrap;
 }
