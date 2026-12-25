@@ -1724,6 +1724,13 @@ class CanvasModel with ChangeNotifier {
     }
     _lastViewStyle = viewStyle;
     _scale = viewStyle.scale;
+    if (isMobile &&
+        style == kRemoteViewStyleAdaptive &&
+        size.height > size.width &&
+        _scale > 0 &&
+        _scale < 1.0) {
+      _scale = (_scale * 1.65).clamp(_scale, 1.0);
+    }
 
     _devicePixelRatio = ui.window.devicePixelRatio;
     if (kIgnoreDpi && style == kRemoteViewStyleOriginal) {
@@ -2380,12 +2387,12 @@ class CursorModel with ChangeNotifier {
     }
     // Reject single-frame multi-touch handoff / palm spikes that cause wild cursor jumps.
     final rawDist = delta.distance;
-    if (rawDist <= 0.0 || rawDist > 65.0) return;
+    if (rawDist <= 0.0 || rawDist > 85.0) return;
     _lastLocalMoveAt = DateTime.now();
     double dx = delta.dx;
     double dy = delta.dy;
-    if (rawDist > 45.0) {
-      final clampFactor = 45.0 / rawDist;
+    if (rawDist > 55.0) {
+      final clampFactor = 55.0 / rawDist;
       dx *= clampFactor;
       dy *= clampFactor;
     }
@@ -2393,13 +2400,13 @@ class CursorModel with ChangeNotifier {
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (isMobile) {
       if (precise) {
-        final mult = (1.0 / scale).clamp(1.2, 5.0);
+        final mult = (1.0 / scale).clamp(1.6, 6.0);
         dx *= mult;
         dy *= mult;
       } else {
-        final mult = (1.0 / scale).clamp(1.8, 5.2);
-        final dist = rawDist.clamp(0.0, 45.0);
-        final accel = dist > 16.0 ? 1.35 : (dist > 6.0 ? 1.15 : 1.0);
+        final mult = (1.0 / scale).clamp(2.8, 7.2);
+        final dist = rawDist.clamp(0.0, 55.0);
+        final accel = 1.15 + (dist / 22.0).clamp(0.0, 0.85);
         dx *= mult * accel;
         dy *= mult * accel;
       }
@@ -2486,20 +2493,10 @@ class CursorModel with ChangeNotifier {
       parent.target?.canvasModel.panY(-dy * scale);
     }
 
-    final now = DateTime.now();
-    if (_lastPanMoveSent == null ||
-        now.difference(_lastPanMoveSent!).inMilliseconds >= 4) {
-      _panMoveTimer?.cancel();
-      _panMoveTimer = null;
-      _lastPanMoveSent = now;
-      await parent.target?.inputModel.moveMouse(_x, _y);
-    } else {
-      _panMoveTimer?.cancel();
-      _panMoveTimer = Timer(const Duration(milliseconds: 4), () {
-        _lastPanMoveSent = DateTime.now();
-        parent.target?.inputModel.moveMouse(_x, _y);
-      });
-    }
+    _panMoveTimer?.cancel();
+    _panMoveTimer = null;
+    _lastPanMoveSent = DateTime.now();
+    unawaited(parent.target?.inputModel.moveMouse(_x, _y));
     notifyListeners();
   }
 

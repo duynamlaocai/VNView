@@ -2373,6 +2373,29 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
                 crate::client::Interface::send(&*s, crate::client::Data::Message(msg));
             }
             "ok".to_owned()
+        } else if key == "set_clipboard_image_rgba" {
+            let mut parts = param.splitn(3, ':');
+            if let (Some(ws), Some(hs), Some(b64)) = (parts.next(), parts.next(), parts.next()) {
+                if let (Ok(w), Ok(h), Ok(bytes)) = (
+                    ws.parse::<i32>(),
+                    hs.parse::<i32>(),
+                    hbb_common::base64::decode(b64.as_bytes()),
+                ) {
+                    let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+                    if w > 0 && h > 0 && expected == bytes.len() && !bytes.is_empty() {
+                        let mut cb = hbb_common::message_proto::Clipboard::new();
+                        cb.compress = true;
+                        cb.content = hbb_common::compress::compress(&bytes).into();
+                        cb.width = w;
+                        cb.height = h;
+                        cb.format = hbb_common::message_proto::ClipboardFormat::ImageRgba.into();
+                        let mut msg = hbb_common::message_proto::Message::new();
+                        msg.set_clipboard(cb);
+                        crate::client::Interface::send(&*s, crate::client::Data::Message(msg));
+                    }
+                }
+            }
+            "ok".to_owned()
         } else if key == "set_clipboard_image" {
             if let Ok(bytes) = hbb_common::base64::decode(param.as_bytes()) {
                 if !bytes.is_empty() {

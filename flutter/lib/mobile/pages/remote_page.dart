@@ -100,6 +100,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _pcModAlt = false;
   bool _pcModShift = false;
   bool _pcModWin = false;
+  bool _showFullPcKeyboardPopup = false;
+  Offset _pcKbPopupOffset = const Offset(10, 72);
   static const String _kIosSkipSessionPromptOption = 'ios-skip-session-prompt';
   static const String _kIosKeepAliveDefaultOption = 'ios-keepalive-default';
   static const String _kIosClipboardDefaultOption = 'ios-clipboard-default';
@@ -225,6 +227,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _textController.addListener(_onSoftKeyboardTextChanged);
     _dnviewkeyController = DnviewkeyController(
       onEdit: (deletions, text) {
+        if (deletions == 0 && text.isNotEmpty) {
+          unawaited(bind.sessionInputString(sessionId: sessionId, value: text));
+          return true;
+        }
         _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
           for (int i = 0; i < deletions; i++) {
             await bind.sessionInputKey(
@@ -334,11 +340,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (isIOS) {
       unawaited(_setIosKeepAlive(_keepAliveThisSession));
-      Future.delayed(const Duration(milliseconds: 900), () {
-        if (mounted && !_sessionPrefsPrompted) {
-          _promptIosSessionOptionsOnce();
-        }
-      });
     }
   }
 
@@ -390,14 +391,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         final kind = payload['type']?.toString() ?? '';
         final data = payload['data']?.toString() ?? '';
         if (data.isEmpty) return;
-        final sig = '$kind:$data';
+        final w = (payload['width'] as num?)?.toInt() ?? 0;
+        final h = (payload['height'] as num?)?.toInt() ?? 0;
+        final sig = '$kind:${w}x$h:${data.length}:${data.substring(0, data.length > 64 ? 64 : data.length)}';
         if (force || sig != _lastSyncedClipboardText) {
           _lastSyncedClipboardText = sig;
-          bind.sessionGetCommonSync(
-            sessionId: sessionId,
-            key: kind == 'image' ? 'set_clipboard_image' : 'set_clipboard',
-            param: data,
-          );
+          if (kind == 'image_rgba' && w > 0 && h > 0) {
+            bind.sessionGetCommonSync(
+              sessionId: sessionId,
+              key: 'set_clipboard_image_rgba',
+              param: '$w:$h:$data',
+            );
+          } else {
+            bind.sessionGetCommonSync(
+              sessionId: sessionId,
+              key: kind == 'image' ? 'set_clipboard_image' : 'set_clipboard',
+              param: data,
+            );
+          }
         }
         return;
       } catch (_) {}
@@ -1305,6 +1316,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _showFullInteractivePcKeyboardDialog() {
+    setState(() => _showFullPcKeyboardPopup = !_showFullPcKeyboardPopup);
+  }
+
+  Widget _buildMovableFullPcKeyboardPopup(BuildContext context) {
     const rows = <List<Map<String, dynamic>>>[
       [
         {'k': 'Esc', 'w': 46.0},
@@ -1414,102 +1429,129 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         {'k': 'Ctrl+Alt+Del', 'w': 88.0},
       ],
     ];
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          backgroundColor: const Color(0xFF161A22),
-          insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
-          contentPadding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Bàn phím PC đầy đủ (vuốt ngang để xem hết)',
-                        style: TextStyle(
-                            fontFamily: 'VNFont',
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700),
+    final screen = MediaQuery.of(context).size;
+    final popupW = (screen.width - 16).clamp(280.0, 680.0);
+    final maxLeft = (screen.width - popupW).clamp(0.0, screen.width);
+    final maxTop = (screen.height - 260.0).clamp(0.0, screen.height);
+    final left = _pcKbPopupOffset.dx.clamp(0.0, maxLeft);
+    final top = _pcKbPopupOffset.dy.clamp(0.0, maxTop);
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: popupW,
+      child: Material(
+        color: const Color(0xEE161A22),
+        elevation: 10,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white24, width: 1),
+          ),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: (d) {
+                  setState(() {
+                    _pcKbPopupOffset = Offset(
+                      (_pcKbPopupOffset.dx + d.delta.dx).clamp(0.0, maxLeft),
+                      (_pcKbPopupOffset.dy + d.delta.dy).clamp(0.0, maxTop),
+                    );
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.drag_indicator_rounded,
+                          color: Colors.white54, size: 18),
+                      const SizedBox(width: 4),
+                      const Expanded(
+                        child: Text(
+                          'Bàn phím PC (kéo để di chuyển)',
+                          style: TextStyle(
+                              fontFamily: 'VNFont',
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700),
+                        ),
                       ),
-                    ),
-                    GestureDetector(
-                      onTap: () => Navigator.of(ctx).pop(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.close_rounded,
-                            color: Colors.redAccent, size: 20),
+                      GestureDetector(
+                        onTap: () =>
+                            setState(() => _showFullPcKeyboardPopup = false),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.close_rounded,
+                              color: Colors.redAccent, size: 20),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: rows.map((row) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 5),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: row.map((item) {
-                            final k = item['k'] as String;
-                            final w = item['w'] as double;
-                            final isLatched = (k == 'Ctrl' && _pcModCtrl) ||
-                                (k == 'Alt' && _pcModAlt) ||
-                                (k == 'Shift' && _pcModShift) ||
-                                (k == 'Win' && _pcModWin);
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: Material(
-                                color: isLatched
-                                    ? const Color(0xFF2563EB)
-                                    : const Color(0xFF262D3B),
+              ),
+              const SizedBox(height: 4),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: rows.map((row) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: row.map((item) {
+                          final k = item['k'] as String;
+                          final w = item['w'] as double;
+                          final isLatched = (k == 'Ctrl' && _pcModCtrl) ||
+                              (k == 'Alt' && _pcModAlt) ||
+                              (k == 'Shift' && _pcModShift) ||
+                              (k == 'Win' && _pcModWin);
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Material(
+                              color: isLatched
+                                  ? const Color(0xFF2563EB)
+                                  : const Color(0xFF262D3B),
+                              borderRadius: BorderRadius.circular(6),
+                              child: InkWell(
                                 borderRadius: BorderRadius.circular(6),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    _sendPcBarKey(k);
-                                    setDlgState(() {});
-                                  },
-                                  child: Container(
-                                    width: w,
-                                    height: 36,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                          color: Colors.white12, width: 0.7),
-                                    ),
-                                    child: Text(
-                                      k,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.clip,
-                                      style: const TextStyle(
-                                        fontFamily: 'VNFont',
-                                        color: Colors.white,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                onTap: () => _sendPcBarKey(k),
+                                child: Container(
+                                  width: w,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: Colors.white12, width: 0.7),
+                                  ),
+                                  child: Text(
+                                    k,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.clip,
+                                    style: const TextStyle(
+                                      fontFamily: 'VNFont',
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ),
                               ),
-                            );
-                          }).toList(),
-                        ),
-                      );
-                    }).toList(),
-                  ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    );
+                  }).toList(),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1913,6 +1955,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
           if (_showVirtualMouse) {
             paints.add(VirtualMousePad(ffi: gFFI));
+          }
+          if (_showFullPcKeyboardPopup) {
+            paints.add(_buildMovableFullPcKeyboardPopup(context));
           }
           if (_tiltTargetOrientation != null &&
               !(_showEdit && keyboardVisibilityController.isVisible) &&

@@ -181,23 +181,46 @@ private final class BackgroundKeepAlive {
       case "pasteboard_has_strings":
         result(UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages)
       case "pasteboard_read_payload":
-        if UIPasteboard.general.hasImages,
-           let rawImg = UIPasteboard.general.image {
-          let maxDim: CGFloat = 1600.0
-          let sz = rawImg.size
-          let img: UIImage
-          if sz.width > maxDim || sz.height > maxDim {
-            let scale = min(maxDim / sz.width, maxDim / sz.height)
-            let newSize = CGSize(width: floor(sz.width * scale), height: floor(sz.height * scale))
-            let renderer = UIGraphicsImageRenderer(size: newSize)
-            img = renderer.image { _ in rawImg.draw(in: CGRect(origin: .zero, size: newSize)) }
-          } else {
-            img = rawImg
-          }
-          if let pngData = img.pngData() {
-            result(["type": "image", "data": pngData.base64EncodedString()])
-          } else {
-            result(nil)
+        if UIPasteboard.general.hasImages {
+          DispatchQueue.global(qos: .userInitiated).async {
+            guard let rawImg = UIPasteboard.general.image,
+                  let cgRaw = rawImg.cgImage else {
+              DispatchQueue.main.async { result(nil) }
+              return
+            }
+            let maxDim: CGFloat = 1280.0
+            let rawW = CGFloat(cgRaw.width)
+            let rawH = CGFloat(cgRaw.height)
+            let scale = (rawW > maxDim || rawH > maxDim) ? min(maxDim / rawW, maxDim / rawH) : 1.0
+            let w = max(1, Int(floor(rawW * scale)))
+            let h = max(1, Int(floor(rawH * scale)))
+            let bytesPerRow = w * 4
+            var rgba = Data(count: h * bytesPerRow)
+            let ok = rgba.withUnsafeMutableBytes { ptr -> Bool in
+              guard let base = ptr.baseAddress else { return false }
+              let colorSpace = CGColorSpaceCreateDeviceRGB()
+              let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+              guard let ctx = CGContext(
+                data: base,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
+              ) else { return false }
+              ctx.interpolationQuality = .high
+              ctx.draw(cgRaw, in: CGRect(x: 0, y: 0, width: w, height: h))
+              return true
+            }
+            if ok {
+              let b64 = rgba.base64EncodedString()
+              DispatchQueue.main.async {
+                result(["type": "image_rgba", "width": w, "height": h, "data": b64])
+              }
+            } else {
+              DispatchQueue.main.async { result(nil) }
+            }
           }
         } else if UIPasteboard.general.hasStrings,
                   let text = UIPasteboard.general.string, !text.isEmpty {

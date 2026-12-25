@@ -211,9 +211,9 @@ class DnviewkeyController extends TextEditingController {
     }
 
     // Mid-word replacement (e.g. Laban Key / Gboard rewriting the whole word on tone mark):
-    // short 32ms settle keeps typing snappy while coalescing multi-step rewrites.
+    // fast 12ms settle keeps Vietnamese typing instant while coalescing multi-step rewrites.
     _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 32), () {
+    _commitTimer = Timer(const Duration(milliseconds: 12), () {
       _commitTimer = null;
       if (_accepting) {
         _synchronize();
