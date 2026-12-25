@@ -2362,6 +2362,30 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
                 .unwrap()
                 .conn_state_str()
                 .to_owned()
+        } else if key == "set_clipboard" {
+            if !param.is_empty() {
+                let mut cb = hbb_common::message_proto::Clipboard::new();
+                cb.compress = false;
+                cb.content = param.into_bytes().into();
+                cb.format = hbb_common::message_proto::ClipboardFormat::Text.into();
+                let mut msg = hbb_common::message_proto::Message::new();
+                msg.set_clipboard(cb);
+                crate::client::Interface::send(&*s, crate::client::Data::Message(msg));
+            }
+            "ok".to_owned()
+        } else if key == "set_clipboard_image" {
+            if let Ok(bytes) = hbb_common::base64::decode(param.as_bytes()) {
+                if !bytes.is_empty() {
+                    let mut cb = hbb_common::message_proto::Clipboard::new();
+                    cb.compress = false;
+                    cb.content = bytes.into();
+                    cb.format = hbb_common::message_proto::ClipboardFormat::ImagePng.into();
+                    let mut msg = hbb_common::message_proto::Message::new();
+                    msg.set_clipboard(cb);
+                    crate::client::Interface::send(&*s, crate::client::Data::Message(msg));
+                }
+            }
+            "ok".to_owned()
         } else {
             "".to_owned()
         };

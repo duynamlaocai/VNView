@@ -359,11 +359,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Future<void> _pushIosClipboardToPc({bool force = false}) async {
     if (!mounted || !_clipboardAllowedThisSession) return;
+    if (bind.mainGetLocalOption(key: 'clipboard-phone-to-pc') == 'N') return;
     final connState = bind.sessionGetCommonSync(
             sessionId: sessionId, key: 'conn_state', param: '') ??
         '';
     if (connState != 'connected' || gFFI.ffiModel.pi.isSet.isFalse) {
-      // Wait until session is authenticated before consuming changeCount
       Future.delayed(const Duration(milliseconds: 600), () {
         if (mounted && _clipboardAllowedThisSession) {
           _pushIosClipboardToPc(force: force);
@@ -372,13 +372,31 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       return;
     }
     if (isIOS) {
-      final hasStrings = await _getIosPasteboardHasStrings();
-      if (!hasStrings) return;
+      final hasAny = await _getIosPasteboardHasStrings();
+      if (!hasAny) return;
       final cnt = await _getIosPasteboardChangeCount();
       if (!force && cnt >= 0 && cnt == _lastPasteboardChangeCount) {
         return;
       }
       _lastPasteboardChangeCount = cnt;
+      try {
+        final payload = await _keepAliveChannel
+            .invokeMapMethod<String, dynamic>('pasteboard_read_payload');
+        if (payload == null) return;
+        final kind = payload['type']?.toString() ?? '';
+        final data = payload['data']?.toString() ?? '';
+        if (data.isEmpty) return;
+        final sig = '$kind:$data';
+        if (force || sig != _lastSyncedClipboardText) {
+          _lastSyncedClipboardText = sig;
+          bind.sessionGetCommonSync(
+            sessionId: sessionId,
+            key: kind == 'image' ? 'set_clipboard_image' : 'set_clipboard',
+            param: data,
+          );
+        }
+        return;
+      } catch (_) {}
     }
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);

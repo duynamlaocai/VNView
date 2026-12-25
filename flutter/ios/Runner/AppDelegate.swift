@@ -170,7 +170,36 @@ private final class BackgroundKeepAlive {
       case "pasteboard_change_count":
         result(UIPasteboard.general.changeCount)
       case "pasteboard_has_strings":
-        result(UIPasteboard.general.hasStrings)
+        result(UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages)
+      case "pasteboard_read_payload":
+        if UIPasteboard.general.hasImages,
+           let img = UIPasteboard.general.image,
+           let pngData = img.pngData() {
+          result(["type": "image", "data": pngData.base64EncodedString()])
+        } else if UIPasteboard.general.hasStrings,
+                  let text = UIPasteboard.general.string, !text.isEmpty {
+          result(["type": "text", "data": text])
+        } else {
+          result(nil)
+        }
+      case "pasteboard_write_image":
+        if let args = call.arguments as? [String: Any],
+           let b64 = args["base64"] as? String,
+           let data = Data(base64Encoded: b64),
+           let img = UIImage(data: data) {
+          UIPasteboard.general.image = img
+          result(UIPasteboard.general.changeCount)
+        } else {
+          result(nil)
+        }
+      case "pasteboard_write_text":
+        if let args = call.arguments as? [String: Any],
+           let text = args["text"] as? String {
+          UIPasteboard.general.string = text
+          result(UIPasteboard.general.changeCount)
+        } else {
+          result(nil)
+        }
       case "decode_qr_image":
         if let args = call.arguments as? [String: Any],
            let path = args["path"] as? String {

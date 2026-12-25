@@ -700,6 +700,44 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               leading: const Icon(Icons.timer_outlined),
               onPressed: (context) => _showBackgroundDisconnectDialog(),
             ),
+            SettingsTile.switchTile(
+              title: const Text(
+                'Sao chép ĐT → PC (chữ & ảnh)',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              initialValue:
+                  bind.mainGetLocalOption(key: 'clipboard-phone-to-pc') != 'N',
+              leading: const Icon(Icons.upload_rounded),
+              onToggle: (v) async {
+                await bind.mainSetLocalOption(
+                  key: 'clipboard-phone-to-pc',
+                  value: v ? 'Y' : 'N',
+                );
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsTile.switchTile(
+              title: const Text(
+                'Sao chép PC → ĐT (chữ & ảnh)',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              initialValue:
+                  bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N',
+              leading: const Icon(Icons.download_rounded),
+              onToggle: (v) async {
+                await bind.mainSetLocalOption(
+                  key: 'clipboard-pc-to-phone',
+                  value: v ? 'Y' : 'N',
+                );
+                if (mounted) setState(() {});
+              },
+            ),
             if (isAndroid || isIOS)
               SettingsTile.navigation(
                 title: const Text(

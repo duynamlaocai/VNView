@@ -740,6 +740,42 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         },
                       ),
                       _ControlTileData(
+                        id: 'clip_phone_pc',
+                        icon: Icons.upload_rounded,
+                        label: 'ĐT → PC',
+                        active: bind.mainGetLocalOption(
+                                key: 'clipboard-phone-to-pc') !=
+                            'N',
+                        onTap: () async {
+                          final cur = bind.mainGetLocalOption(
+                                  key: 'clipboard-phone-to-pc') !=
+                              'N';
+                          await bind.mainSetLocalOption(
+                            key: 'clipboard-phone-to-pc',
+                            value: cur ? 'N' : 'Y',
+                          );
+                          _refresh();
+                        },
+                      ),
+                      _ControlTileData(
+                        id: 'clip_pc_phone',
+                        icon: Icons.download_rounded,
+                        label: 'PC → ĐT',
+                        active: bind.mainGetLocalOption(
+                                key: 'clipboard-pc-to-phone') !=
+                            'N',
+                        onTap: () async {
+                          final cur = bind.mainGetLocalOption(
+                                  key: 'clipboard-pc-to-phone') !=
+                              'N';
+                          await bind.mainSetLocalOption(
+                            key: 'clipboard-pc-to-phone',
+                            value: cur ? 'N' : 'Y',
+                          );
+                          _refresh();
+                        },
+                      ),
+                      _ControlTileData(
                         id: 'quality',
                         icon: Icons.high_quality_outlined,
                         label: 'Chất lượng',

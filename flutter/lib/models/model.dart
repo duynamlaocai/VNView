@@ -341,7 +341,29 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'cursor_position') {
         await parent.target?.cursorModel.updateCursorPosition(evt, peerId);
       } else if (name == 'clipboard') {
-        Clipboard.setData(ClipboardData(text: evt['content']));
+        if (bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N') {
+          final raw = (evt['content'] ?? '').toString();
+          if (raw.startsWith('__IMG_PNG__:')) {
+            final b64 = raw.substring('__IMG_PNG__:'.length);
+            if (isIOS && b64.isNotEmpty) {
+              try {
+                await const MethodChannel('com.vnview.app/session_keepalive')
+                    .invokeMethod('pasteboard_write_image', {'base64': b64});
+              } catch (_) {}
+            }
+          } else if (raw.isNotEmpty) {
+            if (isIOS) {
+              try {
+                await const MethodChannel('com.vnview.app/session_keepalive')
+                    .invokeMethod('pasteboard_write_text', {'text': raw});
+              } catch (_) {
+                Clipboard.setData(ClipboardData(text: raw));
+              }
+            } else {
+              Clipboard.setData(ClipboardData(text: raw));
+            }
+          }
+        }
       } else if (name == 'permission') {
         updatePermission(evt, peerId);
       } else if (name == 'chat_client_mode') {

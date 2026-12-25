@@ -1633,13 +1633,19 @@ impl<T: InvokeUiSession> Remote<T> {
                         update_clipboard(vec![cb], ClipboardSide::Client);
                         #[cfg(target_os = "ios")]
                         {
-                            let content = if cb.compress {
+                            let fmt = cb.format.enum_value_or_default();
+                            let content: Vec<u8> = if cb.compress {
                                 hbb_common::compress::decompress(&cb.content)
                             } else {
                                 cb.content.into()
                             };
-                            if let Ok(content) = String::from_utf8(content) {
-                                self.handler.clipboard(content);
+                            if fmt == ClipboardFormat::ImagePng && !content.is_empty() {
+                                let b64 = hbb_common::base64::encode(&content);
+                                self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
+                            } else if fmt == ClipboardFormat::Text {
+                                if let Ok(text) = String::from_utf8(content) {
+                                    self.handler.clipboard(text);
+                                }
                             }
                         }
                         #[cfg(target_os = "android")]
@@ -1650,6 +1656,40 @@ impl<T: InvokeUiSession> Remote<T> {
                     if !self.handler.lc.read().unwrap().disable_clipboard.v {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         update_clipboard(_mcb.clipboards, ClipboardSide::Client);
+                        #[cfg(target_os = "ios")]
+                        {
+                            let mut handled = false;
+                            for cb in &_mcb.clipboards {
+                                if cb.format.enum_value_or_default() == ClipboardFormat::ImagePng {
+                                    let content: Vec<u8> = if cb.compress {
+                                        hbb_common::compress::decompress(&cb.content)
+                                    } else {
+                                        cb.content.to_vec()
+                                    };
+                                    if !content.is_empty() {
+                                        let b64 = hbb_common::base64::encode(&content);
+                                        self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
+                                        handled = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if !handled {
+                                for cb in _mcb.clipboards {
+                                    if cb.format.enum_value_or_default() == ClipboardFormat::Text {
+                                        let content: Vec<u8> = if cb.compress {
+                                            hbb_common::compress::decompress(&cb.content)
+                                        } else {
+                                            cb.content.into()
+                                        };
+                                        if let Ok(text) = String::from_utf8(content) {
+                                            self.handler.clipboard(text);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         #[cfg(target_os = "android")]
                         crate::clipboard::handle_msg_multi_clipboards(_mcb);
                     }
