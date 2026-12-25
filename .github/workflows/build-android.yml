@@ -50,7 +50,7 @@ jobs:
 
       - name: Build Rust library for arm64-v8a
         run: |
-          cargo ndk -t arm64-v8a -p 26 -o flutter/android/app/src/main/jniLibs build --manifest-path Cargo.toml --release --features flutter
+          cargo ndk -t arm64-v8a -P 26 -o flutter/android/app/src/main/jniLibs build --manifest-path Cargo.toml --release --features flutter
           if [ -f flutter/android/app/src/main/jniLibs/arm64-v8a/liblibhoptodesk.so ]; then
             mv flutter/android/app/src/main/jniLibs/arm64-v8a/liblibhoptodesk.so flutter/android/app/src/main/jniLibs/arm64-v8a/libhoptodesk.so
           fi
