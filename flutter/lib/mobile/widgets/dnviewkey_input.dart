@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -70,6 +71,7 @@ class DnviewkeyController extends TextEditingController {
   String _committed = '';
   bool _accepting = false;
   bool _resetting = false;
+  Timer? _commitTimer;
 
   bool get isAccepting => _accepting;
 
@@ -87,6 +89,8 @@ class DnviewkeyController extends TextEditingController {
   }
 
   void pause() {
+    _commitTimer?.cancel();
+    _commitTimer = null;
     if (_accepting) {
       _accepting = false;
       _synchronize();
@@ -99,7 +103,16 @@ class DnviewkeyController extends TextEditingController {
     focusNode.unfocus();
   }
 
+  @override
+  void dispose() {
+    _commitTimer?.cancel();
+    _commitTimer = null;
+    super.dispose();
+  }
+
   void resetContext() {
+    _commitTimer?.cancel();
+    _commitTimer = null;
     _resetting = true;
     _sent = '';
     _committed = '';
@@ -140,12 +153,52 @@ class DnviewkeyController extends TextEditingController {
       }
     }
 
-    _synchronize();
+    _scheduleOrSync(hasComposing: hasComposing);
 
     if (!hasComposing &&
         (_sent.length > _resetThreshold || _sent.contains('\n'))) {
+      _commitTimer?.cancel();
+      _commitTimer = null;
+      _synchronize();
       resetContext();
     }
+  }
+
+  void _scheduleOrSync({required bool hasComposing}) {
+    if (_committed == _sent) return;
+
+    // Pure deletion or word-boundary commit (space, newline, punctuation): flush immediately.
+    final isPureDelete =
+        _committed.length < _sent.length && _sent.startsWith(_committed);
+    final lastChar =
+        _committed.isEmpty ? '' : _committed.characters.last;
+    final isBoundary = lastChar.isNotEmpty &&
+        RegExp(r'[\s\n.,!?;:()\[\]{}"/\\-]').hasMatch(lastChar);
+
+    if (isPureDelete || isBoundary) {
+      _commitTimer?.cancel();
+      _commitTimer = null;
+      _synchronize();
+      return;
+    }
+
+    if (hasComposing) {
+      // Wait for IME to commit composing range, or sync any newly committed prefix.
+      _commitTimer?.cancel();
+      _commitTimer = null;
+      _synchronize();
+      return;
+    }
+
+    // Mid-word edit (e.g. Laban Key / Gboard rewriting the whole word on each tone mark):
+    // coalesce rapid rewrites over 90ms so only the settled word diff is sent over the network.
+    _commitTimer?.cancel();
+    _commitTimer = Timer(const Duration(milliseconds: 90), () {
+      _commitTimer = null;
+      if (_accepting) {
+        _synchronize();
+      }
+    });
   }
 
   void _synchronize() {
@@ -173,6 +226,8 @@ class DnviewkeyController extends TextEditingController {
 
   void sendEnter() {
     if (!_accepting) return;
+    _commitTimer?.cancel();
+    _commitTimer = null;
     _synchronize();
     onKey(DnviewkeyWire.vkReturn);
     resetContext();

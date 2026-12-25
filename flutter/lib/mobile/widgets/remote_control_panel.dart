@@ -716,11 +716,10 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                       _ControlTileData(
                         id: 'keyboard',
                         icon: Icons.keyboard_outlined,
-                        label: 'Bàn phím',
+                        label: 'Bàn phím riêng',
                         onTap: () {
                           widget.onClose();
-                          (widget.onOpenSystemKeyboard ??
-                              widget.onOpenKeyboard)();
+                          widget.onOpenKeyboard();
                         },
                       ),
                       _ControlTileData(
@@ -1086,7 +1085,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
           if (!widget.visible)
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: widget.onOpenKeyboard,
+              onTap: widget.onOpenSystemKeyboard ?? widget.onOpenKeyboard,
               child: const Padding(
                 padding: EdgeInsets.fromLTRB(6, 4, 6, 0),
                 child: SizedBox(

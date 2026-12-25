@@ -176,16 +176,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _dnviewkeyController = DnviewkeyController(
       onEdit: (deletions, text) {
         _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
-          for (int i = 0; i < deletions; i++) {
-            await bind.sessionInputKey(
-                sessionId: sessionId,
-                name: 'VK_BACK',
-                down: false,
-                press: true,
-                alt: false,
-                ctrl: false,
-                shift: false,
-                command: false);
+          if (deletions > 0) {
+            final futures = <Future<void>>[];
+            for (int i = 0; i < deletions; i++) {
+              futures.add(bind.sessionInputKey(
+                  sessionId: sessionId,
+                  name: 'VK_BACK',
+                  down: false,
+                  press: true,
+                  alt: false,
+                  ctrl: false,
+                  shift: false,
+                  command: false));
+            }
+            await Future.wait(futures);
           }
           if (text.isNotEmpty) {
             await bind.sessionInputString(sessionId: sessionId, value: text);
