@@ -470,17 +470,12 @@ class _RawTouchGestureDetectorRegionState
 
   onOneFingerPanStart(BuildContext context, DragStartDetails d) async {
     if (inputModel.virtualMouseActive || inputModel.keyboardLockMouse) return;
-    final TapDownDetails? lastTapDownDetails = _lastTapDownDetails;
     _lastTapDownDetails = null;
     lastDeviceKind = d.kind ?? lastDeviceKind;
     if (isNotTouchBasedDevice()) {
       return;
     }
     if (handleTouch) {
-      if (lastTapDownDetails != null) {
-        await ffi.cursorModel.move(lastTapDownDetails.localPosition.dx,
-            lastTapDownDetails.localPosition.dy);
-      }
       if (ffi.cursorModel.shouldBlock(d.localPosition.dx, d.localPosition.dy)) {
         return;
       }
@@ -491,26 +486,6 @@ class _RawTouchGestureDetectorRegionState
       _touchModePanStarted = true;
       if (isDesktop || isWebDesktop) {
         ffi.cursorModel.trySetRemoteWindowCoords();
-      }
-
-      final offset = ffi.cursorModel.offset;
-      final cursorX = offset.dx;
-      final cursorY = offset.dy;
-      final visible =
-          ffi.cursorModel.getVisibleRect().inflate(1);
-      final size = MediaQueryData.fromView(View.of(context)).size;
-      if (!visible.contains(Offset(cursorX, cursorY))) {
-        await ffi.cursorModel.move(size.width / 2, size.height / 2);
-      }
-    } else {
-      final offset = ffi.cursorModel.offset;
-      final cursorX = offset.dx;
-      final cursorY = offset.dy;
-      final visible =
-          ffi.cursorModel.getVisibleRect().inflate(1); // extend edges
-      final size = MediaQueryData.fromView(View.of(context)).size;
-      if (!visible.contains(Offset(cursorX, cursorY))) {
-        await ffi.cursorModel.move(size.width / 2, size.height / 2);
       }
     }
   }

@@ -2301,6 +2301,8 @@ class CursorModel with ChangeNotifier {
     return false;
   }
 
+  DateTime? _lastLocalMoveAt;
+
   // For touch mode
   Future<bool> move(double x, double y) async {
     if (shouldBlock(x, y)) {
@@ -2311,6 +2313,7 @@ class CursorModel with ChangeNotifier {
     if (!_moveLocalIfInRemoteRect(x, y)) {
       return false;
     }
+    _lastLocalMoveAt = DateTime.now();
     await parent.target?.inputModel.moveMouse(_x, _y);
     return true;
   }
@@ -2375,19 +2378,28 @@ class CursorModel with ChangeNotifier {
       await _handleTouchMode(delta, localPosition);
       return;
     }
+    // Reject single-frame multi-touch handoff / palm spikes that cause wild cursor jumps.
+    final rawDist = delta.distance;
+    if (rawDist <= 0.0 || rawDist > 65.0) return;
+    _lastLocalMoveAt = DateTime.now();
     double dx = delta.dx;
     double dy = delta.dy;
+    if (rawDist > 45.0) {
+      final clampFactor = 45.0 / rawDist;
+      dx *= clampFactor;
+      dy *= clampFactor;
+    }
     if (parent.target?.imageModel.image == null) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (isMobile) {
       if (precise) {
-        final mult = (1.0 / scale).clamp(1.4, 8.0);
+        final mult = (1.0 / scale).clamp(1.2, 5.0);
         dx *= mult;
         dy *= mult;
       } else {
-        final mult = (1.0 / scale).clamp(3.4, 9.0);
-        final dist = delta.distance;
-        final accel = dist > 14.0 ? 2.35 : (dist > 5.0 ? 1.60 : 1.20);
+        final mult = (1.0 / scale).clamp(1.8, 5.2);
+        final dist = rawDist.clamp(0.0, 45.0);
+        final accel = dist > 16.0 ? 1.35 : (dist > 6.0 ? 1.15 : 1.0);
         dx *= mult * accel;
         dy *= mult * accel;
       }
@@ -2663,6 +2675,12 @@ class CursorModel with ChangeNotifier {
 
   /// Update the cursor position.
   updateCursorPosition(Map<String, dynamic> evt, String id) async {
+    // Ignore stale remote cursor echoes while user is actively moving cursor locally.
+    if (_lastLocalMoveAt != null &&
+        DateTime.now().difference(_lastLocalMoveAt!) <
+            const Duration(milliseconds: 350)) {
+      return;
+    }
     if (!isConnIn2Secs()) {
       gotMouseControl = false;
       _lastPeerMouse = DateTime.now();
