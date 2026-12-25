@@ -1642,6 +1642,16 @@ impl<T: InvokeUiSession> Remote<T> {
                             if fmt == ClipboardFormat::ImagePng && !content.is_empty() {
                                 let b64 = hbb_common::base64::encode(&content);
                                 self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
+                            } else if fmt == ClipboardFormat::ImageRgba
+                                && cb.width > 0
+                                && cb.height > 0
+                                && content.len() == (cb.width as usize).saturating_mul(cb.height as usize).saturating_mul(4)
+                            {
+                                let mut png = Vec::new();
+                                if repng::encode(&mut png, cb.width as u32, cb.height as u32, &content).is_ok() && !png.is_empty() {
+                                    let b64 = hbb_common::base64::encode(&png);
+                                    self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
+                                }
                             } else if fmt == ClipboardFormat::Text {
                                 if let Ok(text) = String::from_utf8(content) {
                                     self.handler.clipboard(text);
@@ -1660,7 +1670,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         {
                             let mut handled = false;
                             for cb in &_mcb.clipboards {
-                                if cb.format.enum_value_or_default() == ClipboardFormat::ImagePng {
+                                let fmt = cb.format.enum_value_or_default();
+                                if fmt == ClipboardFormat::ImagePng {
                                     let content: Vec<u8> = if cb.compress {
                                         hbb_common::compress::decompress(&cb.content)
                                     } else {
@@ -1671,6 +1682,21 @@ impl<T: InvokeUiSession> Remote<T> {
                                         self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
                                         handled = true;
                                         break;
+                                    }
+                                } else if fmt == ClipboardFormat::ImageRgba && cb.width > 0 && cb.height > 0 {
+                                    let content: Vec<u8> = if cb.compress {
+                                        hbb_common::compress::decompress(&cb.content)
+                                    } else {
+                                        cb.content.to_vec()
+                                    };
+                                    if content.len() == (cb.width as usize).saturating_mul(cb.height as usize).saturating_mul(4) {
+                                        let mut png = Vec::new();
+                                        if repng::encode(&mut png, cb.width as u32, cb.height as u32, &content).is_ok() && !png.is_empty() {
+                                            let b64 = hbb_common::base64::encode(&png);
+                                            self.handler.clipboard(format!("__IMG_PNG__:{}", b64));
+                                            handled = true;
+                                            break;
+                                        }
                                     }
                                 }
                             }

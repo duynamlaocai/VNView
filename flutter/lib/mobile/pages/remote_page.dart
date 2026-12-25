@@ -92,7 +92,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   static const _keepAliveChannel =
       MethodChannel('com.vnview.app/session_keepalive');
   bool _keepAliveThisSession = isIOS;
-  bool _clipboardAllowedThisSession = !isIOS;
+  bool _clipboardAllowedThisSession = true;
   bool _sessionPrefsPrompted = false;
   int _lastPasteboardChangeCount = -1;
   String _lastSyncedClipboardText = '';
@@ -201,6 +201,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           .updateStatus(bind.sessionGetIsRecording(sessionId: gFFI.sessionId));
       if (gFFI.recordingModel.start) {
         showToast(translate('Automatically record outgoing sessions'));
+      }
+      if (isIOS && _clipboardAllowedThisSession) {
+        unawaited(_pushIosClipboardToPc(force: true));
       }
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
@@ -778,18 +781,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       await _sendSoftKbKey('VK_SPACE');
       return;
     }
-    final chars = content.split('');
-    if (chars.length <= 1) {
-      await bind.sessionInputString(sessionId: sessionId, value: content);
-      return;
-    }
-    for (int i = 0; i < chars.length; i++) {
-      if (!mounted) return;
-      await bind.sessionInputString(sessionId: sessionId, value: chars[i]);
-      if (i < chars.length - 1) {
-        await Future.delayed(const Duration(milliseconds: 4));
-      }
-    }
+    await bind.sessionInputString(sessionId: sessionId, value: content);
   }
 
   void _handleUnifiedSoftKeyboardInput(String newValue) {
@@ -825,14 +817,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _enqueueSoftKb(() async {
       for (var i = 0; i < backspaces; i++) {
         await _sendSoftKbKey('VK_BACK');
-        if (i < backspaces - 1) {
-          await Future.delayed(const Duration(milliseconds: 4));
-        }
       }
       if (content.isNotEmpty) {
-        if (backspaces > 0) {
-          await Future.delayed(const Duration(milliseconds: 16));
-        }
         await _sendSoftKbText(content);
         if (shouldOpenVirtualKb && mounted) {
           openSystemKeyboard();
@@ -872,9 +858,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (edit.backspaces == 0 && edit.inserted.length == 1) {
       _flushSoftKeyboardInput();
     } else {
-      // Coalesce IME deleteBackward + insertText across Android LabanKey / iOS XPC (~30-55ms)
       _softInputCoalesceTimer =
-          Timer(const Duration(milliseconds: 60), _flushSoftKeyboardInput);
+          Timer(const Duration(milliseconds: 15), _flushSoftKeyboardInput);
     }
   }
 
@@ -1277,6 +1262,80 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
+  void _showFullInteractivePcKeyboardDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: const Color(0xFF161A22),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Bàn phím PC đầy đủ',
+                  style: TextStyle(
+                      fontFamily: 'VNFont',
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                icon: const Icon(Icons.close_rounded, color: Colors.white70),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: 380,
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _fullPcKeyboardCatalog.map((k) {
+                  final isLatched = (k == 'Ctrl' && _pcModCtrl) ||
+                      (k == 'Alt' && _pcModAlt) ||
+                      (k == 'Shift' && _pcModShift) ||
+                      (k == 'Win' && _pcModWin);
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      _sendPcBarKey(k);
+                      setDlgState(() {});
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isLatched
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFF262D3B),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white12, width: 0.8),
+                      ),
+                      child: Text(
+                        k,
+                        style: const TextStyle(
+                          fontFamily: 'VNFont',
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSystemKeyboardPcBar() {
     return Container(
       height: 44,
@@ -1304,6 +1363,29 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 Icons.tune_rounded,
                 color: Colors.white,
                 size: 20,
+              ),
+            ),
+          ),
+          // ... button: open full interactive Windows PC keys & letters
+          InkWell(
+            onTap: _showFullInteractivePcKeyboardDialog,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Colors.white12, width: 0.8),
+                ),
+              ),
+              child: const Text(
+                '...',
+                style: TextStyle(
+                  color: Color(0xFF60A5FA),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                ),
               ),
             ),
           ),

@@ -2377,8 +2377,13 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
             if let Ok(bytes) = hbb_common::base64::decode(param.as_bytes()) {
                 if !bytes.is_empty() {
                     let mut cb = hbb_common::message_proto::Clipboard::new();
-                    cb.compress = false;
-                    cb.content = bytes.into();
+                    if bytes.len() > 4096 {
+                        cb.compress = true;
+                        cb.content = hbb_common::compress::compress(&bytes).into();
+                    } else {
+                        cb.compress = false;
+                        cb.content = bytes.into();
+                    }
                     cb.format = hbb_common::message_proto::ClipboardFormat::ImagePng.into();
                     let mut msg = hbb_common::message_proto::Message::new();
                     msg.set_clipboard(cb);

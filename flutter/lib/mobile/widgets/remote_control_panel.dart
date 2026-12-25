@@ -348,17 +348,6 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _sendClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text != null && text.isNotEmpty) {
-      await bind.sessionInputString(sessionId: _sessionId, value: text);
-      showToast(translate('Successful'));
-    } else {
-      showToast('Bảng nhớ tạm trống');
-    }
-  }
-
   void _openFileTransfer() {
     final connToken = bind.sessionGetConnToken(sessionId: _sessionId);
     Navigator.of(context).push(
@@ -628,11 +617,12 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: const Color(0xFF161A22),
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white12, width: 1),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.22),
+                    color: Colors.black.withOpacity(0.45),
                     blurRadius: 18,
                     offset: const Offset(0, 6),
                   ),
@@ -657,7 +647,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                           'Đã kết nối',
                           style: TextStyle(
                             fontFamily: 'VNFont',
-                            color: Color(0xFF111827),
+                            color: Colors.white,
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                           ),
@@ -671,7 +661,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                           decoration: BoxDecoration(
                             color: _editOrder
                                 ? const Color(0xFFE53935)
-                                : const Color(0xFFF3F4F6),
+                                : const Color(0xFF252B36),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -682,23 +672,40 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                                     ? Icons.check
                                     : Icons.drag_indicator,
                                 size: 14,
-                                color: _editOrder
-                                    ? Colors.white
-                                    : const Color(0xFF374151),
+                                color: Colors.white,
                               ),
                               const SizedBox(width: 2),
                               Text(
                                 _editOrder ? 'Xong' : 'Sắp xếp',
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontFamily: 'VNFont',
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: _editOrder
-                                      ? Colors.white
-                                      : const Color(0xFF374151),
+                                  color: Colors.white,
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: widget.onClose,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444).withOpacity(0.18),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFEF4444).withOpacity(0.75),
+                              width: 1,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 15,
+                            color: Color(0xFFEF4444),
                           ),
                         ),
                       ),
@@ -736,42 +743,6 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         active: touchMode,
                         onTap: () {
                           widget.ffi.ffiModel.toggleTouchMode();
-                          _refresh();
-                        },
-                      ),
-                      _ControlTileData(
-                        id: 'clip_phone_pc',
-                        icon: Icons.upload_rounded,
-                        label: 'ĐT → PC',
-                        active: bind.mainGetLocalOption(
-                                key: 'clipboard-phone-to-pc') !=
-                            'N',
-                        onTap: () async {
-                          final cur = bind.mainGetLocalOption(
-                                  key: 'clipboard-phone-to-pc') !=
-                              'N';
-                          await bind.mainSetLocalOption(
-                            key: 'clipboard-phone-to-pc',
-                            value: cur ? 'N' : 'Y',
-                          );
-                          _refresh();
-                        },
-                      ),
-                      _ControlTileData(
-                        id: 'clip_pc_phone',
-                        icon: Icons.download_rounded,
-                        label: 'PC → ĐT',
-                        active: bind.mainGetLocalOption(
-                                key: 'clipboard-pc-to-phone') !=
-                            'N',
-                        onTap: () async {
-                          final cur = bind.mainGetLocalOption(
-                                  key: 'clipboard-pc-to-phone') !=
-                              'N';
-                          await bind.mainSetLocalOption(
-                            key: 'clipboard-pc-to-phone',
-                            value: cur ? 'N' : 'Y',
-                          );
                           _refresh();
                         },
                       ),
@@ -880,12 +851,6 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                             showToast('Đã gửi Ctrl+Alt+Del');
                           }
                         },
-                      ),
-                      _ControlTileData(
-                        id: 'clipboard',
-                        icon: Icons.content_paste,
-                        label: 'Bảng nhớ tạm',
-                        onTap: _sendClipboard,
                       ),
                       _ControlTileData(
                         id: 'privacy',
@@ -1002,7 +967,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 10, vertical: 6),
                                         side: const BorderSide(
-                                            color: Color(0xFFD1D5DB)),
+                                            color: Colors.white30),
                                         shape: RoundedRectangleBorder(
                                             borderRadius:
                                                 BorderRadius.circular(10)),
@@ -1024,7 +989,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                                           fontFamily: 'VNFont',
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: Color(0xFF374151),
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ),
@@ -1210,9 +1175,8 @@ class _ControlTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bgColor =
-        data.active ? const Color(0xFFDBEAFE) : const Color(0xFFF3F4F6);
-    final fgColor =
-        data.active ? const Color(0xFF1D4ED8) : const Color(0xFF111827);
+        data.active ? const Color(0xFF2563EB) : const Color(0xFF222834);
+    const fgColor = Colors.white;
 
     return Material(
       color: bgColor,

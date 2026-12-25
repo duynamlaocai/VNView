@@ -182,9 +182,23 @@ private final class BackgroundKeepAlive {
         result(UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages)
       case "pasteboard_read_payload":
         if UIPasteboard.general.hasImages,
-           let img = UIPasteboard.general.image,
-           let pngData = img.pngData() {
-          result(["type": "image", "data": pngData.base64EncodedString()])
+           let rawImg = UIPasteboard.general.image {
+          let maxDim: CGFloat = 1600.0
+          let sz = rawImg.size
+          let img: UIImage
+          if sz.width > maxDim || sz.height > maxDim {
+            let scale = min(maxDim / sz.width, maxDim / sz.height)
+            let newSize = CGSize(width: floor(sz.width * scale), height: floor(sz.height * scale))
+            let renderer = UIGraphicsImageRenderer(size: newSize)
+            img = renderer.image { _ in rawImg.draw(in: CGRect(origin: .zero, size: newSize)) }
+          } else {
+            img = rawImg
+          }
+          if let pngData = img.pngData() {
+            result(["type": "image", "data": pngData.base64EncodedString()])
+          } else {
+            result(nil)
+          }
         } else if UIPasteboard.general.hasStrings,
                   let text = UIPasteboard.general.string, !text.isEmpty {
           result(["type": "text", "data": text])
