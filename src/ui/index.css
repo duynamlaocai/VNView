@@ -256,6 +256,7 @@ body {
 }
 
 .card-body {
+    height: *;
     padding: 4px 14px 10px 14px;
     border-spacing: 4px;
     flow: vertical;
@@ -466,27 +467,55 @@ body {
 }
 
 .qr-box {
+    position: relative;
     flow: vertical;
     horizontal-align: center;
     vertical-align: middle;
     background: #FFFFFF;
     border: 1px solid #CBD5E1;
-    border-radius: 12px;
-    padding: 8px;
+    border-radius: 10px;
+    padding: 3px;
     margin-top: 2px;
 }
 
+.qr-eye-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: rgba(241, 245, 249, 0.92);
+    border: 1px solid #CBD5E1;
+    color: #1E293B;
+    cursor: pointer;
+    padding: 3px;
+    z-index: 5;
+}
+
+.qr-eye-btn:hover {
+    background: #DBEAFE;
+    color: #1565C0;
+}
+
+.qr-eye-btn svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    margin: *;
+}
+
 .qr-box img {
-    width: 118px;
-    height: 118px;
+    width: 152px;
+    height: 152px;
     display: block;
 }
 
 .qr-cap {
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
     color: #334155;
-    margin-top: 4px;
+    margin-top: 2px;
     text-align: center;
     white-space: nowrap;
 }
@@ -1051,12 +1080,14 @@ div.search-id {
     position: relative;
 }
 
-#remote_id {
+#remote_id, #remote_id input {
     border-radius: 12px;
     border: 1.5px solid #CBD5E1;
     padding: 10px 14px;
-    font-size: 28px;
-    font-weight: 700;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    font-size: 1.9em;
+    font-weight: 800;
+    letter-spacing: 0.8px;
 }
 
 #remote_id:focus {
@@ -1361,7 +1392,6 @@ html.darktheme .card-header {
     border-bottom: none;
 }
 
-html.darktheme .idbox,
 html.darktheme .qr-box {
     background: #FFFFFF;
     border-color: #334155;
