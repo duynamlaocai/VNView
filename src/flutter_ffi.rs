@@ -2362,6 +2362,17 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
                 .unwrap()
                 .conn_state_str()
                 .to_owned()
+        } else if key == "input_edit" {
+            if let Some((del_str, text)) = param.split_once(':') {
+                let deletions = del_str.parse::<usize>().unwrap_or(0).min(64);
+                for _ in 0..deletions {
+                    s.input_key("VK_BACK", false, true, false, false, false, false);
+                }
+                if !text.is_empty() {
+                    s.input_string(text);
+                }
+            }
+            "ok".to_owned()
         } else if key == "set_clipboard" {
             if !param.is_empty() {
                 let mut cb = hbb_common::message_proto::Clipboard::new();

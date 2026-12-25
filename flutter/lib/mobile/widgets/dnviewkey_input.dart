@@ -210,10 +210,22 @@ class DnviewkeyController extends TextEditingController {
       return;
     }
 
-    // Mid-word replacement (e.g. Laban Key / Gboard rewriting the whole word on tone mark):
-    // fast 12ms settle keeps Vietnamese typing instant while coalescing multi-step rewrites.
+    // Mid-word replacement:
+    // - Single-char replacement (Apple keyboard adding accent to last char): 12ms.
+    // - Multi-char whole-word rewrite (Laban Key / Gboard): wait 140ms or until word boundary
+    //   so rapid Telex/VNI typing commits cleanly in one atomic edit instead of flickering.
+    final oldClusters = _sent.characters.toList();
+    final nextClusters = _committed.characters.toList();
+    var prefix = 0;
+    while (prefix < oldClusters.length &&
+        prefix < nextClusters.length &&
+        oldClusters[prefix] == nextClusters[prefix]) {
+      prefix++;
+    }
+    final deletions = oldClusters.length - prefix;
+    final settleMs = deletions >= 2 ? 140 : 12;
     _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 12), () {
+    _commitTimer = Timer(Duration(milliseconds: settleMs), () {
       _commitTimer = null;
       if (_accepting) {
         _synchronize();

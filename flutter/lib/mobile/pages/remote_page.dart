@@ -227,26 +227,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _textController.addListener(_onSoftKeyboardTextChanged);
     _dnviewkeyController = DnviewkeyController(
       onEdit: (deletions, text) {
-        if (deletions == 0 && text.isNotEmpty) {
-          unawaited(bind.sessionInputString(sessionId: sessionId, value: text));
-          return true;
-        }
-        _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
-          for (int i = 0; i < deletions; i++) {
-            await bind.sessionInputKey(
-                sessionId: sessionId,
-                name: 'VK_BACK',
-                down: false,
-                press: true,
-                alt: false,
-                ctrl: false,
-                shift: false,
-                command: false);
-          }
-          if (text.isNotEmpty) {
-            await bind.sessionInputString(sessionId: sessionId, value: text);
-          }
-        });
+        if (deletions == 0 && text.isEmpty) return true;
+        bind.sessionGetCommonSync(
+          sessionId: sessionId,
+          key: 'input_edit',
+          param: '$deletions:$text',
+        );
         return true;
       },
       onKey: (vkCode) {
@@ -254,17 +240,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             ? 'VK_BACK'
             : (vkCode == DnviewkeyWire.vkReturn ? 'VK_RETURN' : null);
         if (keyName == null) return;
-        _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
-          await bind.sessionInputKey(
-              sessionId: sessionId,
-              name: keyName,
-              down: false,
-              press: true,
-              alt: false,
-              ctrl: false,
-              shift: false,
-              command: false);
-        });
+        if (keyName == 'VK_BACK') {
+          bind.sessionGetCommonSync(
+            sessionId: sessionId,
+            key: 'input_edit',
+            param: '1:',
+          );
+          return;
+        }
+        unawaited(bind.sessionInputKey(
+            sessionId: sessionId,
+            name: keyName,
+            down: false,
+            press: true,
+            alt: false,
+            ctrl: false,
+            shift: false,
+            command: false));
       },
     );
     if (isAndroid) {
@@ -295,22 +287,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           final args = call.arguments as Map?;
           final int deletions = (args?['deletions'] as num?)?.toInt() ?? 0;
           final String text = (args?['text'] as String?) ?? '';
-          _crossdeskKbQueue = _crossdeskKbQueue.then((_) async {
-            for (int i = 0; i < deletions; i++) {
-              await bind.sessionInputKey(
-                  sessionId: sessionId,
-                  name: 'VK_BACK',
-                  down: false,
-                  press: true,
-                  alt: false,
-                  ctrl: false,
-                  shift: false,
-                  command: false);
-            }
-            if (text.isNotEmpty) {
-              await bind.sessionInputString(sessionId: sessionId, value: text);
-            }
-          });
+          bind.sessionGetCommonSync(
+            sessionId: sessionId,
+            key: 'input_edit',
+            param: '$deletions:$text',
+          );
         } else if (call.method == 'on_key') {
           final args = call.arguments as Map?;
           final int code = (args?['code'] as num?)?.toInt() ?? 0;
@@ -826,17 +807,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             content == '《》' ||
             content == '（）' ||
             content == '【】');
-    _enqueueSoftKb(() async {
-      for (var i = 0; i < backspaces; i++) {
-        await _sendSoftKbKey('VK_BACK');
+    if (content == '\n' && backspaces == 0) {
+      unawaited(_sendSoftKbKey('VK_RETURN'));
+    } else if (content == ' ' && backspaces == 0) {
+      unawaited(_sendSoftKbKey('VK_SPACE'));
+    } else {
+      bind.sessionGetCommonSync(
+        sessionId: sessionId,
+        key: 'input_edit',
+        param: '$backspaces:$content',
+      );
+      if (shouldOpenVirtualKb && mounted) {
+        openSystemKeyboard();
       }
-      if (content.isNotEmpty) {
-        await _sendSoftKbText(content);
-        if (shouldOpenVirtualKb && mounted) {
-          openSystemKeyboard();
-        }
-      }
-    });
+    }
   }
 
   void _flushSoftKeyboardInput() {
