@@ -1576,7 +1576,10 @@ function updatePasswordArea() {
             password_cache[3] = approve_mode;
             update = true;
         }
-        if (update) passwordArea.update();
+        if (update) {
+            passwordArea.update();
+            app.update();
+        }
         updatePasswordArea();
     });
 }

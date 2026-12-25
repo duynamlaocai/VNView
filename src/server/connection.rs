@@ -1389,12 +1389,8 @@ impl Connection {
             }
         }
         video_service::notify_video_frame_fetched(id, None);
-        if conn.authorized {
-			let unattended = Config::get_option("unattended-access");
-			if unattended != "true" {
-				password::update_temporary_password();
-			}
-        }
+        // Keep temporary password stable after a session ends so QR / password
+        // does not silently rotate unless explicitly refreshed by the user.
         if let Err(err) = conn.try_port_forward_loop(&mut rx_from_cm).await {
             conn.on_close(&err.to_string(), false).await;
             raii::AuthedConnID::check_remove_session(conn.inner.id(), conn.session_key());
