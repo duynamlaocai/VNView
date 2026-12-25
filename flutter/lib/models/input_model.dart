@@ -327,10 +327,26 @@ class ToReleaseKeys {
 }
 
 class InputModel {
+  static final ValueNotifier<bool> globalCursorSuppressed =
+      ValueNotifier<bool>(false);
   final WeakReference<FFI> parent;
   String keyboardMode = '';
-  bool virtualMouseActive = false;
-  bool keyboardLockMouse = false;
+  bool _virtualMouseActive = false;
+  bool _keyboardLockMouse = false;
+
+  bool get virtualMouseActive => _virtualMouseActive;
+  set virtualMouseActive(bool v) {
+    if (_virtualMouseActive == v) return;
+    _virtualMouseActive = v;
+    globalCursorSuppressed.value = _virtualMouseActive || _keyboardLockMouse;
+  }
+
+  bool get keyboardLockMouse => _keyboardLockMouse;
+  set keyboardLockMouse(bool v) {
+    if (_keyboardLockMouse == v) return;
+    _keyboardLockMouse = v;
+    globalCursorSuppressed.value = _virtualMouseActive || _keyboardLockMouse;
+  }
 
   // keyboard
   var shift = false;

@@ -2531,6 +2531,16 @@ class CursorPaint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: InputModel.globalCursorSuppressed,
+      builder: (context, suppressed, _) {
+        if (suppressed) return const Offstage();
+        return _buildCursor(context);
+      },
+    );
+  }
+
+  Widget _buildCursor(BuildContext context) {
     final m = Provider.of<CursorModel>(context);
     final c = Provider.of<CanvasModel>(context);
     final ffiModel = Provider.of<FfiModel>(context);
