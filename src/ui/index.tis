@@ -640,6 +640,13 @@ class App: Reactor.Component
                                         <li #more-terminal>{translate('Remote Terminal')}</li>
                                         <li #more-tunnel>{translate('TCP Tunneling')}</li>
                                     </menu>
+                                    <div .pw-toggle-inline style={"margin-top:8px;" + (handler.is_option_fixed("unattended-access") ? "opacity:0.5;" : "")}>
+                                        <span id="unattendedlabel">{translate('Unattended Access')}</span>
+                                        <label .toggle-switch tabindex="0" title={translate('Keep the current password to allow access to this device at any time, even when no one is present.')}>
+                                            <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked={handler.get_option("unattended-access") ? true : false} />
+                                            <span .toggle-slider />
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1077,6 +1084,25 @@ class App: Reactor.Component
 	}
 
 
+    event click $(#unattendedcheckbox) (_, me) {
+        if (handler.server_settings_locked()) {
+            me.state.checked = handler.get_option("unattended-access") == "true";
+            serverSettingLocked("unattended-access");
+            return;
+        }
+        if (handler.is_option_fixed("unattended-access")) {
+            me.state.checked = handler.get_option("unattended-access") == "true";
+            return;
+        }
+        if (me.state.checked) {
+            handler.set_option("unattended-access", "true");
+            $(#unattendedlabel).style.set{color: "#333"};
+        } else {
+            handler.set_option("unattended-access", "");
+            $(#unattendedlabel).style.set{color: "#94A3B8"};
+        }
+    }
+
 	event click $(button#connect) {
         this.newRemote("connect");
     }
@@ -1407,8 +1433,6 @@ class PasswordArea: Reactor.Component {
     }
 
     function render() {
-        var isunattended = handler.get_option("unattended-access");
-        var unattendedStyle = handler.is_option_fixed("unattended-access") ? "opacity:0.5;" : "";
 		var is_sso = handler.get_option("sso-login");
 		if (is_sso) {
 			return
@@ -1423,50 +1447,22 @@ class PasswordArea: Reactor.Component {
 		var copy_svg = <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>;
 		var regen_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>;
 		var pw_actions = key_confirmed ? <div .pw-actions-row>
-			<div #pw-eye-toggle .pw-icon-btn tabindex="0" title={password_visible ? translate('Hide') : translate('Show')}>{eye_svg}</div>
 			<div #pw-copy-pill class={pw_copied_state ? "pw-pill copied" : "pw-pill"} tabindex="0" title={translate('Copy')}>{copy_svg}{pw_copied_state ? translate('Copied') : translate('Copy')}</div>
 			<div #pw-regen-pill .pw-pill tabindex="0" title={translate('Refresh')}>{regen_svg}{translate('Refresh')}</div>
-			<div #edit-pill .pw-pill tabindex="0" title={translate('Password settings')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Set')}</div>
 		</div> : "";
-		if (isunattended) {
-			return
-			<div .password-area>
-				<div .pw-label-row>
-					<div .pw-label>{translate('Password')}</div>
-					<div style="width:*;" />
-					<div .pw-toggle-inline style={unattendedStyle}>
-						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch tabindex="0" title={translate('Keep the current password to allow access to this device at any time, even when no one is present.')}>
-						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" checked />
-						    <span .toggle-slider />
-						</label>
-					</div>
-				</div>
-				<div .pw-value-row>
+		return
+		<div .password-area>
+			<div .pw-label-row>
+				<div .pw-label>{translate('Password')}</div>
+			</div>
+			<div .pw-value-row>
+				<div .pw-inline-box style="flow:horizontal;vertical-align:middle;border-spacing:6px;">
 					<PasswordEyeArea visible={password_visible} />
-					{pw_actions}
+					{key_confirmed ? <div #pw-eye-toggle .pw-icon-btn tabindex="0" title={password_visible ? translate('Hide') : translate('Show')}>{eye_svg}</div> : ""}
 				</div>
-			</div>;
-		} else {
-			return
-			<div .password-area>
-				<div .pw-label-row>
-					<div .pw-label>{translate('Password')}</div>
-					<div style="width:*;" />
-					<div .pw-toggle-inline style={unattendedStyle}>
-						<span id="unattendedlabel">{translate('Unattended Access')}</span>
-						<label .toggle-switch tabindex="0" title={translate('Keep the current password to allow access to this device at any time, even when no one is present.')}>
-						    <input type="checkbox" id="unattendedcheckbox" name="unattendedcheckbox" />
-						    <span .toggle-slider />
-						</label>
-					</div>
-				</div>
-				<div .pw-value-row>
-					<PasswordEyeArea visible={password_visible} />
-					{pw_actions}
-				</div>
-			</div>;
-		}
+				{pw_actions}
+			</div>
+		</div>;
     }
 
     event click $(#pw-eye-toggle, #pw-eye-toggle *) (evt) {
@@ -1498,31 +1494,6 @@ class PasswordArea: Reactor.Component {
         handler.update_temporary_password();
         password_cache[0] = handler.temporary_password();
         passwordArea.update();
-    }
-
-    event click $(#edit-pill) {
-        if (serverSettingLocked("password")) return;
-        passwordSettingsOpen = true;
-        app.update();
-    }
-
-    event click $(#unattendedcheckbox) (_, me) {
-		if (handler.server_settings_locked()) {
-			me.state.checked = handler.get_option("unattended-access") == "true";
-			serverSettingLocked("unattended-access");
-			return;
-		}
-		if (handler.is_option_fixed("unattended-access")) {
-			me.state.checked = handler.get_option("unattended-access") == "true";
-			return;
-		}
-		if (me.state.checked) {
-			handler.set_option("unattended-access", "true");
-			$(#unattendedlabel).style.set{color: "#333"};
-		} else {
-			handler.set_option("unattended-access", "");
-			$(#unattendedlabel).style.set{color: "#94A3B8"};
-		}
     }
 }
 
