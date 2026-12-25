@@ -316,8 +316,8 @@ class _QrScanPageState extends State<QrScanPage> {
                           : const Icon(Icons.photo_library_rounded),
                       label: Text(
                         _decodingGallery
-                            ? 'Đang quét ảnh...'
-                            : 'Chọn ảnh từ thư viện để quét',
+                            ? 'Đang quét...'
+                            : 'Chọn ảnh',
                         style: const TextStyle(
                           fontFamily: 'VNFont',
                           fontSize: 15,

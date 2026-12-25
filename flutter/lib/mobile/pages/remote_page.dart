@@ -102,6 +102,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _pcModAlt = false;
   bool _pcModShift = false;
   bool _pcModWin = false;
+  bool _pcKbStartInPcKeys = false;
+  static const String _kIosSkipSessionPromptOption = 'ios-skip-session-prompt';
+  static const String _kIosKeepAliveDefaultOption = 'ios-keepalive-default';
+  static const String _kIosClipboardDefaultOption = 'ios-clipboard-default';
   static const String _kCustomSysKbPcKeysOption = 'custom-syskb-pc-keys';
   static const List<String> _allPcBarKeyOptions = [
     'Esc',
@@ -436,8 +440,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> _promptIosSessionOptionsOnce() async {
     if (!isIOS || _sessionPrefsPrompted || !mounted) return;
     _sessionPrefsPrompted = true;
-    bool keepAlive = _keepAliveThisSession;
-    bool allowClipboard = true;
+    final skipPrompt =
+        bind.mainGetLocalOption(key: _kIosSkipSessionPromptOption) == 'Y';
+    final savedKeep =
+        bind.mainGetLocalOption(key: _kIosKeepAliveDefaultOption) != 'N';
+    final savedClip =
+        bind.mainGetLocalOption(key: _kIosClipboardDefaultOption) != 'N';
+    if (skipPrompt) {
+      _keepAliveThisSession = savedKeep;
+      _clipboardAllowedThisSession = savedClip;
+      unawaited(_setIosKeepAlive(_keepAliveThisSession));
+      if (_clipboardAllowedThisSession) {
+        await _pushIosClipboardToPc(force: true);
+      }
+      return;
+    }
+
+    bool keepAlive = savedKeep;
+    bool allowClipboard = savedClip;
+    bool dontAskAgain = false;
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -493,6 +514,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     value: allowClipboard,
                     onChanged: (v) => setDlgState(() => allowClipboard = v),
                   ),
+                  const Divider(color: Colors.white12, height: 12),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: MyTheme.accent,
+                    checkColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                    title: const Text(
+                      'Ẩn đi, không hỏi lại nữa',
+                      style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    value: dontAskAgain,
+                    onChanged: (v) =>
+                        setDlgState(() => dontAskAgain = v ?? false),
+                  ),
                 ],
               ),
               actions: [
@@ -518,6 +557,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (confirmed == true) {
       _keepAliveThisSession = keepAlive;
       _clipboardAllowedThisSession = allowClipboard;
+      await bind.mainSetLocalOption(
+        key: _kIosKeepAliveDefaultOption,
+        value: keepAlive ? 'Y' : 'N',
+      );
+      await bind.mainSetLocalOption(
+        key: _kIosClipboardDefaultOption,
+        value: allowClipboard ? 'Y' : 'N',
+      );
+      if (dontAskAgain) {
+        await bind.mainSetLocalOption(
+          key: _kIosSkipSessionPromptOption,
+          value: 'Y',
+        );
+      }
       unawaited(_setIosKeepAlive(_keepAliveThisSession));
       if (_clipboardAllowedThisSession) {
         await _pushIosClipboardToPc(force: true);
@@ -1136,6 +1189,54 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             ),
           ),
+          // Expand into full real PC keyboard layout
+          InkWell(
+            onTap: () {
+              if (isIOS) {
+                _dnviewkeyController.stop(_mobileFocusNode);
+              } else {
+                _mobileFocusNode.unfocus();
+              }
+              SystemChannels.textInput.invokeMethod('TextInput.hide');
+              setState(() {
+                _showEdit = false;
+                _pcKbStartInPcKeys = true;
+                _showPcKeyboard = true;
+                gFFI.inputModel.keyboardLockMouse = false;
+              });
+            },
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: Color(0xFF1E3A8A),
+                border: Border(
+                  right: BorderSide(color: Colors.white12, width: 0.8),
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'PC',
+                    style: TextStyle(
+                      fontFamily: 'VNFont',
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  SizedBox(width: 2),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ],
+              ),
+            ),
+          ),
           // Middle: scrollable PC keys
           Expanded(
             child: ListView.separated(
@@ -1331,8 +1432,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                         bottom: 0,
                                         child: PcVirtualKeyboard(
                                           ffi: gFFI,
+                                          startInPcKeys: _pcKbStartInPcKeys,
                                           onClose: () => setState(() {
                                             _showPcKeyboard = false;
+                                            _pcKbStartInPcKeys = false;
                                             gFFI.inputModel.keyboardLockMouse =
                                                 false;
                                           }),

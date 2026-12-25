@@ -1094,18 +1094,18 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpenSystemKeyboard ?? widget.onOpenKeyboard,
               child: const Padding(
-                padding: EdgeInsets.fromLTRB(6, 4, 6, 0),
+                padding: EdgeInsets.fromLTRB(6, 4, 6, 2),
                 child: SizedBox(
-                  width: 44,
-                  height: 28,
+                  width: 48,
+                  height: 34,
                   child: Icon(
                     Icons.keyboard_rounded,
                     color: Colors.white,
-                    size: 24,
+                    size: 30,
                     shadows: [
                       Shadow(
                         color: Colors.black87,
-                        blurRadius: 4,
+                        blurRadius: 5,
                         offset: Offset(0, 1),
                       ),
                     ],
@@ -1117,25 +1117,20 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleVisible,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-              child: Container(
-                width: 44,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white60, width: 1.2),
-                ),
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+              child: SizedBox(
+                width: 48,
+                height: 34,
                 child: Icon(
                   widget.visible
                       ? Icons.keyboard_arrow_down
                       : Icons.keyboard_arrow_up,
                   color: Colors.white,
-                  size: 20,
+                  size: 34,
                   shadows: const [
                     Shadow(
                       color: Colors.black87,
-                      blurRadius: 4,
+                      blurRadius: 5,
                       offset: Offset(0, 1),
                     ),
                   ],

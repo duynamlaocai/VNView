@@ -10,11 +10,13 @@ enum _KbMode { alpha, symbols1, symbols2, pcKeys, shortcuts }
 class PcVirtualKeyboard extends StatefulWidget {
   final FFI ffi;
   final VoidCallback onClose;
+  final bool startInPcKeys;
 
   const PcVirtualKeyboard({
     super.key,
     required this.ffi,
     required this.onClose,
+    this.startInPcKeys = false,
   });
 
   @override
@@ -56,6 +58,7 @@ class _PcVirtualKeyboardState extends State<PcVirtualKeyboard> {
   @override
   void initState() {
     super.initState();
+    _mode = widget.startInPcKeys ? _KbMode.pcKeys : _KbMode.alpha;
     _dnController = DnviewkeyController(
       onEdit: (deletions, text) {
         _enqueueEdit(deletions, text);

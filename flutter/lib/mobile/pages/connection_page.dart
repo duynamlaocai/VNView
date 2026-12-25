@@ -205,7 +205,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                 onPressed: () => _openQrScanner(context),
                 icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
                 label: const Text(
-                  'Quét QR kết nối nhanh',
+                  'Quét QR',
                   style: TextStyle(
                     fontFamily: 'VNFont',
                     fontSize: 15,
@@ -526,7 +526,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
       padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7),
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isDark
               ? Colors.white.withOpacity(0.10)
@@ -734,7 +734,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 22),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(11),
                     ),
                   ),
                   onPressed: onConnect,
