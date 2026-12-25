@@ -26,7 +26,6 @@ import '../widgets/remote_control_panel.dart';
 import 'server_page.dart';
 import 'settings_page.dart';
 import '../widgets/virtual_mouse_pad.dart';
-import '../widgets/pc_virtual_keyboard.dart';
 import 'soft_keyboard_edit.dart';
 import '../widgets/dnviewkey_input.dart';
 
@@ -76,7 +75,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _physicalFocusNode = FocusNode();
   final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
-  var _showPcKeyboard = false;
   final ValueNotifier<bool> _controlPanelVisible = ValueNotifier<bool>(false);
   var _showVirtualMouse = true;
   var _hidePcCursor = false;
@@ -102,53 +100,29 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _pcModAlt = false;
   bool _pcModShift = false;
   bool _pcModWin = false;
-  bool _pcKbStartInPcKeys = false;
   static const String _kIosSkipSessionPromptOption = 'ios-skip-session-prompt';
   static const String _kIosKeepAliveDefaultOption = 'ios-keepalive-default';
   static const String _kIosClipboardDefaultOption = 'ios-clipboard-default';
   static const String _kCustomSysKbPcKeysOption = 'custom-syskb-pc-keys';
   static const List<String> _allPcBarKeyOptions = [
-    'Esc',
-    'Tab',
-    'Ctrl',
-    'Alt',
-    'Shift',
-    'Win',
-    'Del',
-    'Ctrl+A',
-    'Ctrl+C',
-    'Ctrl+V',
-    'Ctrl+X',
-    'Ctrl+Z',
-    'Ctrl+Y',
-    'Ctrl+S',
-    'Ctrl+F',
-    'Alt+Tab',
-    'Alt+F4',
-    'Win+D',
-    'Win+E',
-    '←',
-    '↑',
-    '↓',
-    '→',
-    'Home',
-    'End',
-    'PgUp',
-    'PgDn',
-    'PrtSc',
-    'F1',
-    'F2',
-    'F3',
-    'F4',
-    'F5',
-    'F6',
-    'F7',
-    'F8',
-    'F9',
-    'F10',
-    'F11',
-    'F12',
+    'Esc', 'Tab', 'Ctrl', 'Alt', 'Shift', 'Win', 'Del',
+    'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+S', 'Ctrl+F',
+    'Alt+Tab', 'Alt+F4', 'Win+D', 'Win+E', 'Win+R', 'Win+L',
+    '←', '↑', '↓', '→', 'Home', 'End', 'PgUp', 'PgDn', 'PrtSc',
+    'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
     'Ctrl+Alt+Del',
+  ];
+  static const List<String> _fullPcKeyboardCatalog = [
+    'Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+    'PrtSc', 'ScrollLock', 'Pause', 'Ins', 'Del', 'Home', 'End', 'PgUp', 'PgDn',
+    'Tab', 'CapsLock', 'Space', 'Enter', 'Backspace', 'Menu',
+    'Ctrl', 'Alt', 'Shift', 'Win', '←', '↑', '↓', '→',
+    'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+S', 'Ctrl+F',
+    'Ctrl+W', 'Ctrl+T', 'Ctrl+N', 'Ctrl+R', 'Alt+Tab', 'Alt+F4',
+    'Win+D', 'Win+E', 'Win+R', 'Win+L', 'Ctrl+Shift+Esc', 'Ctrl+Alt+Del',
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
   ];
   List<String> _pcBarKeys = [
     'Esc',
@@ -843,7 +817,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         }
         await _sendSoftKbText(content);
         if (shouldOpenVirtualKb && mounted) {
-          openKeyboard();
+          openSystemKeyboard();
         }
       }
     });
@@ -902,19 +876,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void openSystemKeyboard() {
     if (isAndroid) {
-      if (_showPcKeyboard) {
-        setState(() {
-          _showPcKeyboard = false;
-          gFFI.inputModel.keyboardLockMouse = false;
-        });
-      }
       unawaited(_keyboardChannel.invokeMethod('toggle'));
       return;
     }
     final nextShow = !_showEdit;
     unawaited(gFFI.invokeMethod("enable_soft_keyboard", nextShow));
     setState(() {
-      _showPcKeyboard = false;
       gFFI.inputModel.keyboardLockMouse = false;
       _showEdit = nextShow;
     });
@@ -941,7 +908,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       final parsed = raw
           .split(',')
           .map((e) => e.trim())
-          .where((e) => _allPcBarKeyOptions.contains(e))
+          .where((e) => _fullPcKeyboardCatalog.contains(e))
           .toList();
       if (parsed.isNotEmpty) {
         _pcBarKeys = parsed;
@@ -1026,6 +993,30 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       case 'PrtSc':
         await tapVk('VK_SNAPSHOT');
         break;
+      case 'ScrollLock':
+        await tapVk('VK_SCROLL');
+        break;
+      case 'Pause':
+        await tapVk('VK_PAUSE');
+        break;
+      case 'Ins':
+        await tapVk('VK_INSERT');
+        break;
+      case 'CapsLock':
+        await tapVk('VK_CAPITAL');
+        break;
+      case 'Space':
+        await tapVk('VK_SPACE');
+        break;
+      case 'Enter':
+        await tapVk('VK_RETURN');
+        break;
+      case 'Backspace':
+        await tapVk('VK_BACK');
+        break;
+      case 'Menu':
+        await tapVk('VK_APPS');
+        break;
       case '←':
         await tapVk('VK_LEFT');
         break;
@@ -1062,6 +1053,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       case 'Ctrl+F':
         await tapVk('VK_F', ctrl: true);
         break;
+      case 'Ctrl+W':
+        await tapVk('VK_W', ctrl: true);
+        break;
+      case 'Ctrl+T':
+        await tapVk('VK_T', ctrl: true);
+        break;
+      case 'Ctrl+N':
+        await tapVk('VK_N', ctrl: true);
+        break;
+      case 'Ctrl+R':
+        await tapVk('VK_R', ctrl: true);
+        break;
       case 'Alt+Tab':
         await tapVk('VK_TAB', alt: true);
         break;
@@ -1074,19 +1077,30 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       case 'Win+E':
         await tapVk('VK_E', command: true);
         break;
+      case 'Win+R':
+        await tapVk('VK_R', command: true);
+        break;
+      case 'Win+L':
+        await tapVk('VK_L', command: true);
+        break;
+      case 'Ctrl+Shift+Esc':
+        await tapVk('VK_ESCAPE', ctrl: true, shift: true);
+        break;
       case 'Ctrl+Alt+Del':
         await bind.sessionCtrlAltDel(sessionId: sessionId);
         break;
       default:
         if (label.startsWith('F') && label.length <= 3) {
           await tapVk('VK_$label');
+        } else if (label.length == 1 && RegExp(r'^[A-Z0-9]$').hasMatch(label)) {
+          await tapVk('VK_$label');
         }
         break;
     }
   }
 
-  void _showCustomizePcBarDialog() {
-    final selected = List<String>.from(_pcBarKeys);
+  void _showFullPcKeyboardPicker(
+      List<String> selected, VoidCallback refreshParent) {
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1095,7 +1109,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
-            'Tùy chỉnh phím PC',
+            'Toàn bộ phím PC',
             style: TextStyle(
                 color: Colors.white,
                 fontSize: 16,
@@ -1103,11 +1117,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
           content: SizedBox(
             width: double.maxFinite,
+            height: 360,
             child: SingleChildScrollView(
               child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _allPcBarKeyOptions.map((k) {
+                spacing: 6,
+                runSpacing: 6,
+                children: _fullPcKeyboardCatalog.map((k) {
                   final active = selected.contains(k);
                   return FilterChip(
                     label: Text(k),
@@ -1123,11 +1138,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     onSelected: (v) {
                       setDlgState(() {
                         if (v) {
-                          selected.add(k);
+                          if (!selected.contains(k)) selected.add(k);
                         } else if (selected.length > 1) {
                           selected.remove(k);
                         }
                       });
+                      refreshParent();
                     },
                   );
                 }).toList(),
@@ -1135,22 +1151,110 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child:
-                  const Text('Hủy', style: TextStyle(color: Colors.white70)),
-            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2563EB)),
-              onPressed: () {
-                _saveCustomPcBarKeys(selected);
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Lưu', style: TextStyle(color: Colors.white)),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Xong', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showCustomizePcBarDialog() {
+    final selected = List<String>.from(_pcBarKeys);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final mergedOptions = <String>[
+            ..._allPcBarKeyOptions,
+            ...selected.where((k) => !_allPcBarKeyOptions.contains(k)),
+          ];
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1C1F26),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Tùy chỉnh phím PC',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _showFullPcKeyboardPicker(
+                      selected, () => setDlgState(() {})),
+                  icon: const Icon(Icons.apps_rounded,
+                      color: Color(0xFF60A5FA), size: 18),
+                  label: const Text(
+                    'Thêm phím',
+                    style: TextStyle(
+                        color: Color(0xFF60A5FA),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: mergedOptions.map((k) {
+                    final active = selected.contains(k);
+                    return FilterChip(
+                      label: Text(k),
+                      selected: active,
+                      selectedColor: const Color(0xFF2563EB),
+                      checkmarkColor: Colors.white,
+                      backgroundColor: const Color(0xFF2B313D),
+                      labelStyle: TextStyle(
+                        color: active ? Colors.white : Colors.white70,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                      onSelected: (v) {
+                        setDlgState(() {
+                          if (v) {
+                            if (!selected.contains(k)) selected.add(k);
+                          } else if (selected.length > 1) {
+                            selected.remove(k);
+                          }
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Hủy',
+                    style: TextStyle(color: Colors.white70)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB)),
+                onPressed: () {
+                  _saveCustomPcBarKeys(selected);
+                  Navigator.of(ctx).pop();
+                },
+                child:
+                    const Text('Lưu', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1166,7 +1270,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       ),
       child: Row(
         children: [
-          // Far left: customize keys button
+          // Far left: customize & add full PC keys button
           InkWell(
             onTap: _showCustomizePcBarDialog,
             child: Container(
@@ -1185,85 +1289,51 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          // Expand into full real PC keyboard layout
-          InkWell(
-            onTap: () {
-              if (isIOS) {
-                _dnviewkeyController.stop(_mobileFocusNode);
-              } else {
-                _mobileFocusNode.unfocus();
-              }
-              SystemChannels.textInput.invokeMethod('TextInput.hide');
-              setState(() {
-                _showEdit = false;
-                _pcKbStartInPcKeys = true;
-                _showPcKeyboard = true;
-                gFFI.inputModel.keyboardLockMouse = false;
-              });
-            },
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E3A8A),
-                border: Border(
-                  right: BorderSide(color: Colors.white12, width: 0.8),
-                ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'PC',
-                    style: TextStyle(
-                      fontFamily: 'VNFont',
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  SizedBox(width: 2),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Middle: scrollable PC keys
+          // Middle: press-and-hold reorderable PC keys
           Expanded(
-            child: ListView.separated(
+            child: ReorderableListView.builder(
               scrollDirection: Axis.horizontal,
+              buildDefaultDragHandles: false,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               itemCount: _pcBarKeys.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              onReorder: (oldIndex, newIndex) {
+                if (newIndex > oldIndex) newIndex -= 1;
+                final updated = List<String>.from(_pcBarKeys);
+                final item = updated.removeAt(oldIndex);
+                updated.insert(newIndex, item);
+                _saveCustomPcBarKeys(updated);
+              },
               itemBuilder: (_, idx) {
                 final label = _pcBarKeys[idx];
                 final isLatched = (label == 'Ctrl' && _pcModCtrl) ||
                     (label == 'Alt' && _pcModAlt) ||
                     (label == 'Shift' && _pcModShift) ||
                     (label == 'Win' && _pcModWin);
-                return Material(
-                  color: isLatched
-                      ? const Color(0xFF2563EB)
-                      : const Color(0xFF2A303C),
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _sendPcBarKey(label),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      alignment: Alignment.center,
-                      child: Text(
-                        label,
-                        style: const TextStyle(
-                          fontFamily: 'VNFont',
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                return ReorderableDelayedDragStartListener(
+                  key: ValueKey('pcbar_$label'),
+                  index: idx,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Material(
+                      color: isLatched
+                          ? const Color(0xFF2563EB)
+                          : const Color(0xFF2A303C),
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _sendPcBarKey(label),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          alignment: Alignment.center,
+                          child: Text(
+                            label,
+                            style: const TextStyle(
+                              fontFamily: 'VNFont',
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1296,21 +1366,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
-  void openKeyboard() {
-    gFFI.invokeMethod("enable_soft_keyboard", false);
-    if (isAndroid) {
-      unawaited(_keyboardChannel.invokeMethod('close'));
-    }
-    if (_mobileFocusNode.hasFocus) {
-      _mobileFocusNode.unfocus();
-    }
-    setState(() {
-      _showEdit = false;
-      _showPcKeyboard = !_showPcKeyboard;
-      gFFI.inputModel.keyboardLockMouse = false;
-    });
-  }
-  
   Widget _bottomWidget() => _showGestureHelp ? getGestureHelp() : Offstage();
 
   @override
@@ -1321,13 +1376,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
-        if (_showPcKeyboard) {
-          setState(() {
-            _showPcKeyboard = false;
-            gFFI.inputModel.keyboardLockMouse = false;
-          });
-          return false;
-        }
         clientClose(sessionId, gFFI.dialogManager);
         return false;
       },
@@ -1420,22 +1468,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                         right: 0,
                                         bottom: 0,
                                         child: _buildSystemKeyboardPcBar(),
-                                      ),
-                                    if (_showPcKeyboard)
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 0,
-                                        child: PcVirtualKeyboard(
-                                          ffi: gFFI,
-                                          startInPcKeys: _pcKbStartInPcKeys,
-                                          onClose: () => setState(() {
-                                            _showPcKeyboard = false;
-                                            _pcKbStartInPcKeys = false;
-                                            gFFI.inputModel.keyboardLockMouse =
-                                                false;
-                                          }),
-                                        ),
                                       ),
                                   ],
                                 ),
@@ -1630,7 +1662,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               !gFFI.inputModel.keyboardLockMouse) {
             paints.add(CursorPaint(widget.id));
           }
-          if (_showVirtualMouse && !_showPcKeyboard) {
+          if (_showVirtualMouse) {
             paints.add(VirtualMousePad(ffi: gFFI));
           }
           if (_tiltTargetOrientation != null &&
@@ -1682,7 +1714,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             if (gFFI.ffiModel.pi.isSet.isFalse ||
                 gFFI.ffiModel.pi.displays.isEmpty ||
                 kbVisible ||
-                _showPcKeyboard ||
                 _showGestureHelp) {
               return const Offstage();
             }
@@ -1724,7 +1755,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 onClose: () => _controlPanelVisible.value = false,
                 onToggleVisible: () =>
                     _controlPanelVisible.value = !_controlPanelVisible.value,
-                onOpenKeyboard: openKeyboard,
+                onOpenKeyboard: openSystemKeyboard,
                 onOpenSystemKeyboard: openSystemKeyboard,
                 onOpenDisplayOptions: () {
                   setState(() => _showEdit = false);

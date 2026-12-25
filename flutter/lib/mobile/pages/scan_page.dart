@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_code_scanner/qr_code_scanner.dart';
@@ -174,38 +175,94 @@ class _QrScanPageState extends State<QrScanPage> {
       if (picked == null) {
         return;
       }
+
+      // On iOS, use native Vision + CIDetector to find QR codes anywhere in full-res photos/screenshots
+      if (Platform.isIOS) {
+        try {
+          const channel = MethodChannel('com.vnview.app/session_keepalive');
+          final nativeQr = await channel.invokeMethod<String>(
+            'decode_qr_image',
+            {'path': picked.path},
+          );
+          if (nativeQr != null && nativeQr.trim().isNotEmpty) {
+            _handleScannedText(nativeQr);
+            return;
+          }
+        } catch (_) {}
+      }
+
       final bytes = await File(picked.path).readAsBytes();
       final decodedImg = img.decodeImage(bytes);
       if (decodedImg == null) {
         showToast('Không đọc được ảnh đã chọn');
         return;
       }
-      // Downscale very large screenshots to keep ZXing fast and reliable
-      final img.Image target = (decodedImg.width > 1600 || decodedImg.height > 1600)
+
+      String? tryDecodeImage(img.Image srcImg) {
+        final pixels = Int32List(srcImg.width * srcImg.height);
+        for (int y = 0; y < srcImg.height; y++) {
+          for (int x = 0; x < srcImg.width; x++) {
+            final p = srcImg.getPixel(x, y);
+            pixels[y * srcImg.width + x] = (0xFF << 24) |
+                (p.r.toInt() << 16) |
+                (p.g.toInt() << 8) |
+                p.b.toInt();
+          }
+        }
+        final source = RGBLuminanceSource(srcImg.width, srcImg.height, pixels);
+        final reader = QRCodeReader();
+        for (final binarizer in [
+          HybridBinarizer(source),
+          GlobalHistogramBinarizer(source),
+        ]) {
+          try {
+            final res = reader.decode(BinaryBitmap(binarizer));
+            if (res.text.isNotEmpty) return res.text;
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      final img.Image base = (decodedImg.width > 1800 || decodedImg.height > 1800)
           ? img.copyResize(
               decodedImg,
-              width: decodedImg.width >= decodedImg.height ? 1400 : null,
-              height: decodedImg.height > decodedImg.width ? 1400 : null,
+              width: decodedImg.width >= decodedImg.height ? 1600 : null,
+              height: decodedImg.height > decodedImg.width ? 1600 : null,
             )
           : decodedImg;
 
-      final pixels = Int32List(target.width * target.height);
-      for (int y = 0; y < target.height; y++) {
-        for (int x = 0; x < target.width; x++) {
-          final p = target.getPixel(x, y);
-          final r = p.r.toInt();
-          final g = p.g.toInt();
-          final b = p.b.toInt();
-          pixels[y * target.width + x] =
-              (0xFF << 24) | (r << 16) | (g << 8) | b;
+      String? found = tryDecodeImage(base);
+      if (found == null && (base.width > 900 || base.height > 900)) {
+        final smaller = img.copyResize(
+          base,
+          width: base.width >= base.height ? 900 : null,
+          height: base.height > base.width ? 900 : null,
+        );
+        found = tryDecodeImage(smaller);
+      }
+      if (found == null) {
+        // Scan 5 overlapping regions (center + 4 quadrants) for small QR codes in screenshots
+        final w = base.width;
+        final h = base.height;
+        final crops = <List<int>>[
+          [w ~/ 4, h ~/ 4, w ~/ 2, h ~/ 2],
+          [0, 0, (w * 0.6).round(), (h * 0.6).round()],
+          [(w * 0.4).round(), 0, (w * 0.6).round(), (h * 0.6).round()],
+          [0, (h * 0.4).round(), (w * 0.6).round(), (h * 0.6).round()],
+          [(w * 0.4).round(), (h * 0.4).round(), (w * 0.6).round(), (h * 0.6).round()],
+        ];
+        for (final c in crops) {
+          final sub = img.copyCrop(base, x: c[0], y: c[1], width: c[2], height: c[3]);
+          found = tryDecodeImage(sub);
+          if (found != null) break;
         }
       }
 
-      final source = RGBLuminanceSource(target.width, target.height, pixels);
-      final bitmap = BinaryBitmap(HybridBinarizer(source));
-      final reader = QRCodeReader();
-      final result = reader.decode(bitmap);
-      _handleScannedText(result.text);
+      if (found != null && found.isNotEmpty) {
+        _handleScannedText(found);
+      } else {
+        showToast('Không tìm thấy mã QR trong ảnh');
+      }
     } catch (_) {
       showToast('Không tìm thấy mã QR trong ảnh');
     } finally {

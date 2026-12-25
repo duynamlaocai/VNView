@@ -1,6 +1,8 @@
 import UIKit
 import Flutter
 import AVFoundation
+import Vision
+import ImageIO
 
 /// Top-level C-compatible function for the Rust log callback.
 /// Must be a free function (not a closure) for @convention(c) compatibility.
@@ -169,10 +171,63 @@ private final class BackgroundKeepAlive {
         result(UIPasteboard.general.changeCount)
       case "pasteboard_has_strings":
         result(UIPasteboard.general.hasStrings)
+      case "decode_qr_image":
+        if let args = call.arguments as? [String: Any],
+           let path = args["path"] as? String {
+          DispatchQueue.global(qos: .userInitiated).async {
+            let decoded = self.decodeQrFromImageFile(path: path)
+            DispatchQueue.main.async {
+              result(decoded)
+            }
+          }
+        } else {
+          result(nil)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func decodeQrFromImageFile(path: String) -> String? {
+    let url = URL(fileURLWithPath: path)
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+      return nil
+    }
+
+    // 1. Vision framework barcode detector (handles full-screen photos & small/rotated QR codes)
+    let request = VNDetectBarcodesRequest()
+    request.symbologies = [.qr]
+    let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+    do {
+      try handler.perform([request])
+      if let results = request.results {
+        for obs in results {
+          if let payload = obs.payloadStringValue, !payload.isEmpty {
+            return payload
+          }
+        }
+      }
+    } catch {
+      NSLog("[QR] Vision decode error: %@", error.localizedDescription)
+    }
+
+    // 2. Fallback: CoreImage CIDetector
+    let ciImg = CIImage(cgImage: cgImg)
+    if let detector = CIDetector(
+      ofType: CIDetectorTypeQRCode,
+      context: nil,
+      options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+    ) {
+      for feature in detector.features(in: ciImg) {
+        if let qr = feature as? CIQRCodeFeature,
+           let msg = qr.messageString, !msg.isEmpty {
+          return msg
+        }
+      }
+    }
+    return nil
   }
 
   private func setUpBroadcast(controller: FlutterViewController, window: UIWindow?) {
