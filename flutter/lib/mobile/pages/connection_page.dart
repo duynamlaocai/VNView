@@ -190,30 +190,31 @@ class _ConnectionPageState extends State<ConnectionPage> {
           ),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+            child: Obx(() => SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _idEmpty.value
+                          ? const Color(0xFFBFDBFE)
+                          : MyTheme.accent,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: onConnect,
+                    child: Text(
+                      translate('Connect'),
+                      style: const TextStyle(
+                        fontFamily: 'VNFont',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                ),
-                onPressed: () => _openQrScanner(context),
-                icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
-                label: const Text(
-                  'Quét QR',
-                  style: TextStyle(
-                    fontFamily: 'VNFont',
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
+                )),
           ),
         ],
       ),
@@ -723,31 +724,30 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                   size: 18, color: MyTheme.darkGray)),
                         ),
                       )),
-          Obx(() => SizedBox(
-                height: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _idEmpty.value
-                        ? const Color(0xFFBFDBFE)
-                        : MyTheme.accent,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 22),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                  ),
-                  onPressed: onConnect,
-                  child: Text(
-                    translate('Connect'),
-                    style: const TextStyle(
-                      fontFamily: 'VNFont',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+          SizedBox(
+            height: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MyTheme.accent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
                 ),
-              )),
+              ),
+              onPressed: () => _openQrScanner(context),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 19),
+              label: const Text(
+                'Quét QR',
+                style: TextStyle(
+                  fontFamily: 'VNFont',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

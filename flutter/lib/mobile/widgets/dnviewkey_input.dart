@@ -71,6 +71,8 @@ class DnviewkeyController extends TextEditingController {
   String _committed = '';
   bool _accepting = false;
   bool _resetting = false;
+  bool _hadComposing = false;
+  DateTime _lastResetAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _commitTimer;
 
   bool get isAccepting => _accepting;
@@ -114,8 +116,10 @@ class DnviewkeyController extends TextEditingController {
     _commitTimer?.cancel();
     _commitTimer = null;
     _resetting = true;
+    _lastResetAt = DateTime.now();
     _sent = '';
     _committed = '';
+    _hadComposing = false;
     value = const TextEditingValue(
       text: _sentinel,
       selection: TextSelection.collapsed(offset: 1),
@@ -125,24 +129,37 @@ class DnviewkeyController extends TextEditingController {
 
   @override
   set value(TextEditingValue newValue) {
+    final prevText = super.value.text;
     super.value = newValue;
     if (!_resetting && _accepting) {
-      _onValueChanged(newValue);
+      _onValueChanged(newValue, prevText);
     }
   }
 
-  void _onValueChanged(TextEditingValue v) {
+  void _onValueChanged(TextEditingValue v, String prevText) {
     // Sentinel deleted -> Backspace on empty remote line.
     if (!v.text.startsWith(_sentinel)) {
-      onKey(DnviewkeyWire.vkBack);
-      resetContext();
+      if (DateTime.now().difference(_lastResetAt).inMilliseconds > 120) {
+        onKey(DnviewkeyWire.vkBack);
+      }
+      scheduleMicrotask(() {
+        if (_accepting) resetContext();
+      });
       return;
     }
 
     final raw = v.text.substring(1);
     final composing = v.composing;
     final hasComposing = composing.isValid && !composing.isCollapsed;
-    final markedStart = hasComposing ? (composing.start - 1).clamp(0, raw.length) : -1;
+    final composingJustCommitted = _hadComposing && !hasComposing;
+    _hadComposing = hasComposing;
+
+    if (v.text == prevText && !composingJustCommitted) {
+      return;
+    }
+
+    final markedStart =
+        hasComposing ? (composing.start - 1).clamp(0, raw.length) : -1;
 
     if (!hasComposing) {
       _committed = raw;
@@ -155,12 +172,13 @@ class DnviewkeyController extends TextEditingController {
 
     _scheduleOrSync(hasComposing: hasComposing);
 
-    if (!hasComposing &&
-        (_sent.length > _resetThreshold || _sent.contains('\n'))) {
+    if (!hasComposing && _sent.length > _resetThreshold) {
       _commitTimer?.cancel();
       _commitTimer = null;
       _synchronize();
-      resetContext();
+      scheduleMicrotask(() {
+        if (_accepting) resetContext();
+      });
     }
   }
 
@@ -284,7 +302,7 @@ class DnviewkeyHiddenInput extends StatelessWidget {
           controller: controller,
           focusNode: focusNode,
           autofocus: false,
-          autocorrect: true,
+          autocorrect: false,
           enableSuggestions: true,
           showCursor: false,
           maxLines: null,
