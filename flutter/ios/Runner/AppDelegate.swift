@@ -167,6 +167,15 @@ private final class BackgroundKeepAlive {
       case "stop_keepalive":
         BackgroundKeepAlive.shared.stop()
         result(true)
+      case "open_app_settings":
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+          DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+          }
+          result(true)
+        } else {
+          result(false)
+        }
       case "pasteboard_change_count":
         result(UIPasteboard.general.changeCount)
       case "pasteboard_has_strings":

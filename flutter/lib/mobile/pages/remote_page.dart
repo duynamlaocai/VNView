@@ -76,7 +76,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusScopeNode _tvToolbarScope = FocusScopeNode();
   var _showEdit = false; // use soft keyboard
   final ValueNotifier<bool> _controlPanelVisible = ValueNotifier<bool>(false);
-  var _showVirtualMouse = true;
+  var _showVirtualMouse = false;
   var _hidePcCursor = false;
   bool _defaultAudioMuted = false;
   DateTime? _pausedAt;

@@ -36,7 +36,7 @@ class RemoteControlPanel extends StatefulWidget {
     required this.visible,
     required this.showVirtualMouse,
     required this.onToggleVirtualMouse,
-    this.showVirtualMousePad = true,
+    this.showVirtualMousePad = false,
     this.onToggleVirtualMousePad,
     required this.onClose,
     required this.onToggleVisible,

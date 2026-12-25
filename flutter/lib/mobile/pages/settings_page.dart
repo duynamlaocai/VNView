@@ -738,6 +738,27 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 if (mounted) setState(() {});
               },
             ),
+            if (isIOS)
+              SettingsTile.navigation(
+                title: const Text(
+                  'Quyền dán iOS (Luôn cho phép)',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                description: const Text(
+                  'Cài đặt → VNview → Dán từ ứng dụng khác → Cho phép',
+                  style: TextStyle(fontFamily: 'VNFont', fontSize: 12),
+                ),
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                onPressed: (_) async {
+                  try {
+                    await const MethodChannel('com.vnview.app/session_keepalive')
+                        .invokeMethod('open_app_settings');
+                  } catch (_) {}
+                },
+              ),
             if (isAndroid || isIOS)
               SettingsTile.navigation(
                 title: const Text(
