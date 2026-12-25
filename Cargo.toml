@@ -1,6 +1,6 @@
 [package]
 name = "hoptodesk"
-version = "1.46.166"
+version = "1.46.167"
 authors = ["Duy Nam <support@suncloudvn.store>"]
 edition = "2021"
 build= "build.rs"

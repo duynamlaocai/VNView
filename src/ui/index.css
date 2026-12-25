@@ -408,7 +408,7 @@ body {
 .idbox {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
     color: #0F172A;
-    font-size: 1.9em;
+    font-size: 1.55em;
     font-weight: 800;
     letter-spacing: 0.8px;
     height: 1.35em;
@@ -474,7 +474,7 @@ body {
     background: #FFFFFF;
     border: 1px solid #CBD5E1;
     border-radius: 10px;
-    padding: 3px;
+    padding: 2px;
     margin-top: 2px;
     context-menu: selector(menu#qr-ctx-menu);
 }
@@ -483,7 +483,7 @@ body {
     flow: horizontal;
     vertical-align: middle;
     width: *;
-    margin-top: 4px;
+    margin-top: -2px;
     margin-bottom: 2px;
     border-spacing: 6px;
 }
@@ -512,8 +512,8 @@ body {
 }
 
 .qr-box img {
-    width: 152px;
-    height: 152px;
+    width: 170px;
+    height: 170px;
     display: block;
     context-menu: selector(menu#qr-ctx-menu);
 }
@@ -1091,7 +1091,7 @@ div.search-id {
     border: 1.5px solid #CBD5E1;
     padding: 10px 14px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
-    font-size: 1.9em;
+    font-size: 1.55em;
     font-weight: 800;
     letter-spacing: 0.8px;
 }
