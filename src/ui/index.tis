@@ -562,15 +562,15 @@ function renderDeviceQr(show_ip) {
     var qrSrc = "";
     try { qrSrc = handler.generate_2fa_img_src(qrPayload); } catch(e) {}
     if (!qrSrc) return "";
-    return <div .qr-box title="Quét QR bằng VNview Mobile để kết nối nhanh (Chuột phải để sao chép ảnh)">
+    return <div .qr-box>
         <img #qr-img src={qrSrc} />
         <div .qr-footer>
             <div style="width:*;" />
             <div .qr-cap>{qr_copied_state ? "Đã sao chép" : "Quét QR kết nối"}</div>
-            <div #qr-eye-toggle .qr-eye-btn tabindex="0" title="Ẩn mã QR">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </div>
             <div style="width:*;" />
+        </div>
+        <div #qr-eye-toggle .qr-eye-btn tabindex="0" title="Ẩn mã QR">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </div>
         <menu.context #qr-ctx-menu>
             <li #qr-copy-img>Sao chép</li>
