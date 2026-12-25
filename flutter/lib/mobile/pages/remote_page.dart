@@ -1366,29 +1366,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          // ... button: open full interactive Windows PC keys & letters
-          InkWell(
-            onTap: _showFullInteractivePcKeyboardDialog,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                border: Border(
-                  right: BorderSide(color: Colors.white12, width: 0.8),
-                ),
-              ),
-              child: const Text(
-                '...',
-                style: TextStyle(
-                  color: Color(0xFF60A5FA),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-          ),
           // Middle: press-and-hold reorderable PC keys
           Expanded(
             child: ReorderableListView.builder(
@@ -1442,24 +1419,39 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               },
             ),
           ),
-          // Far right: rounded X button to close/hide keyboard
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            child: Material(
-              color: const Color(0xFF2A303C),
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: openSystemKeyboard,
-                child: const SizedBox(
-                  width: 36,
-                  height: 32,
-                  child: Icon(
-                    Icons.close_rounded,
-                    color: Colors.redAccent,
-                    size: 20,
-                  ),
+          // Right: ... button (full interactive PC keys) next to transparent X close button
+          InkWell(
+            onTap: _showFullInteractivePcKeyboardDialog,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: Colors.white12, width: 0.8),
                 ),
+              ),
+              child: const Text(
+                '...',
+                style: TextStyle(
+                  color: Color(0xFF60A5FA),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: openSystemKeyboard,
+            child: const SizedBox(
+              width: 38,
+              height: 44,
+              child: Icon(
+                Icons.close_rounded,
+                color: Colors.redAccent,
+                size: 21,
               ),
             ),
           ),
@@ -2060,7 +2052,74 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
     final bgMinVal = curBgMin.isEmpty ? '5' : curBgMin;
     final bgLabel = bgMinVal == '0' ? 'Luôn giữ' : '$bgMinVal phút';
+    final clipPhoneToPc =
+        bind.mainGetLocalOption(key: 'clipboard-phone-to-pc') != 'N';
+    final clipPcToPhone =
+        bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N';
     final menus = [
+      TTextMenu(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              clipPhoneToPc
+                  ? Icons.check_circle_rounded
+                  : Icons.cancel_outlined,
+              size: 19,
+              color: clipPhoneToPc ? const Color(0xFF22C55E) : Colors.grey,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Sao chép ĐT → PC (${clipPhoneToPc ? 'Bật' : 'Tắt'})',
+              style: const TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        onPressed: () async {
+          final next = !clipPhoneToPc;
+          await bind.mainSetLocalOption(
+            key: 'clipboard-phone-to-pc',
+            value: next ? 'Y' : 'N',
+          );
+          if (next && isIOS) {
+            unawaited(_pushIosClipboardToPc(force: true));
+          }
+          showToast('Sao chép ĐT → PC (chữ & ảnh): ${next ? 'Bật' : 'Tắt'}');
+        },
+      ),
+      TTextMenu(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              clipPcToPhone
+                  ? Icons.check_circle_rounded
+                  : Icons.cancel_outlined,
+              size: 19,
+              color: clipPcToPhone ? const Color(0xFF22C55E) : Colors.grey,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Sao chép PC → ĐT (${clipPcToPhone ? 'Bật' : 'Tắt'})',
+              style: const TextStyle(
+                fontFamily: 'VNFont',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        onPressed: () async {
+          final next = !clipPcToPhone;
+          await bind.mainSetLocalOption(
+            key: 'clipboard-pc-to-phone',
+            value: next ? 'Y' : 'N',
+          );
+          showToast('Sao chép PC → ĐT (chữ & ảnh): ${next ? 'Bật' : 'Tắt'}');
+        },
+      ),
       TTextMenu(
         child: const Row(
           mainAxisSize: MainAxisSize.min,

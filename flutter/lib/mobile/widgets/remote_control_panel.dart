@@ -691,20 +691,13 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                       const SizedBox(width: 8),
                       GestureDetector(
                         onTap: widget.onClose,
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444).withOpacity(0.18),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFEF4444).withOpacity(0.75),
-                              width: 1,
-                            ),
-                          ),
-                          child: const Icon(
+                        behavior: HitTestBehavior.opaque,
+                        child: const SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: Icon(
                             Icons.close_rounded,
-                            size: 15,
+                            size: 19,
                             color: Color(0xFFEF4444),
                           ),
                         ),
