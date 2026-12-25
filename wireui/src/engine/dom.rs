@@ -283,6 +283,7 @@ impl Document {
         for child in children {
             self.drop_subtree(child);
         }
+        self.var_cache.remove(&key);
         self.arena.remove(key);
     }
 

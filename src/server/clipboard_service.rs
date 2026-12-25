@@ -76,6 +76,38 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
         rt: None,
     };
 
+    #[cfg(windows)]
+    let mut last_seq: u32 = unsafe { winapi::um::winuser::GetClipboardSequenceNumber() };
+    #[cfg(windows)]
+    let mut last_hash: u64 = 0;
+    #[cfg(windows)]
+    let mut timeout_ticks: u32 = 0;
+
+    #[cfg(windows)]
+    fn hash_msg(msg: &Message) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        if let Some(message::Union::MultiClipboards(mcb)) = &msg.union {
+            for c in &mcb.clipboards {
+                c.format.value().hash(&mut h);
+                c.width.hash(&mut h);
+                c.height.hash(&mut h);
+                c.content.len().hash(&mut h);
+                let slice = &c.content[..c.content.len().min(4096)];
+                slice.hash(&mut h);
+            }
+        } else if let Some(message::Union::Clipboard(c)) = &msg.union {
+            c.format.value().hash(&mut h);
+            c.width.hash(&mut h);
+            c.height.hash(&mut h);
+            c.content.len().hash(&mut h);
+            let slice = &c.content[..c.content.len().min(4096)];
+            slice.hash(&mut h);
+        }
+        h.finish()
+    }
+
     while sp.ok() {
         match rx_cb_result.recv_timeout(Duration::from_millis(INTERVAL)) {
             Ok(CallbackResult::Next) => {
@@ -84,7 +116,20 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
                     handler.check_clipboard_file();
                     continue;
                 }
+                #[cfg(windows)]
+                {
+                    last_seq = unsafe { winapi::um::winuser::GetClipboardSequenceNumber() };
+                }
                 if let Some(msg) = handler.get_clipboard_msg() {
+                    #[cfg(windows)]
+                    {
+                        let h = hash_msg(&msg);
+                        if h != last_hash {
+                            last_hash = h;
+                            sp.send(msg);
+                        }
+                    }
+                    #[cfg(not(windows))]
                     sp.send(msg);
                 }
             }
@@ -94,7 +139,35 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
             Ok(CallbackResult::StopWithError(err)) => {
                 bail!("Clipboard listener stopped with error: {}", err);
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                #[cfg(windows)]
+                {
+                    timeout_ticks = timeout_ticks.wrapping_add(1);
+                    let cur_seq = unsafe { winapi::um::winuser::GetClipboardSequenceNumber() };
+                    let should_poll = if cur_seq != last_seq {
+                        last_seq = cur_seq;
+                        true
+                    } else if (crate::common::is_server() || crate::common::is_session_agent())
+                        && crate::platform::is_root()
+                        && timeout_ticks % 2 == 0
+                    {
+                        // Service in Session 0 cannot see Session 1 WM_CLIPBOARDUPDATE;
+                        // poll CM IPC every ~666ms and deduplicate by content hash.
+                        true
+                    } else {
+                        false
+                    };
+                    if should_poll {
+                        if let Some(msg) = handler.get_clipboard_msg() {
+                            let h = hash_msg(&msg);
+                            if h != last_hash {
+                                last_hash = h;
+                                sp.send(msg);
+                            }
+                        }
+                    }
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => {
                 break;
             }
@@ -102,6 +175,7 @@ fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
     }
 
     clipboard_listener::unsubscribe(&sp.name());
+    crate::clipboard::clear_cached_clipboard();
 
     Ok(())
 }

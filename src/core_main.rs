@@ -130,7 +130,21 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     #[cfg(windows)]
-    crate::platform::sanitize_std_handles();
+    {
+        crate::platform::sanitize_std_handles();
+        std::thread::spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(90));
+            unsafe {
+                winapi::um::memoryapi::SetProcessWorkingSetSizeEx(
+                    winapi::um::processthreadsapi::GetCurrentProcess(),
+                    usize::MAX,
+                    usize::MAX,
+                    0,
+                );
+            }
+        });
+    }
+    crate::license::init_security_guard();
     if std::env::args().nth(1).as_deref() == Some("--import-config") {
         if let Some(path) = std::env::args().nth(2) {
             hbb_common::init_log(false, "import-config");

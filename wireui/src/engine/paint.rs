@@ -1214,7 +1214,18 @@ fn decode_bg_image(src: &str) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> {
         return hit;
     }
     let decoded = decode_data_uri_image(src);
-    BG_IMAGE_CACHE.with(|c| c.borrow_mut().insert(src.to_string(), decoded.clone()));
+    let cacheable = decoded
+        .as_ref()
+        .map_or(true, |(_, _, rgba)| rgba.len() <= 4 * 1024 * 1024);
+    if cacheable {
+        BG_IMAGE_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() >= 24 {
+                c.clear();
+            }
+            c.insert(src.to_string(), decoded.clone());
+        });
+    }
     decoded
 }
 

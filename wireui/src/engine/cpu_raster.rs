@@ -324,26 +324,38 @@ impl Raster {
         if w == 0 || h == 0 {
             return;
         }
-        // Ok(None) = draw straight from the blob (opaque); Ok(Some) = use the
-        // cached premultiplied copy; Err = undersized/invalid blob.
-        let premul: Result<Option<std::sync::Arc<Vec<u8>>>, ()> = IMG_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() > 64 {
-                c.clear();
+        let byte_len = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+        if data.data().len() < byte_len {
+            return;
+        }
+        // Large images (e.g. live remote video frames) get a fresh Blob id per
+        // frame; never retain them in IMG_CACHE or RAM balloons to >1 GB.
+        let premul: Result<Option<std::sync::Arc<Vec<u8>>>, ()> = if byte_len > 2 * 1024 * 1024 {
+            match premul_entry(data, w, h) {
+                Some(ImgEntry::Premul(p)) => Ok(Some(p)),
+                Some(ImgEntry::Opaque) => Ok(None),
+                None => Err(()),
             }
-            if !c.contains_key(&data.id()) {
-                match premul_entry(data, w, h) {
-                    Some(e) => {
-                        c.insert(data.id(), e);
-                    }
-                    None => return Err(()),
+        } else {
+            IMG_CACHE.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.len() >= 24 {
+                    c.clear();
                 }
-            }
-            match c.get(&data.id()) {
-                Some(ImgEntry::Premul(p)) => Ok(Some(p.clone())),
-                _ => Ok(None),
-            }
-        });
+                if !c.contains_key(&data.id()) {
+                    match premul_entry(data, w, h) {
+                        Some(e) => {
+                            c.insert(data.id(), e);
+                        }
+                        None => return Err(()),
+                    }
+                }
+                match c.get(&data.id()) {
+                    Some(ImgEntry::Premul(p)) => Ok(Some(p.clone())),
+                    _ => Ok(None),
+                }
+            })
+        };
         let premul = match premul {
             Ok(p) => p,
             Err(()) => return,

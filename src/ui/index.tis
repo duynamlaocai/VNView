@@ -555,15 +555,20 @@ function editDirectAccessPort() {
 
 var qr_visible = true;
 var qr_copied_state = false;
+var qr_last_payload = "";
+var qr_last_src = "";
 function renderDeviceQr(show_ip) {
     if (!qr_visible || !key_confirmed || show_ip) return "";
     var curPw = password_cache[0] || handler.temporary_password() || "";
     var qrPayload = JSON.stringify({ id: get_id(), password: curPw });
-    var qrSrc = "";
-    try { qrSrc = handler.generate_2fa_img_src(qrPayload); } catch(e) {}
-    if (!qrSrc) return "";
+    if (qrPayload != qr_last_payload || !qr_last_src) {
+        qr_last_payload = qrPayload;
+        qr_last_src = "";
+        try { qr_last_src = handler.generate_2fa_img_src(qrPayload); } catch(e) {}
+    }
+    if (!qr_last_src) return "";
     return <div .qr-box>
-        <img #qr-img src={qrSrc} />
+        <img #qr-img src={qr_last_src} />
         {qr_copied_state ? <div .qr-copied-toast>Đã sao chép</div> : ""}
         <menu.context #qr-ctx-menu>
             <li #qr-copy-img>Sao chép</li>
