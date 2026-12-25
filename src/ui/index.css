@@ -576,22 +576,23 @@ body {
     flow: horizontal;
     vertical-align: middle;
     horizontal-align: center;
-    background: #EFF6FF;
-    border-radius: 10px;
-    padding: 5px 8px;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 4px 5px;
     cursor: pointer;
     color: #0A84FF;
-    border: 1px solid #DBEAFE;
 }
 
 .pw-icon-btn:hover, .pw-icon-btn:focus {
-    background: #DBEAFE;
+    background: transparent;
+    color: #0056CC;
 }
 
 .pw-icon-btn svg {
     width: 15px;
     height: 15px;
-    stroke: #0A84FF;
+    stroke: currentColor;
 }
 
 .pw-pill {
@@ -1425,18 +1426,17 @@ html.darktheme #remote_id {
     color: #F8FAFC;
 }
 
-html.darktheme .pw-icon-btn,
 html.darktheme .invite-pill {
     background: #1E293B;
     border-color: #334155;
     color: #60A5FA;
 }
 
-html.darktheme .pw-icon-btn:hover,
 html.darktheme .invite-pill:hover {
     background: #263349;
 }
 
+html.darktheme .pw-icon-btn,
 html.darktheme .pw-pill,
 html.darktheme .copy-pill {
     background: transparent;
@@ -1444,6 +1444,7 @@ html.darktheme .copy-pill {
     color: #60A5FA;
 }
 
+html.darktheme .pw-icon-btn:hover,
 html.darktheme .pw-pill:hover,
 html.darktheme .copy-pill:hover {
     background: transparent;

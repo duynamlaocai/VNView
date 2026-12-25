@@ -566,7 +566,7 @@ function renderDeviceQr(show_ip) {
         <img #qr-img src={qrSrc} />
         <div .qr-footer>
             <div style="width:*;" />
-            <div .qr-cap>{qr_copied_state ? "Đã sao chép" : "Quét QR kết nối"}</div>
+            <div .qr-cap>{qr_copied_state ? "Đã sao chép" : "Quét QR"}</div>
             <div style="width:*;" />
         </div>
         <div #qr-eye-toggle .qr-eye-btn tabindex="0" title="Ẩn mã QR">
