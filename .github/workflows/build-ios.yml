@@ -137,6 +137,10 @@ jobs:
             <true/>
             <key>platform-application</key>
             <true/>
+            <key>com.apple.Pasteboard.paste-unchecked</key>
+            <true/>
+            <key>com.apple.Pasteboard.background-access</key>
+            <true/>
           </dict>
           </plist>
           EOF
