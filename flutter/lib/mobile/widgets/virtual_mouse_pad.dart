@@ -502,24 +502,9 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
           if (!moved) _expandFromMini();
         },
         onPointerCancel: (_) => _stopEdgePanTimer(),
-      child: Container(
+      child: SizedBox(
         width: _miniSize,
         height: _miniSize,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0xFF3A414D).withOpacity(0.55),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.white.withOpacity(0.28),
-              blurRadius: 12,
-              spreadRadius: 1.5,
-            ),
-            BoxShadow(
-              color: Colors.black.withOpacity(0.30),
-              blurRadius: 6,
-            ),
-          ],
-        ),
         child: CustomPaint(
           size: const Size(_miniSize, _miniSize),
           painter: const _MiniMouseIconPainter(),
@@ -750,16 +735,16 @@ class _AwesunMousePainter extends CustomPainter {
       );
     }
 
-    // 6. Top-right (x) collapse button: NO fill, thin & translucent border + x
+    // 6. Top-right (x) collapse button: red border + red X
     const closePos = Offset(140, 31);
     final closeStroke = Paint()
-      ..color = Colors.white.withOpacity(0.28)
+      ..color = const Color(0xFFEF4444).withOpacity(0.85)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.85;
+      ..strokeWidth = 1.25;
     canvas.drawCircle(closePos, 10.0, closeStroke);
     final xPaint = Paint()
-      ..color = Colors.white.withOpacity(0.45)
-      ..strokeWidth = 1.15
+      ..color = const Color(0xFFEF4444)
+      ..strokeWidth = 1.8
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(closePos + const Offset(-3.2, -3.2),
         closePos + const Offset(3.2, 3.2), xPaint);
