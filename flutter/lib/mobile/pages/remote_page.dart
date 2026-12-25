@@ -105,7 +105,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   static const String _kIosClipboardDefaultOption = 'ios-clipboard-default';
   static const String _kCustomSysKbPcKeysOption = 'custom-syskb-pc-keys';
   static const List<String> _allPcBarKeyOptions = [
-    'Esc', 'Tab', 'Ctrl', 'Alt', 'Shift', 'Win', 'Del',
+    '...', 'Esc', 'Tab', 'Ctrl', 'Alt', 'Shift', 'Win', 'Del',
     'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+S', 'Ctrl+F',
     'Alt+Tab', 'Alt+F4', 'Win+D', 'Win+E', 'Win+R', 'Win+L',
     '←', '↑', '↓', '→', 'Home', 'End', 'PgUp', 'PgDn', 'PrtSc',
@@ -113,7 +113,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     'Ctrl+Alt+Del',
   ];
   static const List<String> _fullPcKeyboardCatalog = [
-    'Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+    '...', 'Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
     'PrtSc', 'ScrollLock', 'Pause', 'Ins', 'Del', 'Home', 'End', 'PgUp', 'PgDn',
     'Tab', 'CapsLock', 'Space', 'Enter', 'Backspace', 'Menu',
     'Ctrl', 'Alt', 'Shift', 'Win', '←', '↑', '↓', '→',
@@ -125,6 +125,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
   ];
   List<String> _pcBarKeys = [
+    '...',
     'Esc',
     'Tab',
     'Ctrl',
@@ -886,6 +887,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     unawaited(gFFI.invokeMethod("enable_soft_keyboard", nextShow));
     setState(() {
       gFFI.inputModel.keyboardLockMouse = false;
+      if (nextShow) {
+        gFFI.inputModel.virtualMouseActive = false;
+      }
       _showEdit = nextShow;
     });
     if (nextShow) {
@@ -928,6 +932,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   Future<void> _sendPcBarKey(String label) async {
+    if (label == '...') {
+      _showFullInteractivePcKeyboardDialog();
+      return;
+    }
     if (!gFFI.inputModel.keyboardPerm || gFFI.inputModel.isViewCamera) return;
     switch (label) {
       case 'Ctrl':
@@ -1006,7 +1014,41 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         await tapVk('VK_INSERT');
         break;
       case 'CapsLock':
+      case 'Caps':
         await tapVk('VK_CAPITAL');
+        break;
+      case '`':
+        await tapVk('VK_OEM_3');
+        break;
+      case '-':
+        await tapVk('VK_OEM_MINUS');
+        break;
+      case '=':
+        await tapVk('VK_OEM_PLUS');
+        break;
+      case '[':
+        await tapVk('VK_OEM_4');
+        break;
+      case ']':
+        await tapVk('VK_OEM_6');
+        break;
+      case '\\':
+        await tapVk('VK_OEM_5');
+        break;
+      case ';':
+        await tapVk('VK_OEM_1');
+        break;
+      case "'":
+        await tapVk('VK_OEM_7');
+        break;
+      case ',':
+        await tapVk('VK_OEM_COMMA');
+        break;
+      case '.':
+        await tapVk('VK_OEM_PERIOD');
+        break;
+      case '/':
+        await tapVk('VK_OEM_2');
         break;
       case 'Space':
         await tapVk('VK_SPACE');
@@ -1263,74 +1305,211 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _showFullInteractivePcKeyboardDialog() {
+    const rows = <List<Map<String, dynamic>>>[
+      [
+        {'k': 'Esc', 'w': 46.0},
+        {'k': 'F1', 'w': 38.0},
+        {'k': 'F2', 'w': 38.0},
+        {'k': 'F3', 'w': 38.0},
+        {'k': 'F4', 'w': 38.0},
+        {'k': 'F5', 'w': 38.0},
+        {'k': 'F6', 'w': 38.0},
+        {'k': 'F7', 'w': 38.0},
+        {'k': 'F8', 'w': 38.0},
+        {'k': 'F9', 'w': 38.0},
+        {'k': 'F10', 'w': 40.0},
+        {'k': 'F11', 'w': 40.0},
+        {'k': 'F12', 'w': 40.0},
+        {'k': 'PrtSc', 'w': 48.0},
+        {'k': 'Ins', 'w': 40.0},
+        {'k': 'Del', 'w': 42.0},
+      ],
+      [
+        {'k': '`', 'w': 36.0},
+        {'k': '1', 'w': 38.0},
+        {'k': '2', 'w': 38.0},
+        {'k': '3', 'w': 38.0},
+        {'k': '4', 'w': 38.0},
+        {'k': '5', 'w': 38.0},
+        {'k': '6', 'w': 38.0},
+        {'k': '7', 'w': 38.0},
+        {'k': '8', 'w': 38.0},
+        {'k': '9', 'w': 38.0},
+        {'k': '0', 'w': 38.0},
+        {'k': '-', 'w': 36.0},
+        {'k': '=', 'w': 36.0},
+        {'k': 'Backspace', 'w': 82.0},
+      ],
+      [
+        {'k': 'Tab', 'w': 56.0},
+        {'k': 'Q', 'w': 38.0},
+        {'k': 'W', 'w': 38.0},
+        {'k': 'E', 'w': 38.0},
+        {'k': 'R', 'w': 38.0},
+        {'k': 'T', 'w': 38.0},
+        {'k': 'Y', 'w': 38.0},
+        {'k': 'U', 'w': 38.0},
+        {'k': 'I', 'w': 38.0},
+        {'k': 'O', 'w': 38.0},
+        {'k': 'P', 'w': 38.0},
+        {'k': '[', 'w': 36.0},
+        {'k': ']', 'w': 36.0},
+        {'k': '\\', 'w': 48.0},
+      ],
+      [
+        {'k': 'Caps', 'w': 66.0},
+        {'k': 'A', 'w': 38.0},
+        {'k': 'S', 'w': 38.0},
+        {'k': 'D', 'w': 38.0},
+        {'k': 'F', 'w': 38.0},
+        {'k': 'G', 'w': 38.0},
+        {'k': 'H', 'w': 38.0},
+        {'k': 'J', 'w': 38.0},
+        {'k': 'K', 'w': 38.0},
+        {'k': 'L', 'w': 38.0},
+        {'k': ';', 'w': 36.0},
+        {'k': "'", 'w': 36.0},
+        {'k': 'Enter', 'w': 78.0},
+      ],
+      [
+        {'k': 'Shift', 'w': 84.0},
+        {'k': 'Z', 'w': 38.0},
+        {'k': 'X', 'w': 38.0},
+        {'k': 'C', 'w': 38.0},
+        {'k': 'V', 'w': 38.0},
+        {'k': 'B', 'w': 38.0},
+        {'k': 'N', 'w': 38.0},
+        {'k': 'M', 'w': 38.0},
+        {'k': ',', 'w': 36.0},
+        {'k': '.', 'w': 36.0},
+        {'k': '/', 'w': 36.0},
+        {'k': '↑', 'w': 42.0},
+        {'k': 'Shift', 'w': 58.0},
+      ],
+      [
+        {'k': 'Ctrl', 'w': 52.0},
+        {'k': 'Win', 'w': 46.0},
+        {'k': 'Alt', 'w': 46.0},
+        {'k': 'Space', 'w': 210.0},
+        {'k': 'Alt', 'w': 46.0},
+        {'k': 'Menu', 'w': 52.0},
+        {'k': 'Ctrl', 'w': 48.0},
+        {'k': '←', 'w': 42.0},
+        {'k': '↓', 'w': 42.0},
+        {'k': '→', 'w': 42.0},
+      ],
+      [
+        {'k': 'Home', 'w': 52.0},
+        {'k': 'End', 'w': 46.0},
+        {'k': 'PgUp', 'w': 52.0},
+        {'k': 'PgDn', 'w': 52.0},
+        {'k': 'Ctrl+A', 'w': 58.0},
+        {'k': 'Ctrl+C', 'w': 58.0},
+        {'k': 'Ctrl+V', 'w': 58.0},
+        {'k': 'Ctrl+X', 'w': 58.0},
+        {'k': 'Ctrl+Z', 'w': 58.0},
+        {'k': 'Alt+Tab', 'w': 64.0},
+        {'k': 'Alt+F4', 'w': 60.0},
+        {'k': 'Win+D', 'w': 56.0},
+        {'k': 'Ctrl+Alt+Del', 'w': 88.0},
+      ],
+    ];
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
           backgroundColor: const Color(0xFF161A22),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
+          contentPadding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Bàn phím PC đầy đủ',
-                  style: TextStyle(
-                      fontFamily: 'VNFont',
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Icons.close_rounded, color: Colors.white70),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: 380,
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _fullPcKeyboardCatalog.map((k) {
-                  final isLatched = (k == 'Ctrl' && _pcModCtrl) ||
-                      (k == 'Alt' && _pcModAlt) ||
-                      (k == 'Shift' && _pcModShift) ||
-                      (k == 'Win' && _pcModWin);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () {
-                      _sendPcBarKey(k);
-                      setDlgState(() {});
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isLatched
-                            ? const Color(0xFF2563EB)
-                            : const Color(0xFF262D3B),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white12, width: 0.8),
-                      ),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
                       child: Text(
-                        k,
-                        style: const TextStyle(
-                          fontFamily: 'VNFont',
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        'Bàn phím PC đầy đủ (vuốt ngang để xem hết)',
+                        style: TextStyle(
+                            fontFamily: 'VNFont',
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700),
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
+                    GestureDetector(
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.close_rounded,
+                            color: Colors.redAccent, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: rows.map((row) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: row.map((item) {
+                            final k = item['k'] as String;
+                            final w = item['w'] as double;
+                            final isLatched = (k == 'Ctrl' && _pcModCtrl) ||
+                                (k == 'Alt' && _pcModAlt) ||
+                                (k == 'Shift' && _pcModShift) ||
+                                (k == 'Win' && _pcModWin);
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: Material(
+                                color: isLatched
+                                    ? const Color(0xFF2563EB)
+                                    : const Color(0xFF262D3B),
+                                borderRadius: BorderRadius.circular(6),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    _sendPcBarKey(k);
+                                    setDlgState(() {});
+                                  },
+                                  child: Container(
+                                    width: w,
+                                    height: 36,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color: Colors.white12, width: 0.7),
+                                    ),
+                                    child: Text(
+                                      k,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.clip,
+                                      style: const TextStyle(
+                                        fontFamily: 'VNFont',
+                                        color: Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ],
             ),
-          ),
         ),
       ),
     );
@@ -1419,29 +1598,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               },
             ),
           ),
-          // Right: ... button (full interactive PC keys) next to transparent X close button
-          InkWell(
-            onTap: _showFullInteractivePcKeyboardDialog,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                border: Border(
-                  left: BorderSide(color: Colors.white12, width: 0.8),
-                ),
-              ),
-              child: const Text(
-                '...',
-                style: TextStyle(
-                  color: Color(0xFF60A5FA),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-          ),
+          // Far right: transparent X close button
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: openSystemKeyboard,
@@ -2050,74 +2207,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         bind.mainGetLocalOption(key: kOptionBackgroundDisconnectMinutes);
     final bgMinVal = curBgMin.isEmpty ? '5' : curBgMin;
     final bgLabel = bgMinVal == '0' ? 'Luôn giữ' : '$bgMinVal phút';
-    final clipPhoneToPc =
-        bind.mainGetLocalOption(key: 'clipboard-phone-to-pc') != 'N';
-    final clipPcToPhone =
-        bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N';
     final menus = [
-      TTextMenu(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              clipPhoneToPc
-                  ? Icons.check_circle_rounded
-                  : Icons.cancel_outlined,
-              size: 19,
-              color: clipPhoneToPc ? const Color(0xFF22C55E) : Colors.grey,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'Sao chép ĐT → PC (${clipPhoneToPc ? 'Bật' : 'Tắt'})',
-              style: const TextStyle(
-                fontFamily: 'VNFont',
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        onPressed: () async {
-          final next = !clipPhoneToPc;
-          await bind.mainSetLocalOption(
-            key: 'clipboard-phone-to-pc',
-            value: next ? 'Y' : 'N',
-          );
-          if (next && isIOS) {
-            unawaited(_pushIosClipboardToPc(force: true));
-          }
-          showToast('Sao chép ĐT → PC (chữ & ảnh): ${next ? 'Bật' : 'Tắt'}');
-        },
-      ),
-      TTextMenu(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              clipPcToPhone
-                  ? Icons.check_circle_rounded
-                  : Icons.cancel_outlined,
-              size: 19,
-              color: clipPcToPhone ? const Color(0xFF22C55E) : Colors.grey,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'Sao chép PC → ĐT (${clipPcToPhone ? 'Bật' : 'Tắt'})',
-              style: const TextStyle(
-                fontFamily: 'VNFont',
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        onPressed: () async {
-          final next = !clipPcToPhone;
-          await bind.mainSetLocalOption(
-            key: 'clipboard-pc-to-phone',
-            value: next ? 'Y' : 'N',
-          );
-          showToast('Sao chép PC → ĐT (chữ & ảnh): ${next ? 'Bật' : 'Tắt'}');
-        },
-      ),
       TTextMenu(
         child: const Row(
           mainAxisSize: MainAxisSize.min,

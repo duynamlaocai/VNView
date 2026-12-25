@@ -348,6 +348,106 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
     if (mounted) setState(() {});
   }
 
+  void _showClipboardSyncDialog() {
+    bool phoneToPc =
+        bind.mainGetLocalOption(key: 'clipboard-phone-to-pc') != 'N';
+    bool pcToPhone =
+        bind.mainGetLocalOption(key: 'clipboard-pc-to-phone') != 'N';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: const Color(0xFF161A22),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Sao chép chữ & ảnh',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onTap: () => Navigator.of(ctx).pop(),
+                child: const Icon(Icons.close_rounded,
+                    color: Colors.redAccent, size: 20),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeColor: const Color(0xFF2563EB),
+                title: const Text(
+                  'Điện thoại → PC',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Mặc định bật (chữ & ảnh)',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    color: Colors.white60,
+                    fontSize: 12,
+                  ),
+                ),
+                value: phoneToPc,
+                onChanged: (v) async {
+                  setDlgState(() => phoneToPc = v);
+                  await bind.mainSetLocalOption(
+                    key: 'clipboard-phone-to-pc',
+                    value: v ? 'Y' : 'N',
+                  );
+                  _refresh();
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeColor: const Color(0xFF2563EB),
+                title: const Text(
+                  'PC → Điện thoại',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Mặc định bật (chữ & ảnh)',
+                  style: TextStyle(
+                    fontFamily: 'VNFont',
+                    color: Colors.white60,
+                    fontSize: 12,
+                  ),
+                ),
+                value: pcToPhone,
+                onChanged: (v) async {
+                  setDlgState(() => pcToPhone = v);
+                  await bind.mainSetLocalOption(
+                    key: 'clipboard-pc-to-phone',
+                    value: v ? 'Y' : 'N',
+                  );
+                  _refresh();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openFileTransfer() {
     final connToken = bind.sessionGetConnToken(sessionId: _sessionId);
     Navigator.of(context).push(
@@ -738,6 +838,18 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                           widget.ffi.ffiModel.toggleTouchMode();
                           _refresh();
                         },
+                      ),
+                      _ControlTileData(
+                        id: 'clipboard_sync',
+                        icon: Icons.content_copy_rounded,
+                        label: 'Sao chép',
+                        active: bind.mainGetLocalOption(
+                                    key: 'clipboard-phone-to-pc') !=
+                                'N' ||
+                            bind.mainGetLocalOption(
+                                    key: 'clipboard-pc-to-phone') !=
+                                'N',
+                        onTap: _showClipboardSyncDialog,
                       ),
                       _ControlTileData(
                         id: 'quality',

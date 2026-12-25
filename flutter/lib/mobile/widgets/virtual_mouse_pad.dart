@@ -331,7 +331,10 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   }
 
   void _togglePin() {
-    setState(() => _pinned = !_pinned);
+    setState(() {
+      _pinned = !_pinned;
+      _input.virtualMouseActive = _expanded && !_pinned;
+    });
     if (!_pinned) {
       _trailingMoveTimer?.cancel();
       _sendCursorTipNow();
@@ -548,7 +551,7 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
                 height: padH,
                 child: w!,
               ),
-              if (_expanded)
+              if (_expanded && !_pinned)
                 const Positioned(
                   left: 22.0 * _padScale,
                   top: 16.0 * _padScale,
