@@ -476,11 +476,12 @@ body {
     border-radius: 10px;
     padding: 3px;
     margin-top: 2px;
+    context-menu: selector(menu#qr-ctx-menu);
 }
 
 .qr-eye-btn {
     position: absolute;
-    top: 4px;
+    bottom: 4px;
     right: 4px;
     width: 22px;
     height: 22px;
@@ -509,12 +510,13 @@ body {
     width: 152px;
     height: 152px;
     display: block;
+    context-menu: selector(menu#qr-ctx-menu);
 }
 
 .qr-cap {
     font-size: 11px;
     font-weight: 700;
-    color: #334155;
+    color: #1565C0;
     margin-top: 2px;
     text-align: center;
     white-space: nowrap;

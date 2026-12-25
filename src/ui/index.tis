@@ -554,6 +554,7 @@ function editDirectAccessPort() {
 }
 
 var qr_visible = true;
+var qr_copied_state = false;
 function renderDeviceQr(show_ip) {
     if (!qr_visible || !key_confirmed || show_ip) return "";
     var curPw = password_cache[0] || handler.temporary_password() || "";
@@ -561,12 +562,15 @@ function renderDeviceQr(show_ip) {
     var qrSrc = "";
     try { qrSrc = handler.generate_2fa_img_src(qrPayload); } catch(e) {}
     if (!qrSrc) return "";
-    return <div .qr-box title="Quét QR bằng VNview Mobile để kết nối nhanh">
+    return <div .qr-box title="Quét QR bằng VNview Mobile để kết nối nhanh (Chuột phải để sao chép ảnh)">
+        <img #qr-img src={qrSrc} />
+        <div .qr-cap>{qr_copied_state ? "Đã sao chép ảnh QR" : "Quét QR kết nối"}</div>
         <div #qr-eye-toggle .qr-eye-btn tabindex="0" title="Ẩn mã QR">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </div>
-        <img src={qrSrc} />
-        <div .qr-cap>Quét QR kết nối</div>
+        <menu.context #qr-ctx-menu>
+            <li #qr-copy-img>Sao chép hình ảnh</li>
+        </menu>
     </div>;
 }
 
@@ -1145,6 +1149,20 @@ class App: Reactor.Component
         return true;
     }
 
+    event click $(menu#qr-ctx-menu li#qr-copy-img) {
+        var curPw = password_cache[0] || handler.temporary_password() || "";
+        var qrPayload = JSON.stringify({ id: get_id(), password: curPw });
+        if (handler.copy_qr_image(qrPayload)) {
+            qr_copied_state = true;
+            app.update();
+            self.timer(1500ms, function() {
+                qr_copied_state = false;
+                app.update();
+            });
+        }
+        return true;
+    }
+
     event click $(button#mac-enable-perms) {
         showMacPermissions();
     }
@@ -1475,7 +1493,9 @@ class PasswordArea: Reactor.Component {
 				<div .sso-badge>SSO Mode</div>
 			</div>;
 		}
-		var note_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="14" y2="11"/></svg>;
+		var eye_open_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>;
+		var eye_closed_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>;
+		var regen_svg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>;
 		var copy_svg = <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>;
 		var pw_actions = key_confirmed ? <div .pw-actions-row>
 			<div #pw-copy-pill class={pw_copied_state ? "pw-pill copied" : "pw-pill"} tabindex="0" title={translate('Copy')}>{copy_svg}{pw_copied_state ? translate('Copied') : translate('Copy')}</div>
@@ -1488,25 +1508,15 @@ class PasswordArea: Reactor.Component {
 			<div .pw-value-row>
 				<div .pw-inline-box style="flow:horizontal;vertical-align:middle;border-spacing:6px;">
 					<PasswordEyeArea visible={password_visible} />
-					{key_confirmed ? <div #pw-menu-btn .pw-icon-btn tabindex="0" title="Tùy chọn mật khẩu">{note_svg}</div> : ""}
+					{key_confirmed ? <div #pw-eye-toggle .pw-icon-btn tabindex="0" title={password_visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>{password_visible ? eye_closed_svg : eye_open_svg}</div> : ""}
+					{key_confirmed ? <div #pw-regen-btn .pw-icon-btn tabindex="0" title="Làm mới mật khẩu">{regen_svg}</div> : ""}
 				</div>
 				{pw_actions}
 			</div>
-			<menu.context #pw-options>
-				<li #pw-opt-toggle>{password_visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}</li>
-				<li #pw-opt-regen>Làm mới mật khẩu</li>
-			</menu>
 		</div>;
     }
 
-    event click $(#pw-menu-btn, #pw-menu-btn *) (_, me) {
-        var btn = $(#pw-menu-btn);
-        var menu = $(menu#pw-options);
-        if (btn && menu) btn.popup(menu, (2 << 16) | 8);
-        return true;
-    }
-
-    event click $(menu#pw-options li#pw-opt-toggle) {
+    event click $(#pw-eye-toggle, #pw-eye-toggle *) {
         password_visible = !password_visible;
         passwordArea.update();
         var pb = $(#passwordbox);
@@ -1514,14 +1524,16 @@ class PasswordArea: Reactor.Component {
             var v = password_cache[0] || handler.temporary_password() || "";
             pb.text = password_visible ? v : "\u2022\u2022\u2022\u2022\u2022\u2022";
         }
+        return true;
     }
 
-    event click $(menu#pw-options li#pw-opt-regen) {
-        if (serverSettingLocked("password")) return;
+    event click $(#pw-regen-btn, #pw-regen-btn *) {
+        if (serverSettingLocked("password")) return true;
         handler.update_temporary_password();
         password_cache[0] = handler.temporary_password();
         passwordArea.update();
         app.update();
+        return true;
     }
 
     event click $(#pw-copy-pill) {

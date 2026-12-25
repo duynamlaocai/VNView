@@ -847,6 +847,10 @@ impl UI {
 		copy_text(&text)
 	}
 
+    fn copy_qr_image(&self, data: String) -> bool {
+        copy_qr_image(&data)
+    }
+
     fn set_version_sync(&self) -> bool {
         set_version_sync()
     }
@@ -1849,6 +1853,7 @@ impl wireui::EventHandler for UI {
         fn get_dashboard_url();
 		fn set_version_sync();
 		fn copy_text(String);
+        fn copy_qr_image(String);
         fn get_config_option(String);
         fn set_config_option(String, String);
         fn get_custom_api_url();
@@ -1905,6 +1910,28 @@ async fn get_version_(refresh_api: bool) -> String {
 
 fn copy_text(text: &str) -> bool {
     set_local_text_clipboard(text)
+}
+
+fn copy_qr_image(data: &str) -> bool {
+    let png = match qrcode_generator::to_png_to_vec(data, qrcode_generator::QrCodeEcc::Low, 400) {
+        Ok(v) if !v.is_empty() => v,
+        _ => return false,
+    };
+    let img = match image::load_from_memory(&png) {
+        Ok(i) => i.to_rgba8(),
+        Err(_) => return false,
+    };
+    let w = img.width() as usize;
+    let h = img.height() as usize;
+    let Ok(mut cb) = arboard::Clipboard::new() else {
+        return false;
+    };
+    cb.set_formats(&[arboard::ClipboardData::Image(arboard::ImageData::rgba(
+        w,
+        h,
+        img.into_raw().into(),
+    ))])
+    .is_ok()
 }
 
 pub fn set_version_sync() -> bool {
