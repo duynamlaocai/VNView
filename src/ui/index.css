@@ -447,9 +447,48 @@ body {
 }
 
 .pw-value-row {
-    flow: horizontal-wrap;
+    flow: vertical;
+    vertical-align: top;
+    border-spacing: 6px;
+}
+
+.device-split {
+    flow: horizontal;
+    width: *;
+    border-spacing: 10px;
+    vertical-align: top;
+}
+
+.device-left {
+    flow: vertical;
+    width: *;
+    border-spacing: 4px;
+}
+
+.qr-box {
+    flow: vertical;
+    horizontal-align: center;
     vertical-align: middle;
-    border-spacing: 8px;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 8px;
+    margin-top: 2px;
+}
+
+.qr-box img {
+    width: 118px;
+    height: 118px;
+    display: block;
+}
+
+.qr-cap {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #334155;
+    margin-top: 4px;
+    text-align: center;
+    white-space: nowrap;
 }
 
 .pw-toggle-inline {
@@ -1323,6 +1362,11 @@ html.darktheme .card-header {
 }
 
 html.darktheme .idbox,
+html.darktheme .qr-box {
+    background: #FFFFFF;
+    border-color: #334155;
+}
+
 html.darktheme .passwordbox {
     color: #F8FAFC;
 }
@@ -1426,6 +1470,11 @@ html.darktheme .device-name {
 
 html.darktheme #unattendedlabel {
     color: #94A3B8;
+}
+
+html.darktheme .qr-box {
+    background: #FFFFFF;
+    border-color: #334155;
 }
 
 html.darktheme .passwordbox {

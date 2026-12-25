@@ -553,6 +553,20 @@ function editDirectAccessPort() {
       });
 }
 
+var qr_visible = true;
+function renderDeviceQr(show_ip) {
+    if (!qr_visible || !key_confirmed || show_ip) return "";
+    var curPw = password_cache[0] || handler.temporary_password() || "";
+    var qrPayload = JSON.stringify({ id: get_id(), password: curPw });
+    var qrSrc = "";
+    try { qrSrc = handler.generate_2fa_img_src(qrPayload); } catch(e) {}
+    if (!qrSrc) return "";
+    return <div .qr-box title="Quét QR bằng VNview Mobile để kết nối nhanh">
+        <img src={qrSrc} />
+        <div .qr-cap>Quét QR kết nối</div>
+    </div>;
+}
+
 class App: Reactor.Component
 {
     function this() {
@@ -603,26 +617,38 @@ class App: Reactor.Component
                     <div .main-content>
                         <div .cards-row>
                             <div .card-device style={is_outgoing_only ? "display:none" : ""}>
-                                <div .card-header>{translate('This Device')}</div>
-                                <div .card-body>
-                                    <div .id-section>
-                                        <div .id-label .clickable #id-mode-toggle tabindex="0" title={show_ip ? translate('Switch to ID') : (prefer_ip ? translate('No local IP available - showing ID') : translate('Switch to local IP'))}>
-                                            <span>{show_ip ? translate('Your IP') : translate('Your ID')}</span>
-                                            <svg .swap-glyph viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
-                                        </div>
-                                        <div .id-row>
-                                            {show_ip ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox tabindex="0" readonly behavior="edit" style="color: #2D81D4;">{translate("Generating ...")}</div>)}
-                                            {(show_ip || key_confirmed) ? <div #copy-id .copy-pill tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div> : ""}
-                                            {key_confirmed && !isquicksupport && !show_ip ? <div #invite-pill .invite-pill tabindex="0" title={translate('Send a connection invitation to another device by entering its ID')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>{translate('Invite')}</div> : ""}
-                                        </div>
-                                        {!show_ip && can_rename_device && handler.get_option("device-name-company") ? <div .device-name>{translate('Company name') + ": " + handler.get_option("device-name-company")}</div> : ""}
-                                        {!show_ip && can_rename_device ? <div .name-row>
-                                            <div .device-name>{translate('Computer name') + ": " + (handler.get_option("device-name-pc") || handler.get_hostname())}</div>
-                                            <div #rename-pill .pw-pill tabindex="0" title={translate('Device Name')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Change')}</div>
-                                        </div> : ""}
-                                        {!show_ip && can_rename_device && dashboard_device_name && dashboard_device_name != typedDeviceName() ? <div .device-name>{translate('Device Name') + ": " + dashboard_device_name}</div> : ""}
+                                <div .card-header>
+                                    <span>{translate('This Device')}</span>
+                                    <div style="width:*;" />
+                                    <div #qr-eye-toggle .pw-icon-btn tabindex="0" title={qr_visible ? "Ẩn mã QR" : "Hiện mã QR"}>
+                                        {qr_visible
+                                            ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                            : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>}
                                     </div>
-                                    <PasswordArea />
+                                </div>
+                                <div .card-body>
+                                    <div .device-split>
+                                        <div .device-left>
+                                            <div .id-section>
+                                                <div .id-label .clickable #id-mode-toggle tabindex="0" title={show_ip ? translate('Switch to ID') : (prefer_ip ? translate('No local IP available - showing ID') : translate('Switch to local IP'))}>
+                                                    <span>{show_ip ? translate('Your IP') : translate('Your ID')}</span>
+                                                    <svg .swap-glyph viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
+                                                </div>
+                                                <div .id-row>
+                                                    {show_ip ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your local IP address - share this for direct LAN connections')}>{local_ip}</div> : (key_confirmed ? <div #idbox .idbox tabindex="0" readonly behavior="edit" title={translate('Your unique device ID - share this with others so they can connect to you')}>{formatId(get_id())}</div> : <div #idbox .idbox tabindex="0" readonly behavior="edit" style="color: #2D81D4;">{translate("Generating ...")}</div>)}
+                                                </div>
+                                                {(show_ip || key_confirmed) ? <div style="margin-top:4px;"><div #copy-id .copy-pill style="margin-left:0;" tabindex="0" title={show_ip ? translate('Copy your local IP to clipboard') : translate('Copy your device ID to clipboard so others can connect to you')}><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>{translate('Copy')}</div></div> : ""}
+                                                {!show_ip && can_rename_device && handler.get_option("device-name-company") ? <div .device-name>{translate('Company name') + ": " + handler.get_option("device-name-company")}</div> : ""}
+                                                {!show_ip && can_rename_device ? <div .name-row>
+                                                    <div .device-name>{translate('Computer name') + ": " + (handler.get_option("device-name-pc") || handler.get_hostname())}</div>
+                                                    <div #rename-pill .pw-pill tabindex="0" title={translate('Device Name')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>{translate('Change')}</div>
+                                                </div> : ""}
+                                                {!show_ip && can_rename_device && dashboard_device_name && dashboard_device_name != typedDeviceName() ? <div .device-name>{translate('Device Name') + ": " + dashboard_device_name}</div> : ""}
+                                            </div>
+                                            <PasswordArea />
+                                        </div>
+                                        {renderDeviceQr(show_ip)}
+                                    </div>
                                 </div>
                             </div>
                             <div .card-remote style={isquicksupport ? "display:none" : ""}>
@@ -1111,6 +1137,12 @@ class App: Reactor.Component
         handler.goto_install();
     }
 
+    event click $(#qr-eye-toggle, #qr-eye-toggle *) {
+        qr_visible = !qr_visible;
+        app.update();
+        return true;
+    }
+
     event click $(button#mac-enable-perms) {
         showMacPermissions();
     }
@@ -1494,6 +1526,7 @@ class PasswordArea: Reactor.Component {
         handler.update_temporary_password();
         password_cache[0] = handler.temporary_password();
         passwordArea.update();
+        app.update();
     }
 }
 
@@ -1620,7 +1653,7 @@ function self.ready() {
             view.move(r[0], r[1], r[2], r[3]);
         }
     } else {
-		centerize(scaleIt(800), scaleIt(655));
+		centerize(scaleIt(860), scaleIt(665));
     }
 
 	if (isquicksupport) {
