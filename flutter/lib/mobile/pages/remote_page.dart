@@ -1342,22 +1342,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               },
             ),
           ),
-          // Far right: X button to close/hide keyboard
-          InkWell(
-            onTap: openSystemKeyboard,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                border: Border(
-                  left: BorderSide(color: Colors.white12, width: 0.8),
+          // Far right: rounded X button to close/hide keyboard
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Material(
+              color: const Color(0xFF2A303C),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: openSystemKeyboard,
+                child: const SizedBox(
+                  width: 36,
+                  height: 32,
+                  child: Icon(
+                    Icons.close_rounded,
+                    color: Colors.redAccent,
+                    size: 20,
+                  ),
                 ),
-              ),
-              child: const Icon(
-                Icons.close_rounded,
-                color: Colors.redAccent,
-                size: 22,
               ),
             ),
           ),
