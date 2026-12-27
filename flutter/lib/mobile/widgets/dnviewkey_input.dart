@@ -74,6 +74,8 @@ class DnviewkeyController extends TextEditingController {
   bool _hadComposing = false;
   DateTime _lastResetAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _commitTimer;
+  Timer? _idleResetTimer;
+  static const int _maxSafeDeletions = 12;
 
   bool get isAccepting => _accepting;
 
@@ -93,6 +95,8 @@ class DnviewkeyController extends TextEditingController {
   void pause() {
     _commitTimer?.cancel();
     _commitTimer = null;
+    _idleResetTimer?.cancel();
+    _idleResetTimer = null;
     if (_accepting) {
       _accepting = false;
       _synchronize();
@@ -109,12 +113,16 @@ class DnviewkeyController extends TextEditingController {
   void dispose() {
     _commitTimer?.cancel();
     _commitTimer = null;
+    _idleResetTimer?.cancel();
+    _idleResetTimer = null;
     super.dispose();
   }
 
   void resetContext() {
     _commitTimer?.cancel();
     _commitTimer = null;
+    _idleResetTimer?.cancel();
+    _idleResetTimer = null;
     _resetting = true;
     _lastResetAt = DateTime.now();
     _sent = '';
@@ -125,6 +133,18 @@ class DnviewkeyController extends TextEditingController {
       selection: TextSelection.collapsed(offset: 1),
     );
     _resetting = false;
+  }
+
+  void _armIdleReset() {
+    _idleResetTimer?.cancel();
+    _idleResetTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (_accepting && !_hadComposing && _sent.isNotEmpty) {
+        _commitTimer?.cancel();
+        _commitTimer = null;
+        _synchronize();
+        resetContext();
+      }
+    });
   }
 
   @override
@@ -154,6 +174,16 @@ class DnviewkeyController extends TextEditingController {
     final composingJustCommitted = _hadComposing && !hasComposing;
     _hadComposing = hasComposing;
 
+    // Ignore stale iOS UIKit/LabanKey XPC text echoes arriving right after resetContext().
+    if (_sent.isEmpty &&
+        raw.length > 2 &&
+        DateTime.now().difference(_lastResetAt).inMilliseconds < 140) {
+      scheduleMicrotask(() {
+        if (_accepting) resetContext();
+      });
+      return;
+    }
+
     if (v.text == prevText && !composingJustCommitted) {
       return;
     }
@@ -163,6 +193,7 @@ class DnviewkeyController extends TextEditingController {
 
     if (!hasComposing) {
       _committed = raw;
+      _armIdleReset();
     } else if (markedStart > _committed.length) {
       final prefix = raw.substring(0, markedStart);
       if (prefix.startsWith(_committed)) {
@@ -249,6 +280,12 @@ class DnviewkeyController extends TextEditingController {
 
     final deletions = oldClusters.length - prefix;
     final append = _committed.substring(charOffset);
+    // Safety guard: if IME glitches and tries to delete a huge stale span, resync locally
+    // instead of blasting backspaces into the remote PC (especially in multi-controller sessions).
+    if (deletions > _maxSafeDeletions) {
+      _sent = _committed;
+      return;
+    }
     if (!onEdit(deletions, append)) {
       resetContext();
       return;
@@ -315,7 +352,10 @@ class DnviewkeyHiddenInput extends StatelessWidget {
           focusNode: focusNode,
           autofocus: false,
           autocorrect: false,
-          enableSuggestions: true,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
           showCursor: false,
           maxLines: null,
           keyboardType: TextInputType.multiline,

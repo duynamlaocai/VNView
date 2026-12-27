@@ -877,9 +877,14 @@ class InputModel {
   }
 
   /// Send mouse press event.
+  static VoidCallback? onRemoteMouseDown;
+
   Future<void> sendMouse(String type, MouseButtons button) async {
     if (!keyboardPerm) return;
     if (isViewCamera) return;
+    if (type == 'down') {
+      onRemoteMouseDown?.call();
+    }
     await bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': type, 'buttons': button.value})));

@@ -324,6 +324,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         }
       });
     }
+    InputModel.onRemoteMouseDown = () {
+      if (isIOS && _showEdit && _dnviewkeyController.isAccepting) {
+        _dnviewkeyController.resetContext();
+      }
+    };
     WidgetsBinding.instance.addObserver(this);
     if (isIOS) {
       unawaited(_setIosKeepAlive(_keepAliveThisSession));
@@ -575,6 +580,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     _softInputCoalesceTimer?.cancel();
     _textController.removeListener(_onSoftKeyboardTextChanged);
+    InputModel.onRemoteMouseDown = null;
     _dnviewkeyController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (isIOS) {
