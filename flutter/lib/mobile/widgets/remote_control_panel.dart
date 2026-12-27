@@ -857,11 +857,14 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                         label: 'Chất lượng',
                         onTap: () {
                           widget.onClose();
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const DisplaySettingsPage(),
-                            ),
-                          );
+                          Navigator.of(context)
+                              .push(
+                                MaterialPageRoute(
+                                  builder: (_) => const DisplaySettingsPage(),
+                                ),
+                              )
+                              .then((_) =>
+                                  widget.ffi.canvasModel.updateViewStyle());
                         },
                       ),
                       _ControlTileData(

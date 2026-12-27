@@ -148,28 +148,37 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
   Future<void> _moveCursorToTipAsync({bool force = false}) async {
     if (_pinned) return;
     final tip = _globalTip();
-    if (!force && _lastSentTip != null && (_lastSentTip! - tip).distance < 0.5) {
+    final canvas = widget.ffi.canvasModel;
+    final rect = widget.ffi.ffiModel.rect;
+    if (rect != null && canvas.scale > 0) {
+      final adjust = canvas.getAdjustY();
+      final rawX = (tip.dx - canvas.x) / canvas.scale;
+      final rawY = (tip.dy - canvas.y - adjust) / canvas.scale;
+      final cx =
+          rawX.clamp(rect.left, math.max(rect.left, rect.right - 1)).toDouble();
+      final cy =
+          rawY.clamp(rect.top, math.max(rect.top, rect.bottom - 1)).toDouble();
+      final remotePt = Offset(cx, cy);
+      if (!force &&
+          _lastSentTip != null &&
+          (_lastSentTip! - remotePt).distance < 0.5) {
+        return;
+      }
+      _lastSentTip = remotePt;
+      _cursor.moveLocal(tip.dx, tip.dy, adjust: adjust);
+      await _input.moveMouse(cx, cy);
       return;
     }
-    _lastSentTip = tip;
-    final moved = await _cursor.move(tip.dx, tip.dy);
-    if (!moved) {
-      final canvas = widget.ffi.canvasModel;
-      final rect = widget.ffi.ffiModel.rect;
-      if (rect != null && canvas.scale > 0) {
-        final adjust = canvas.getAdjustY();
-        final rawX = (tip.dx - canvas.x) / canvas.scale;
-        final rawY = (tip.dy - canvas.y - adjust) / canvas.scale;
-        final cx = rawX.clamp(rect.left, math.max(rect.left, rect.right - 1)).toDouble();
-        final cy = rawY.clamp(rect.top, math.max(rect.top, rect.bottom - 1)).toDouble();
-        await _input.moveMouse(cx, cy);
-      }
-    }
+    await _cursor.move(tip.dx, tip.dy);
   }
 
-  void _sendCursorTipNow() {
+  void _sendCursorTipNow({bool force = false}) {
     if (_pinned) return;
-    _enqueueMouse(_moveCursorToTipAsync);
+    final canvas = widget.ffi.canvasModel;
+    canvas.suppressAutoPan = true;
+    unawaited(_moveCursorToTipAsync(force: force).whenComplete(() {
+      canvas.suppressAutoPan = false;
+    }));
   }
 
   void _moveCursorToMouseTip() {
@@ -230,15 +239,15 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
       return;
     }
     if (_edgePanTimer != null) return;
-    // Matches AweSun RemoteDesktopImageAndCursorView 0.03s edge auto-pan timer.
-    _edgePanTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
+    // Smooth 60fps edge auto-pan when dragging cursor tip near screen border.
+    _edgePanTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (!mounted || _pinned || (_edgePanDirX == 0.0 && _edgePanDirY == 0.0)) {
         _stopEdgePanTimer();
         return;
       }
-      const step = 10.0;
+      const step = 14.0;
       _panCanvasAtEdge(_edgePanDirX * step, _edgePanDirY * step);
-      _sendCursorTipNow();
+      _sendCursorTipNow(force: true);
     });
   }
 
@@ -277,10 +286,29 @@ class _VirtualMousePadState extends State<VirtualMousePad> {
 
     _pos = Offset(nx, ny);
     _posNotifier.value = _pos;
+
+    // Also auto-pan smoothly when the cursor tip approaches any screen edge while dragging.
+    final tip = _globalTip();
+    const edgeMargin = 28.0;
+    if (edgeDirX == 0.0) {
+      if (tip.dx <= edgeMargin && delta.dx < 0) {
+        edgeDirX = -1.0;
+      } else if (tip.dx >= screen.width - edgeMargin && delta.dx > 0) {
+        edgeDirX = 1.0;
+      }
+    }
+    if (edgeDirY == 0.0) {
+      if (tip.dy <= edgeMargin && delta.dy < 0) {
+        edgeDirY = -1.0;
+      } else if (tip.dy >= screen.height - edgeMargin && delta.dy > 0) {
+        edgeDirY = 1.0;
+      }
+    }
+
     _syncEdgePanTimer(edgeDirX, edgeDirY);
     if (panDx != 0.0 || panDy != 0.0) {
       _panCanvasAtEdge(panDx, panDy);
-      _sendCursorTipNow();
+      _sendCursorTipNow(force: true);
     } else {
       _moveCursorToMouseTip();
     }

@@ -2,7 +2,7 @@ pub const OPTION_DEFAULT_VIEW_STYLE: &str = "default-view-style";
 pub const OPTION_VIEW_STYLE_PICKED: &str = "view-style-picked";
 
 pub fn is_view_style(value: &str) -> bool {
-    matches!(value, "original" | "shrink" | "stretch")
+    matches!(value, "original" | "shrink" | "stretch" | "adaptive")
 }
 
 pub fn effective(stored: &str, picked: bool, default: &str) -> String {

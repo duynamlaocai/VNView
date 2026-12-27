@@ -1534,12 +1534,14 @@ class ViewStyle {
   final double height;
   final int displayWidth;
   final int displayHeight;
+  final double zoomFactor;
   ViewStyle({
     required this.style,
     required this.width,
     required this.height,
     required this.displayWidth,
     required this.displayHeight,
+    this.zoomFactor = 1.0,
   });
 
   static defaultViewStyle() {
@@ -1554,6 +1556,7 @@ class ViewStyle {
       height: h.toDouble(),
       displayWidth: w,
       displayHeight: h,
+      zoomFactor: 1.0,
     );
   }
 
@@ -1569,6 +1572,8 @@ class ViewStyle {
     return style == other.style &&
         ViewStyle._double2Int(other.width) == ViewStyle._double2Int(width) &&
         ViewStyle._double2Int(other.height) == ViewStyle._double2Int(height) &&
+        ViewStyle._double2Int(other.zoomFactor) ==
+            ViewStyle._double2Int(zoomFactor) &&
         other.displayWidth == displayWidth &&
         other.displayHeight == displayHeight;
   }
@@ -1578,22 +1583,25 @@ class ViewStyle {
         style,
         ViewStyle._double2Int(width),
         ViewStyle._double2Int(height),
+        ViewStyle._double2Int(zoomFactor),
         displayWidth,
         displayHeight,
       ).hashCode;
 
   double get scale {
     double s = 1.0;
-    if (style == kRemoteViewStyleAdaptive ||
+    final useAdaptive = style == kRemoteViewStyleAdaptive ||
         style == 'shrink' ||
-        (isMobile && style != kRemoteViewStyleOriginal)) {
+        (isMobile && (style != kRemoteViewStyleOriginal || zoomFactor != 1.0));
+    if (useAdaptive) {
       if (width != 0 &&
           height != 0 &&
           displayWidth != 0 &&
           displayHeight != 0) {
         final s1 = width / displayWidth;
         final s2 = height / displayHeight;
-        s = s1 < s2 ? s1 : s2;
+        s = (s1 < s2 ? s1 : s2) * zoomFactor;
+        s = s.clamp(0.1, 3.0);
       }
     }
     return s;
@@ -1711,31 +1719,34 @@ class CanvasModel with ChangeNotifier {
     updateSize();
     final displayWidth = getDisplayWidth();
     final displayHeight = getDisplayHeight();
+    double zoomFactor = 1.0;
+    if (isMobile) {
+      final zoomOpt = bind.mainGetLocalOption(key: 'mobile-default-zoom');
+      final parsed = double.tryParse(zoomOpt);
+      if (parsed != null && parsed >= 0.5 && parsed <= 3.0) {
+        zoomFactor = parsed;
+      }
+    }
     final viewStyle = ViewStyle(
       style: style,
       width: size.width,
       height: size.height,
       displayWidth: displayWidth,
       displayHeight: displayHeight,
+      zoomFactor: zoomFactor,
     );
     if (_lastViewStyle == viewStyle) {
       return;
     }
-    if (_lastViewStyle.style != viewStyle.style) {
+    if (_lastViewStyle.style != viewStyle.style ||
+        _lastViewStyle.zoomFactor != viewStyle.zoomFactor) {
       _resetScroll();
     }
     _lastViewStyle = viewStyle;
     _scale = viewStyle.scale;
-    if (isMobile && style != kRemoteViewStyleOriginal && _scale > 0) {
-      final zoomOpt = bind.mainGetLocalOption(key: 'mobile-default-zoom');
-      final factor = double.tryParse(zoomOpt);
-      if (factor != null && factor >= 0.5 && factor <= 3.0) {
-        _scale = (_scale * factor).clamp(0.1, 3.0);
-      }
-    }
 
     _devicePixelRatio = ui.window.devicePixelRatio;
-    if (kIgnoreDpi && style == kRemoteViewStyleOriginal) {
+    if (kIgnoreDpi && style == kRemoteViewStyleOriginal && zoomFactor == 1.0) {
       _scale = 1.0 / _devicePixelRatio;
     }
     _resetCanvasOffset(displayWidth, displayHeight);
