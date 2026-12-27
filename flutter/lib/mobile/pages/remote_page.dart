@@ -660,25 +660,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       final connState = bind.sessionGetCommonSync(
               sessionId: sessionId, key: 'conn_state', param: '') ??
           '';
-      if (connState == 'closed') {
-        return;
-      }
       if (connState == 'connecting') {
         return;
       }
       if (connState == 'connected' && gFFI.ffiModel.pi.isSet.isTrue) {
-        if (!_keepAliveThisSession &&
-            pausedDuration > const Duration(seconds: 2)) {
-          bind.sessionRefresh(
-              sessionId: sessionId,
-              display: gFFI.ffiModel.pi.currentDisplay);
-        }
+        // Always request a fresh keyframe on resume so video never freezes after backgrounding.
+        bind.sessionRefresh(
+            sessionId: sessionId,
+            display: gFFI.ffiModel.pi.currentDisplay);
         return;
       }
+      // Still within the user's configured background timeout window (or always-keep):
+      // auto-reconnect seamlessly if OS/network dropped the socket while backgrounded.
       gFFI.dialogManager.dismissAll();
       bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
     } else if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
+      _pausedAt ??= DateTime.now();
       _bgDisconnectTimer?.cancel();
       if (_keepAliveThisSession && isIOS) {
         unawaited(_setIosKeepAlive(true));

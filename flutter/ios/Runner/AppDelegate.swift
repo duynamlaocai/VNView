@@ -13,12 +13,13 @@ private func rustLogBridge(_ msg: UnsafePointer<CChar>?) {
 }
 
 /// Keeps the iOS app alive in the background during an active remote desktop session
-/// using a silent zero-amplitude audio loop under AVAudioSession.Category.playback (.mixWithOthers).
+/// using an in-memory silent PCM WAV loop via AVAudioPlayer (.playback + .mixWithOthers)
+/// plus a UIBackgroundTaskIdentifier guard on background transitions.
 private final class BackgroundKeepAlive {
     static let shared = BackgroundKeepAlive()
 
-    private var engine: AVAudioEngine?
-    private var player: AVAudioPlayerNode?
+    private var audioPlayer: AVAudioPlayer?
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var isActive = false
 
     private init() {
@@ -34,60 +35,117 @@ private final class BackgroundKeepAlive {
             name: AVAudioSession.mediaServicesWereResetNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
     }
 
     func start() {
         isActive = true
-        startEngineIfNeeded()
+        DispatchQueue.main.async {
+            self.startPlayerIfNeeded()
+        }
     }
 
     func stop() {
         isActive = false
-        player?.stop()
-        engine?.stop()
-        player = nil
-        engine = nil
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        } catch {
-            NSLog("[KeepAlive] Failed to deactivate audio session: %@", error.localizedDescription)
+        DispatchQueue.main.async {
+            self.audioPlayer?.stop()
+            self.audioPlayer = nil
+            self.endBackgroundTask()
+            do {
+                try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+                try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            } catch {
+                NSLog("[KeepAlive] Failed to deactivate audio session: %@", error.localizedDescription)
+            }
         }
     }
 
-    private func startEngineIfNeeded() {
+    private func buildSilentWavData() -> Data {
+        let sampleRate: UInt32 = 8000
+        let numSamples: UInt32 = 8000 // 1 second
+        let dataSize: UInt32 = numSamples * 2
+        let fileSize: UInt32 = 36 + dataSize
+        var wav = Data()
+        wav.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // "RIFF"
+        var le = fileSize.littleEndian
+        wav.append(Data(bytes: &le, count: 4))
+        wav.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // "WAVE"
+        wav.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // "fmt "
+        var fmtLen: UInt32 = 16
+        wav.append(Data(bytes: &fmtLen, count: 4))
+        var audioFmt: UInt16 = 1 // PCM
+        wav.append(Data(bytes: &audioFmt, count: 2))
+        var channels: UInt16 = 1
+        wav.append(Data(bytes: &channels, count: 2))
+        var sr = sampleRate.littleEndian
+        wav.append(Data(bytes: &sr, count: 4))
+        var byteRate = (sampleRate * 2).littleEndian
+        wav.append(Data(bytes: &byteRate, count: 4))
+        var blockAlign: UInt16 = 2
+        wav.append(Data(bytes: &blockAlign, count: 2))
+        var bitsPerSample: UInt16 = 16
+        wav.append(Data(bytes: &bitsPerSample, count: 2))
+        wav.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
+        var ds = dataSize.littleEndian
+        wav.append(Data(bytes: &ds, count: 4))
+        wav.append(Data(count: Int(dataSize))) // pure silence
+        return wav
+    }
+
+    private func startPlayerIfNeeded() {
         guard isActive else { return }
-        if let eng = engine, eng.isRunning { return }
+        if let p = audioPlayer, p.isPlaying { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
-
-            let eng = AVAudioEngine()
-            let node = AVAudioPlayerNode()
-            eng.attach(node)
-
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: 44100.0, channels: 1),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100) else {
-                return
-            }
-            buffer.frameLength = 44100
-            // Buffer is zero-initialized (pure silence)
-            if let ch = buffer.floatChannelData?[0] {
-                memset(ch, 0, Int(buffer.frameLength) * MemoryLayout<Float>.size)
-            }
-
-            eng.connect(node, to: eng.mainMixerNode, format: format)
-            eng.mainMixerNode.outputVolume = 0.0
-            try eng.start()
-            node.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
-            node.play()
-
-            self.engine = eng
-            self.player = node
-            NSLog("[KeepAlive] Silent background audio started")
+            let p = try AVAudioPlayer(data: buildSilentWavData())
+            p.numberOfLoops = -1
+            p.volume = 0.01
+            p.prepareToPlay()
+            p.play()
+            self.audioPlayer = p
+            NSLog("[KeepAlive] Silent AVAudioPlayer started")
         } catch {
             NSLog("[KeepAlive] Failed to start silent audio: %@", error.localizedDescription)
+        }
+    }
+
+    private func beginBackgroundTask() {
+        endBackgroundTask()
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "VNviewKeepAlive") { [weak self] in
+            self?.endBackgroundTask()
+        }
+    }
+
+    private func endBackgroundTask() {
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
+        }
+    }
+
+    @objc private func handleEnterBackground() {
+        guard isActive else { return }
+        beginBackgroundTask()
+        startPlayerIfNeeded()
+    }
+
+    @objc private func handleEnterForeground() {
+        endBackgroundTask()
+        if isActive {
+            startPlayerIfNeeded()
         }
     }
 
@@ -99,15 +157,14 @@ private final class BackgroundKeepAlive {
             return
         }
         if type == .ended {
-            startEngineIfNeeded()
+            startPlayerIfNeeded()
         }
     }
 
     @objc private func handleMediaReset(_ notification: Notification) {
         guard isActive else { return }
-        player = nil
-        engine = nil
-        startEngineIfNeeded()
+        audioPlayer = nil
+        startPlayerIfNeeded()
     }
 }
 

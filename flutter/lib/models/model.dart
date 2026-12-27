@@ -1584,7 +1584,9 @@ class ViewStyle {
 
   double get scale {
     double s = 1.0;
-    if (style == kRemoteViewStyleAdaptive) {
+    if (style == kRemoteViewStyleAdaptive ||
+        style == 'shrink' ||
+        (isMobile && style != kRemoteViewStyleOriginal)) {
       if (width != 0 &&
           height != 0 &&
           displayWidth != 0 &&
@@ -1724,7 +1726,7 @@ class CanvasModel with ChangeNotifier {
     }
     _lastViewStyle = viewStyle;
     _scale = viewStyle.scale;
-    if (isMobile && style == kRemoteViewStyleAdaptive && _scale > 0) {
+    if (isMobile && style != kRemoteViewStyleOriginal && _scale > 0) {
       final zoomOpt = bind.mainGetLocalOption(key: 'mobile-default-zoom');
       final factor = double.tryParse(zoomOpt);
       if (factor != null && factor >= 0.5 && factor <= 3.0) {
