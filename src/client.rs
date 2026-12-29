@@ -4280,6 +4280,7 @@ lazy_static::lazy_static! {
         ("VK_8", Key::Chr('8' as _)),
         ("VK_9", Key::Chr('9' as _)),
         ("VK_COMMA", Key::Chr(',' as _)),
+        ("VK_PERIOD", Key::Chr('.' as _)),
         ("VK_SLASH", Key::Chr('/' as _)),
         ("VK_SEMICOLON", Key::Chr(';' as _)),
         ("VK_QUOTE", Key::Chr('\'' as _)),
@@ -4288,6 +4289,17 @@ lazy_static::lazy_static! {
         ("VK_BACKSLASH", Key::Chr('\\' as _)),
         ("VK_MINUS", Key::Chr('-' as _)),
         ("VK_PLUS", Key::Chr('=' as _)), // it is =, but the engine reports VK_PLUS
+        ("VK_OEM_1", Key::Chr(';' as _)),
+        ("VK_OEM_2", Key::Chr('/' as _)),
+        ("VK_OEM_3", Key::Chr('`' as _)),
+        ("VK_OEM_4", Key::Chr('[' as _)),
+        ("VK_OEM_5", Key::Chr('\\' as _)),
+        ("VK_OEM_6", Key::Chr(']' as _)),
+        ("VK_OEM_7", Key::Chr('\'' as _)),
+        ("VK_OEM_COMMA", Key::Chr(',' as _)),
+        ("VK_OEM_PERIOD", Key::Chr('.' as _)),
+        ("VK_OEM_MINUS", Key::Chr('-' as _)),
+        ("VK_OEM_PLUS", Key::Chr('=' as _)),
         ("VK_DIVIDE", Key::ControlKey(ControlKey::Divide)), // numpad
         ("VK_MULTIPLY", Key::ControlKey(ControlKey::Multiply)), // numpad
         ("VK_SUBTRACT", Key::ControlKey(ControlKey::Subtract)), // numpad

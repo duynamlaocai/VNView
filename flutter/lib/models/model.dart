@@ -1488,11 +1488,11 @@ class ImageModel with ChangeNotifier {
 
   // mobile only
   double get maxScale {
-    if (_image == null) return 3.0;
+    if (_image == null) return 5.0;
     final size = parent.target!.canvasModel.getSize();
     final xscale = size.width / _image!.width;
     final yscale = size.height / _image!.height;
-    return max(3.0, max(xscale, yscale));
+    return max(5.0, min(xscale, yscale) * 5.0);
   }
 
   // mobile only
@@ -1607,7 +1607,7 @@ class ViewStyle {
         final s1 = width / displayWidth;
         final s2 = height / displayHeight;
         s = (s1 < s2 ? s1 : s2) * zoomFactor;
-        s = s.clamp(0.1, 3.0);
+        s = s.clamp(0.1, 5.0);
       }
     }
     return s;
@@ -1911,6 +1911,55 @@ class CanvasModel with ChangeNotifier {
       isMobileCanvasChanged = true;
     }
     notifyListeners();
+  }
+
+  // mobile only: step zoom (75% .. 500% of fit-to-screen) around screen center
+  static const List<double> _mobileZoomSteps = [
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+    4.0,
+    4.5,
+    5.0,
+  ];
+
+  int? zoomByStep(bool zoomIn) {
+    if (parent.target?.imageModel.image == null) return null;
+    updateSize();
+    final dw = getDisplayWidth();
+    final dh = getDisplayHeight();
+    if (dw <= 0 || dh <= 0 || size.width <= 0 || size.height <= 0) return null;
+    final fit = min(size.width / dw, size.height / dh);
+    if (fit <= 0) return null;
+    final curRatio = _scale / fit;
+    double targetRatio;
+    if (zoomIn) {
+      targetRatio = _mobileZoomSteps.firstWhere(
+        (step) => step > curRatio + 0.04,
+        orElse: () => _mobileZoomSteps.last,
+      );
+    } else {
+      targetRatio = _mobileZoomSteps.lastWhere(
+        (step) => step < curRatio - 0.04,
+        orElse: () => _mobileZoomSteps.first,
+      );
+    }
+    final targetScale = targetRatio * fit;
+    final focal = Offset(size.width / 2, size.height / 2);
+    if (_scale > 0) {
+      updateScale(targetScale / _scale, focal);
+    } else {
+      _scale = targetScale;
+      _resetCanvasOffset(dw, dh);
+      notifyListeners();
+    }
+    return (targetRatio * 100).round();
   }
 
   // mobile only

@@ -1,3 +1,4 @@
+import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -1198,12 +1199,78 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 ],
               ),
             ),
-          if (!widget.visible)
+          if (!widget.visible) ...[
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                final pct = widget.ffi.canvasModel.zoomByStep(true);
+                if (pct != null) {
+                  BotToast.showText(
+                    text: '$pct%',
+                    duration: const Duration(milliseconds: 700),
+                    onlyOne: true,
+                    align: Alignment.center,
+                  );
+                }
+              },
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(6, 2, 6, 0),
+                child: SizedBox(
+                  width: 48,
+                  height: 30,
+                  child: Icon(
+                    Icons.add_circle_outline_rounded,
+                    color: Colors.white,
+                    size: 26,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black87,
+                        blurRadius: 5,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                final pct = widget.ffi.canvasModel.zoomByStep(false);
+                if (pct != null) {
+                  BotToast.showText(
+                    text: '$pct%',
+                    duration: const Duration(milliseconds: 700),
+                    onlyOne: true,
+                    align: Alignment.center,
+                  );
+                }
+              },
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(6, 0, 6, 2),
+                child: SizedBox(
+                  width: 48,
+                  height: 30,
+                  child: Icon(
+                    Icons.remove_circle_outline_rounded,
+                    color: Colors.white,
+                    size: 26,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black87,
+                        blurRadius: 5,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpenSystemKeyboard ?? widget.onOpenKeyboard,
               child: const Padding(
-                padding: EdgeInsets.fromLTRB(6, 4, 6, 2),
+                padding: EdgeInsets.fromLTRB(6, 2, 6, 2),
                 child: SizedBox(
                   width: 48,
                   height: 34,
@@ -1222,6 +1289,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 ),
               ),
             ),
+          ],
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleVisible,

@@ -647,9 +647,9 @@ class _MiniMouseIconPainter extends CustomPainter {
     canvas.rotate(-42 * math.pi / 180);
 
     final stroke = Paint()
-      ..color = Colors.white.withOpacity(0.95)
+      ..color = const Color(0xFFEF4444)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.65
+      ..strokeWidth = 1.9
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
@@ -672,7 +672,7 @@ class _MiniMouseIconPainter extends CustomPainter {
         const Rect.fromLTWH(-1.1, -7.2, 2.2, 3.6),
         const Radius.circular(1.1),
       ),
-      Paint()..color = Colors.white.withOpacity(0.95),
+      Paint()..color = const Color(0xFFEF4444),
     );
     canvas.restore();
   }

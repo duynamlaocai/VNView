@@ -816,6 +816,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             content == '《》' ||
             content == '（）' ||
             content == '【】');
+    if ((_pcModCtrl || _pcModAlt || _pcModWin) &&
+        backspaces == 0 &&
+        content.length == 1) {
+      final ch = content;
+      if (ch == '\n') {
+        unawaited(_sendPcBarKey('Enter'));
+      } else if (ch == ' ') {
+        unawaited(_sendPcBarKey('Space'));
+      } else {
+        unawaited(_sendPcBarKey(ch.toUpperCase()));
+      }
+      return;
+    }
     if (content == '\n' && backspaces == 0) {
       unawaited(_sendSoftKbKey('VK_RETURN'));
     } else if (content == ' ' && backspaces == 0) {
@@ -952,7 +965,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         setState(() => _pcModShift = !_pcModShift);
         return;
       case 'Win':
-        setState(() => _pcModWin = !_pcModWin);
+        if (_pcModWin) {
+          bind.sessionGetCommonSync(
+            sessionId: sessionId,
+            key: 'input_key',
+            param: 'VK_LWIN:0:0:0:0',
+          );
+          setState(() => _pcModWin = false);
+        } else {
+          setState(() => _pcModWin = true);
+        }
         return;
     }
 
@@ -991,7 +1013,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         tapVk('VK_TAB');
         break;
       case 'Del':
-        tapVk('VK_DELETE');
+        if (_pcModCtrl && _pcModAlt) {
+          setState(() {
+            _pcModCtrl = false;
+            _pcModAlt = false;
+            _pcModShift = false;
+            _pcModWin = false;
+          });
+          unawaited(bind.sessionCtrlAltDel(sessionId: sessionId));
+        } else {
+          tapVk('VK_DELETE');
+        }
         break;
       case 'Home':
         tapVk('VK_HOME');
@@ -1022,37 +1054,37 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         tapVk('VK_CAPITAL');
         break;
       case '`':
-        tapVk('VK_OEM_3');
+        tapVk('`');
         break;
       case '-':
-        tapVk('VK_OEM_MINUS');
+        tapVk('VK_MINUS');
         break;
       case '=':
-        tapVk('VK_OEM_PLUS');
+        tapVk('VK_PLUS');
         break;
       case '[':
-        tapVk('VK_OEM_4');
+        tapVk('VK_LBRACKET');
         break;
       case ']':
-        tapVk('VK_OEM_6');
+        tapVk('VK_RBRACKET');
         break;
       case '\\':
-        tapVk('VK_OEM_5');
+        tapVk('VK_BACKSLASH');
         break;
       case ';':
-        tapVk('VK_OEM_1');
+        tapVk('VK_SEMICOLON');
         break;
       case "'":
-        tapVk('VK_OEM_7');
+        tapVk('VK_QUOTE');
         break;
       case ',':
-        tapVk('VK_OEM_COMMA');
+        tapVk('VK_COMMA');
         break;
       case '.':
-        tapVk('VK_OEM_PERIOD');
+        tapVk('.');
         break;
       case '/':
-        tapVk('VK_OEM_2');
+        tapVk('VK_SLASH');
         break;
       case 'Space':
         tapVk('VK_SPACE');
@@ -1748,6 +1780,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                               ffi: gFFI,
                                             ),
                                     ),
+                                    if (_showFullPcKeyboardPopup)
+                                      _buildMovableFullPcKeyboardPopup(context),
                                     if (_showEdit)
                                       Positioned(
                                         left: 0,
@@ -1948,9 +1982,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           }
           if (_showVirtualMouse) {
             paints.add(VirtualMousePad(ffi: gFFI));
-          }
-          if (_showFullPcKeyboardPopup) {
-            paints.add(_buildMovableFullPcKeyboardPopup(context));
           }
           if (_tiltTargetOrientation != null &&
               !(_showEdit && keyboardVisibilityController.isVisible) &&
