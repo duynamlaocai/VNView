@@ -863,8 +863,8 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                                   builder: (_) => const DisplaySettingsPage(),
                                 ),
                               )
-                              .then((_) =>
-                                  widget.ffi.canvasModel.updateViewStyle());
+                              .then((_) => widget.ffi.canvasModel
+                                  .updateViewStyle(force: true));
                         },
                       ),
                       _ControlTileData(

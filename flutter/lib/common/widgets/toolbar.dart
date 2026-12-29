@@ -305,9 +305,12 @@ Future<List<TRadioMenu<String>>> toolbarViewStyle(
       await bind.sessionGetViewStyle(sessionId: ffi.sessionId) ?? '';
   void onChanged(String? value) async {
     if (value == null) return;
+    if (isMobile && value == kRemoteViewStyleOriginal) {
+      await bind.mainSetLocalOption(key: 'mobile-default-zoom', value: '');
+    }
     bind
         .sessionSetViewStyle(sessionId: ffi.sessionId, value: value)
-        .then((_) => ffi.canvasModel.updateViewStyle());
+        .then((_) => ffi.canvasModel.updateViewStyle(force: true));
   }
 
   return [

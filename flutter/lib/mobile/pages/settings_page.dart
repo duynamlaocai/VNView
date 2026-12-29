@@ -1342,6 +1342,17 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                   : (value) async {
                       await bind.mainSetUserDefaultOption(
                           key: kOptionViewStyle, value: value);
+                      if (value == kRemoteViewStyleOriginal) {
+                        await bind.mainSetLocalOption(
+                            key: 'mobile-default-zoom', value: '');
+                      }
+                      if (gFFI.id.isNotEmpty && gFFI.ffiModel.pi.isSet.isTrue) {
+                        try {
+                          await bind.sessionSetViewStyle(
+                              sessionId: gFFI.sessionId, value: value);
+                          await gFFI.canvasModel.updateViewStyle(force: true);
+                        } catch (_) {}
+                      }
                     },
             ),
             _getPopupDialogRadioEntry(
@@ -1361,6 +1372,18 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
               asyncSetter: (value) async {
                 await bind.mainSetLocalOption(
                     key: 'mobile-default-zoom', value: value);
+                if (!isOptionFixed(kOptionViewStyle)) {
+                  await bind.mainSetUserDefaultOption(
+                      key: kOptionViewStyle, value: kRemoteViewStyleAdaptive);
+                }
+                if (gFFI.id.isNotEmpty && gFFI.ffiModel.pi.isSet.isTrue) {
+                  try {
+                    await bind.sessionSetViewStyle(
+                        sessionId: gFFI.sessionId,
+                        value: kRemoteViewStyleAdaptive);
+                    await gFFI.canvasModel.updateViewStyle(force: true);
+                  } catch (_) {}
+                }
               },
             ),
             _getPopupDialogRadioEntry(

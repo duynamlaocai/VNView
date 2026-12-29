@@ -1488,11 +1488,11 @@ class ImageModel with ChangeNotifier {
 
   // mobile only
   double get maxScale {
-    if (_image == null) return 1.5;
+    if (_image == null) return 3.0;
     final size = parent.target!.canvasModel.getSize();
     final xscale = size.width / _image!.width;
     final yscale = size.height / _image!.height;
-    return max(1.5, max(xscale, yscale));
+    return max(3.0, max(xscale, yscale));
   }
 
   // mobile only
@@ -1535,6 +1535,7 @@ class ViewStyle {
   final int displayWidth;
   final int displayHeight;
   final double zoomFactor;
+  final bool forceAdaptive;
   ViewStyle({
     required this.style,
     required this.width,
@@ -1542,6 +1543,7 @@ class ViewStyle {
     required this.displayWidth,
     required this.displayHeight,
     this.zoomFactor = 1.0,
+    this.forceAdaptive = false,
   });
 
   static defaultViewStyle() {
@@ -1557,6 +1559,7 @@ class ViewStyle {
       displayWidth: w,
       displayHeight: h,
       zoomFactor: 1.0,
+      forceAdaptive: false,
     );
   }
 
@@ -1574,6 +1577,7 @@ class ViewStyle {
         ViewStyle._double2Int(other.height) == ViewStyle._double2Int(height) &&
         ViewStyle._double2Int(other.zoomFactor) ==
             ViewStyle._double2Int(zoomFactor) &&
+        other.forceAdaptive == forceAdaptive &&
         other.displayWidth == displayWidth &&
         other.displayHeight == displayHeight;
   }
@@ -1584,13 +1588,15 @@ class ViewStyle {
         ViewStyle._double2Int(width),
         ViewStyle._double2Int(height),
         ViewStyle._double2Int(zoomFactor),
+        forceAdaptive,
         displayWidth,
         displayHeight,
       ).hashCode;
 
   double get scale {
     double s = 1.0;
-    final useAdaptive = style == kRemoteViewStyleAdaptive ||
+    final useAdaptive = forceAdaptive ||
+        style == kRemoteViewStyleAdaptive ||
         style == 'shrink' ||
         (isMobile && (style != kRemoteViewStyleOriginal || zoomFactor != 1.0));
     if (useAdaptive) {
@@ -1710,7 +1716,7 @@ class CanvasModel with ChangeNotifier {
 
   updateSize() => _size = getSize();
   
-  updateViewStyle({refreshMousePos = true, notify = true}) async {
+  updateViewStyle({refreshMousePos = true, notify = true, force = false}) async {
     final style = await bind.sessionGetViewStyle(sessionId: sessionId);
     if (style == null) {
       return;
@@ -1720,11 +1726,18 @@ class CanvasModel with ChangeNotifier {
     final displayWidth = getDisplayWidth();
     final displayHeight = getDisplayHeight();
     double zoomFactor = 1.0;
+    bool forceAdaptive = false;
     if (isMobile) {
       final zoomOpt = bind.mainGetLocalOption(key: 'mobile-default-zoom');
-      final parsed = double.tryParse(zoomOpt);
-      if (parsed != null && parsed >= 0.5 && parsed <= 3.0) {
-        zoomFactor = parsed;
+      if (zoomOpt == 'fit') {
+        zoomFactor = 1.0;
+        forceAdaptive = true;
+      } else {
+        final parsed = double.tryParse(zoomOpt);
+        if (parsed != null && parsed >= 0.5 && parsed <= 3.0) {
+          zoomFactor = parsed;
+          forceAdaptive = true;
+        }
       }
     }
     final viewStyle = ViewStyle(
@@ -1734,19 +1747,22 @@ class CanvasModel with ChangeNotifier {
       displayWidth: displayWidth,
       displayHeight: displayHeight,
       zoomFactor: zoomFactor,
+      forceAdaptive: forceAdaptive,
     );
-    if (_lastViewStyle == viewStyle) {
+    if (!force && _lastViewStyle == viewStyle) {
       return;
     }
-    if (_lastViewStyle.style != viewStyle.style ||
-        _lastViewStyle.zoomFactor != viewStyle.zoomFactor) {
+    if (force ||
+        _lastViewStyle.style != viewStyle.style ||
+        _lastViewStyle.zoomFactor != viewStyle.zoomFactor ||
+        _lastViewStyle.forceAdaptive != viewStyle.forceAdaptive) {
       _resetScroll();
     }
     _lastViewStyle = viewStyle;
     _scale = viewStyle.scale;
 
     _devicePixelRatio = ui.window.devicePixelRatio;
-    if (kIgnoreDpi && style == kRemoteViewStyleOriginal && zoomFactor == 1.0) {
+    if (kIgnoreDpi && style == kRemoteViewStyleOriginal && !forceAdaptive) {
       _scale = 1.0 / _devicePixelRatio;
     }
     _resetCanvasOffset(displayWidth, displayHeight);
@@ -1923,7 +1939,9 @@ class CanvasModel with ChangeNotifier {
   reset() {
     _scale = _lastViewStyle.scale;
     _devicePixelRatio = ui.window.devicePixelRatio;
-    if (kIgnoreDpi && _lastViewStyle.style == kRemoteViewStyleOriginal) {
+    if (kIgnoreDpi &&
+        _lastViewStyle.style == kRemoteViewStyleOriginal &&
+        !_lastViewStyle.forceAdaptive) {
       _scale = 1.0 / _devicePixelRatio;
     }
     _resetCanvasOffset(getDisplayWidth(), getDisplayHeight());
