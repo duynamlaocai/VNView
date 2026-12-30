@@ -235,13 +235,11 @@ impl Encoder {
         if h265_useable {
             auto_codec = CodecFormat::H265;
         }
-        if auto_codec == CodecFormat::VP9 {
-            let mut system = System::new();
-            system.refresh_memory();
-            if vp8_useable && system.total_memory() <= 4 * 1024 * 1024 * 1024 {
-                // 4 Gb
-                auto_codec = CodecFormat::VP8
-            }
+        if auto_codec == CodecFormat::VP9 && vp8_useable {
+            // Prefer low-RAM, low-CPU VP8 over software VP9 in Auto mode
+            // (VP9 allocates 8 full-res reference frames vs VP8's 3).
+            // Users can still explicitly select VP9 via PreferCodec::VP9.
+            auto_codec = CodecFormat::VP8;
         }
 
         *format = match preference {
@@ -749,9 +747,9 @@ pub fn allow_d3d_render() -> bool {
     option2bool(OPTION, &hbb_common::config::LocalConfig::get_option(OPTION))
 }
 
-pub const BR_BEST: f32 = 1.5;
-pub const BR_BALANCED: f32 = 0.67;
-pub const BR_SPEED: f32 = 0.5;
+pub const BR_BEST: f32 = 3.0;
+pub const BR_BALANCED: f32 = 1.2;
+pub const BR_SPEED: f32 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Quality {

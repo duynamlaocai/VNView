@@ -848,6 +848,16 @@ impl Drop for Raii {
     fn drop(&mut self) {
         log::info!("stop video service: {}", self.name);
         VIDEO_QOS.lock().unwrap().remove_display(&self.name);
+        #[cfg(windows)]
+        unsafe {
+            winapi::um::heapapi::HeapCompact(winapi::um::heapapi::GetProcessHeap(), 0);
+            winapi::um::memoryapi::SetProcessWorkingSetSizeEx(
+                winapi::um::processthreadsapi::GetCurrentProcess(),
+                usize::MAX,
+                usize::MAX,
+                0,
+            );
+        }
     }
 }
 
