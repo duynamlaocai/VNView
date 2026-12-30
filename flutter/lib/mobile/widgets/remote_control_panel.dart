@@ -1217,11 +1217,11 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 padding: EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: SizedBox(
                   width: 48,
-                  height: 30,
+                  height: 34,
                   child: Icon(
                     Icons.add_circle_outline_rounded,
                     color: Colors.white,
-                    size: 26,
+                    size: 30,
                     shadows: [
                       Shadow(
                         color: Colors.black87,
@@ -1250,11 +1250,11 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 padding: EdgeInsets.fromLTRB(6, 0, 6, 2),
                 child: SizedBox(
                   width: 48,
-                  height: 30,
+                  height: 34,
                   child: Icon(
                     Icons.remove_circle_outline_rounded,
                     color: Colors.white,
-                    size: 26,
+                    size: 30,
                     shadows: [
                       Shadow(
                         color: Colors.black87,

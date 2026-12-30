@@ -1488,11 +1488,11 @@ class ImageModel with ChangeNotifier {
 
   // mobile only
   double get maxScale {
-    if (_image == null) return 5.0;
+    if (_image == null) return 10.0;
     final size = parent.target!.canvasModel.getSize();
     final xscale = size.width / _image!.width;
     final yscale = size.height / _image!.height;
-    return max(5.0, min(xscale, yscale) * 5.0);
+    return max(10.0, min(xscale, yscale) * 10.0);
   }
 
   // mobile only
@@ -1607,7 +1607,7 @@ class ViewStyle {
         final s1 = width / displayWidth;
         final s2 = height / displayHeight;
         s = (s1 < s2 ? s1 : s2) * zoomFactor;
-        s = s.clamp(0.1, 5.0);
+        s = s.clamp(0.1, 10.0);
       }
     }
     return s;
@@ -1913,7 +1913,7 @@ class CanvasModel with ChangeNotifier {
     notifyListeners();
   }
 
-  // mobile only: step zoom (75% .. 500% of fit-to-screen) around screen center
+  // mobile only: step zoom (75% .. 1000% of fit-to-screen) around screen center
   static const List<double> _mobileZoomSteps = [
     0.75,
     1.0,
@@ -1925,8 +1925,12 @@ class CanvasModel with ChangeNotifier {
     3.0,
     3.5,
     4.0,
-    4.5,
     5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
   ];
 
   int? zoomByStep(bool zoomIn) {
