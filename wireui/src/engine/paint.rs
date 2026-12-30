@@ -1195,7 +1195,15 @@ fn scaled_bg_image(
     let resized =
         image::imageops::resize(&source, dw, dh, image::imageops::FilterType::Lanczos3);
     let out = std::sync::Arc::new(resized.into_raw());
-    SCALED_IMAGE_CACHE.with(|c| c.borrow_mut().insert(key, out.clone()));
+    if out.len() <= 2 * 1024 * 1024 {
+        SCALED_IMAGE_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() >= 24 {
+                c.clear();
+            }
+            c.insert(key, out.clone());
+        });
+    }
     Some(out)
 }
 

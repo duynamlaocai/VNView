@@ -133,7 +133,7 @@ pub fn core_main() -> Option<Vec<String>> {
     {
         crate::platform::sanitize_std_handles();
         std::thread::spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_secs(90));
+            std::thread::sleep(std::time::Duration::from_secs(60));
             unsafe {
                 winapi::um::memoryapi::SetProcessWorkingSetSizeEx(
                     winapi::um::processthreadsapi::GetCurrentProcess(),
@@ -379,7 +379,7 @@ pub fn core_main() -> Option<Vec<String>> {
         // Start local MCP WebSocket server (localhost-only, auth token required)
         // Not needed on Linux where HopToDesk typically runs as a headless service
         #[cfg(not(target_os = "linux"))]
-        {
+        if crate::ui_interface::get_option("enable-mcp") == "Y" {
             let port: u16 = crate::ui_interface::get_option("mcp-ws-port")
                 .parse()
                 .unwrap_or(9333);

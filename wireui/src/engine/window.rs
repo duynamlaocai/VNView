@@ -459,6 +459,10 @@ fn apply_window_icon(window: &Window) {
             SetClassLongW(hwnd, index, icon as i32);
         };
 
+        if let Some(icon) = load_app_icon() {
+            window.set_window_icon(Some(icon));
+        }
+
         let small = load(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
         if small != 0 {
             SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small);
@@ -468,11 +472,6 @@ fn apply_window_icon(window: &Window) {
         if big != 0 {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG, big);
             set_class_icon(GCLP_HICON, big);
-        }
-        if small == 0 || big == 0 {
-            if let Some(icon) = load_app_icon() {
-                window.set_window_icon(Some(icon));
-            }
         }
     }
 }
@@ -1258,25 +1257,11 @@ fn surface_config(
 // softbuffer CPU path on anything older than Windows 10.
 #[cfg(target_os = "windows")]
 fn os_needs_cpu_backend() -> bool {
-    #[repr(C)]
-    struct OsVersionInfoW {
-        size: u32,
-        major: u32,
-        minor: u32,
-        build: u32,
-        platform_id: u32,
-        csd: [u16; 128],
-    }
-    #[link(name = "ntdll")]
-    extern "system" {
-        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
-    }
-    unsafe {
-        let mut info: OsVersionInfoW = std::mem::zeroed();
-        info.size = std::mem::size_of::<OsVersionInfoW>() as u32;
-        let ok = RtlGetVersion(&mut info) == 0;
-        ok && info.major < 10
-    }
+    // Use the lightweight softbuffer + tiny-skia CPU backend on Windows by
+    // default (~20-60 MB RAM) instead of wgpu + vello DX12/Vulkan compute
+    // pipelines which reserve 300 MB - 1+ GB PrivateBytes. Opt into GPU via
+    // WIREUI_FORCE_GPU=1 if needed.
+    std::env::var("WIREUI_FORCE_GPU").map_or(true, |v| v != "1")
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -3782,13 +3767,14 @@ pub fn run_window_source(
                         }
                     }
                     // Route events for the chat child window to its own engine.
+                    let mut close_child = false;
                     if let Some(cw) = child.as_mut() {
                         if window_id == cw.window.id() {
                             host::set_current_engine(&cw.engine);
                             match event {
                                 WindowEvent::CloseRequested => {
                                     if host::run_window_closing(&mut interp, &cw.engine) {
-                                        child = None;
+                                        close_child = true;
                                     }
                                 }
                                 WindowEvent::Resized(sz) => {
@@ -4039,7 +4025,16 @@ pub fn run_window_source(
                                 }
                                 _ => {}
                             }
+                            if host::take_view_close() {
+                                if host::run_window_closing(&mut interp, &cw.engine) {
+                                    close_child = true;
+                                }
+                            }
                             host::set_current_engine(&engine);
+                            if close_child {
+                                drop(cw);
+                                child = None;
+                            }
                             return;
                         }
                     }

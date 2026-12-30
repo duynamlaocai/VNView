@@ -725,6 +725,9 @@ pub fn start_server(_is_server: bool) {
         log::info!("Server already running in this process");
         return;
     }
+    if hbb_common::password_security::temporary_enabled() {
+        hbb_common::password_security::update_temporary_password();
+    }
     run_rendezvous_mediators();
 }
 
@@ -764,7 +767,7 @@ fn service_hosts_server() -> bool {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[tokio::main]
+#[tokio::main(worker_threads = 3)]
 pub async fn start_server(is_server: bool, no_server: bool) {
     use std::sync::Once;
     static ONCE: Once = Once::new();

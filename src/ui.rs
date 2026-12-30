@@ -59,7 +59,7 @@ struct UI {}
 
 pub fn start(args: &mut [String]) {
     if args.is_empty() {
-        let already_running = Runtime::new().ok().map_or(false, |rt| {
+        let already_running = tokio::runtime::Builder::new_current_thread().enable_all().build().ok().map_or(false, |rt| {
             rt.block_on(async {
                 if let Ok(mut c) = crate::ipc::connect(200, "_ui").await {
                     return c.send(&crate::ipc::Data::ShowCm).await.is_ok();
@@ -136,7 +136,7 @@ pub fn start(args: &mut [String]) {
         #[cfg(windows)]
         {
             std::thread::spawn(move || {
-                if let Ok(rt) = Runtime::new() {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     rt.block_on(async move {
                         if let Ok(mut incoming) = crate::ipc::new_listener("_ui").await {
                             while let Some(Ok(stream)) = incoming.next().await {
@@ -1293,7 +1293,7 @@ impl UI {
 					random_value
 				)
 			};
-			let rt = Runtime::new().unwrap();
+			let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
 			let downloaded = rt.block_on(async {
 				log::info!("Downloading update...");
 				let response = match crate::common::make_http_client().get(url).send().await {
@@ -1935,11 +1935,11 @@ fn copy_qr_image(data: &str) -> bool {
 }
 
 pub fn set_version_sync() -> bool {
-    let rt = Runtime::new().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async { store_api_version(get_version_(true).await) })
 }
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 pub async fn set_version() {
     store_api_version(get_version_(false).await);
 }

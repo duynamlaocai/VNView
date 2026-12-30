@@ -325,7 +325,11 @@ impl Handler {
     #[cfg(windows)]
     fn read_clipboard_from_cm_ipc(&mut self) -> ResultType<Vec<ClipboardNonFile>> {
         if self.rt.is_none() {
-            self.rt = Some(Runtime::new()?);
+            self.rt = Some(
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?,
+            );
         }
         let Some(rt) = &self.rt else {
             // unreachable!
