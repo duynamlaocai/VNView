@@ -1352,6 +1352,10 @@ pub fn reboot_now() -> ResultType<()> {
     system_shutdown::reboot().map_err(|err| anyhow!("{}", err))
 }
 
+pub async fn shutdown() -> ResultType<()> {
+    system_shutdown::shutdown().map_err(|err| anyhow!("{}", err))
+}
+
 #[cfg(target_os = "freebsd")]
 pub async fn reboot() -> ResultType<()> {
     reboot_now()

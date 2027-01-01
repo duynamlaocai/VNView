@@ -1177,7 +1177,20 @@ impl Connection {
                     }
                 }
                 _ = direct_link_room(&conn.direct_backlog), if !direct_link_has_room(&conn.direct_backlog) => {}
-                Some((instant, value)) = rx_video.recv(), if direct_link_has_room(&conn.direct_backlog) => {
+                Some((mut instant, mut value)) = rx_video.recv(), if direct_link_has_room(&conn.direct_backlog) => {
+                    // Drain stale backlog frames if network stalled so rx_video never balloons RAM.
+                    while instant.elapsed().as_millis() > 250 {
+                        match rx_video.try_recv() {
+                            Ok((next_instant, next_value)) => {
+                                if !conn.video_ack_required {
+                                    video_service::notify_video_frame_fetched(id, Some(instant.into()));
+                                }
+                                instant = next_instant;
+                                value = next_value;
+                            }
+                            Err(_) => break,
+                        }
+                    }
                     if !conn.video_ack_required {
                         video_service::notify_video_frame_fetched(id, Some(instant.into()));
                     }
@@ -4934,18 +4947,34 @@ impl Connection {
                         return false;
                     }
 
-                    Some(misc::Union::RestartRemoteDevice(_)) => {
+                    Some(misc::Union::RestartRemoteDevice(is_reboot)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.restart {
                             let mut inner = self.inner.clone();
                             tokio::spawn(async move {
-                                match crate::platform::reboot().await {
-                                    Ok(_) => log::info!("Restart by the peer"),
+                                let res = if is_reboot {
+                                    crate::platform::reboot().await
+                                } else {
+                                    crate::platform::shutdown().await
+                                };
+                                match res {
+                                    Ok(_) => log::info!(
+                                        "{} by the peer",
+                                        if is_reboot { "Restart" } else { "Shutdown" }
+                                    ),
                                     Err(e) => {
-                                        log::error!("Failed to restart: {}", e);
+                                        log::error!(
+                                            "Failed to {}: {}",
+                                            if is_reboot { "restart" } else { "shutdown" },
+                                            e
+                                        );
                                         inner.send(Arc::new(message_box(
                                             "custom-error-nocancel-nook-hasclose",
-                                            "Restart Remote Device",
+                                            if is_reboot {
+                                                "Restart Remote Device"
+                                            } else {
+                                                "Shutdown Remote Device"
+                                            },
                                             &hbb_common::brand::text(
                                                 crate::client::RESTART_FAILED_TIP,
                                             ),

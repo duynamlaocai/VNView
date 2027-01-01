@@ -621,25 +621,47 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
               ),
               onTap: () async {
                 Navigator.of(ctx).pop();
-                if (pi.platform == kPeerPlatformWindows) {
-                  widget.ffi.inputModel.inputKey('VK_LWIN', down: true);
-                  await Future.delayed(const Duration(milliseconds: 50));
-                  widget.ffi.inputModel.inputKey('VK_R', press: true);
-                  await Future.delayed(const Duration(milliseconds: 50));
-                  widget.ffi.inputModel.inputKey('VK_LWIN', down: false);
-                  await Future.delayed(const Duration(milliseconds: 350));
-                  await bind.sessionInputString(
-                      sessionId: _sessionId, value: 'shutdown /s /t 0');
-                  await Future.delayed(const Duration(milliseconds: 120));
-                  widget.ffi.inputModel.inputKey('VK_RETURN', press: true);
-                  showToast('Đã gửi lệnh tắt nguồn PC');
-                } else {
-                  showRestartRemoteDevice(
-                    pi,
-                    widget.id,
-                    _sessionId,
-                    widget.ffi.dialogManager,
+                if (!mounted) return;
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (c2) => AlertDialog(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18)),
+                    title: const Text(
+                      'Tắt nguồn PC',
+                      style: TextStyle(
+                        fontFamily: 'VNFont',
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    content: const Text(
+                      'Xác nhận tắt nguồn máy tính từ xa ngay lập tức?',
+                      style: TextStyle(fontFamily: 'VNFont'),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(c2).pop(false),
+                        child: const Text('Hủy',
+                            style: TextStyle(fontFamily: 'VNFont')),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(c2).pop(true),
+                        child: const Text('Tắt nguồn',
+                            style: TextStyle(
+                                fontFamily: 'VNFont',
+                                color: Color(0xFFE11D24),
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirm == true) {
+                  bind.sessionGetCommonSync(
+                    sessionId: _sessionId,
+                    key: 'shutdown_remote_device',
+                    param: '',
                   );
+                  showToast('Đã gửi lệnh tắt nguồn PC');
                 }
               },
             ),
@@ -656,14 +678,46 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              onTap: () {
+              onTap: () async {
                 Navigator.of(ctx).pop();
-                showRestartRemoteDevice(
-                  pi,
-                  widget.id,
-                  _sessionId,
-                  widget.ffi.dialogManager,
+                if (!mounted) return;
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (c2) => AlertDialog(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18)),
+                    title: const Text(
+                      'Khởi động lại PC',
+                      style: TextStyle(
+                        fontFamily: 'VNFont',
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    content: const Text(
+                      'Xác nhận khởi động lại máy tính từ xa?',
+                      style: TextStyle(fontFamily: 'VNFont'),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(c2).pop(false),
+                        child: const Text('Hủy',
+                            style: TextStyle(fontFamily: 'VNFont')),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(c2).pop(true),
+                        child: const Text('Khởi động lại',
+                            style: TextStyle(
+                                fontFamily: 'VNFont',
+                                color: Color(0xFF2563EB),
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
                 );
+                if (confirm == true) {
+                  await bind.sessionRestartRemoteDevice(sessionId: _sessionId);
+                  showToast('Đã gửi lệnh khởi động lại PC');
+                }
               },
             ),
           ],

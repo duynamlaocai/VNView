@@ -6439,5 +6439,31 @@ pub fn attach_console_for_stdio() {
 }
 
 pub async fn reboot() -> ResultType<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    if let Ok(status) = std::process::Command::new("shutdown")
+        .args(["/r", "/f", "/t", "0"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+    {
+        if status.success() {
+            return Ok(());
+        }
+    }
     system_shutdown::force_reboot().map_err(|err| hbb_common::anyhow::anyhow!("{}", err))
+}
+
+pub async fn shutdown() -> ResultType<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    if let Ok(status) = std::process::Command::new("shutdown")
+        .args(["/s", "/f", "/t", "0"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+    {
+        if status.success() {
+            return Ok(());
+        }
+    }
+    system_shutdown::force_shutdown().map_err(|err| hbb_common::anyhow::anyhow!("{}", err))
 }

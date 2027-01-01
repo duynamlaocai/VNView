@@ -3222,6 +3222,14 @@ impl LoginConfigHandler {
         msg_out
     }
 
+    pub fn shutdown_remote_device(&self) -> Message {
+        let mut misc = Misc::new();
+        misc.set_restart_remote_device(false);
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        msg_out
+    }
+
     pub fn restart_remote_device_safe_mode(&self) -> Message {
         let mut misc = Misc::new();
         misc.set_restart_remote_device_safe_mode(true);

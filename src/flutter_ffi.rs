@@ -2362,6 +2362,9 @@ pub fn session_get_common(session_id: SessionID, key: String, #[allow(unused_var
                 .unwrap()
                 .conn_state_str()
                 .to_owned()
+        } else if key == "shutdown_remote_device" {
+            s.shutdown_remote_device();
+            "ok".to_owned()
         } else if key == "input_key" {
             let mut parts = param.split(':');
             if let Some(name) = parts.next() {

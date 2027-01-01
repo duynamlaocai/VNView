@@ -769,6 +769,12 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg));
     }
 
+    pub fn shutdown_remote_device(&self) {
+        let lc = self.lc.read().unwrap();
+        let msg = lc.shutdown_remote_device();
+        self.send(Data::Message(msg));
+    }
+
     #[cfg(not(feature = "flutter"))]
     pub fn restart_remote_device_safe_mode(&self) {
         let mut lc = self.lc.write().unwrap();

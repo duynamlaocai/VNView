@@ -1124,3 +1124,7 @@ pub async fn sync_prelogin_identity() -> bool {
 pub async fn reboot() -> ResultType<()> {
     system_shutdown::reboot().map_err(|err| anyhow!("{}", err))
 }
+
+pub async fn shutdown() -> ResultType<()> {
+    system_shutdown::shutdown().map_err(|err| anyhow!("{}", err))
+}
